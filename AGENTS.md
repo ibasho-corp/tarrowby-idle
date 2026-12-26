@@ -1,43 +1,25 @@
 # AGENTS.md
 
 How to work on Tarrowby Idle, for people and coding agents alike. Claude
-Code reads it through `CLAUDE.md`.
-
-Tarrowby Idle is a game on [Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine),
-made with `shuyi new`. This file holds the rules a game on it keeps; the
-skills in `.claude/skills/` hold how to do each task. For the engine
-this game builds with, read:
-
-- its book, in Markdown: [`site/content/learn`](https://github.com/ibasho-corp/shuyi-engine/tree/v0.1.0/site/content/learn), whose code is in `site/snippets/` at the same tag
-- its guides, which kits and modules go with each kind of game: [`docs/guides`](https://github.com/ibasho-corp/shuyi-engine/tree/v0.1.0/docs/guides)
+Code reads it through `CLAUDE.md`. It is loaded into every step of every
+agent, so it holds only the rules: how to do a task is in its skill.
 
 **What the game is:** an incremental / idle game built from the skills,
 materials and crafts of a sandbox crafting MMO, with a UI that takes heavy
-inspiration from Melvor Idle without copying it. "Tarrowby Idle" is
-its title (rule 14). Rust; desktop and web. The process is Visions of
-Shuyi's, the engine's first game, adapted (ADR-0001).
+inspiration from Melvor Idle without copying it. Rust, on
+[Shuyi Engine](https://github.com/ibasho-corp/shuyi-engine); desktop and
+web. The engine's book: `cargo shuyi docs <query>`.
 
 ## Shared instructions and skills
 
-`AGENTS.md` is the shared instruction source. `CLAUDE.md` imports it for
-Claude Code; Codex reads it directly. Use the same rules with any model.
-Each ticket names its Claude/OpenAI model pair on the `model` line
-(`tickets/README.md`). Choose the member for the current harness; effort
-is separate. Opus pairs with Sol; Fable pairs with Astra.
-
-The portable workflows and their resources live in `.claude/skills/`.
-Codex discovers `.agents/skills/` loaders that read those same workflows.
-Edit the shared source, then run `pwsh -File scripts/sync-agent-skills.ps1`;
-`-Check` verifies that every loader is current. Run it after updating the
-engine skill pack too. These are regular tracked files: no symlinks or
-administrator rights are needed. A new chat may be needed to discover
-newly added skills.
-
-Use the current harness's tools for questions, plans, shell commands and
-optional delegation; a named tool in a workflow describes an operation,
-not a requirement to change harnesses. Harness-specific hooks do not run
-everywhere: execute the workflow's required checks explicitly. Do not
-alter another harness's settings to make a shared instruction work.
+One set of rules for any model. A ticket's `model` line names its
+Claude/OpenAI pair (`tickets/README.md`). The skills live in
+`.claude/skills/`; Codex reads them through `.agents/skills/` loaders:
+after an edit, or an engine skill update, run `pwsh -File
+scripts/sync-agent-skills.ps1` (`-Check` verifies). A named tool in a
+workflow describes an operation: use your harness's own, run the required
+checks yourself where hooks don't, and never change another harness's
+settings.
 
 ## Who decides what
 
@@ -172,179 +154,86 @@ alter another harness's settings to make a shared instruction work.
 ## The gates
 
 Tests are the review, and a change is done when its scenarios pass.
-Read `cargo shuyi verify --guide` first: what the game is, its controls,
-how it is won and lost, and its scenarios, from `play.ron`. Add a
-scenario there for each thing the game must do. The game is finished
-when `cargo shuyi verify --complete` passes: it checks `play.ron`'s
-`ship:` bar, each part missing with a code `cargo shuyi explain` reads.
+`cargo shuyi verify --guide` says what the game must do, from `play.ron`:
+add a scenario there for each new thing it must do.
 
-The game's suite `it` plays whole nights and draws thousands of frames: run
-it **once at a time on one machine**, over all agents and worktrees, with
-`RUST_TEST_THREADS=4`; while working, only the tests you need (`cargo test -p
-tarrowby-idle --test it plots::`).
+The suite `it` plays whole nights: run it **once at a time on one
+machine**, over all agents and worktrees, with `RUST_TEST_THREADS=4`;
+while working, only the tests you need (`cargo test -p tarrowby-idle
+--test it plots::`).
 
-Before a push, run the fast checks, and the clippy and tests of the
-crates you touched (the `run-gates` skill has the full list):
-
-```
-cargo fmt --all --check
-cargo shuyi lint
-cargo clippy -p <crate> --all-targets -- -D warnings
-cargo test -p <crate>
-cargo shuyi verify
-typos
-```
-
-`lint` covers the keys in code and in text (`check-text`, from
-`shuyi.ron`'s `check_text`), and the rules crate's fence where
-`shuyi.ron` names it (`rules`, as a grid game's does; else it says so in
-its `limits`).
-CI (`.github/workflows/ci.yml`) runs the full list on every pull
-request: the workspace's clippy and tests, `verify`, `check`, `check
---target all` (read its warnings too), `check-keys`, `lint`,
-`check-text`, `check-skills` and `app-info --check`, then `ci-result`,
-the one required check. `security.yml` runs cargo-deny, cargo-machete,
-typos and zizmor; `codeql.yml` CodeQL. Run one of them here to reproduce
-its failure. Never weaken a gate to pass it: fix the code
-(`shuyi-gates`).
+Before a push: `cargo fmt --all --check`, `cargo shuyi lint`, `cargo shuyi
+verify`, `typos`, and the clippy (`--all-targets -- -D warnings`) and tests
+of each crate you touched. The `run-gates` skill has the full list, which
+CI runs (`ci-result` is the one required check). Never weaken a gate to
+pass it: fix the code (`shuyi-gates`).
 
 ## Looking things up
 
-- `cargo shuyi docs <query>` searches the engine's book, skills,
-  examples and problem codes at this game's pin (`docs play a sound`,
-  `docs Sprite`): run it before guessing a type's or a function's name.
-- A command that fails with a problem code (`error[SH1002]`): `cargo shuyi
-  explain <code>` says what it means and how to fix it. The exit code
-  says what to do: 2, change the command; 3, fix the setup (`shuyi.ron`,
-  or the toolchain: `cargo shuyi doctor`), then run it again; 1, it ran
-  and found something wrong.
-- `cargo shuyi` alone lists the tools. The contract's commands (`check`,
-  `run`, `verify`, `lint`…) take `--json`, whose `limits` say what it
-  couldn't determine; a few others (`check-keys`) don't. `.mcp.json`
-  gives coding agents the same tools over MCP (`cargo shuyi mcp`), with
-  `start`, `step`, `scene` and `frame_png` to play the game and look at
-  it.
+- `cargo shuyi docs <query>` searches the engine's book, skills, examples
+  and problem codes at this game's pin: run it before guessing a type's or
+  a function's name.
+- `cargo shuyi explain <code>` says what a problem code (`error[SH1002]`)
+  means. Exit code 2: change the command; 3: fix the setup (`cargo shuyi
+  doctor`); 1: it ran and found something wrong.
+- `cargo shuyi` alone lists the tools; most take `--json`, whose `limits`
+  say what they couldn't determine.
 
 ## Which skill for what
 
-Before a task, read its skill's `SKILL.md` in `.claude/skills/`. The
-engine's (`shuyi-*`, copied at that engine version, never edited here):
-
-- the short path, the stages, Linux setup, leaving the short path:
-  `shuyi-new-game`;
-- the checks and their findings: `shuyi-gates`; tests: `shuyi-test`;
-- a screen: `shuyi-screen`; keys, actions, controllers: `shuyi-input`;
-- a grid stage: `shuyi-stage-grid`; a real-time one: `shuyi-stage-field`;
-- a bug found by playing, a replay: `shuyi-debug-replay`;
-- bots and balance: `shuyi-balance-bots`; speed: `shuyi-perf`;
-- art: `shuyi-import-art`; animation: `shuyi-animate`;
-- the private files: `shuyi-private-files`;
-- git's hooks, worktrees and their disk: `shuyi-worktrees`;
-- export, release, stores: `shuyi-ship`.
-
-The game's own, on top of those:
-
-- a ticket: `work-ticket`; a new ticket: `write-ticket`;
-- a design question for Nick: `ask-nick`; a technical decision: `write-adr`;
-- this game's gates: `run-gates` (on `shuyi-gates`);
-- a change to the private files or the GDD: `content-change` (on
-  `shuyi-private-files`);
-- the engine needs a change: `engine-change`; code far bigger than the
-  job: `engine-friction`;
-- a look back over many PRs: `retro`.
-
-`cargo shuyi add <module>` adds a module's skill. `cargo shuyi
-check-skills .claude/skills` checks every skill (CI runs it).
+Before a task, read its skill's `SKILL.md`; each one's description says
+when. The engine's are `shuyi-*` (copied at its version, never edited
+here); the rest are the game's own, on top of those. Start with
+`work-ticket` for a ticket, `write-ticket` for a new one, `ask-nick` for a
+design question, `write-adr` for a technical decision, `run-gates` before a
+push, `content-change` for the private files or the GDD, `engine-change`
+and `engine-friction` for the engine.
 
 ## When the engine is wrong
 
-When the engine, a skill or a tool is wrong or missing something (a
-skill names a command that doesn't exist, `docs` contradicts the code, a
-tool crashes, or fails and says nothing of why), try one fix, then
-stop. Add a note to `engine-notes.md` at the game's root: the command,
-its answer, what you expected, and the engine's version (`shuyi`'s in
-`Cargo.lock`, or the commit after the `#` of its `source` when
-`Cargo.toml` patches the engine to one). Tell Nick, with the
-one-sentence change the `engine-change` skill asks for: an engine ticket
-or PR is filed only with his OK, by that skill. Never work around it
-silently.
+When the engine, a skill or a tool is wrong or missing something, try one
+fix, then stop. Note it in `engine-notes.md` (the command, its answer, what
+you expected, the engine's version in `Cargo.lock`) and tell Nick, with the
+one-sentence change the `engine-change` skill asks for: an engine ticket or
+PR is filed only with his OK. Never work around it silently.
 
 ## Ask the developer first
 
 The developer is Nick.
 
-- Before pushing a tag `vX.Y.Z`: it can publish the game (itch.io,
-  `PUBLISH_ON_GITHUB`). Where a release publishes is the owner's choice,
-  and nowhere by default.
-- Never publish the draft `vX.Y.Z-debug`, nor attach a debug file
-  anywhere a player sees.
-- `shuyi new`'s `github` question and its `agent` answer, and `cargo
-  shuyi repos`: they act on the developer's GitHub account. Only they
-  answer.
-- A repository setting, a ruleset, a secret, an app or a label: Nick sets
-  it, or approves the exact command first.
+- Before pushing a tag `vX.Y.Z`: it can publish the game. Where a release
+  publishes is his choice, and nowhere by default.
+- Never publish the draft `vX.Y.Z-debug`, nor attach a debug file anywhere
+  a player sees.
+- `shuyi new`'s `github` and `agent` answers, and `cargo shuyi repos`, act
+  on his GitHub account: only he answers.
+- A repository setting, a ruleset, a secret, an app, a label or a
+  collaborator (anyone who can write here can read the private files
+  through CI): Nick sets it, or approves the exact command first.
 
 ## The private files
 
-Tarrowby Idle's writing, art and sounds are kept in a second, private
-repository, https://github.com/ibasho-corp/tarrowby-idle-assets.git, so they can't be copied from this public
-one (`shuyi.ron`'s `private_assets`). **Never put one of them in this
-repository**, not even a copy for a test: a public repository's history,
-and its workflows' artifacts, are anyone's.
+The writing, art, sounds, design documents (`docs/gdd/`) and research notes
+are in a second, private repository, so they can't be copied from this
+public one. `cargo shuyi private-assets` checks it out into `private/`
+(git-ignored) at the commit `private.rev` names; the build lays
+`private/files/` over `crates/game/files/`. The `shuyi-private-files` and
+`content-change` skills have the steps. The rules:
 
-- `cargo shuyi private-assets` checks it out into `private/`
-  (git-ignored) at the commit `private.rev` names. Its `files/` holds
-  files at the path they have in `crates/game/files/`
-  (`private/files/sprites/hero.png` ↔ `crates/game/files/sprites/hero.png`);
-  its `music/` the tracks, copied to `music/` here and never embedded (ADR-0014);
-  its `docs/` the design documents (the GDD in `docs/gdd/`) and research
-  notes, which no build reads; `--library` brings `library/` too, the
-  bought packs as they came.
-- The build lays `private/files/` over `crates/game/files/` whenever the
-  checkout is there: a private file replaces the public one at its path,
-  and a file only there is added. Without the checkout, the game builds
-  and runs on its public files. After the first checkout, a build made
-  before it is caught by `the_private_files_are_the_checkouts` test,
-  which says to run `cargo clean -p tarrowby-idle`.
-- A change to them is two pull requests: one in the private repository,
-  then one here moving `private.rev` with `cargo shuyi private-assets
-  --pin` once the first is merged into its `main`. The
-  `shuyi-private-files` skill (`.claude/skills/shuyi-private-files/`)
-  has the steps: a branch there made with `--no-track`, never a push to
-  its `main`, and what to do when two pull requests both move the pin.
-  This game's additions are in the `content-change` skill.
-- CI checks them out before the gates (`.github/actions/private-files`),
-  with the secret `PRIVATE_ASSETS_KEY` (`cargo shuyi repos` makes it, with
-  the repositories: it acts on the developer's GitHub account, so ask
-  them before running it): the gates read the real game. A
-  playtest workflow passes the secret to the engine's, by name, so the
-  bots play them too. A fork's or Dependabot's pull request builds on
-  the public files. Anyone with write access to this repository can read
-  the private one through CI: ask the developer before suggesting a
-  collaborator. No job that checks them out caches `target/`, and no
-  workflow may upload an artifact that embeds them readable: on a tag,
-  `export.yml` seals each package with `PRIVATE_ASSETS_KEY` before its
-  upload (a private repository's go as they are), and only the release's
-  jobs open them. The release itself is a draft unless the owner asks
-  for a public one. A release's dry run builds without uploading, and
-  warns and builds on the public files without the key.
-- `cargo shuyi run --watch` watches `private/files/` too.
-- `cargo shuyi check-leaks`, which CI runs, fails on a tracked file that
-  quotes a line of the private scripts or a row of the private maps, and
-  on a job with the private files that caches `target/` or uploads an
-  artifact `shuyi.ron`'s `private_assets.leaks.uploads` doesn't allow. It
-  names places only, never the text. Run it before every commit, not
-  only before a push: a push sends every commit, and CI's run and one
-  before the push read only the last, so a quote a later commit removes
-  is public all the same.
-- **Bought art and pictures of the game:** bought files never go in this
-  repository, and neither does a picture that hands the art out (a sheet,
-  a cut-out sprite, a mockup pasted together from the files). No picture
-  of the game is committed here either, not even a screenshot: the
-  repository is public and pictures can be scraped to clone the look. A
-  PR's pictures (`cargo shuyi frame-png`, `clip`) go in the private
-  repository's `docs/pictures/pr/<NNNN>/`, and the PR body links them
-  there. `check-leaks` doesn't look for pictures: this is on you.
+- **Never put one of them in this repository**, not even a copy for a test:
+  its history, and its workflows' artifacts, are anyone's.
+- A change to them is two pull requests: the private one first, then one
+  here moving `private.rev` once Nick has merged it. Never push the private
+  `main`.
+- Run `cargo shuyi check-leaks` before **every commit**, not only before a
+  push: a quote a later commit removes is public all the same.
+- No job that checks them out caches `target/`, and no workflow uploads an
+  artifact that embeds them readable (`export.yml` seals its packages).
+- **Bought art and pictures of the game** never go here: no bought file, no
+  sheet, cut-out or mockup made from one, no screenshot. A PR's pictures
+  (`cargo shuyi frame-png`, `clip`) go in the private repository's
+  `docs/pictures/pr/<NNNN>/`, and the PR body links them. `check-leaks`
+  doesn't look for pictures: this is on you.
 
 ## Map of the repo
 
@@ -365,21 +254,15 @@ and its workflows' artifacts, are anyone's.
 
 ## Environment
 
-- Nick's machine: Windows 11, Rust with the **GNU** host toolchain; **no
-  MSVC**. Never require MSVC locally. CI builds with MSVC on GitHub's
-  Windows runners.
-- Local builds need MSYS2's mingw-w64 toolchain (`winget install -e --id
-  MSYS2.MSYS2`, then `pacman -S mingw-w64-x86_64-gcc
-  mingw-w64-x86_64-lld`): rustup's self-contained GNU linker lacks import
-  libraries macroquad needs. `.cargo/config.toml` points the
-  `x86_64-pc-windows-gnu` linker at the MSYS2 install and links with its
-  lld (`cargo shuyi doctor` checks it).
-- Use `cargo install --locked <tool>` (cargo-binstall fails to build here).
-- Once per clone, `git config core.hooksPath scripts/git-hooks` (`cargo
-  shuyi repos` sets it): its `post-checkout` gives every new worktree an
-  NTFS-compressed `target/`. `cargo shuyi doctor` checks it.
-- Git remote: `https://github.com/ibasho-corp/tarrowby-idle` (public).
+- Nick's machine: Windows 11, Rust with the **GNU** host toolchain and
+  MSYS2's mingw-w64 (`.cargo/config.toml`; `cargo shuyi doctor` checks it).
+  **No MSVC**: never require it locally. CI builds with it.
+- `cargo install --locked <tool>` (cargo-binstall fails to build here).
+- Once per clone, `git config core.hooksPath scripts/git-hooks`: a new
+  worktree then gets a compressed `target/`.
 - **Never write a bare `@word` on GitHub** (PR title or body, commit
-  message, comment, release notes): GitHub turns it into a mention of that
-  user, and generated release notes then list them as a contributor. Put
-  it in backticks or drop the `@`. Only mention a real person on purpose.
+  message, comment, release notes): it mentions that user. Put it in
+  backticks or drop the `@`.
+- **Agents that wait cost the most.** Don't sit through a slow command:
+  commit, report and stop, and let a script run it. Read parts of files, cut
+  long output, and start a fresh agent for each job.
