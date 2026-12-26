@@ -1,5 +1,5 @@
-// Skills that are part of another now (tickets 0350, 0355, 0390 to 0393, 0673 and
-// 0676): an old save's
+// Skills that are part of another now (tickets 0350, 0355, 0390 to 0393, 0673, 0676
+// and 0696): an old save's
 // level goes to that one, if it is the higher. `was.<id>` is what each was
 // called.
 (renames: [
@@ -12,6 +12,7 @@
     (kind: Skill, from: "bowyery", to: "bowcraft"),
     (kind: Skill, from: "fletching", to: "bowcraft"),
     (kind: Skill, from: "joinery", to: "carpentry"),
+    (kind: Skill, from: "stone_cutting", to: "masonry"),
     (kind: Skill, from: "hot_food", to: "cooking"),
     (kind: Skill, from: "beverages", to: "cooking"),
     (kind: Skill, from: "dairy", to: "cooking"),
@@ -31,6 +32,7 @@
     "was.bowyery": "Bowyery",
     "was.fletching": "Fletching",
     "was.joinery": "Joinery",
+    "was.stone_cutting": "Stone cutting",
     "was.hot_food": "Hot food",
     "was.beverages": "Beverages",
     "was.dairy": "Dairy",
