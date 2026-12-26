@@ -63,11 +63,11 @@
          (id: "charcoal", skills: ["firemaking"]),
      ]),
     (id: "masonry", group: "refining", layout: Workbench, icon: "page.masonry", sort: 90,
-     hosts: ["masonry", "stone_cutting"],
+     hosts: ["masonry"],
      tabs: [
          (id: "stations", skills: ["masonry"]),
          (id: "masonry", skills: ["masonry"]),
-         (id: "stone_cutting", skills: ["stone_cutting"]),
+         (id: "stone_cutting", skills: ["masonry"]),
      ]),
     (id: "pottery", group: "refining", layout: Workbench, icon: "page.pottery", sort: 100,
      hosts: ["pottery"],

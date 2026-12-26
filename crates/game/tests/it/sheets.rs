@@ -522,7 +522,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 69);
+    assert_eq!(content.skills.len(), 68);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);

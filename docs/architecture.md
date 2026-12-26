@@ -1210,7 +1210,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 69 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 68 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1461,7 +1461,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (69 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (68 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1770,7 +1770,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Wayfaring | Gathering | Cards | climbing, tracking, mapmaking | M2 |
 | Roadbuilding | Gathering | Cards for now | roadbuilding (ticket 0227) | M2 |
 | Firemaking | Refining | Workbench | firemaking | M2 |
-| Masonry | Refining | Workbench | masonry, stone_cutting | M2 |
+| Masonry | Refining | Workbench | masonry (Stations, Masonry, Stone cutting) | M2 |
 | Pottery | Refining | Workbench | pottery (Shape, Fire) | M2 |
 | Carpentry | Crafting | Workbench | carpentry, boatbuilding (Carpentry, Joinery, Boatbuilding, Upgrade) | M1 (carpentry) |
 | Bowcraft | Crafting | Workbench | bowcraft | M2 |
