@@ -665,7 +665,9 @@ pub fn chisel(set: &mut Set<'_>) {
     let sunk = i32::try_from(done).unwrap_or(0);
     let lifted = set.go(10, 20, 34, 0) + set.go(74, 84, 0, 34);
     let foot = top + sunk - lifted;
-    set.prop("chisel", CLEFT, foot).shown[3] = if done > 0 { top + sunk } else { super::FAR };
+    // check-text: not player text, the tools' icon ids
+    let chisel = What::Tool(set.work.tool.unwrap_or("item.stone_chisel"), "", 0);
+    set.add(chisel, CLEFT, foot).shown[3] = if done > 0 { top + sunk } else { super::FAR };
     let ((dx, dy), pose) = swung(set, HITS);
     let hammer = What::Tool("item.hammer", "", pose);
     set.add(hammer, CLEFT + dx, top - 13 + sunk + dy - lifted);
@@ -761,7 +763,7 @@ pub fn sew(set: &mut Set<'_>) {
     let out = 6 - set.go(from, from + 7, 0, 6) + set.go(from + 11, from + 18, 0, 6);
     let x = place(n) + set.go(from + 14, from + STITCH, 0, on) + out;
     let point = y - out;
-    set.prop("needle", x, point);
+    set.tool("item.needle", "", 0, (x, point));
     // The thread, from the last stitch to its eye, slack.
     let eye = (x + 9, point - 9);
     let (sx, sy) = (place(n - 1) + 1, y - 1);

@@ -475,6 +475,7 @@
     "use.first": "You use this one first: {thing}",
     "use.wears": "You wear {thing}",
     "use.holds": "You fight with {thing}",
+    "use.picked": "You picked another: {thing}",
     // One that takes the place of another.
     "use.now": "You now use {thing}",
     "use.now_fights": "You now fight with {thing}",

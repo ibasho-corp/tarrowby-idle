@@ -12,8 +12,8 @@
 
 use rules::content::Content;
 use rules::content::kinds::action::Need;
-use rules::ids::{ActionId, InstanceId, ToolKind};
-use rules::in_use::{InUse, Role, Than, Thing, works};
+use rules::ids::{ActionId, InstanceId, SkillId, ToolKind};
+use rules::in_use::{InUse, Role, Than, Thing};
 use rules::rarity::gives;
 use rules::state::{Activity, ImproveStep};
 use rules::units::{Mult, Pts, Ql};
@@ -22,7 +22,7 @@ use rules::{Holding, Sim, farm, grove, improve};
 use serde::Serialize;
 
 use super::need::{self, NeedView, Want};
-use super::{Place, best, gear, gear_facts, plots, sheet, tool_name, upgrade};
+use super::{Place, best, gear, gear_facts, kitchen, plots, sheet, tool_name, upgrade};
 use crate::fmt::Fmt;
 use crate::shell::finds;
 use crate::shell::intent::PageRef;
@@ -88,9 +88,9 @@ fn listed(all: &[String], text: &Text<'_>) -> String {
 }
 
 /// The names of the skills whose work the roles `roles` are for.
-fn skills(content: &Content, roles: &[Role], text: &Text<'_>) -> String {
+fn skills(content: &Content, in_use: &InUse<'_>, roles: &[Role], text: &Text<'_>) -> String {
     let mut names: Vec<String> = Vec::new();
-    for skill in roles.iter().flat_map(|role| works(content, role)) {
+    for skill in roles.iter().flat_map(|role| in_use.works(role)) {
         let name = text.get(&format!("skill.{}", content.skills.get(skill).id));
         if !names.contains(&name) {
             names.push(name);
@@ -101,7 +101,7 @@ fn skills(content: &Content, roles: &[Role], text: &Text<'_>) -> String {
 
 /// What a thing that fills `roles` is used for, a sentence each.
 // check-text: not a data name, text keys
-fn uses(content: &Content, roles: &[Role], text: &Text<'_>) -> String {
+fn uses(content: &Content, in_use: &InUse<'_>, roles: &[Role], text: &Text<'_>) -> String {
     let mut said: Vec<String> = Vec::new();
     let mut say = |words: String| {
         if !said.contains(&words) {
@@ -112,17 +112,17 @@ fn uses(content: &Content, roles: &[Role], text: &Text<'_>) -> String {
         let own: Vec<Role> = roles.iter().filter(|r| wanted(r)).cloned().collect();
         own
     };
-    let tools = of(|r| matches!(r, Role::Tool(_)));
+    let tools = of(|r| matches!(r, Role::Tool(_) | Role::ToolFor(..)));
     let clothes = of(|r| matches!(r, Role::Clothes(..)));
     for (own, key) in [(tools, "use.tool"), (clothes, "use.clothes")] {
-        let names = skills(content, &own, text);
+        let names = skills(content, in_use, &own, text);
         if !names.is_empty() {
             say(text.ctx().text_with(key, &[("skills", &names)]));
         }
     }
     for role in roles {
         let key = match role {
-            Role::Tool(_) | Role::Clothes(..) => continue,
+            Role::Tool(_) | Role::ToolFor(..) | Role::Clothes(..) => continue,
             Role::Weapon | Role::Shield | Role::Arrow => "use.fights",
             Role::Bow => "use.bow",
             Role::Worn(_) => "use.worn",
@@ -155,7 +155,7 @@ pub fn said(
     if !about.used.is_empty() {
         return Some(UseView {
             used: true,
-            words: uses(&sim.content, &about.used, text),
+            words: uses(&sim.content, in_use, &about.used, text),
             other: None,
         });
     }
@@ -165,6 +165,7 @@ pub fn said(
         (Than::AsGood, _) => "use.as_good",
         (Than::First, _) => "use.first",
         (Than::Chosen, Role::Worn(_)) => "use.wears",
+        (Than::Chosen, Role::Tool(_) | Role::ToolFor(..)) => "use.picked",
         (Than::Chosen, _) => "use.holds",
     };
     let there = Thing::of(&sim.world, other.what)?;
@@ -293,8 +294,8 @@ enum Job {
     Upgrade(ActionId, InstanceId),
     /// The farm's work, on this plot.
     Plot(ActionId, Option<u8>),
-    /// Cooking in what is this kind of tool.
-    Vessel(ToolKind),
+    /// Cooking a dish of this skill in what is this kind of tool.
+    Vessel(ToolKind, SkillId),
 }
 
 /// The work `page` shows in `sim`'s world, looked at as `ui` says. A page with
@@ -345,8 +346,9 @@ fn job(sim: &Sim, ui: &UiState, page: &PageView) -> Option<Job> {
         }
         PageView::Kitchen(view) => {
             let at = view.vessels.iter().position(|v| v.button.lit)?;
-            let tool = content.kitchen.vessels.get(at)?.tool;
-            tool.map(Job::Vessel)
+            let vessel = *content.kitchen.vessels.get(at)?;
+            let skill = kitchen::skill(sim, &ui.kitchen, vessel)?;
+            vessel.tool.map(|kind| Job::Vessel(kind, skill))
         }
         // No work with a tool, or no work at all.
         PageView::Loads(_)
@@ -383,7 +385,7 @@ fn kind_of(sim: &Sim, job: Job) -> Option<(ToolKind, bool)> {
             Some((tool.kind, tool.need == Need::Required))
         }
         Job::Plot(action, plot) => farm::tool(sim, action, plot).map(|kind| (kind, false)),
-        Job::Vessel(kind) => Some((kind, true)),
+        Job::Vessel(kind, _) => Some((kind, true)),
         Job::Upgrade(action, thing) => {
             let held = sim.world.bank.instances.get(&thing)?;
             let profile = improve::profile(content, content.actions.get(action), held.item)?;
@@ -399,6 +401,15 @@ fn kind_of(sim: &Sim, job: Job) -> Option<(ToolKind, bool)> {
     }
 }
 
+/// The skill whose work `job` is.
+fn skill_of(sim: &Sim, job: Job) -> SkillId {
+    let actions = &sim.content.actions;
+    match job {
+        Job::Action(id) | Job::Upgrade(id, _) | Job::Plot(id, _) => actions.get(id).skill,
+        Job::Vessel(_, skill) => skill,
+    }
+}
+
 /// The tool of the work `page` shows, for its head; none where it takes none.
 // check-text: not a data name, text keys
 pub fn tool(
@@ -408,9 +419,10 @@ pub fn tool(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<ToolHead> {
-    let (kind, must) = kind_of(sim, job(sim, ui, page)?)?;
-    let in_use = InUse::of(sim);
-    if let Some(&held) = in_use.filling(&Role::Tool(kind)).first() {
+    let job = job(sim, ui, page)?;
+    let (kind, must) = kind_of(sim, job)?;
+    let used = InUse::of(sim).tool(kind, skill_of(sim, job));
+    if let Some(held) = used {
         let need = named(sim, held, text, fmt)?;
         let there = Thing::of(&sim.world, held)?;
         return Some(ToolHead {

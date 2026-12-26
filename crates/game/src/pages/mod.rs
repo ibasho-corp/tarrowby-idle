@@ -658,8 +658,12 @@ pub fn item_in_line(content: &Content, item: ItemId, text: &Text<'_>) -> String 
     item_name(content, item, text).to_lowercase()
 }
 
-/// The name of a tool of `kind`: the first item that is one.
+/// The name of a tool of `kind`, of any metal (`Hatchet`): the kind's own, else
+/// the first item's that is one.
 pub fn tool_name(content: &Content, kind: ToolKind, text: &Text<'_>) -> String {
+    if let Some(own) = text.find(&format!("tool.{}", content.tool_kinds.name(kind))) {
+        return own;
+    }
     let mut items = content.items.iter();
     items
         .find(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind))

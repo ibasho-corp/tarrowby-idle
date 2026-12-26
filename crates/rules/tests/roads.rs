@@ -11,7 +11,7 @@ use rules::event::StopReason;
 use rules::roads::{self, Laid, RoadEvent};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Pick, Rarity, Until};
-use rules::units::{Coins, Pts, Ql};
+use rules::units::{Chance, Coins, Pts, Ql};
 use rules::{
     ActionId, Command, Event, ItemId, Refusal, RoadId, Sim, SkillId, Steps, bank_cmd, save,
 };
@@ -374,6 +374,23 @@ fn the_forecast_is_what_playing_takes() {
     assert!(near(says.steps, steps), "{says:?}, took {steps}");
     let (lasts, _) = says.lasts.unwrap();
     assert!(near(lasts * used, 9_000 * steps), "{says:?}");
+}
+
+/// A tool that gives a load's materials back now and then makes them last longer.
+#[test]
+fn the_forecast_counts_the_materials_given_back() {
+    let mut sim = sim();
+    skill(&mut sim, "carpentry", 90);
+    give(&mut sim, "grit", 9_000, 40);
+    let lay = action(&sim, "lay_wood_grit");
+    let mut plan = sim.plan(lay, None).unwrap();
+    plan.chance = Chance::ONE;
+    let without = roads::forecast(&sim, lay, &plan).unwrap();
+    plan.refund = Chance(Chance::ONE.0 / 2);
+    let with = roads::forecast(&sim, lay, &plan).unwrap();
+    assert_eq!(with.attempts, without.attempts);
+    let lasts = |f: &roads::Forecast| f.lasts.unwrap().0;
+    assert_eq!(lasts(&with), 2 * lasts(&without), "{with:?}, {without:?}");
 }
 
 #[test]

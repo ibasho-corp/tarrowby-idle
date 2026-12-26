@@ -132,8 +132,10 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
     let rock = cards.iter().position(|c| is_face(&c))?;
     let face = ActionId(cards[rock].id);
     let ctx = text.ctx();
-    let tool = content.actions.get(face).tool.as_ref();
-    let tool = tool.and_then(|t| gear::best_tool(content, &sim.world.bank, t.kind));
+    let (def, world) = (content.actions.get(face), &sim.world);
+    let tool = def.tool.as_ref();
+    let tool =
+        tool.and_then(|t| gear::best_tool(content, world, &world.bank, (t.kind, Some(def.skill))));
     let odds = veins::odds(sim, face, tool.map_or(Ql::ZERO, |(_, ql)| ql));
     let turn = |odds: Chance| fmt.chance(of_a_turn(&cards[rock], odds));
     let on_off = |on: bool| text.get(if on { "rock.on" } else { "rock.off" });

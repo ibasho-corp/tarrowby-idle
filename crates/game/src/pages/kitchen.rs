@@ -7,10 +7,12 @@
 //!
 //! The page's other tabs are the workbench's ([`super::workbench`]).
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::ids::SkillId;
 use rules::kitchen::{self, Hint, KitchenCmd, Larder, SLOTS, Tasted, Vessel};
 use rules::{ActionId, Command, ItemId, Refusal, Sim};
 use serde::Serialize;
@@ -346,11 +348,42 @@ fn chosen(sim: &Sim, ui: &KitchenUi) -> (usize, Vessel, Tasted) {
     (at, vessel, tasted)
 }
 
+/// The skill whose work cooking in `vessel` is: that of the dish the slots of `ui`
+/// come to there, else that of most dishes to find there. Its tool may be another
+/// than a baker's or an alchemist's, who use a pan and a pot too.
+pub fn skill(sim: &Sim, ui: &KitchenUi, vessel: Vessel) -> Option<SkillId> {
+    let content = &sim.content;
+    let of = |dish: ActionId| content.actions.get(dish).skill;
+    if !ui.slots.is_empty() {
+        let kept = ui.looked.get(&ui.asked(), sim);
+        let (new, known) = kept.map_or_else(
+            || {
+                let (.., tasted) = chosen(sim, ui);
+                (tasted.new, tasted.known)
+            },
+            |looked| (looked.tasted.new, looked.tasted.known),
+        );
+        if let Some(dish) = new.or(known) {
+            return Some(of(dish));
+        }
+    }
+    let mut dishes: BTreeMap<SkillId, usize> = BTreeMap::new();
+    for &dish in &content.kitchen.hidden {
+        if Vessel::of(content.actions.get(dish)) == vessel {
+            *dishes.entry(of(dish)).or_default() += 1;
+        }
+    }
+    let most = dishes
+        .into_iter()
+        .max_by_key(|&(skill, n)| (n, Reverse(skill)));
+    most.map(|(skill, _)| skill)
+}
+
 /// Why nothing can be cooked in `vessel`, if so: its tool, or its fire.
 fn lacks(sim: &Sim, vessel: Vessel) -> Option<Refusal> {
-    let bank = &sim.world.bank;
+    let world = &sim.world;
     let tool = vessel.tool.filter(|&kind| {
-        let best = rules::gear::best_tool(&sim.content, bank, kind);
+        let best = rules::gear::best_tool(&sim.content, world, &world.bank, (kind, None));
         best.is_none()
     });
     let fire = vessel.station.filter(|&p| !sim.has_station(p));

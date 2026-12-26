@@ -635,15 +635,21 @@ fn both(a: PxRect, b: PxRect) -> PxRect {
     Rect::new(x, y, (right - x).max(0), (foot - y).max(0))
 }
 
-/// The picture of the tool of icon `icon` in a pose, if one is drawn.
+/// The picture of the tool of icon `icon` in a pose, if one is drawn: its
+/// own, or that of the plain tool it is of another metal
+/// (`item.hatchet_sky_steel` is held as `item.hatchet`).
 fn held(skin: &dyn Skin, icon: &str, part: &str, pose: i32) -> Option<Picture> {
     let art = skin.art()?;
-    let by = |name: String| art.prop(&name);
-    if part.is_empty() {
-        by(format!("{icon}.{pose}"))
-    } else {
-        by(format!("{icon}.{part}.{pose}")).or_else(|| by(format!("{icon}.{part}")))
-    }
+    let by = |icon: &str| {
+        if part.is_empty() {
+            art.prop(&format!("{icon}.{pose}"))
+        } else {
+            let turned = art.prop(&format!("{icon}.{part}.{pose}"));
+            turned.or_else(|| art.prop(&format!("{icon}.{part}")))
+        }
+    };
+    let icons = std::iter::successors(Some(icon), |icon| Some(icon.rsplit_once('_')?.0));
+    icons.into_iter().find_map(by)
 }
 
 /// Paints `bit` round `focus`, no part of it out of `room`.

@@ -38,6 +38,7 @@ use crate::content::{Content, RenameKind, Renames};
 use crate::draughts::DraughtDto;
 use crate::event::StopReason;
 use crate::farm::Season;
+use crate::gear::pick::{self, ToolPickDto};
 use crate::ids::{
     ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
     RoadId, SkillId, SlotId, TagId,
@@ -900,6 +901,9 @@ pub struct SettingsDto {
     /// What may be used where any of a kind is taken, where the player said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allow: Vec<AllowDto>,
+    /// Which tools are used, where the player picked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ToolPickDto>,
 }
 
 /// One pinned stack, saved.
@@ -1642,6 +1646,7 @@ impl SavePart for PlaySettings {
             no_butcher: self.no_butcher,
             no_bow: self.no_bow,
             allow: allow::save(&self.allow, content),
+            tools: pick::save(&self.tools, content),
         }
     }
 
@@ -1651,6 +1656,7 @@ impl SavePart for PlaySettings {
             no_butcher: dto.no_butcher,
             no_bow: dto.no_bow,
             allow: allow::load(dto.allow, load),
+            tools: pick::load(&dto.tools, load),
             ..PlaySettings::default()
         };
         for p in dto.pins {

@@ -21,7 +21,7 @@
 //! end    : Q = min(limit, Q + parts (x clean_bonus with no miss)), never below Q
 //! ```
 //!
-//! `Q` is the thing's quality, `q` the tool's (with what its tier adds) or the
+//! `Q` is the thing's quality, `q` the tool's (with what its tier and its metal add) or the
 //! material's average.
 //!
 //! While the character works or fights, what it uses is restored by itself
@@ -39,7 +39,6 @@ use crate::content::kinds::tuning::CoreTuning;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, TagId};
-use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
@@ -389,7 +388,8 @@ fn step(
     let ImproveStepDef { uses, .. } = &profile.steps[usize::from(at).min(last)];
     let (hand, take, missing) = match *uses {
         ImproveStep::Tool(kind) => {
-            let hand = gear::best_tool(content, bank, kind);
+            let own = (kind, Some(content.actions.get(action).skill));
+            let hand = gear::best_tool(content, &sim.world, bank, own);
             let hand = hand.map(|(id, ql)| check::in_hand(content, bank, id, ql));
             (hand, None, Refusal::NoTool(kind))
         }
@@ -408,8 +408,8 @@ fn step(
         }
     };
     let with = hand.map(|t| {
-        let tier = rarity::gives::tier_of(bank, t.instance);
-        t.ql.add_capped(rarity::gives::tool(content, tier).1)
+        let held = bank.instances.get(&t.instance);
+        t.ql.add_capped(held.map_or(Ql::ZERO, |held| gear::more_ql(content, held)))
     });
     let with = with.or(take.as_ref().map(|t| t.ql));
     let material = content.items.get(item).material;

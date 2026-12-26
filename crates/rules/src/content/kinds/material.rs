@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::content::cx::{Cx, Origin};
+use crate::mods::{Modifier, Op, RawModifier, Sel, Target};
 use crate::units::dec::format_scaled;
-use crate::units::{Dec, Mult, Pts, Scaled};
+use crate::units::{Dec, Mult, Pts, Ql, Scaled};
 
 /// What a material is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
@@ -54,6 +55,29 @@ pub struct RawMaterial {
     /// Values templates fill with `{m.<name>}`, as text.
     #[serde(default)]
     pub vars: BTreeMap<String, String>,
+    /// What a tool made of it gives; nothing where it isn't said.
+    #[serde(default)]
+    pub tool: Option<RawToolGives>,
+}
+
+/// What a tool of a material gives, as a content file writes it:
+/// `tool: (counts: "6", mods: [(target: Speed(All), op: Pct("-5%"))])`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawToolGives {
+    /// The quality it is worth when the game picks a tool.
+    pub counts: Dec<Ql>,
+    /// What it does.
+    pub mods: Vec<RawModifier>,
+}
+
+/// What a tool of a material gives (`crate::gear::metal`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolGives {
+    /// The quality it is worth when the game picks a tool.
+    pub counts: Ql,
+    /// What it does.
+    pub mods: Vec<Modifier>,
 }
 
 impl RawMaterial {
@@ -96,10 +120,36 @@ pub struct MaterialDef {
     pub value: Mult,
     /// The palette role it is drawn in.
     pub ink: String,
+    /// What a tool made of it gives.
+    pub tool: Option<ToolGives>,
+}
+
+/// Whether a tool's metal can give `m`: a share of time, of a second one or of
+/// wear, or an amount of chance or quality. Quality and wear are asked for with
+/// no action at hand, so they hold for all.
+fn can_give(m: &Modifier) -> bool {
+    match (&m.target, m.op) {
+        (Target::Speed(_) | Target::Double(_), Op::Pct(_))
+        | (Target::Chance(_) | Target::Ql(Sel::All), Op::Add(_)) => true,
+        (Target::Wear(Sel::All), Op::Pct(by)) => by > -10_000,
+        _ => false,
+    }
 }
 
 /// Builds `raw`.
-pub fn resolve(raw: &RawMaterial, _at: &Origin, _cx: &mut Cx) -> MaterialDef {
+pub fn resolve(raw: &RawMaterial, at: &Origin, cx: &mut Cx) -> MaterialDef {
+    let tool = raw.tool.as_ref().map(|gives| ToolGives {
+        counts: gives.counts.0,
+        mods: cx.mods(at, &gives.mods),
+    });
+    if tool.as_ref().is_some_and(|g| !g.mods.iter().all(can_give)) {
+        let message = format!(
+            "material `{}`: a tool's metal gives a share (`Pct`) of `Speed` or `Double`, an \
+             amount (`Add`) of `Chance` or `Ql(All)`, or a share of `Wear(All)` above -100%",
+            raw.id
+        );
+        cx.error(at, Some("tool"), message);
+    }
     MaterialDef {
         id: raw.id.clone(),
         class: raw.class,
@@ -108,5 +158,6 @@ pub fn resolve(raw: &RawMaterial, _at: &Origin, _cx: &mut Cx) -> MaterialDef {
         improve_difficulty: raw.improve_difficulty.0,
         value: raw.value.0,
         ink: raw.ink.clone(),
+        tool,
     }
 }
