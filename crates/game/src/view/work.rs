@@ -255,7 +255,7 @@ impl Motion {
             ("charcoal", _) => Motion::Heat,
             ("improve", _) if fire => Motion::Forge,
             ("improve", _) => Motion::Carve,
-            ("blacksmithing" | "fires", _) => Motion::Fit,
+            ("blacksmithing" | "tools" | "fires", _) => Motion::Fit,
             _ => Motion::Swing,
         }
     }
@@ -452,6 +452,8 @@ mod tests {
             Motion::Spear,
             Motion::Spear,
         ),
+        ("tools", "", false, Motion::Fit, Motion::Fit),
+        ("tools", "hammer", true, Motion::Forge, Motion::Forge),
         ("weapons", "hammer", true, Motion::Forge, Motion::Forge),
         ("woodland", "felling", false, Motion::Fell, Motion::Fell),
         ("yard", "hammer", false, Motion::Break, Motion::Break),

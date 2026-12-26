@@ -631,6 +631,25 @@ fn paint_sheet(
 /// How wide the recipe's time, count and gain are, at the sheet's right.
 const FACTS: i32 = 196;
 
+/// How `name` is written with `beside` left of its quality: a long one small, not
+/// cut, and one longer yet over it, where it may have a line as wide as `own`.
+/// The face, and whether it is over it. One that `links` has an arrow after it.
+fn name_in(kit: &Kit<'_>, name: &str, links: bool, beside: i32, own: Option<i32>) -> (Face, bool) {
+    let arrow = if links {
+        kit.link_width(Face::Body, "")
+    } else {
+        0
+    };
+    let long = |face, room| kit.width(face, name) + arrow > room;
+    let above = own.filter(|_| long(Face::Note, beside));
+    let face = if long(Face::Body, above.unwrap_or(beside)) {
+        Face::Note
+    } else {
+        Face::Body
+    };
+    (face, above.is_some())
+}
+
 /// What the recipe takes and the tool it uses, from the top of `r`: each
 /// in its tray, what is missing in an empty one.
 // check-text: not a data name, the view's words in the player's language
@@ -664,9 +683,8 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
             kit.chosen(tray);
         }
         let mut end = right;
-        if let Some((ql, band)) = ql {
+        if let Some((ql, _)) = ql {
             end -= kit.width(Face::Body, ql) + 22;
-            kit.quality_in(Face::Body, band, ql, (end, y + words), Ink::Script);
         }
         let beside = kit.link_width(Face::Note, low);
         let tight = kit.width(Face::Note, name) > end - beside - x - S2;
@@ -681,15 +699,21 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
             // What lacks stands at its right.
             end -= beside;
         }
-        // A long name beside its quality is written small, not cut.
-        let room = end - x - S2;
-        let (face, lower) = if kit.width(Face::Body, name) <= room {
-            (Face::Body, 0)
-        } else {
-            (Face::Note, 2)
-        };
-        let at = (x, y + words + lower);
         // With no line under it to be the link, the name is.
+        let links = low.is_empty() && need.is_some_and(NeedView::leads);
+        let (beside, whole) = (end - x - S2, right - x);
+        let own_line = (!one_line && low.is_empty()).then_some(whole);
+        let (face, above) = name_in(kit, name, links, beside, own_line);
+        let (room, words) = if above {
+            (whole, (side - SMALL) / 2)
+        } else {
+            (beside, words)
+        };
+        if let Some((ql, band)) = ql {
+            let (from, under) = if above { (x, 19) } else { (end, 0) };
+            kit.quality_in(Face::Body, band, ql, (from, y + words + under), Ink::Script);
+        }
+        let at = (x, y + words + i32::from(face == Face::Note) * 2);
         if let Some(need) = need.filter(|_| low.is_empty()) {
             kit.need_words(need, name, (face, Ink::Script), at, room);
         } else {
@@ -733,13 +757,8 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         let need = (false, d.plan.asks_tool.as_ref());
         line(&tool.icon.id, &tool.name, ql, &tool.best, need);
     } else if let Some(tool) = &d.plan.asks_tool {
-        line(
-            &tool.icon.id,
-            &tool.name,
-            None,
-            &tool.full,
-            (true, Some(tool)),
-        );
+        let (icon, name) = (&tool.icon.id, &tool.name);
+        line(icon, name, None, &tool.full, (true, Some(tool)));
     }
 }
 

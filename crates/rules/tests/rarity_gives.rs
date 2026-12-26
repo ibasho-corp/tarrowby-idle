@@ -84,7 +84,7 @@ fn a_tool_is_picked_by_its_quality_and_its_tier() {
     let mut sim = with(&content, "hatchet", Rarity::Common);
     let kind = content.tool_kinds.get("felling").unwrap();
     let rare = hold(&mut sim, "hatchet", Rarity::Rare, 480_000);
-    let best = |sim: &Sim| gear::best_tool(&content, &sim.world.bank, kind);
+    let best = |sim: &Sim| gear::best_tool(&content, &sim.world, &sim.world.bank, (kind, None));
     assert_eq!(best(&sim), Some((rare, Ql(480_000))));
     assert_eq!(gear::weapon(&content, &sim.world), best(&sim));
     let good = hold(&mut sim, "hatchet", Rarity::Common, 520_000);

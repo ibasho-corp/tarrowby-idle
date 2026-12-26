@@ -180,7 +180,7 @@
             steps: [act("Confirm"), debug("click_sidebar_combat"), wait(0.2)],
             expect: [
                 Is("/scene/data/page/Combat/you/figure", "you.swords.shield"),
-                Is("/scene/data/page/Combat/you/weapon/name", "Shortsword"),
+                Is("/scene/data/page/Combat/you/weapon/name", "Iron shortsword"),
                 Is("/scene/data/page/Combat/you/shield/name", "Wooden buckler"),
             ],
         ),
@@ -360,7 +360,7 @@
             steps: [act("Confirm"), debug("cheat_goods,cheat_skill_50"), wait(0.1), debug("click_sidebar_smithing__tab_improve__button_0"), wait(0.2), debug("cheat_away_1h"), wait(1.0)],
             expect: [
                 Is("/scene/data/modal/body/Away/sections/0/id", "upgraded"),
-                Is("/scene/data/modal/body/Away/sections/0/rows/0/name", "Carving knife"),
+                Is("/scene/data/modal/body/Away/sections/0/rows/0/name", "Iron carving knife"),
             ],
         ),
         (
@@ -375,7 +375,7 @@
             name: "a worn tool goes back to its best with no skill",
             steps: [act("Confirm"), debug("cheat_goods,cheat_worn"), wait(0.1), debug("click_sidebar_smithing__tab_improve__recipe_5__button_0"), wait(8.0)],
             expect: [
-                Is("/scene/data/page/Upgrade/detail/name", "Hatchet"),
+                Is("/scene/data/page/Upgrade/detail/name", "Iron hatchet"),
                 Is("/scene/data/page/Upgrade/detail/ql", "27.00"),
                 Is("/scene/data/page/Upgrade/detail/best", "null"),
                 Is("/scene/data/header/stopped", "null"),
@@ -386,7 +386,7 @@
             steps: [act("Confirm"), debug("cheat_goods,cheat_worn"), wait(0.1), debug("click_card_0"), wait(14.0), debug("click_sidebar_log"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "fell_birch"),
-                Is("/scene/data/page/Log/rows/1/text", "Hatchet is repaired to quality 27.00"),
+                Is("/scene/data/page/Log/rows/1/text", "Iron hatchet is repaired to quality 27.00"),
             ],
         ),
         // Ticket 0335: the homestead shows every station that stands, and a

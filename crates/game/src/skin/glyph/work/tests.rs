@@ -257,8 +257,14 @@ fn meets(motion: Motion) -> Option<Meets> {
         Motion::Break => (26, tool, (0, 0), ON, THING),
         Motion::Wall => (38, tool, (0, 0), ON, [-7, -9, 7, 0]),
         Motion::Throw => (50, By("hand.open"), (0, 0), ON, THING),
-        Motion::Chisel => (26, tool, (0, 0), Of("chisel"), [-3, -15, 3, -10]),
-        Motion::Sew => (7, By("needle"), (0, 0), ON, THING),
+        Motion::Chisel => (
+            26,
+            By("item.hammer"),
+            (0, 0),
+            Of("item.stone_chisel"),
+            [-3, -15, 3, -10],
+        ),
+        Motion::Sew => (7, tool, (0, 0), ON, THING),
         Motion::Twist => (20, By("hand.grip"), (0, 0), Focus, [-16, -12, 16, -5]),
         Motion::Stir => (
             40,
@@ -307,7 +313,9 @@ fn each_tool_meets_what_it_works_on() {
         };
         let bits = scene(work, Stage::default(), tick);
         let named = |b: &Bit<'_>, start: &str| match b.what {
-            What::Prop(name) | What::Tool(name, ..) => name.starts_with(start),
+            What::Prop(name) => name.starts_with(start),
+            // Of stone or of any metal.
+            What::Tool(name, ..) => name.replacen("crude_", "", 1).starts_with(start),
             _ => false,
         };
         let icon = |b: &Bit<'_>| matches!(b.what, What::Icon(_) | What::Slice(..));
@@ -446,4 +454,54 @@ fn panning_goes_with_the_jobs_bar() {
         assert_eq!((last.0, last.1), (first.0, first.1));
         assert!((last.2 - first.2).abs() <= 1);
     }
+}
+
+/// A tool of each metal is in the hand in its own metal wherever the iron one
+/// is drawn, and one with no picture is held as the plain tool, never as
+/// nothing (ticket 0666).
+#[test]
+fn a_tool_is_held_in_its_own_metal() {
+    const METALS: [&str; 5] = [
+        "bronze",
+        "steel",
+        "hard_silver",
+        "black_bronze",
+        "sky_steel",
+    ];
+    let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let skin = crate::skin::of(&ctx.game);
+    if skin.art().is_none_or(|a| a.prop("item.saw.0").is_none()) {
+        return;
+    }
+    let mut poses = std::collections::BTreeSet::new();
+    each_motion(|work| {
+        for now in 0..264 {
+            for bit in scene(work, Stage::default(), now) {
+                if let What::Tool(icon, part, pose) = bit.what {
+                    let ends = |m: &&&str| icon.ends_with(&format!("_{m}"));
+                    let metal = METALS.iter().find(ends);
+                    let plain = metal.map_or(icon, |m| &icon[..icon.len() - m.len() - 1]);
+                    poses.insert((plain.replace("crude_", ""), part, pose));
+                }
+            }
+        }
+    });
+    let mut kinds = std::collections::BTreeSet::new();
+    for (icon, part, pose) in poses {
+        let Some(iron) = held(skin.as_ref(), &icon, part, pose) else {
+            continue;
+        };
+        let unknown = held(skin.as_ref(), &format!("{icon}_of_glass"), part, pose);
+        assert_eq!(unknown, Some(iron), "{icon} {part} {pose}");
+        let looks = METALS.map(|m| held(skin.as_ref(), &format!("{icon}_{m}"), part, pose));
+        if looks.iter().all(|l| *l == Some(iron)) {
+            continue;
+        }
+        kinds.insert(icon.clone());
+        for (n, look) in looks.iter().enumerate() {
+            assert!(look.is_some() && *look != Some(iron), "{icon} {n} {pose}");
+            assert!(!looks[..n].contains(look), "{icon} {n} {part} {pose}");
+        }
+    }
+    assert!(kinds.len() >= 12, "{kinds:?}");
 }

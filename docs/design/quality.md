@@ -43,7 +43,7 @@ how hard a weapon hits, how much a meal nourishes and what the Trader pays.
 
 | Item | What higher QL gives [tune] |
 |---|---|
-| Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes |
+| Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes. Its metal gives something of its own ([`smithing.md`](smithing.md) §2) |
 | Weapon | More damage (×0.5 at QL 0 to ×1.5 at QL 100) |
 | Armour | More damage reduction |
 | Food | More Nourishment, longer Talents |
@@ -58,7 +58,7 @@ usable because its damage goes evenly from ×0.5 at QL 0 to ×1.5 at QL 100.
 
 ```
 target = lower of (node's QL cap, what your effective skill allows)
-         + what a rare tool adds (3, 6 or 10)
+         + what a rare tool adds (3, 6 or 10), and one of hard silver (2)
 result = somewhere between 60% and 100% of target (seeded roll),
          the low end rising with Familiarity
 ```
@@ -132,6 +132,23 @@ held or not, with a switch each and a button that leaves that one alone on.
   `whoever_takes_any_of_a_kind_asks_the_rule` names each file that reads kinds for another reason.
 - **Named by the player, so not asked there**: a hearth's fuel, a cure of the bag, a meal, a
   seed, a cutting, what a new dish is tried with, a rare unit. A rare thing is never used without being picked.
+
+### Which tool is used
+
+Ticket 0664. **The tool with the highest quality is used. A rare one and one of a better metal
+count as some quality more**: 3, 6 or 10 for the rarity, 3, 6 or 12 for the metal
+([`smithing.md`](smithing.md) §2). Of two alike, the one had first.
+
+**The player may pick another**, by its item ("Steel hatchet"), for all work or for one skill's.
+
+- A skill's own pick goes before the one for all work. Picking for all work clears every
+  skill's own for that kind of tool. "The best one" can be a skill's own pick too.
+- Of the item picked, the best is used, so a better one of it is taken up by itself. One of
+  another metal isn't, however good.
+- When the last of the item goes, the game picks again. The pick stays, and holds once there
+  is one again.
+- Wear changes no pick. A locked tool is used as any other.
+- It is the same live and away, and the save keeps it.
 
 ## 5. Upgrading
 
@@ -229,6 +246,7 @@ Ticket 0231.
   the QL it has, never below QL 1. A tool wears by the time it works, a weapon
   by its swings, a shield and worn armour by the swings of the foe. Dying
   counts as an hour of use. What lies in the bank doesn't wear.
+- A tool of bronze or sky steel wears **half as fast**, whatever it is used for.
 - So 12 hours of use take **7%** with nothing keeping a thing up: QL 50 ends
   the night at 46.5. It is the same live and away, and at any QL (a test holds
   every kind of work to a tenth at most).

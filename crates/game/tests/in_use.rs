@@ -26,9 +26,10 @@ use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::shop::Give;
-use rules::gear::GearCmd;
+use rules::gear::{GearCmd, ToolPick};
 use rules::in_use::{InUse, Role, Than, roles};
 use rules::rarity::RareCmd;
+use rules::settings::SettingCmd;
 use rules::shop::ShopCmd;
 use rules::state::{Rarity, StackKey, Until};
 use rules::units::Coins;
@@ -384,6 +385,228 @@ fn every_page_whose_work_takes_a_tool_shows_it() {
             page.id
         );
     }
+}
+
+/// A poorer tool the player picked for one skill is the one its plans take, its
+/// pages show at their heads and the bank names, and no other skill's.
+#[test]
+fn a_tool_picked_for_a_skill_is_named_everywhere() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let text = Text::over(&ctx, &content.text);
+    let places = |sim: &Sim| {
+        let mut all = Vec::new();
+        for (_, page) in content.pages.iter() {
+            for (tab, (_, actions)) in (0u8..).zip(pages::tabs(sim, page)) {
+                all.extend(actions.into_iter().map(|a| (page.id.clone(), tab, a)));
+            }
+        }
+        all
+    };
+    let (mut heads, mut plans, mut wrong) = (0, 0, Vec::new());
+    for kind in content.tool_kinds.ids() {
+        let of_kind = |item: &ItemId| {
+            let tool = content.items.get(*item).tool.as_ref();
+            tool.is_some_and(|t| t.kind == kind)
+        };
+        let items: Vec<ItemId> = content.items.names.ids().filter(of_kind).collect();
+        let [good, poor, ..] = items[..] else {
+            continue;
+        };
+        let mut sim = bare(content);
+        for id in content.projects.names.ids() {
+            sim.world.projects.built.insert(id, Ql(500_000));
+        }
+        grant(&mut sim, good, 70);
+        let best = newest(&sim);
+        grant(&mut sim, poor, 10);
+        let picked = newest(&sim);
+        for skill in rules::in_use::works(content, &Role::Tool(kind)) {
+            let mut sim = sim.clone();
+            let pick = |skill| {
+                let pick = Some(ToolPick::Item(poor));
+                Command::Setting(SettingCmd::Tool { kind, skill, pick })
+            };
+            let done = sim.apply(&pick(Some(skill)));
+            assert_eq!(done, Ok(vec![]), "nothing is told of the player's own pick");
+            let name = text.get(&format!("skill.{}", content.skills.get(skill).id));
+            let used = |id| {
+                let view = bank_of(&ctx, &sim, Holding::Instance(id));
+                view.detail.and_then(|d| d.used).unwrap_or_default()
+            };
+            let said = used(picked);
+            if !said.used || said.words != format!("Used for {name}.") {
+                wrong.push(format!("{name}: {said:?}"));
+            }
+            assert!(!used(best).words.contains(&name) || !used(best).used);
+            for (page, tab, action) in places(&sim) {
+                let def = content.actions.get(action);
+                let takes = def.tool.as_ref().is_some_and(|t| t.kind == kind);
+                let tended = matches!(def.kind, ActionKind::Improve | ActionKind::Tend);
+                if !takes || tended {
+                    continue;
+                }
+                let own = if def.skill == skill { picked } else { best };
+                if let Ok(plan) = sim.plan(action, None) {
+                    plans += 1;
+                    if plan.tool != Some(own) {
+                        wrong.push(format!("{}: the plan has {:?}", def.id, plan.tool));
+                    }
+                }
+                let action = def.id.clone();
+                let mut ui = UiState::on(PageRef::Bank);
+                guide::go_to(&mut ui, &sim, &pages::Place { page, tab, action });
+                let (view, _) = head(&ctx, &sim, &ui);
+                if let Some((on, _)) = view.find(&def.id) {
+                    ui.hover = Some(on);
+                }
+                let (view, tool) = head(&ctx, &sim, &ui);
+                if matches!(
+                    view,
+                    PageView::Closed(_) | PageView::Roads(_) | PageView::Kitchen(_)
+                ) {
+                    continue;
+                }
+                heads += 1;
+                let hit = tool.and_then(|t| Want::from_hit(t.need.hit));
+                if hit != Some(Want::Thing(Holding::Instance(own))) {
+                    wrong.push(format!("{}: the head has {hit:?}", def.id));
+                }
+            }
+            // For all work, the best one is the one not picked.
+            assert_eq!(sim.apply(&pick(None)), Ok(vec![]));
+            let spare = bank_of(&ctx, &sim, Holding::Instance(best));
+            let spare = spare.detail.and_then(|d| d.used).unwrap_or_default();
+            let other = Holding::Instance(picked);
+            // A hatchet left for no work is still one to fight with.
+            let fights = spare.used && spare.words == text.get("use.fights");
+            let picked = spare.words.starts_with("You picked another: ");
+            let named = spare.other == Some(other) && picked;
+            if !(fights || named) {
+                wrong.push(format!("{name}: the spare says {spare:?}"));
+            }
+        }
+    }
+    wrong.truncate(20);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(heads > 0 && plans > 0, "{heads} heads, {plans} plans");
+}
+
+/// The Discover tab's head has the pan or pot of the cook whose dish it is: other
+/// skills use a pan and a pot too, and may have picked another.
+#[test]
+fn the_discover_tab_shows_the_cooks_own_pan_and_pot() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let kitchen = &content.kitchen;
+    let page = content
+        .pages
+        .iter()
+        .find(|(_, p)| p.id == "cooking")
+        .map(|(_, p)| p);
+    let mut looked = 0;
+    for (at, vessel) in kitchen.vessels.iter().enumerate() {
+        let (Some(kind), Some(page)) = (vessel.tool, page) else {
+            continue;
+        };
+        let of_kind = |item: &ItemId| {
+            let tool = content.items.get(*item).tool.as_ref();
+            tool.is_some_and(|t| t.kind == kind)
+        };
+        let items: Vec<ItemId> = content.items.names.ids().filter(of_kind).collect();
+        let [good, poor, ..] = items[..] else {
+            continue;
+        };
+        let mut sim = bare(content);
+        for id in content.projects.names.ids() {
+            sim.world.projects.built.insert(id, Ql(500_000));
+        }
+        grant(&mut sim, good, 70);
+        let best = newest(&sim);
+        grant(&mut sim, poor, 10);
+        let picked = newest(&sim);
+        let dishes = kitchen.hidden.iter().map(|&id| content.actions.get(id));
+        let dishes = dishes.filter(|d| rules::kitchen::Vessel::of(d) == *vessel);
+        let mut skills: Vec<_> = dishes.map(|d| d.skill).collect();
+        skills.sort_unstable();
+        let count = |skill| skills.iter().filter(|&&s| s == skill).count();
+        let cook = *skills.iter().max_by_key(|&&s| count(s)).unwrap();
+        for skill in rules::in_use::works(content, &Role::Tool(kind)) {
+            let mut sim = sim.clone();
+            let pick = Some(ToolPick::Item(poor));
+            let skill_only = Some(skill);
+            let pick = SettingCmd::Tool {
+                kind,
+                skill: skill_only,
+                pick,
+            };
+            assert_eq!(sim.apply(&Command::Setting(pick)), Ok(vec![]));
+            let place = pages::Place {
+                page: page.id.clone(),
+                tab: pages::kitchen::tab(&sim, page).unwrap(),
+                action: String::new(),
+            };
+            let mut ui = UiState::on(PageRef::Bank);
+            guide::go_to(&mut ui, &sim, &place);
+            ui.kitchen.vessel = Some(at);
+            let (view, tool) = head(&ctx, &sim, &ui);
+            assert!(matches!(view, PageView::Kitchen(_)), "{view:?}");
+            let own = if skill == cook { picked } else { best };
+            let hit = tool.and_then(|t| Want::from_hit(t.need.hit));
+            let name = &content.skills.get(skill).id;
+            assert_eq!(
+                hit,
+                Some(Want::Thing(Holding::Instance(own))),
+                "{} with {name}'s own pick",
+                content.tool_kinds.name(kind)
+            );
+            looked += 1;
+        }
+    }
+    assert!(looked > 0 || kitchen.vessels.iter().all(|v| v.tool.is_none()));
+}
+
+/// Which tool is used is the rules' to say, in one place: nothing else holds two of a
+/// kind against each other.
+#[test]
+fn only_the_rule_compares_tools() {
+    /// Those that hold things against each other by their quality, and what.
+    const KNOWN: [(&str, &str); 6] = [
+        ("rules/src/gear/", "the rule itself"),
+        ("rules/src/gear.rs", "weapons and shields"),
+        ("rules/src/in_use.rs", "how a spare stands to what is used"),
+        ("rules/src/buffs.rs", "beds"),
+        ("rules/src/rarity/gives.rs", "what a tier counts for"),
+        ("game/src/pages/sheet.rs", "the best held, used or not"),
+    ];
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut folders = vec![crates.join("rules/src"), crates.join("game/src")];
+    let (mut bad, mut seen) = (Vec::new(), BTreeSet::new());
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(&crates).unwrap().to_string_lossy();
+            let name = name.replace('\\', "/");
+            let text = std::fs::read_to_string(&path).unwrap();
+            let ways = ["rarity::rank", "tool_rank", "rarity::{rank", "gives::rank"];
+            if !ways.iter().any(|way| text.contains(way)) {
+                continue;
+            }
+            match KNOWN.iter().find(|(own, _)| name.starts_with(own)) {
+                Some((own, _)) => _ = seen.insert(*own),
+                None => bad.push(name),
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "which tool is used is `gear::best_tool`'s to say: {bad:?}"
+    );
+    assert!(seen.len() >= 4, "{seen:?}");
 }
 
 /// The farm's head has the tool of the plot picked: a scythe for ripe grain, what

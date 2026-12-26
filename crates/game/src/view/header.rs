@@ -468,6 +468,7 @@ mod tests {
         for (page, tab, skill) in [
             ("smithing", 0, "smithing"),
             ("smithing", 1, "blacksmithing"),
+            ("smithing", 2, "blacksmithing"),
             ("woodcutting", 0, "woodcutting"),
         ] {
             let page = PageRef::Page(page.to_owned());

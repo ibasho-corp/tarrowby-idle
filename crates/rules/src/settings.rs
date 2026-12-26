@@ -9,7 +9,8 @@ use crate::buffs;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionKind, Input};
 use crate::event::Sink;
-use crate::ids::{ActionId, ItemId, TagId};
+use crate::gear::pick::{self, ToolPick};
+use crate::ids::{ActionId, ItemId, SkillId, TagId, ToolKind};
 use crate::improve;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -64,6 +65,16 @@ pub enum SettingCmd {
     Butcher(bool),
     /// Opens fights with the bow, or not.
     Bow(bool),
+    /// Says which tool of a kind is used ([`crate::gear::pick`]).
+    Tool {
+        /// The kind.
+        kind: ToolKind,
+        /// For whose work; for all, over every skill's own, with `None`.
+        skill: Option<SkillId>,
+        /// Which one: `None` goes back to the pick for all work, or for all
+        /// work to the best one.
+        pick: Option<ToolPick>,
+    },
 }
 
 /// Whether the player chooses which units `action` takes: it makes, burns,
@@ -97,6 +108,7 @@ pub fn picks(content: &Content, action: ActionId) -> bool {
 pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
         SettingCmd::Allow { taker, tag, what } => allow::apply(sim, (taker, tag), what),
+        SettingCmd::Tool { kind, skill, pick } => pick::apply(sim, (kind, skill), pick),
         SettingCmd::KeepRested(on) => {
             buffs::keep(&mut sim.world, on);
             Ok(())
