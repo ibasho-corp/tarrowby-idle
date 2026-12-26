@@ -18,6 +18,7 @@ use crate::grove;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::improve::{self, RestorePlan, UpgradePlan};
 use crate::kitchen;
+use crate::lessons;
 use crate::loot;
 use crate::mods;
 use crate::projects;
@@ -371,7 +372,7 @@ pub(crate) fn attempt(
         ql: (Ql::ZERO, Ql::ZERO),
         gain: won,
         gain_fail: lost,
-        gain_per_hour: per_hour(chance, won, lost, steps),
+        gain_per_hour: an_hour(sim, def.skill, chance, (won, lost), steps),
         made_per_hour_milli: 0,
         stars: gain::stars(core, unfed, parts.skill, basis.lesson),
         tool: hand.map(|t| t.instance),
@@ -764,6 +765,19 @@ pub(crate) fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) ->
     let expected = c * u128::from(gain.0) + (one - c) * u128::from(gain_fail.0);
     let per_hour = expected * HOUR / (one * u128::from(steps.max(1)));
     Pts(u32::try_from(per_hour).unwrap_or(u32::MAX))
+}
+
+/// [`per_hour`] of `skill`, with its lessons, which no attempt's own gain has
+/// yet (`gain::award` adds them).
+pub(crate) fn an_hour(
+    sim: &Sim,
+    skill: SkillId,
+    chance: Chance,
+    (won, lost): (Pts, Pts),
+    steps: u32,
+) -> Pts {
+    let bare = per_hour(chance, won, lost, steps);
+    lessons::hourly(&sim.content, &sim.world, skill, bare)
 }
 
 /// `made`, and as much again as the chance `double` gives.

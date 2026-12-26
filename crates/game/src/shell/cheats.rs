@@ -294,6 +294,16 @@ pub const CLOTH: &str = "cheat_cloth";
 // check-text: not player text, a debug channel's id
 pub const OPENS: &str = "cheat_opens";
 
+/// Every skill far enough for lessons, and the coins for some.
+// check-text: not player text, a debug channel's id
+pub const LESSONS: &str = "cheat_lessons";
+/// Every skill's last lesson to learn, and too few coins for it.
+// check-text: not player text, a debug channel's id
+pub const LESSONS_LAST: &str = "cheat_lessons_last";
+/// Every lesson learned.
+// check-text: not player text, a debug channel's id
+pub const LESSONS_ALL: &str = "cheat_lessons_all";
+
 /// The level that opens the ranch, and what its first pen takes.
 // check-text: not player text, a debug channel's id
 pub const RANCH_NEW: &str = "cheat_ranch_new";
@@ -328,7 +338,10 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 65] = [
+pub const ALL: [&str; 68] = [
+    LESSONS,
+    LESSONS_LAST,
+    LESSONS_ALL,
     COATS,
     RANCH_NEW,
     RANCH,
@@ -1345,6 +1358,9 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             let set = skill.map(|(skill, _)| CheatCmd::SetSkill { skill, to });
             set.map(Command::Cheat).into_iter().collect()
         }
+        LESSONS => vec![Command::Cheat(CheatCmd::Lessons(0))],
+        LESSONS_LAST => vec![Command::Cheat(CheatCmd::Lessons(9))],
+        LESSONS_ALL => vec![Command::Cheat(CheatCmd::Lessons(10))],
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             // One by one: "Sell lower" leaves those in use.

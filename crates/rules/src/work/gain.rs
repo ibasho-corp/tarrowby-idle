@@ -15,13 +15,15 @@
 //! `pre_tool x share x char_headroom(char)`, the tool skill
 //! `pre_tool x tool_skill_share`, where `pre_tool` is the same product at
 //! the chance the attempt has without the tool's help (Wurm: tool bonuses
-//! don't carry to the parent). A parent or a tool skill that has outgrown the
+//! don't carry to the parent). Each skill's lessons multiply what it gains last,
+//! wherever it comes from ([`lessons::more`]). A parent or a tool skill that has outgrown the
 //! target more than the action's skill has gains by its own level.
 
 use crate::content::Content;
 use crate::content::kinds::tuning::CoreTuning;
 use crate::event::{Event, Sink};
 use crate::ids::{CharId, SkillId};
+use crate::lessons;
 use crate::state::World;
 use crate::units::{Chance, Mult, Pts, Steps, apply_mults, mul_div};
 
@@ -167,11 +169,11 @@ pub(crate) fn award(
     let core = &content.tuning.core;
     let def = content.skills.get(skill);
     let level = world.skill(skill);
-    raise(world, skill, gains.skill, sink);
+    raise(content, world, skill, gains.skill, sink);
     if let Some(parent) = def.parent {
         let levels = (level, world.skill(parent));
         let its = gains.lesson.for_other(core, levels, gains.pre_tool);
-        raise(world, parent, share(def.parent_share, its), sink);
+        raise(content, world, parent, share(def.parent_share, its), sink);
     }
     for &(ch, part) in &def.chars {
         let headroom = core.char_headroom.at(i64::from(world.char(ch).0));
@@ -181,12 +183,19 @@ pub(crate) fn award(
     if let Some(tool) = tool {
         let levels = (level, world.skill(tool));
         let its = gains.lesson.for_other(core, levels, gains.pre_tool);
-        raise(world, tool, share(core.tool_skill_share, its), sink);
+        raise(
+            content,
+            world,
+            tool,
+            share(core.tool_skill_share, its),
+            sink,
+        );
     }
 }
 
 /// What an hour of attempts of `plan` teaches `skill`: the action's own, its
-/// parent or the tool's skill ([`award`]); 0 for any other.
+/// parent or the tool's skill ([`award`]), with that skill's lessons; 0 for
+/// any other.
 #[must_use]
 pub fn hourly(content: &Content, world: &World, plan: &Plan, skill: SkillId) -> Pts {
     let core = &content.tuning.core;
@@ -211,7 +220,8 @@ pub fn hourly(content: &Content, world: &World, plan: &Plan, skill: SkillId) -> 
     if plan.tool_skill == Some(skill) {
         add(shared, core.tool_skill_share);
     }
-    per_hour(plan.chance, won, lost, plan.steps)
+    let bare = per_hour(plan.chance, won, lost, plan.steps);
+    lessons::hourly(content, world, skill, bare)
 }
 
 /// The steps of play until `skill` reaches its next whole level at `plans`,
@@ -255,14 +265,16 @@ pub(crate) fn share(m: Mult, p: Pts) -> Pts {
     Pts(u32::try_from(m.apply(u64::from(p.0))).unwrap_or(u32::MAX))
 }
 
-/// Raises `skill` by `by` (never past 100): `Gained` by what it rose, and
+/// Raises `skill` by `by` and what its lessons add, wherever it was gained
+/// (never past 100): `Gained` by what it rose, and
 /// `Whole` when it crossed a whole point.
-fn raise(world: &mut World, skill: SkillId, by: Pts, sink: &mut dyn Sink) {
+fn raise(content: &Content, world: &mut World, skill: SkillId, by: Pts, sink: &mut dyn Sink) {
+    let more = lessons::share(content, world, skill);
     let Some(points) = world.skills.get_mut(usize::from(skill.0)) else {
         return;
     };
     let old = *points;
-    *points = old.add_capped(by);
+    *points = old.add_capped(lessons::more(old, by, more));
     let rose = points.0 - old.0;
     if rose == 0 {
         return;

@@ -21,7 +21,7 @@ use crate::state::{Bank, Pick, Rarity, StackKey, Until, World};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::work::REFUSED_NOTHING_DUE;
 use crate::work::check;
-use crate::work::plan::{Pace, Plan, Take, attempt, of_stack, per_hour};
+use crate::work::plan::{Pace, Plan, Take, an_hour, attempt, of_stack};
 use crate::work::quality;
 
 use super::rotation::{Order, keeps, order, place, soil_after, stands_for, to_sow};
@@ -429,7 +429,8 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
         plan.gain = of(plan.gain);
         plan.gain_fail = of(plan.gain_fail);
         plan.pre_tool = (of(plan.pre_tool.0), of(plan.pre_tool.1));
-        plan.gain_per_hour = per_hour(plan.chance, plan.gain, plan.gain_fail, plan.steps);
+        let gains = (plan.gain, plan.gain_fail);
+        plan.gain_per_hour = an_hour(sim, def.skill, plan.chance, gains, plan.steps);
     }
     plan
 }

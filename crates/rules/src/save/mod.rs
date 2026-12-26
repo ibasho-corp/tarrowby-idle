@@ -199,6 +199,8 @@ pub struct LoadNotes {
     /// Items this build has no more, which were paid for: the old id, how
     /// many, and the coins.
     pub gone: Vec<(String, u64, Coins)>,
+    /// What was paid back for lessons in skills that are one now.
+    pub lessons: Coins,
     /// Old ids mapped to new ones by the content's renames.
     pub renamed: Vec<(String, String)>,
     /// The saved world doesn't match its hash: the text was edited.

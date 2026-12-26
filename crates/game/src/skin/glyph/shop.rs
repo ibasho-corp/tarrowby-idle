@@ -85,21 +85,26 @@ pub fn paint(
             label: &tab.label,
             current: view.tab == i,
             locked: tab.closed.is_some(),
-            mark: "",
+            mark: &tab.mark,
         });
         kit.tabs(named, (x, line.y), right) + S2
     };
+    let mut free = right - S4 - S1;
     // What a silver is worth, at the line's end: most prices are in the two.
     let y = kit.middle(Face::Note, line) + 2;
     let one = crate::fmt::COIN_STEP;
     let (count, is) = (one.to_string(), kit.width(Face::Body, IS));
     let w = kit.width(Face::Body, &count) + is + kit.coins_width(Face::Body, one);
-    let rate = right - w - S4 - S1;
-    let at = kit.text(Face::Body, &count, rate, y - 1, Ink::Tan) + 3;
-    let at = kit.copper_coin(Face::Body, at, y - 1) + S1;
-    let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
-    kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
-    let mut free = rate - S3;
+    let rate = free - w;
+    // Many shops' names and the road's tag leave no room for it.
+    let road = view.road.as_ref().map(|r| super::roads::tag_width(&kit, r));
+    if road.is_none_or(|road| end + road + S3 <= rate) {
+        let at = kit.text(Face::Body, &count, rate, y - 1, Ink::Tan) + 3;
+        let at = kit.copper_coin(Face::Body, at, y - 1) + S1;
+        let at = kit.text(Face::Body, IS, at, y - 1, Ink::Dim) + S1;
+        kit.coins(Face::Body, one, (at, y - 1), Ink::Tan);
+        free = rate - S3;
+    }
     if let Some(road) = &view.road {
         free = super::roads::tag(&mut kit, road, free, line.y) - S3;
     }
@@ -166,7 +171,7 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     kit.patch(r, kind);
     let at = Rect::new(r.x + PAD, r.y + PAD, TRAY, TRAY);
     tray(kit, offer, at);
-    if offer.locked {
+    if offer.locked && !offer.done {
         kit.padlock(at.x + TRAY - 14, at.y + TRAY - 18, 1);
     }
     let x = r.x + PAD + TRAY + S3;
@@ -208,15 +213,24 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     // reads as an o.
     let y = kit.middle(Face::Body, line);
     let price = if offer.enabled { Ink::Ochre } else { Ink::Ash };
-    let end = if offer.copper == 0 {
-        kit.text(Face::Body, &offer.price, line.x, y, price)
-    } else {
-        kit.coins(Face::Body, offer.copper, (line.x, y), price)
-    };
     // Why it can't be bought, or how the price grows, beside it.
     let note = match (&offer.why, &offer.growth) {
         (Some(why), _) => Some((why, Ink::Danger)),
         (None, growth) => growth.as_ref().map(|g| (g, Ink::Dim)),
+    };
+    // Beside a long price there is no room for them: one that can't be paid is
+    // red instead.
+    let words = note.map_or(0, |(note, _)| kit.width(Face::Note, note));
+    let cost = kit.coins_width(Face::Body, offer.copper);
+    let bare = offer.lack.is_none() && line.x + cost + S2 + words > button.x - S2;
+    let (note, price) = match note {
+        Some((_, ink)) if bare => (None, if offer.why.is_some() { ink } else { price }),
+        note => (note, price),
+    };
+    let end = if offer.copper == 0 {
+        kit.text(Face::Body, &offer.price, line.x, y, price)
+    } else {
+        kit.coins(Face::Body, offer.copper, (line.x, y), price)
     };
     // The card first: the pointer over any of it lights it whole.
     kit.buf.hit(r, widget::OFFER, item);

@@ -120,6 +120,8 @@ pub struct Content {
     pub prefixes: Table<PrefixId, PrefixDef>,
     /// Shops.
     pub shops: Table<ShopId, ShopDef>,
+    /// The lessons one of them teaches.
+    pub lessons: Option<kinds::shop::LessonsDef>,
     /// Projects and stations.
     pub projects: Table<ProjectId, ProjectDef>,
     /// Roads.
@@ -275,6 +277,7 @@ impl Content {
         content.old_pets = kinds::pet::resolve_old(&raws.pets, &content, &mut cx);
         content.gone = gone(&raws.gone, &content.text, &mut cx);
         content.index();
+        crate::lessons::offers(&mut content);
         validate::all(&content, &raws, &text_at, options, &mut cx);
         if cx.errors.is_empty() {
             content.warnings = cx.warnings;

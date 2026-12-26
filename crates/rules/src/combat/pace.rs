@@ -19,6 +19,7 @@ use crate::butchery;
 use crate::content::Content;
 use crate::hunt;
 use crate::ids::{CreatureId, PrefixId, SkillId};
+use crate::lessons;
 use crate::medicine;
 use crate::ranch;
 use crate::sim::Sim;
@@ -220,7 +221,8 @@ fn hourly(sim: &Sim, foes: &[Met], skill: SkillId) -> Option<u128> {
     }
     // Per hour first: a swing's gain is a small number.
     let hour = u128::from(3_600 * Steps::PER_SECOND);
-    Some(taught * hour / u128::from(steps.max(1)) / PARTS)
+    let bare = taught * hour / u128::from(steps.max(1)) / PARTS;
+    Some(lessons::with(content, world, skill, bare))
 }
 
 /// The Fighting an hour of play spent on `foes` brings the character as it is

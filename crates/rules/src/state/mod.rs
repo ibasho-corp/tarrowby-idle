@@ -22,8 +22,8 @@ use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
 use crate::{
-    body, buffs, farm, ghosts, grove, hunt, kitchen, medicine, pets, projects, queue, ranch,
-    rarity, records, roads, shelf, shop, tales, tracks, veins,
+    body, buffs, farm, ghosts, grove, hunt, kitchen, lessons, medicine, pets, projects, queue,
+    ranch, rarity, records, roads, shelf, shop, tales, tracks, veins,
 };
 
 /// Whether `part` is as a new world has it: such a part is left out of the
@@ -103,6 +103,9 @@ pub struct World {
     /// so a world that never bought hashes as before shops counted.
     #[serde(default, skip_serializing_if = "shop::Shops::is_empty")]
     pub shops: shop::Shops,
+    /// The lessons learned in each skill.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lessons: lessons::Lessons,
     /// What the character has done, counted.
     #[serde(default, skip_serializing_if = "is_default")]
     pub records: records::Records,
@@ -197,6 +200,7 @@ impl World {
             stats: Stats::default(),
             upgrades: BTreeSet::new(),
             shops: shop::Shops::default(),
+            lessons: lessons::Lessons::default(),
             records: records::Records::default(),
             pets: pets::Pets::default(),
             tales: tales::Tales::default(),

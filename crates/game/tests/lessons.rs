@@ -303,3 +303,71 @@ fn old_work_teaches_a_good_hand_little() {
         assert!(skills.len() > 25, "{skills:?}");
     }
 }
+
+/// Ten lessons (ticket 0698) bring a fifth more of every skill work raises,
+/// whatever its kind: fields, animals, building and upgrades as well.
+#[test]
+fn lessons_count_in_every_kind_of_work() {
+    let content = content();
+    let mut start = Sim::new(content.clone(), 3);
+    for cheat in [
+        "cheat_farm",
+        "cheat_ranch",
+        "cheat_goods",
+        "cheat_homestead",
+    ] {
+        for command in game::shell::cheats::commands(&start, cheat) {
+            let _ = start.apply(&command);
+        }
+    }
+    start.world.skills.fill(Pts::points(55));
+    let mut worked = std::collections::BTreeSet::new();
+    for (&skill, actions) in &content.actions_of_skill {
+        let raised = |action, n: u32| {
+            let mut sim = start.clone();
+            let taught = content.skills.iter().map(|(id, _)| (id, n));
+            sim.world.lessons.learned.extend(taught.filter(|_| n > 0));
+            // An upgrade needs a thing it can be done to.
+            let things = start.world.bank.instances.keys().copied().map(Some);
+            let until = rules::state::Until::Forever;
+            let work = |target| Command::Start {
+                action,
+                target,
+                until,
+            };
+            let mut works = [None].into_iter().chain(things).map(work);
+            works.find(|work| sim.apply(work).is_ok())?;
+            let was = sim.world.skill(skill);
+            let mut sum = 0;
+            for _ in 0..120 {
+                sim.apply_to(&Command::Advance { steps: 600 }, &mut Discard)
+                    .ok()?;
+                sum += sim.world.skill(skill).0 - was.0;
+                sim.world.skills.clone_from(&start.world.skills);
+            }
+            Some(sum).filter(|&sum| sum > 1_000)
+        };
+        for &action in actions {
+            let def = content.actions.get(action);
+            let new = !worked.contains(&(skill, format!("{:?}", def.kind)));
+            let Some(bare) = new.then(|| raised(action, 0)).flatten() else {
+                continue;
+            };
+            let taught = raised(action, 10).unwrap_or(0);
+            let off = taught.abs_diff(bare * 6 / 5);
+            assert!(off <= 121, "{}: {bare}, {taught}", def.id);
+            worked.insert((skill, format!("{:?}", def.kind)));
+        }
+    }
+    println!("{} kinds of work", worked.len());
+    if content.areas.len() > 1 {
+        let kinds: std::collections::BTreeSet<_> = worked.iter().map(|(_, k)| &k[..]).collect();
+        for kind in ["Gather", "Make", "Improve", "Build", "Tend"] {
+            assert!(kinds.contains(kind), "{kind}: {kinds:?}");
+        }
+        let skills: Vec<_> = worked.iter().map(|w| &content.skills.get(w.0).id).collect();
+        for skill in ["farming", "ranching", "roadbuilding"] {
+            assert!(skills.iter().any(|s| *s == skill), "{skill}: {skills:?}");
+        }
+    }
+}
