@@ -8,6 +8,7 @@ use rules::content::kinds::item::FoodDef;
 use rules::rarity::gives;
 use rules::state::Rarity;
 use rules::units::{Mult, Ql};
+use rules::{ItemId, Sim};
 
 use super::bank::Fact;
 use crate::fmt::{CHANCE_SCALE, Fmt, STEPS_PER_SECOND};
@@ -83,23 +84,32 @@ pub fn facts(
     out
 }
 
-/// How long a meal of `food` of `tier` lasts, in whole minutes or hours.
-pub fn lasts(content: &Content, food: &FoodDef, tier: Rarity, text: &Text<'_>) -> String {
-    if let (_, Some(own)) = gives::meal(content, tier) {
-        let hours = own.0 / (3_600 * STEPS_PER_SECOND);
-        return text.ctx().text_with("food.hours", &[("n", &hours)]);
-    }
-    let steps = u64::from(food.lasts);
-    let minutes = steps / (60 * STEPS_PER_SECOND);
-    text.ctx().text_with("food.minutes", &[("n", &minutes)])
+/// How long a meal of `item` of `tier` eaten now lasts, by the rule that eating goes
+/// by ([`body::lasts`]): whole minutes up to an hour (`55m`), a rare meal's whole hours
+/// (`48h`), else as every time is written (`1h 06m`).
+pub fn lasts(sim: &Sim, item: ItemId, tier: Rarity, text: &Text<'_>, fmt: &Fmt) -> String {
+    let steps = body::lasts(&sim.content, &sim.world, (item, tier)).0;
+    let whole = |unit: u64, key: &str| {
+        let unit = unit * STEPS_PER_SECOND;
+        steps
+            .is_multiple_of(unit)
+            .then(|| text.ctx().text_with(key, &[("n", &(steps / unit))]))
+    };
+    let hours = whole(3_600, "food.hours").filter(|_| tier != Rarity::Common);
+    let short = steps <= 3_600 * STEPS_PER_SECOND;
+    let minutes = || whole(60, "food.minutes").filter(|_| short);
+    let time = hours.or_else(minutes);
+    time.unwrap_or_else(|| fmt.duration_steps(steps))
 }
 
-/// `food` in one line, for a recipe: how long it lasts and its values.
-pub fn short(content: &Content, food: &FoodDef, text: &Text<'_>, fmt: &Fmt) -> String {
+/// The food `item` in one line, for a recipe: how long it lasts and its values;
+/// nothing for what is no food.
+pub fn short(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let food = sim.content.items.get(item).food.as_ref()?;
     let ctx = text.ctx();
-    let time = lasts(content, food, Rarity::Common, text);
+    let time = lasts(sim, item, Rarity::Common, text, fmt);
     let lasts = ctx.text_with("food.lasts_for", &[("time", &time)]);
     let values = values(food).map(|(key, m)| ctx.text_with(key, &[("n", &share(m, fmt))]));
     let all: Vec<String> = values.chain([lasts]).collect();
-    all.join(" · ")
+    Some(all.join(" · "))
 }

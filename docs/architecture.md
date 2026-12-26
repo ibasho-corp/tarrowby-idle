@@ -1144,7 +1144,12 @@ takes are as before; a block awards the shield's skill `block_gain`.
   One attempt is all of it; `Build` goes on to its end, and `Tend` until its plan is refused with
   `refused.nothing_due`.
 - **At home** (`home.rs`): an item's `home: (spot, mods, holds)`. Of a spot the best thing owned counts;
-  eight chests do. `Bank::room` is the slots and what they hold.
+  eight chests do. Its `mods` count `home::times`: `quality / 10`, and 1, 2 or 3 more by its rarity (`tuning/rarity`'s
+  `home`). A stack counts as one thing, by its best unit, and adds no slots; `SellBelow` leaves that unit. `Bank::room` is the slots and what they hold.
+- **How long a meal lasts** (`body::lasts`): the food's time or a rare meal's, times `mods::lasts` for a
+  dish or a drink (`Target::Lasts`). Eating and every page ask it; a meal under way keeps its `Countdown`.
+- **What adds to the skill gained** (`fed.rs`): `parts` names the sources of `body::gain_mults`, and the
+  rest it can't name, so that they always come to the whole.
 - **Worn things** (`gear.rs`): `worn_mods` counts each as its `counts` says, and `armour` is the
   share of a blow the six body slots take, at most 60%.
 - **Records** (`records.rs`): `got`, `killed`, `did`.

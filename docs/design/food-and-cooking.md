@@ -38,6 +38,10 @@ skill**:
 
 - A meal lasts **45 minutes of work** (30 to 60 by its size) [tune]. It runs
   down only while you work or fight.
+- **Served at home** it lasts longer (ticket 0693): a **glazed plate** at home adds
+  2% to every dish for each whole ten of its quality, a **porcelain teapot** 3% to
+  every drink. Food that is neither, and tonics, stay as they are. A meal keeps
+  the time it began with, whatever is put out or taken away while it lasts.
 - When it ends, the bonus ends: back to normal, nothing below it.
 - **Auto-eat** starts the next meal when one ends: a switch on each food in the
   pantry (`economy.md` §3; it takes the place of the Larder tab proposed first). Of the foods

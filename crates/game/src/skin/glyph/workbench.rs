@@ -921,10 +921,18 @@ fn paint_load(
         kit.button(&one.label, at, press, (widget::BUTTON, item::LOAD_ONE));
         right = at.x - S4;
     }
-    let top = r.y + r.h / 2 - 28;
+    let middle = r.y + r.h / 2;
+    // What the thing made does, over the rest, which moves down for it.
+    let (top, low) = match &d.food {
+        Some(does) => {
+            let does = kit.fitted(Face::Note, does, right - x);
+            kit.text(Face::Note, &does, x, middle - 40, Ink::Moss);
+            (middle - 20, middle + 8)
+        }
+        None => (middle - 28, middle + 2),
+    };
     let state = kit.fitted(Face::Body, &load.state, right - x);
     kit.text(Face::Body, &state, x, top, Ink::Tan);
-    let low = r.y + r.h / 2 + 2;
     if let Some(bar) = &load.bar {
         let left = kit.text_right(Face::Note, &bar.left, right, low, Ink::Tan) - S2;
         let at = Rect::new(x, low + 5, left - x, METER);
@@ -985,10 +993,15 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
             let (up, down) = if r.h < FOOT { (3, 6) } else { (14, 10) };
             // Two lines closer to what is under them.
             let low = if food.len() > 1 { 6 } else { 0 };
+            // The first of two starts under the seam: all of it moves down for that.
+            let tall = kit.line_height(Face::Note);
+            let more = i32::try_from(food.len()).unwrap_or(1) - 1;
+            let push = (r.y + S3 - (top - up + low - more * tall)).clamp(0, S3);
+            let (top, bar) = (top + push, Rect::new(bar.x, bar.y + push, bar.w, bar.h));
             let mut y = top - up + low;
             for line in food.iter().rev() {
                 kit.text(Face::Note, line, x, y, Ink::Moss);
-                y -= kit.line_height(Face::Note);
+                y -= tall;
             }
             let top = if r.h < FOOT { top + 15 } else { top + 12 };
             (top, Rect::new(bar.x, bar.y + down, bar.w, bar.h))

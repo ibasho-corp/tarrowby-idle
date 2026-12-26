@@ -251,6 +251,10 @@ pub const HOMESTEAD_TOP: &str = "cheat_homestead_top";
 /// and pets.
 // check-text: not player text, a debug channel's id
 pub const HOMESTEAD_ALL: &str = "cheat_homestead_all";
+/// One of each thing that gives something at home, Rare, Masterwork and Fabled in
+/// turn.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD_RARE: &str = "cheat_homestead_rare";
 /// Fires picked for every hearth and loads in every other station, and work
 /// begun at the first.
 // check-text: not player text, a debug channel's id
@@ -324,7 +328,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 64] = [
+pub const ALL: [&str; 65] = [
     COATS,
     RANCH_NEW,
     RANCH,
@@ -381,6 +385,7 @@ pub const ALL: [&str; 64] = [
     HOMESTEAD_TOP,
     HOMESTEAD_NEW,
     HOMESTEAD_ALL,
+    HOMESTEAD_RARE,
     HOMESTEAD_LIT,
     FULL_BANK,
     // After the levels that open the places.
@@ -896,6 +901,25 @@ fn rares(sim: &Sim) -> Vec<Command> {
     all.into_iter().filter_map(stock).collect()
 }
 
+/// What [`HOMESTEAD_RARE`] gives.
+fn rare_home(sim: &Sim) -> Vec<Command> {
+    let tiers = [Rarity::Rare, Rarity::Supreme, Rarity::Fantastic];
+    let all = sim.content.items.iter();
+    let all = all.filter(|(_, def)| def.home.as_ref().is_some_and(|h| !h.mods.is_empty()));
+    let ql = Ql(64 * Ql::SCALE);
+    all.zip(tiers.into_iter().cycle())
+        .map(|((item, _), rarity)| {
+            Command::Cheat(CheatCmd::Stock {
+                item,
+                rarity,
+                count: 1,
+                ql,
+                best: ql,
+            })
+        })
+        .collect()
+}
+
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
 const WORN_TOOLS: [(&str, u32, u32); 3] = [
@@ -1266,6 +1290,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         LUCKY_MASTERWORK => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Supreme))],
         LUCKY_FABLED => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Fantastic))],
         RARES => rares(sim),
+        HOMESTEAD_RARE => rare_home(sim),
         RESTED => vec![Command::Cheat(CheatCmd::Rested(rules::Steps::secs(7_200)))],
         FEAST => {
             let foods = content.items.iter().filter_map(|(item, def)| {

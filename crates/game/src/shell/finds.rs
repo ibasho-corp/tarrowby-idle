@@ -244,7 +244,7 @@ pub fn view(found: &Found, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FindView {
         name: name(sim, found.item, found.tier, text),
         line: match found.tier {
             Rarity::Common => text.get("camp.prize_line"),
-            tier => rares::does(content, found.item, tier, text, fmt).unwrap_or_default(),
+            tier => rares::does(sim, found.item, tier, text, fmt).unwrap_or_default(),
         },
         buttons,
     }

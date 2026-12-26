@@ -271,9 +271,21 @@ pub fn named(sim: &Sim, what: Holding, text: &Text<'_>, fmt: &Fmt) -> Option<Nee
 
 /// The hint of something in use: what a tool adds, its wear, where a click goes.
 pub fn hint(sim: &Sim, what: Holding, text: &Text<'_>) -> Option<String> {
+    let page = named(sim, what, text, &Fmt::of(text.ctx()))?.source?;
+    hint_to(sim, what, &page, text)
+}
+
+/// The hint of the tool `id` of some work, whose row on the Tools page a click goes to.
+pub fn kit_hint(sim: &Sim, id: InstanceId, text: &Text<'_>) -> Option<String> {
+    let page = Want::Kit(id).source(sim)?;
+    hint_to(sim, Holding::Instance(id), &page, text)
+}
+
+/// The hint of `what` in use, where a click goes to `page`.
+fn hint_to(sim: &Sim, what: Holding, page: &Place, text: &Text<'_>) -> Option<String> {
     let fmt = Fmt::of(text.ctx());
     let mut said = tells(sim, what, None, text, &fmt)?;
-    let page = need::place_name(&named(sim, what, text, &fmt)?.source?, text);
+    let page = need::place_name(page, text);
     // check-text: not player text, a text key
     said.push(text.ctx().text_with("use.go", &[("page", &page)]));
     Some(said.join(" "))
@@ -509,7 +521,15 @@ pub fn tool(
     let action = action_of(sim, job)?;
     if let Some(held) = InUse::of(sim).tool(kind, action) {
         let mut need = named(sim, held, text, fmt)?;
-        // With another to pick the click picks; else it goes to where it is told of.
+        // With another to pick the click picks; else it goes to its row of the Tools
+        // page, also for a hatchet in hand, which `way` leads to Arms.
+        if let Holding::Instance(id) = held
+            && let Some(place) = Want::Kit(id).source(sim)
+        {
+            (need.hit, need.want) = (Want::Kit(id).hit(), Want::Kit(id).id(&sim.content));
+            need.from = need::place_name(&place, text);
+            need.source = Some(place);
+        }
         if tool_pick::choice(sim, kind) {
             let nth = rules::gear::sample_of(&sim.content, kind, action);
             let skill = sim.content.actions.get(action).skill;

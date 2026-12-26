@@ -12,11 +12,12 @@ use rules::bank_cmd::BankCmd;
 use rules::body::BodyCmd;
 use rules::draughts::DraughtCmd;
 use rules::farm::FarmCmd;
-use rules::in_use::InUse;
+use rules::home;
+use rules::in_use::{InUse, Role};
 use rules::projects::ProjectCmd;
 use rules::ranch::RanchCmd;
 use rules::rarity::RareCmd;
-use rules::state::Rarity;
+use rules::state::{Bank, Pick, Rarity, StackKey};
 use rules::units::Steps;
 use rules::{Command, Holding, ItemId, ProjectId, Sim};
 
@@ -73,8 +74,10 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
             (now.item != key.item).then_some(Loss::Draught)
         }
         Command::Rare(RareCmd::Raise(_)) => Some(Loss::Wishbone),
-        Command::Bank(BankCmd::Sell { what, .. }) => sold(sim, *what),
-        Command::Bank(BankCmd::SellOf { key, .. }) => sold(sim, Holding::Stack(*key)),
+        Command::Bank(BankCmd::Sell { what, count }) => sold(sim, *what, (Pick::Worst, *count)),
+        Command::Bank(BankCmd::SellOf { key, pick, count }) => {
+            sold(sim, Holding::Stack(*key), (*pick, *count))
+        }
         Command::Farm(FarmCmd::DigUp { plot }) => {
             let plots = rules::farm::plots(&sim.content, world);
             let plot = plots.get(usize::from(*plot))?;
@@ -152,10 +155,11 @@ pub fn time_in(sim: &Sim, station: ProjectId, room: u8) -> Option<u32> {
 }
 
 /// What selling `what` loses: a rare find, the only tool of its kind, or what is
-/// in use.
-fn sold(sim: &Sim, what: Holding) -> Option<Loss> {
+/// in use. Of a stack `units` go: how many, and which first.
+fn sold(sim: &Sim, what: Holding, units: (Pick, u64)) -> Option<Loss> {
     let id = match what {
-        Holding::Stack(key) => return (key.rarity != Rarity::Common).then_some(Loss::Rare),
+        Holding::Stack(key) if key.rarity != Rarity::Common => return Some(Loss::Rare),
+        Holding::Stack(key) => return ends_at_home(sim, key, units).then_some(Loss::InUse),
         Holding::Instance(id) => id,
     };
     let held = sim.world.bank.instances.get(&id)?;
@@ -172,4 +176,26 @@ fn sold(sim: &Sim, what: Holding) -> Option<Loss> {
             .then_some(Loss::InUse),
         _ => Some(Loss::Rare),
     }
+}
+
+/// Whether the stack of `key` stands at home and its spot gives less, or nothing, once
+/// `count` of its units went, those of `pick` first: not where something else there
+/// gives as much.
+fn ends_at_home(sim: &Sim, key: StackKey, (pick, count): (Pick, u64)) -> bool {
+    let what = Holding::Stack(key);
+    let used = InUse::of(sim).about(what).used;
+    let spot = used.iter().find_map(|role| match role {
+        Role::Home(spot) => Some(spot.as_str()),
+        _ => None,
+    });
+    let Some(spot) = spot else {
+        return false;
+    };
+    let gives = |bank: &Bank| {
+        let best = home::best(&sim.content, bank);
+        best.get(spot).map(home::AtHome::worth)
+    };
+    let mut left = sim.world.bank.clone();
+    left.take_as(key, count, pick);
+    gives(&left) < gives(&sim.world.bank)
 }
