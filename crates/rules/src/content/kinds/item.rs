@@ -161,10 +161,11 @@ impl Counts {
 pub struct RawHome {
     /// Its spot: of a spot, only the best thing owned counts (`crate::home`).
     pub spot: String,
-    /// What it gives, for each ten points of its quality.
+    /// What it gives, for each ten points of its quality, and more for a rare
+    /// one (`crate::home::times`).
     #[serde(default)]
     pub mods: Vec<RawModifier>,
-    /// The bank slots it adds, whatever its quality.
+    /// The bank slots it adds, whatever its quality. Not for what stacks.
     #[serde(default)]
     pub holds: u16,
 }
@@ -350,6 +351,10 @@ pub struct RawItem {
     /// Its tags.
     #[serde(default)]
     pub tags: Vec<String>,
+    /// More tags it has, whose takers use it only where the player says so
+    /// (`crate::allow`): charcoal as any fuel.
+    #[serde(default)]
+    pub asked: Vec<String>,
     /// Its material.
     #[serde(default)]
     pub material: Option<String>,
@@ -407,6 +412,8 @@ pub struct ItemDef {
     pub stack: bool,
     /// Its tags.
     pub tags: Vec<TagId>,
+    /// Those of its tags whose takers use it only where the player says so.
+    pub asked: Vec<TagId>,
     /// Its material.
     pub material: Option<MaterialId>,
     /// Its weight.
@@ -528,6 +535,10 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     if food.is_some() && !raw.stack {
         cx.error(at, Some("stack"), format!("food `{}` must stack", raw.id));
     }
+    if raw.stack && raw.home.as_ref().is_some_and(|h| h.holds > 0) {
+        let why = format!("`{}` adds bank slots at home: it must not stack", raw.id);
+        cx.error(at, Some("holds"), why);
+    }
     if let Some(s) = &raw.shoots
         && (s.skill.is_some() != s.draw.is_some() || raw.stack == s.draw.is_some())
     {
@@ -544,7 +555,11 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
     ItemDef {
         id: raw.id.clone(),
         stack: raw.stack,
-        tags: raw.tags.iter().map(|t| cx.tag(at, t)).collect(),
+        tags: {
+            let all = raw.tags.iter().chain(&raw.asked);
+            all.map(|t| cx.tag(at, t)).collect()
+        },
+        asked: raw.asked.iter().map(|t| cx.tag(at, t)).collect(),
         material: cx.opt(at, raw.material.as_ref(), Cx::material),
         weight: raw.weight.0,
         value: raw.value.0,

@@ -74,7 +74,7 @@ impl Kit<'_> {
             (true, On::Leather) => Ink::Danger,
             (true, On::Vellum) => Ink::ScriptDanger,
         };
-        let wide = if need.source.is_some() {
+        let wide = if need.leads() {
             self.link_width(Face::Note, &need.count)
         } else {
             self.width(Face::Note, &need.count)
@@ -82,8 +82,12 @@ impl Kit<'_> {
         let from = r.x + r.w - wide;
         self.need_words(need, &need.count, (Face::Note, ink), (from, y), wide);
         let x = icon.x + icon.w + S2;
-        let name = self.fitted(Face::Note, &need.name, from - S2 - x);
-        self.text(Face::Note, &name, x, y, stands_out);
+        let mark = if need.chosen { 18 + S2 } else { 0 };
+        let name = self.fitted(Face::Note, &need.name, from - S2 - mark - x);
+        let end = self.text(Face::Note, &name, x, y, stands_out);
+        if need.chosen {
+            self.sieve(end + S2, r.y + (r.h - 16) / 2);
+        }
         self.need_hit(need, r);
     }
 
@@ -94,6 +98,9 @@ impl Kit<'_> {
         self.item(&need.icon.id, need.short, r, rim);
         if need.short {
             self.lack(r);
+        }
+        if need.chosen {
+            self.chosen(r);
         }
     }
 
@@ -107,7 +114,7 @@ impl Kit<'_> {
         (x, y): (i32, i32),
         width: i32,
     ) -> i32 {
-        if need.source.is_none() {
+        if !need.leads() {
             let words = self.fitted(face, words, width);
             return self.text(face, &words, x, y, ink);
         }
@@ -145,7 +152,7 @@ impl Kit<'_> {
         (face, ink): (Face, Ink),
         r: PxRect,
     ) -> i32 {
-        let Some(need) = need.filter(|need| need.source.is_some()) else {
+        let Some(need) = need.filter(|need| need.leads()) else {
             return self.text_wrapped(face, words, r, ink);
         };
         let step = self.line_height(face);
@@ -170,7 +177,7 @@ impl Kit<'_> {
     /// What is left of `width` for the words of a line about `need`, beside
     /// its arrow.
     pub fn need_room(&self, need: Option<&NeedView>, width: i32) -> i32 {
-        let leads = need.is_some_and(|need| need.source.is_some());
+        let leads = need.is_some_and(NeedView::leads);
         width
             - if leads {
                 self.link_width(Face::Note, "")
@@ -181,7 +188,7 @@ impl Kit<'_> {
 
     /// Makes `at` the link to where `need` is had, if it is anywhere.
     pub fn need_hit(&mut self, need: &NeedView, at: PxRect) {
-        if need.source.is_some() {
+        if need.leads() {
             self.link_to(at, (widget::NEED, need.hit));
         }
     }

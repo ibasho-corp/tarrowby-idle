@@ -40,6 +40,7 @@ use shuyi_core::timer::Countdown;
 pub use save::RanchDto;
 pub(crate) use save::adopt;
 
+use crate::allow::{self, Taker};
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::animal::SpeciesDef;
@@ -48,7 +49,7 @@ use crate::ids::{ActionId, AnimalId, ItemId, SkillId, SpeciesId, TagId, TraitId}
 use crate::mods::{Modifier, RawModifier};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{StackKey, World, is_default};
+use crate::state::{Pick, StackKey, World, is_default};
 use crate::time::Hooks;
 use crate::units::{Coins, Curve, Dec, Mult, Pts, Steps};
 
@@ -703,12 +704,12 @@ pub fn building(content: &Content, world: &World, cost: PenCost) -> [(ItemId, u6
         return [(ItemId(0), 1, 0); 3];
     };
     let any = |tag: TagId| {
-        let items = content.items_with_tag.get(&tag).into_iter().flatten();
+        let items = allow::fits(content, tag).iter();
         let first = items.min_by_key(|i| (content.items.get(**i).value, **i));
-        let tagged = |item: ItemId| content.items.get(item).tags.contains(&tag);
+        let rule = allow::rule(content, world, Taker::Pen, tag);
         (
             first.copied().unwrap_or(ItemId(0)),
-            stock(content, world, tagged).0,
+            stock(content, world, |item| rule.may(item)).0,
         )
     };
     let (p, held_p) = any(planks);
@@ -731,11 +732,12 @@ fn build_of(sim: &mut Sim, cost: PenCost, sink: &mut dyn Sink) -> Result<(), Ref
         let req = crate::content::kinds::action::Req::Skill;
         return Err(Refusal::Locked(req(content.tuning.ranch.skill, cost.level)));
     }
-    let tagged = |tag: TagId| {
-        let content = &content;
-        move |item: ItemId| content.items.get(item).tags.contains(&tag)
-    };
     let world = &mut sim.world;
+    let any = |tag: TagId, world: &World| {
+        let rule = allow::rule(&content, world, Taker::Pen, tag);
+        let of = stock(&content, world, |item| rule.may(item));
+        (of, rule.lacking(&world.bank, Pick::Best))
+    };
     let mut spend = |stock: (u64, Vec<StackKey>), n: u32, lacks: Refusal, world: &mut World| {
         if stock.0 < u64::from(n) {
             return Err(lacks);
@@ -743,12 +745,12 @@ fn build_of(sim: &mut Sim, cost: PenCost, sink: &mut dyn Sink) -> Result<(), Ref
         take(world, &stock.1, n.into(), sink);
         Ok(())
     };
-    let of = stock(&content, world, tagged(planks));
-    spend(of, cost.planks, Refusal::NoneOf(planks), world)?;
+    let (of, lacks) = any(planks, world);
+    spend(of, cost.planks, lacks, world)?;
     let of = stock(&content, world, |i| i == nails);
     spend(of, cost.nails, Refusal::NoInputs(nails), world)?;
-    let of = stock(&content, world, tagged(shafts));
-    spend(of, cost.shafts, Refusal::NoneOf(shafts), world)
+    let (of, lacks) = any(shafts, world);
+    spend(of, cost.shafts, lacks, world)
 }
 
 /// The pen `pen`, if it is built.
@@ -961,13 +963,19 @@ fn fill(
 /// trough.
 fn feed_held(content: &Content, world: &World) -> Vec<(StackKey, u64, u64)> {
     let feeds = &content.tuning.ranch.feeds;
+    let rule = allow::hay(content).map(|hay| allow::rule(content, world, Taker::Trough, hay));
+    let on = |item| rule.is_none_or(|rule| !rule.fits(item) || rule.may(item));
     let of = |&(item, lasts): &(ItemId, u32)| {
         let (_, keys) = stock(content, world, |i| i == item);
         let worth = u64::from(lasts) * herd::PER_STEP;
         keys.into_iter()
             .map(move |key| (key, world.bank.count(key), worth))
     };
-    feeds.iter().flat_map(of).collect()
+    feeds
+        .iter()
+        .filter(|(item, _)| on(*item))
+        .flat_map(of)
+        .collect()
 }
 
 /// Fills the trough of `pen` in `pens` from `held` until it lasts `level` steps,

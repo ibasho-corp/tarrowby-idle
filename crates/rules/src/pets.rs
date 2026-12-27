@@ -14,9 +14,9 @@ use shuyi_core::SimRng;
 
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
-use crate::content::kinds::pet::PetDef;
+use crate::content::kinds::pet::{OldPet, PetDef};
 use crate::event::{Event, Sink};
-use crate::ids::SkillId;
+use crate::ids::{PetId, SkillId};
 use crate::mods::Modifier;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
@@ -149,6 +149,8 @@ pub enum PetCmd {
     /// Shows the pet of this skill beside the work, or none. What a pet
     /// gives doesn't depend on it.
     Show(Option<SkillId>),
+    /// Shows this pet of a skill that is no more.
+    ShowOld(PetId),
 }
 
 /// A pet that has come.
@@ -173,6 +175,12 @@ pub struct Pets {
     /// The one shown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shown: Option<SkillId>,
+    /// The pets that came by a skill that is no more. They stay.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub old: BTreeMap<PetId, Found>,
+    /// The one of them shown, while `shown` is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_old: Option<PetId>,
 }
 
 impl Pets {
@@ -231,15 +239,38 @@ pub fn open(content: &Content, world: &World, skill: SkillId) -> bool {
             || world.pets.found.contains_key(&skill))
 }
 
+/// The pet of a skill that is no more in place `id`.
+#[must_use]
+pub fn old(content: &Content, id: PetId) -> Option<&OldPet> {
+    content.old_pets.get(usize::from(id.0))
+}
+
+/// Whether the old pet `id` is the one that helps its skill: it came, the
+/// skill's own pet hasn't, nor has an old one before it.
+#[must_use]
+pub fn old_helps(content: &Content, world: &World, id: PetId) -> bool {
+    let helped = |id: PetId| old(content, id)?.skill;
+    let pets = &world.pets;
+    let Some(skill) = helped(id).filter(|s| !pets.found.contains_key(s)) else {
+        return false;
+    };
+    pets.old.keys().find(|&&one| helped(one) == Some(skill)) == Some(&id)
+}
+
 /// What the pets that came give, for `mods::lasting`: each in its own
-/// skill, shown or not.
+/// skill, shown or not, and once in each skill.
 pub fn mods<'a>(
     content: &'a Content,
     world: &'a World,
 ) -> impl Iterator<Item = (&'a Modifier, i64)> + 'a {
     let found = world.pets.found.keys();
     let pets = found.filter_map(|skill| content.pets.get(skill));
-    pets.flat_map(|pet| &pet.mods).map(|m| (m, 1))
+    let old_ones = world.pets.old.keys().copied();
+    let old_ones = old_ones.filter(|&id| old_helps(content, world, id));
+    let old_ones = old_ones.filter_map(|id| Some(&old(content, id)?.def));
+    pets.chain(old_ones)
+        .flat_map(|pet| &pet.mods)
+        .map(|m| (m, 1))
 }
 
 /// This system's clock in the time loop: the pet of the skill at work.
@@ -283,7 +314,7 @@ pub(crate) fn join(sim: &mut Sim, skill: SkillId, sink: &mut dyn Sink) {
     let at = sim.world.now;
     let pets = &mut sim.world.pets;
     let after = pets.worked(skill);
-    if pets.found.is_empty() {
+    if pets.found.is_empty() && pets.old.is_empty() {
         pets.shown = Some(skill);
     }
     pets.found.insert(skill, Found { at, after });
@@ -292,12 +323,17 @@ pub(crate) fn join(sim: &mut Sim, skill: SkillId, sink: &mut dyn Sink) {
 
 /// Applies `cmd`: a pet that hasn't come can't be shown.
 pub(crate) fn apply(sim: &mut Sim, cmd: &PetCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
-    let PetCmd::Show(skill) = *cmd;
     let pets = &mut sim.world.pets;
-    if skill.is_some_and(|s| !pets.found.contains_key(&s)) {
+    let (skill, old) = match *cmd {
+        PetCmd::Show(skill) => (skill, None),
+        PetCmd::ShowOld(id) => (None, Some(id)),
+    };
+    let missing = skill.is_some_and(|s| !pets.found.contains_key(&s))
+        || old.is_some_and(|id| !pets.old.contains_key(&id));
+    if missing {
         return Err(Refusal::Unknown);
     }
-    pets.shown = skill;
+    (pets.shown, pets.shown_old) = (skill, old);
     Ok(())
 }
 
@@ -338,10 +374,20 @@ impl SavePart for Pets {
             };
             (name(skill), row)
         });
+        // An old one keeps the id of the skill it came by.
+        let was = |id: &PetId| Some(old(content, *id)?.def.id.clone());
+        let stayed = self.old.iter().filter_map(|(id, f)| {
+            let row = FoundDto {
+                at: f.at.0,
+                after: f.after.0,
+            };
+            Some((was(id)?, row))
+        });
+        let shown = self.shown.as_ref().map(name);
         PetsDto {
             worked: self.worked.iter().map(|(s, n)| (name(s), n.0)).collect(),
-            found: found.collect(),
-            shown: self.shown.as_ref().map(name),
+            found: found.chain(stayed).collect(),
+            shown: shown.or_else(|| self.shown_old.as_ref().and_then(was)),
         }
     }
 
@@ -357,19 +403,31 @@ impl SavePart for Pets {
                 None => load.orphan(format!("pet_worked:{name}"), &n),
             }
         }
+        let content = load.content;
+        let old = |name: &str| {
+            let at = content.old_pets.iter().position(|p| p.def.id == name)?;
+            u16::try_from(at).ok().map(PetId)
+        };
         for (name, row) in dto.found {
+            let found = Found {
+                at: Steps(row.at),
+                after: Steps(row.after),
+            };
+            if let Some(id) = old(&name) {
+                pets.old.insert(id, found);
+                continue;
+            }
             match load.skill(&name) {
                 Some(skill) => {
-                    let found = Found {
-                        at: Steps(row.at),
-                        after: Steps(row.after),
-                    };
                     pets.found.entry(skill).or_insert(found);
                 }
                 None => load.orphan(format!("pet_found:{name}"), &row),
             }
         }
-        let shown = dto.shown.and_then(|name| load.skill(&name));
+        let shown_old = dto.shown.as_deref().and_then(old);
+        pets.shown_old = shown_old.filter(|id| pets.old.contains_key(id));
+        let shown = dto.shown.filter(|_| pets.shown_old.is_none());
+        let shown = shown.and_then(|name| load.skill(&name));
         pets.shown = shown.filter(|skill| pets.found.contains_key(skill));
         pets
     }

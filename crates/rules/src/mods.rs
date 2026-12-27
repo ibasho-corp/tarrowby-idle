@@ -10,12 +10,15 @@
 //! | `Speed` | [`faster`], after an action's shortest time |
 //! | `Chance` | `work::check::fed`, which costs no skill |
 //! | `Effective` | `work::check::Parts::help`, as a tool's help |
-//! | `Double`, `Refund` | `work::once`, by [`again`] |
+//! | `Double`, `Refund` | `work::once`, by [`again`] and, with a tool in hand, [`twice_or_back`] |
+//! | `Ql` | [`crate::gear::more_ql`], of the tool's metal alone |
+//! | `Wear` | [`crate::gear::metal::wear_every`], of the tool's metal alone |
 //! | `Damage`, `Accuracy`, `Defense`, `SwingSpeed` | `combat::swing` |
 //! | `Crit`, `Through`, `Shield` | `combat::swing` |
 //! | `Armour`, a share of a blow | [`crate::gear::armour`] |
 //! | `Healing`, a share | `body::heal_every` |
-//! | `Gain(All)`, a share | `body::gain_mults` |
+//! | `Gain(All)`, a share | `body::gain_mults`; [`crate::fed`] names each. Lessons are apart ([`crate::lessons`]) |
+//! | `Lasts`, a share | `body::lasts` |
 //! | `Healing`, a share | `body::heal_every` |
 //! | `OfflineCap` | `away::cap_seconds` |
 //! | `Growth` | [`faster_growth`]: a crop as it is sown, the ranch's young |
@@ -24,14 +27,16 @@
 //! | `Gives`, `Strikes` | `ranch::coats`, for a store's units and a beast's blows |
 //! | `RarityGap` | `rarity`, as each wait is drawn |
 //!
-//! A target no table row names waits for its system.
+//! A target no table row names waits for its system. What a tool's metal gives is
+//! no lasting bonus: it holds for the work done with that tool ([`Gathered::of`]).
 
 use serde::Deserialize;
 
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind};
 use crate::content::kinds::creature::DmgKind;
-use crate::ids::{GroupId, SkillId, SpeciesId};
+use crate::gear::metal::Second;
+use crate::ids::{GroupId, InstanceId, SkillId, SpeciesId};
 use crate::state::World;
 use crate::units::dec::{parse_duration, parse_signed};
 use crate::units::{Chance, DecError, Mult, Pts, Steps};
@@ -68,6 +73,27 @@ impl Sel {
     }
 }
 
+/// A kind of food, by the tag its item has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Served {
+    /// On a plate: the tag `dish`.
+    Dish,
+    /// In a cup: the tag `drink`. A tonic is medicine, and none.
+    Drink,
+}
+
+impl Served {
+    /// The tag of its items.
+    // check-text: not player text, tags
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Served::Dish => "dish",
+            Served::Drink => "drink",
+        }
+    }
+}
+
 /// What a modifier changes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum Target<S = Sel> {
@@ -93,6 +119,8 @@ pub enum Target<S = Sel> {
     Blocks(ActionKind),
     /// Nutrition.
     Nutrition,
+    /// How long a meal of one kind lasts.
+    Lasts(Served),
     /// How much away time counts.
     OfflineCap,
     /// Time between lucky moments.
@@ -210,6 +238,7 @@ impl<S> Target<S> {
             Target::Wear(s) => Target::Wear(f(s)?),
             Target::Blocks(k) => Target::Blocks(k),
             Target::Nutrition => Target::Nutrition,
+            Target::Lasts(k) => Target::Lasts(k),
             Target::OfflineCap => Target::OfflineCap,
             Target::RarityGap => Target::RarityGap,
             Target::Damage => Target::Damage,
@@ -311,16 +340,25 @@ pub(crate) struct Gathered<'a> {
     all: Vec<(&'a Modifier, i64)>,
     /// How many of them, the first, are [`lasting`].
     lasting: usize,
+    /// Where those of the tool's metal begin: the last ones.
+    tool: usize,
 }
 
 impl<'a> Gathered<'a> {
-    /// Those of the work `def`.
-    pub fn of(content: &'a Content, world: &'a World, def: &'a ActionDef) -> Gathered<'a> {
+    /// Those of the work `def`, done with the tool `hand`.
+    pub fn of(
+        content: &'a Content,
+        world: &'a World,
+        def: &'a ActionDef,
+        hand: Option<InstanceId>,
+    ) -> Gathered<'a> {
         let mut all: Vec<_> = lasting(content, world).collect();
         let lasting = all.len();
         all.extend(fires::helps(content, world, def));
         all.extend(wardrobe::mods(content, world, def));
-        Gathered { all, lasting }
+        let tool = all.len();
+        all.extend(gear::tool_mods(content, &world.bank, hand));
+        Gathered { all, lasting, tool }
     }
 
     /// All of them.
@@ -332,6 +370,46 @@ impl<'a> Gathered<'a> {
     pub fn lasting(&self) -> impl Iterator<Item = (&'a Modifier, i64)> + '_ {
         self.all[..self.lasting].iter().copied()
     }
+
+    /// [`twice_or_back`] of the work `def`.
+    pub fn twice_or_back(&self, content: &Content, def: &ActionDef) -> (Chance, Chance) {
+        let (others, tool) = self.all.split_at(self.tool);
+        twice_or_back(content, def, others, tool)
+    }
+}
+
+/// The chance that a success of `def` brings double, and that it uses nothing
+/// up, by the bonuses `others` and those of the tool's metal, `tool`: each at
+/// most half. A metal's chance of a second one gives the materials back where
+/// there can be no second ([`gear::metal::second`]).
+pub(crate) fn twice_or_back(
+    content: &Content,
+    def: &ActionDef,
+    others: &[(&Modifier, i64)],
+    tool: &[(&Modifier, i64)],
+) -> (Chance, Chance) {
+    let doubles =
+        |m: &Modifier| matches!(&m.target, Target::Double(sel) if sel.reaches(content, def));
+    let refunds =
+        |m: &Modifier| matches!(&m.target, Target::Refund(sel) if sel.reaches(content, def));
+    let (gathers, makes) = (def.kind == ActionKind::Gather, def.kind == ActionKind::Make);
+    let second = gear::metal::second(content, def);
+    let of_tool = |what| {
+        let own = tool.iter().filter(move |_| second == Some(what));
+        own.filter(|(m, _)| doubles(m))
+    };
+    let twice = others
+        .iter()
+        .filter(|(m, _)| (gathers || makes) && doubles(m));
+    let back = others.iter().filter(|(m, _)| makes && refunds(m));
+    let chance = |all: &mut dyn Iterator<Item = &(&Modifier, i64)>| {
+        let all: Vec<(&Modifier, i64)> = all.copied().collect();
+        again_by(all.into_iter(), |_| true)
+    };
+    (
+        chance(&mut twice.chain(of_tool(Second::Twice))),
+        chance(&mut back.chain(of_tool(Second::Back))),
+    )
 }
 
 /// The shares of `mods` for the targets `matches` accepts, in ten-thousandths
@@ -443,7 +521,22 @@ pub fn gain(content: &Content, world: &World) -> Mult {
 
 /// [`gain`] by `mods`.
 pub(crate) fn gain_by<'a>(mods: impl Iterator<Item = (&'a Modifier, i64)>) -> Mult {
-    one_and_by(mods, |t| matches!(t, Target::Gain(Sel::All)))
+    one_and_by(mods, gains)
+}
+
+/// Whether `target` is all skill gained.
+pub(crate) const fn gains(target: &Target) -> bool {
+    matches!(target, Target::Gain(Sel::All))
+}
+
+/// What the [`lasting`] bonuses multiply the time a meal of `kind` lasts by.
+#[must_use]
+pub fn lasts(content: &Content, world: &World, kind: Served) -> Mult {
+    one_and(
+        content,
+        world,
+        |t| matches!(t, Target::Lasts(k) if *k == kind),
+    )
 }
 
 /// How much faster the [`lasting`] bonuses heal wounds (`Target::Healing`).

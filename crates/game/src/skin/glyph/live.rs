@@ -12,12 +12,12 @@ use crate::skin::space::S2;
 use crate::skin::{Ink, Kit, Look, Skin, motion};
 
 /// A swing, from one blow to the next, in ticks.
-const SWING: u64 = 54;
+pub const SWING: u64 = 54;
 /// How far into a swing the blow lands: the tool is raised slowly until
 /// [`FALL`] ticks before it.
-const BLOW: u64 = 30;
+pub const BLOW: u64 = 30;
 /// How long the tool falls.
-const FALL: u64 = 6;
+pub const FALL: u64 = 6;
 /// How long what a blow throws up flies.
 const FLIGHT: i32 = 22;
 /// The tool in the picture: a 16-pixel icon at three times.
@@ -95,7 +95,10 @@ pub fn place(
 ) {
     let mut kit = Kit::new(skin, look, buf);
     kit.fill(r, Ink::Hide);
-    let own = skin.art().and_then(|art| art.card(action));
+    let own = skin.art().and_then(|art| match hour {
+        Hour::Lit | Hour::Struck => art.card_at_work(action),
+        Hour::Dusk | Hour::Night => art.card(action),
+    });
     if let Some(picture) = own.or_else(|| skin.art().and_then(|art| art.scene(page))) {
         let (mut src, zoom) = part(picture, r, n);
         if hour == Hour::Struck && src.x > i32::try_from(picture.rect.x).unwrap_or(0) {
@@ -109,6 +112,20 @@ pub fn place(
         kit.buf.add_sprite(sprite);
     }
     kit.window(r);
+}
+
+/// Where the pixel `(x, y)` of action `action`'s own picture is on the
+/// console, when [`place`] paints it over `r`; nothing without one.
+pub fn spot(skin: &dyn Skin, action: &str, r: PxRect, (x, y): (i32, i32)) -> Option<(i32, i32)> {
+    let picture = skin.art()?.card_at_work(action)?;
+    let all = PxRect::from(picture.rect);
+    let (src, zoom) = part(picture, r, 0);
+    let (left, top) = (
+        r.x + (r.w - src.w * zoom) / 2,
+        r.y + (r.h - src.h * zoom) / 2,
+    );
+    let (dx, dy) = (x - (src.x - all.x), y - (src.y - all.y));
+    Some((left + dx * zoom, top + dy * zoom))
 }
 
 /// How far a place is knocked aside at `now`, in its own pixels.

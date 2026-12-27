@@ -298,7 +298,12 @@ fn the_bow_a_fight_opens_with_is_in_use_and_not_sold_unasked() {
     };
     let row = |name: &str, note: &str| (name.to_owned(), note.to_owned());
     open(&mut h, "bowcraft", "improve");
-    let (birch, ash) = (row("Birch bow", "In use"), row("Ash bow", "In use"));
+    // With no arrow no fight opens with one.
+    let (birch, ash) = (row("Birch bow", "In use"), row("Ash bow", "Spare"));
+    assert_eq!(notes(&h), [birch.clone(), ash, row("Hedge bow", "Spare")]);
+    give(&mut h, "plain_arrow", 20);
+    h.steps(2);
+    let ash = row("Ash bow", "In use");
     assert_eq!(notes(&h), [ash, birch, row("Hedge bow", "Spare")]);
     go(&mut h, "bank");
     let PageView::Bank(bank) = &shell(&h).view().page else {

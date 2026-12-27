@@ -226,36 +226,31 @@ fn the_page_tells_the_chance_to_win_and_what_would_help() {
     assert_eq!(lines, ["Cinder Dragon beat you."]);
 }
 
-/// The list of a place and the foe itself say how much there is still to learn from
-/// it, by the rules' own numbers (ticket 0620).
+/// Every creature tells the skill an hour of it brings, great beasts and the
+/// goblins of camps too, which falls as it is outgrown and is called low once, for
+/// good, and never while there is much to learn (ticket 0671).
 #[test]
-fn every_creature_says_how_much_it_still_teaches() {
+fn every_creature_tells_the_skill_an_hour_of_it_brings() {
     let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
     let data: game::Data = game::game().data().unwrap_or_else(|e| panic!("{e:?}"));
     let mut sim = Sim::new(data.own, 5);
     let content = sim.content.clone();
     let text = Text::over(&ctx, &content.text);
+    let fmt = game::fmt::Fmt::of(&ctx);
     for (creature, def) in content.creatures.iter() {
-        let mut last = None;
-        let mut said = Vec::new();
-        for level in 1..=99 {
+        let mut low = false;
+        for level in (1..=99).step_by(7) {
             sim.world.skills.fill(Pts::points(level));
-            let view = game::pages::combat::teach_view(&sim, creature, &text);
-            assert!(!view.word.contains('.') && !view.words.contains('{'));
-            if last.as_ref() != Some(&view.word) {
-                said.push(view.word.clone());
-                last = Some(view.word);
-            }
-        }
-        let all = [
-            "Teaches well",
-            "Teaches less",
-            "Teaches little",
-            "Barely teaches",
-        ];
-        assert_eq!(said, all[..said.len()], "{}", def.id);
-        if def.match_for < Pts::points(60) {
-            assert_eq!(said.len(), all.len(), "{}", def.id);
+            let hour = game::pages::combat::hour_view(&sim, &[(creature, None, 1)], &text, &fmt);
+            let hour = hour.unwrap_or_else(|| panic!("{}: no weapon", def.id));
+            assert_eq!(hour.label, "Skill / hr");
+            assert!(hour.raw > 0, "{} at {level}", def.id);
+            assert_eq!(hour.gain, fmt.gain_short(i64::from(hour.raw)));
+            let over = level.saturating_sub(def.match_for.0 / Pts::points(1).0);
+            assert!(hour.low.is_none() || over > 10, "{} at {level}", def.id);
+            assert!(!low || hour.low.is_some(), "{} at {level}", def.id);
+            assert!(over < 25 || hour.low.is_some(), "{} at {level}", def.id);
+            low = hour.low.is_some();
         }
     }
 }

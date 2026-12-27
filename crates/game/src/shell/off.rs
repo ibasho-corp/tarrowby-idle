@@ -10,14 +10,15 @@ use crate::pages::{
 };
 use crate::shell::modal::hit;
 use crate::skin::widget;
-use crate::view::header::{COINS, PRICE};
+use crate::view::header::{COINS, PRICE, SKILL};
+use crate::view::overlay::ModalBody;
 use crate::view::{ButtonView, PageView, ShellView};
 
 /// Whether a click on `on` does something in `view`'s frame: what only tells of
 /// itself, the ground around a window and what is off don't.
 pub fn does(view: &ShellView, on: Hit) -> bool {
     let tells = match on.widget {
-        widget::HEADER => matches!(on.item, 0 | COINS | PRICE..),
+        widget::HEADER => matches!(on.item, 0 | COINS | SKILL | PRICE..),
         widget::BUTTON => on.item == combat::CONDITION,
         widget::MODAL => matches!(on.item, hit::BOX | hit::OUTSIDE),
         widget::YARD => match &view.page {
@@ -38,6 +39,13 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
             .is_some_and(|b| !b.enabled)
     };
     if let Some(modal) = &view.modal {
+        if let ModalBody::Allow(allow) = &modal.body
+            && let Some(row) = on.item.checked_sub(hit::ONLY)
+            && on.widget == widget::MODAL
+        {
+            let row = usize::try_from(row).ok().and_then(|n| allow.rows.get(n));
+            return row.is_some_and(|row| row.only.as_ref().is_some_and(|b| !b.enabled));
+        }
         return on.widget == widget::MODAL && nth(&modal.buttons, 0);
     }
     if on.widget == widget::MODAL {

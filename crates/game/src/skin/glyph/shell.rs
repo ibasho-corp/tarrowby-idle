@@ -9,6 +9,7 @@
 //! the pointer is over, lit ([`super::hover`]).
 
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
+use shuyi::ui::frame::PxRect;
 use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::bank::BankLayout;
@@ -95,6 +96,7 @@ fn page(
         PageView::Combat(page) => super::combat::paint(skin, page, &body, look, buf),
         PageView::Beasts(page) => super::hunt::paint(skin, page, &body, look, buf),
         PageView::Camps(page) => super::camps::paint(skin, page, &body, look, buf),
+        PageView::Kit(page) => super::kit_list::paint(skin, page, &body, look, buf),
         PageView::Sheet(page) => super::sheet::paint(skin, page, &body, look, buf),
         PageView::Character(page) => {
             super::character::paint(skin, page, view.scroll, &body, look, buf);
@@ -146,7 +148,10 @@ pub fn paint(
     );
     page(skin, view, layout, look, buf);
     if let Some(yard) = yard {
-        super::yard::label(skin, (yard, &view.header.title), &layout.head, look, buf);
+        let kit = Kit::new(skin, look, buf);
+        let notices = super::toasts::places(&kit, &view.toasts, card(view, layout), &layout.toasts);
+        let head = (&layout.head, &notices[..]);
+        super::yard::label(skin, (yard, &view.header.title), head, look, buf);
     }
     // A modal darkens the page, pictures and all, before the parts that
     // stay lit are painted beside it.
@@ -183,8 +188,15 @@ pub fn paint(
     super::hover::paint(skin, look, buf);
     if view.modal.is_none() {
         super::header::meal_slip(skin, &view.header, look, buf);
+        super::header::gain_slip(skin, &view.header, look, buf);
         super::header::coin_slip(skin, &view.header, look, buf);
     }
+}
+
+/// Where the card of a rare find is, if there is one.
+fn card(view: &ShellView, layout: &ShellLayout) -> Option<PxRect> {
+    let find = view.find.as_ref();
+    find.map(|_| super::find::place(&layout.head))
 }
 
 /// The card of a rare find, and the notices, which keep clear of it.
@@ -198,8 +210,7 @@ fn notices(
     if let Some(find) = &view.find {
         super::find::paint(skin, find, &layout.head, look, buf);
     }
-    let card = view.find.as_ref();
-    let card = card.map(|_| super::find::place(&layout.head));
+    let card = card(view, layout);
     super::toasts::paint(skin, &view.toasts, card, &layout.toasts, look, buf);
 }
 

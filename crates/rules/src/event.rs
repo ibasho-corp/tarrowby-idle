@@ -7,11 +7,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::{Off, Taker};
 use crate::away::AwayReport;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, TagId, ToolKind};
+use crate::in_use::{Role, Thing};
 use crate::rarity::How;
 use crate::state::{Rarity, StackKey};
-use crate::units::{Band, Pts, Ql, Steps};
+use crate::units::{Band, Coins, Pts, Ql, Steps};
 use crate::{
     combat, draughts, farm, ghosts, grove, hunt, medicine, pets, projects, ranch, roads, shelf,
     tales, tracks, veins,
@@ -85,6 +87,19 @@ pub enum Event {
         /// How many.
         count: u64,
     },
+    /// Work used a ware of this item for the first time ever
+    /// ([`crate::work::ware`]).
+    WareUsed {
+        /// Its item.
+        item: ItemId,
+    },
+    /// The ware that work used broke ([`crate::work::ware`]).
+    WareBroke {
+        /// Its item.
+        item: ItemId,
+        /// Whether work has no other of it to use.
+        last: bool,
+    },
     /// An upgrade pass over an instance ended.
     Improved {
         /// The instance.
@@ -149,6 +164,16 @@ pub enum Event {
         /// The work; `None` for a fight.
         action: Option<ActionId>,
     },
+    /// Something that came in or got better is used from now on in the place of
+    /// something else.
+    TookOver {
+        /// For what.
+        role: Role,
+        /// What was used.
+        from: Thing,
+        /// What is.
+        to: Thing,
+    },
     /// The character ate.
     Ate {
         /// The food.
@@ -189,6 +214,16 @@ pub enum Event {
         /// By how much, in the smallest coin.
         delta: i64,
     },
+    /// The character cut up a corpse by itself between the foes of a fight, or
+    /// missed. Its `Used`, `Got` and `Completed` came before.
+    Butchered {
+        /// The action that cuts its kind.
+        action: ActionId,
+        /// Whether it succeeded.
+        success: bool,
+        /// What came of it: each item and how many.
+        got: Vec<(ItemId, u64)>,
+    },
     /// Something in a fight.
     Combat(combat::CombatEvent),
     /// Something about a project.
@@ -223,6 +258,13 @@ pub enum Event {
     Shelf(shelf::ShelfEvent),
     /// An away run was caught up.
     AwayOver(Box<AwayReport>),
+    /// A patient paid for being treated (`crate::work::pay`).
+    Paid {
+        /// The action that treats them.
+        action: ActionId,
+        /// How much.
+        coins: Coins,
+    },
 }
 
 /// Why an activity stopped by itself. Saved inside an open away run's
@@ -237,6 +279,9 @@ pub enum StopReason {
     OutOfInputsIn(ItemId, Band),
     /// An input that takes any of a kind ran out in that band.
     OutOfAnyIn(TagId, Band),
+    /// What may be used of an input that takes any of a kind ran out: the
+    /// player switched the rest off.
+    NoneAllowed(Taker, TagId, Off),
     /// No tool of the kind is owned.
     NoTool(ToolKind),
     /// Its `Until` was met.
@@ -276,12 +321,14 @@ pub struct VecSink {
     merged: BTreeMap<Merge, (usize, u64)>,
 }
 
-/// What coalesces: one skill's gains, one stack's gets, one stack's uses.
+/// What coalesces: one skill's gains, one stack's gets, one stack's uses, what
+/// patients of a kind pay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Merge {
     Gained(SkillId),
     Got(StackKey),
     Used(StackKey),
+    Paid(ActionId),
 }
 
 impl VecSink {
@@ -305,6 +352,7 @@ impl VecSink {
             Event::Gained { skill, .. } => Merge::Gained(*skill),
             Event::Got { key, .. } => Merge::Got(*key),
             Event::Used { key, .. } => Merge::Used(*key),
+            Event::Paid { action, .. } => Merge::Paid(*action),
             _ => return false,
         };
         let Some((at, sum)) = self.merged.get_mut(&key) else {
@@ -328,6 +376,9 @@ impl VecSink {
             (Some(Event::Used { count, .. }), Event::Used { count: more, .. }) => {
                 *count = count.saturating_add(*more);
             }
+            (Some(Event::Paid { coins, .. }), Event::Paid { coins: more, .. }) => {
+                coins.0 = coins.0.saturating_add(more.0);
+            }
             _ => return false,
         }
         true
@@ -341,6 +392,7 @@ impl VecSink {
                 (Merge::Got(*key), count.saturating_mul(u64::from(ql.0)))
             }
             Event::Used { key, .. } => (Merge::Used(*key), 0),
+            Event::Paid { action, .. } => (Merge::Paid(*action), 0),
             _ => return,
         };
         self.merged.insert(key, (at, sum));

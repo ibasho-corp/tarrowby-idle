@@ -204,6 +204,21 @@ struct KitFile {
 struct CardsFile {
     sheet: String,
     pictures: BTreeMap<String, Place>,
+    #[serde(default)]
+    marks: BTreeMap<String, Mark>,
+}
+
+/// Where the work goes on in a card's picture, in the picture's own pixels.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mark {
+    /// The spot a tool meets.
+    pub at: (i32, i32),
+    /// How wide what is worked on is, round it.
+    pub wide: i32,
+    /// The heads of the animals in it, no hand is ever over: left, top,
+    /// width, height.
+    pub heads: Vec<(i32, i32, i32, i32)>,
 }
 
 /// The figures' file as written: a creature with a bought figure beside our
@@ -220,6 +235,7 @@ pub struct Art {
     pieces: Vec<Picture>,
     scenes: BTreeMap<String, Picture>,
     cards: BTreeMap<String, Picture>,
+    marks: BTreeMap<String, Mark>,
     portraits: BTreeMap<String, Picture>,
     props: BTreeMap<String, Picture>,
     crops: BTreeMap<String, Picture>,
@@ -305,6 +321,7 @@ impl Art {
                 pieces,
                 scenes,
                 cards: BTreeMap::new(),
+                marks: BTreeMap::new(),
                 portraits: BTreeMap::new(),
                 props: BTreeMap::new(),
                 crops: BTreeMap::new(),
@@ -332,7 +349,11 @@ impl Art {
         art.pets = PetArt::load(bundle, images)?;
         art.yard = YardArt::load(bundle, images)?;
         if let Some(source) = bundle.file(CARDS_FILE) {
-            art.cards = Self::parse_cards(&bundle.display_path(CARDS_FILE), &source, images)?;
+            let file = bundle.display_path(CARDS_FILE);
+            art.cards = Self::parse_cards(&file, &source, images)?;
+            art.marks = parse_ron::<CardsFile>(&file, &source)
+                .map_err(|e| vec![e])?
+                .marks;
         }
         if let Some(source) = bundle.file(PORTRAITS_FILE) {
             let file = bundle.display_path(PORTRAITS_FILE);
@@ -412,6 +433,25 @@ impl Art {
     /// The picture of action `action`'s card, if it has one.
     pub fn card(&self, action: &str) -> Option<Picture> {
         self.cards.get(action).copied()
+    }
+
+    /// The same while its work goes on: `<action>.work`, without what the
+    /// motion draws itself or from close by, where there is one.
+    pub fn card_at_work(&self, action: &str) -> Option<Picture> {
+        let own = self.cards.get(&Self::at_work(action)).copied();
+        own.or_else(|| self.card(action))
+    }
+
+    /// Where the work goes on in the picture of [`Art::card_at_work`], if
+    /// that is known.
+    pub fn mark(&self, action: &str) -> Option<&Mark> {
+        let own = self.marks.get(&Self::at_work(action));
+        own.or_else(|| self.marks.get(action))
+    }
+
+    // check-text: not player text, a picture's id
+    fn at_work(action: &str) -> String {
+        format!("{action}.work")
     }
 
     /// The portrait of `who`: a creature by its id, `you` with what it

@@ -20,8 +20,9 @@ use crate::ids::{ActionId, ProjectId};
 use crate::refusal::Refusal;
 use crate::state::{Activity, Until, World};
 use crate::{
-    away, bank_cmd, body, combat, draughts, farm, gear, ghosts, grove, hunt, kitchen, medicine,
-    pets, projects, queue, ranch, rarity, settings, shelf, shop, tales, time, tracks, work,
+    away, bank_cmd, body, combat, draughts, farm, gear, ghosts, grove, hunt, in_use, kitchen,
+    medicine, pets, projects, queue, ranch, rarity, settings, shelf, shop, tales, time, tracks,
+    work,
 };
 
 /// The live game: the built content and the world it moves.
@@ -102,8 +103,21 @@ impl Sim {
         self.check(command)?;
         let mut trial = self.clone();
         trial.run(command, sink)?;
+        self.tell_uses(command, &mut trial, sink);
         self.world = trial.world;
         Ok(())
+    }
+
+    /// Says what is used in the place of something else after `command`, which
+    /// made `trial` of this. The time loop tells of what time brings.
+    fn tell_uses(&self, command: &Command, trial: &mut Sim, sink: &mut dyn Sink) {
+        let time = matches!(
+            command,
+            Command::Advance { .. } | Command::Away { .. } | Command::CatchUp { .. }
+        );
+        if !time {
+            in_use::after_command(&self.world, trial, sink);
+        }
     }
 
     /// Sends `command` to its system. On a refusal the caller throws this
@@ -176,6 +190,7 @@ impl TurnRules for Sim {
         let mut trial = self.clone();
         let mut sink = VecSink::new(VecSink::LIVE_CAP);
         trial.run(command, &mut sink)?;
+        self.tell_uses(command, &mut trial, &mut sink);
         self.world = trial.world;
         Ok(sink.events)
     }

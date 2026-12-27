@@ -16,6 +16,7 @@
 //! nothing in the world.
 
 use rules::Sim;
+use rules::allow::Taker;
 use rules::bots::Lesson;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionKind, Input, Req};
@@ -23,6 +24,7 @@ use rules::content::kinds::shop::Give;
 use rules::ids::{ActionId, SkillId, TagId};
 use rules::ranch::breed;
 use rules::refusal::Refusal;
+use rules::state::Pick;
 use rules::units::{Pts, Ql};
 use rules::work::familiarity::completions;
 use shuyi::prelude::Ctx;
@@ -33,7 +35,7 @@ use crate::Data;
 use crate::fmt::Fmt;
 use crate::pages::kitchen::{lists_recipes, shows_recipes};
 use crate::pages::workbench::takes;
-use crate::pages::{Place, combat, hunt, tabs};
+use crate::pages::{Place, bench_list, combat, hunt, tabs};
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
@@ -757,10 +759,8 @@ fn lacks(sim: &Sim, goal: &Goal) -> bool {
     let Some((action, _)) = action.filter(|(_, def)| def.kind == ActionKind::Improve) else {
         return false;
     };
-    let none = |tag: &TagId| {
-        let mut items = content.items_with_tag.get(tag).into_iter().flatten();
-        !items.any(|&item| sim.world.bank.plain(item) > 0)
-    };
+    let by = Taker::Action(action);
+    let none = |tag: &TagId| crate::pages::allow::held(sim, (by, *tag), Pick::Best) == 0;
     rules::improve::materials(content, action).iter().any(none)
 }
 
@@ -801,7 +801,13 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
         ui.tabs.insert(page.clone(), place.tab);
     }
     if shows_recipes(sim, ui) {
+        // The metal the player lists stays; here it is that of the recipe.
+        let metal = ui.bench.metal;
         ui.bench.clear();
+        ui.bench.metal = metal;
+        let action = sim.content.actions.find(&place.action);
+        let of = action.map(|(id, _)| bench_list::metal_of(&sim.content, id));
+        ui.bench.listed = of;
     } else {
         ui.bench.leave();
     }
@@ -888,7 +894,7 @@ pub fn target(
             let detail = view.detail.as_ref()?;
             let steps = detail.steps.iter().filter(|s| s.missing).map(|s| &s.need);
             let mut lacks = steps.chain(&detail.foot.lack);
-            if let Some(need) = lacks.find(|need| need.source.is_some()) {
+            if let Some(need) = lacks.find(|need| need.leads()) {
                 return on(widget::NEED, usize::try_from(need.hit).ok()?);
             }
             let ready = detail.foot.button.enabled && detail.foot.progress.is_none();

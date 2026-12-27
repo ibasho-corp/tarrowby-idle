@@ -36,12 +36,13 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::Taker;
 use crate::command::Command;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::action::{Input, RawInput, Req, resolve_inputs};
 use crate::event::{Event, Sink};
-use crate::ids::{ActionId, CropId, ItemId, SkillId, TagId};
+use crate::ids::{ActionId, CropId, ItemId, SkillId, TagId, ToolKind};
 use crate::projects;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -55,7 +56,7 @@ pub mod rotation;
 mod save;
 pub mod seasons;
 
-pub use jobs::{Do, Harvest, Job, Seed, grows_for, harvest, next, seed, stroke, wants};
+pub use jobs::{Do, Harvest, Job, Seed, grows_for, harvest, next, seed, stroke, tool, wants};
 pub(crate) use jobs::{done, plan};
 pub use rotation::{Family, Order, STEPS, to_sow};
 pub(crate) use save::adopt;
@@ -531,6 +532,15 @@ pub fn in_garden(content: &Content, action: ActionId) -> bool {
     work_of(content, true) == Some(action)
 }
 
+/// Whether a crop of the farm's work `action` is harvested with a tool of
+/// `kind`.
+#[must_use]
+pub fn harvests_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
+    let garden = in_garden(content, action);
+    let mut crops = content.crops.iter();
+    plans(content, action) && crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
+}
+
 /// The work of the fields, or of the garden.
 #[must_use]
 pub fn work_of(content: &Content, garden: bool) -> Option<ActionId> {
@@ -765,10 +775,10 @@ pub fn clearable(sim: &Sim, garden: bool) -> Result<&More, Refusal> {
         return Err(Refusal::NotEnoughCoins { need: more.coins });
     }
     for input in &more.inputs {
-        let (need, lacks) = projects::asks(input);
-        let stacks = projects::stacks(content, &world.bank, input, Pick::Worst);
-        if stacks.iter().map(|(_, _, n)| n).sum::<u64>() < need {
-            return Err(lacks);
+        let by = (Taker::Plot, input);
+        let stacks = projects::stacks(content, world, by, Pick::Worst);
+        if stacks.iter().map(|(_, _, n)| n).sum::<u64>() < projects::asks(input) {
+            return Err(projects::lacking(content, world, by, Pick::Worst));
         }
     }
     Ok(more)
@@ -780,8 +790,9 @@ fn clear(sim: &mut Sim, garden: bool, sink: &mut dyn Sink) -> Result<(), Refusal
     let more = clearable(sim, garden)?.clone();
     let world = &mut sim.world;
     for input in &more.inputs {
-        let (mut left, _) = projects::asks(input);
-        for (key, band, held) in projects::stacks(&content, &world.bank, input, Pick::Worst) {
+        let mut left = projects::asks(input);
+        let by = (Taker::Plot, input);
+        for (key, band, held) in projects::stacks(&content, world, by, Pick::Worst) {
             let count = held.min(left);
             if count > 0 {
                 world.bank.take_as(key, count, Pick::Only(band));

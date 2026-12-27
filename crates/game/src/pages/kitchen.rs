@@ -7,10 +7,12 @@
 //!
 //! The page's other tabs are the workbench's ([`super::workbench`]).
 
-use std::collections::BTreeSet;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::ids::SkillId;
 use rules::kitchen::{self, Hint, KitchenCmd, Larder, SLOTS, Tasted, Vessel};
 use rules::{ActionId, Command, ItemId, Refusal, Sim};
 use serde::Serialize;
@@ -21,8 +23,8 @@ use super::need::{self, NeedView, Want};
 use super::search::SearchBox;
 use super::standing::Kept;
 use super::{
-    Place, action_icon, action_name, any_of, item_name, locked_away, refusal_text, running, source,
-    workbench,
+    Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, refusal_text,
+    running, source, tool_name, workbench,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
@@ -301,13 +303,12 @@ pub fn page(sim: &Sim, ui: &UiState, text: &Text<'_>) -> PageView {
         && tab(sim, page).is_some()
     {
         let hidden = sim.content.kitchen.hidden.iter().copied();
-        let skills = page
-            .tabs
-            .iter()
-            .find(|t| bench.tabs.iter().any(|b| b.current && b.id == t.id));
-        let skills = skills.map_or(&[][..], |t| &t.skills);
+        // One skill's dishes lie on several tabs: each counts its own.
+        let mut tabs = page.tabs.iter();
+        let shown = tabs.position(|t| bench.tabs.iter().any(|b| b.current && b.id == t.id));
         let left = hidden.filter(|&id| {
-            let own = skills.contains(&sim.content.actions.get(id).skill);
+            let def = sim.content.actions.get(id);
+            let own = page.hosts.contains(&def.skill) && super::tab_of(page, def) == shown;
             own && !kitchen::knows(&sim.content, &sim.world, id)
         });
         let left = left.count();
@@ -347,11 +348,42 @@ fn chosen(sim: &Sim, ui: &KitchenUi) -> (usize, Vessel, Tasted) {
     (at, vessel, tasted)
 }
 
+/// The skill whose work cooking in `vessel` is: that of the dish the slots of `ui`
+/// come to there, else that of most dishes to find there. Its tool may be another
+/// than a baker's or an alchemist's, who use a pan and a pot too.
+pub fn skill(sim: &Sim, ui: &KitchenUi, vessel: Vessel) -> Option<SkillId> {
+    let content = &sim.content;
+    let of = |dish: ActionId| content.actions.get(dish).skill;
+    if !ui.slots.is_empty() {
+        let kept = ui.looked.get(&ui.asked(), sim);
+        let (new, known) = kept.map_or_else(
+            || {
+                let (.., tasted) = chosen(sim, ui);
+                (tasted.new, tasted.known)
+            },
+            |looked| (looked.tasted.new, looked.tasted.known),
+        );
+        if let Some(dish) = new.or(known) {
+            return Some(of(dish));
+        }
+    }
+    let mut dishes: BTreeMap<SkillId, usize> = BTreeMap::new();
+    for &dish in &content.kitchen.hidden {
+        if Vessel::of(content.actions.get(dish)) == vessel {
+            *dishes.entry(of(dish)).or_default() += 1;
+        }
+    }
+    let most = dishes
+        .into_iter()
+        .max_by_key(|&(skill, n)| (n, Reverse(skill)));
+    most.map(|(skill, _)| skill)
+}
+
 /// Why nothing can be cooked in `vessel`, if so: its tool, or its fire.
 fn lacks(sim: &Sim, vessel: Vessel) -> Option<Refusal> {
-    let bank = &sim.world.bank;
+    let world = &sim.world;
     let tool = vessel.tool.filter(|&kind| {
-        let best = rules::gear::best_tool(&sim.content, bank, kind);
+        let best = rules::gear::best_tool(&sim.content, world, &world.bank, (kind, None));
         best.is_none()
     });
     let fire = vessel.station.filter(|&p| !sim.has_station(p));
@@ -364,13 +396,8 @@ fn lacks(sim: &Sim, vessel: Vessel) -> Option<Refusal> {
 fn vessel_name(sim: &Sim, vessel: Vessel, text: &Text<'_>) -> String {
     let content = &sim.content;
     match (vessel.tool, vessel.station) {
-        (Some(kind), _) => {
-            // The plain one's name, not the crude one's.
-            let items = content.items.iter();
-            let own = items.filter(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind));
-            let names = own.map(|(item, _)| item_name(content, item, text));
-            names.min_by_key(String::len).unwrap_or_default()
-        }
+        // The kind's name, whatever it is made of: the head says which one is used.
+        (Some(kind), _) => tool_name(content, kind, text),
         (None, Some(p)) => text.get(&format!("project.{}", content.projects.get(p).id)),
         (None, None) => text.get("kitchen.no_fire"),
     }
@@ -680,9 +707,8 @@ fn tell(
             view.other_does = listed(sim, page, id);
         } else {
             let food = def.outputs.first();
-            let food = food.and_then(|o| content.items.get(o.item).food.as_ref());
-            view.more =
-                food.map_or_default(|f| super::food::short(&sim.content, f, text, &Fmt::of(ctx)));
+            let line = food.and_then(|o| super::food::short(sim, o.item, text, &Fmt::of(ctx)));
+            view.more = line.unwrap_or_default();
             view.main = show;
             view.does = listed(sim, page, id);
         }
@@ -829,16 +855,28 @@ fn new_dish(
     let why = kept.or(few).or_else(|| {
         let missing = sim.plan(new, None).map_or_default(|plan| plan.missing);
         let mut other = missing.iter();
-        let other = other.find(|w| !matches!(w, Refusal::NoInputs(_) | Refusal::NoneOf(_)));
+        let other = other.find(|w| {
+            !matches!(
+                w,
+                Refusal::NoInputs(_) | Refusal::NoneOf(_) | Refusal::NoneAllowed(..)
+            )
+        });
         view.lack = other.and_then(|why| need::lack(sim, why, text));
         other.map(|why| refusal_text(sim, why, text))
     });
     view.lacking = why.is_some();
     view.cost = why.unwrap_or_else(|| {
-        let chance = sim.plan(new, None).map_or(0, |plan| plan.chance.0);
+        let plan = sim.plan(new, None).ok();
         let uses = uses.join(", ");
-        let chance = fmt.chance(chance);
-        ctx.text_with("kitchen.uses", &[("what", &uses), ("chance", &chance)])
+        let chance = fmt.chance(plan.as_ref().map_or(0, |plan| plan.chance.0));
+        let mut words = vec![("what", &uses as _), ("chance", &chance as _)];
+        let Some(helps) = plan.and_then(|plan| plan.ware) else {
+            return ctx.text_with("kitchen.uses", &words);
+        };
+        let ware = item_in_line(content, helps.key.item, text);
+        let adds = fmt.ql(helps.adds.0);
+        words.extend([("ware", &ware as _), ("adds", &adds as _)]);
+        ctx.text_with("kitchen.uses_ware", &words)
     });
     view.main.enabled = !view.lacking;
     view.main.lit = !view.lacking;

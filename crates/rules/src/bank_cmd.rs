@@ -18,6 +18,7 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{CasketId, InstanceId, ItemId};
+use crate::in_use::{InUse, Role};
 use crate::mods;
 use crate::rarity;
 use crate::refusal::Refusal;
@@ -87,8 +88,14 @@ pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins 
 /// What the single thing `id` sells for now, the bonuses to prices with it.
 #[must_use]
 pub fn sale_one(content: &Content, world: &World, id: InstanceId) -> Coins {
+    sale_one_at(content, world, id, mods::prices(content, world))
+}
+
+/// [`sale_one`] at `better` times the price: `mods::prices`, asked for once where
+/// many things are priced.
+#[must_use]
+pub fn sale_one_at(content: &Content, world: &World, id: InstanceId, better: Mult) -> Coins {
     world.bank.instances.get(&id).map_or(Coins(0), |i| {
-        let better = mods::prices(content, world);
         rarity::sells_for(content, (i.item, i.rarity), i.ql, 1, better)
     })
 }
@@ -115,18 +122,30 @@ pub fn lots_value(
 /// to `count`, and what they would sell for.
 #[must_use]
 pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> (u64, Coins) {
+    let better = mods::prices(&sim.content, &sim.world);
+    sale_of_at(sim, key, (pick, count), better)
+}
+
+/// [`sale_of`] at `better` times the price, as [`sale_one_at`].
+#[must_use]
+pub fn sale_of_at(
+    sim: &Sim,
+    key: StackKey,
+    (pick, count): (Pick, u64),
+    better: Mult,
+) -> (u64, Coins) {
     let Some(mut stack) = sim.world.bank.stack(key).copied() else {
         return (0, Coins(0));
     };
     let lots = stack.take_lots(count, pick);
     let n = lots.iter().map(|lot| lot.count).sum();
-    let better = mods::prices(&sim.content, &sim.world);
     let paid = lots_value(&sim.content, (key.item, key.rarity), &lots, better);
     (n, paid)
 }
 
-/// Whether instance `id` is worn, or the item the activity works on, or the
-/// one catching up goes back to.
+/// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
+/// one catching up goes back to. What it is used for besides, and whether the
+/// game picked it, says [`InUse`].
 #[must_use]
 pub fn in_use(world: &World, id: InstanceId) -> bool {
     fn target(activity: &Activity) -> Option<InstanceId> {
@@ -191,11 +210,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
                 let Some(stack) = bank.stacks.remove(&key) else {
                     continue;
                 };
-                let kept = bank
-                    .stacks
-                    .entry(crate::state::StackKey { tier: 0, ..key })
-                    .or_default();
-                kept.join(&stack);
+                bank.join(StackKey { tier: 0, ..key }, &stack);
             }
             Ok(())
         }
@@ -269,8 +284,8 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 }
 
 /// Sells everything of `item` (or every item) below `below` that may be
-/// sold, but never a rare find: those are sold by themselves, one question
-/// each. Refused when that is nothing.
+/// sold, but never what is in use, nor a rare find: those are sold by
+/// themselves, one question each. Of a stack in use at home the best unit stays. Refused when that is nothing.
 fn sell_below(
     sim: &mut Sim,
     item: Option<ItemId>,
@@ -284,15 +299,27 @@ fn sell_below(
     let bank = &sim.world.bank;
     let stacks = bank.stacks.iter();
     let stacks = stacks.filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common);
+    let used = InUse::of(sim);
+    let at_home = |key| {
+        let about = used.about(Holding::Stack(key));
+        about.used.iter().any(|role| matches!(role, Role::Home(_)))
+    };
     let poor: Vec<(StackKey, u64)> = stacks
         .filter(|(key, s)| !s.locked && sold(&sim.content, key.item))
-        .map(|(key, stack)| (*key, stack.count_below(below)))
+        .map(|(key, stack)| {
+            let most = stack.count.saturating_sub(u64::from(at_home(*key)));
+            (*key, stack.count_below(below).min(most))
+        })
         .filter(|(_, n)| *n > 0)
         .collect();
     let what = bank.instances.iter();
     let what = what.filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common);
-    let what = what.filter(|(id, i)| !i.locked && i.best < below && !in_use(&sim.world, **id));
+    let what = what.filter(|(id, i)| {
+        let free = !i.locked && !in_use(&sim.world, **id);
+        free && i.best < below && !used.uses(Holding::Instance(**id))
+    });
     let what: Vec<Holding> = what.map(|(id, _)| Holding::Instance(*id)).collect();
+    drop(used);
     if poor.is_empty() && what.is_empty() {
         return Err(Refusal::Rule("refused.nothing_to_sell"));
     }
@@ -430,30 +457,25 @@ mod tests {
             ),
             Err(Refusal::Rule(REFUSED_ITEM_LOCKED))
         );
-        assert_eq!(
-            run(
-                &mut sim,
-                BankCmd::SellBelow {
-                    item: None,
-                    below: Ql::MAX
-                }
-            ),
-            Ok(vec![
-                // Only the two tools sell: the logs are locked.
-                Event::Sold {
-                    item: item(&sim, "hatchet"),
-                    count: 1,
-                    ql: Ql(200_000)
-                },
-                Event::Sold {
-                    item: item(&sim, "saw"),
-                    count: 1,
-                    ql: Ql(200_000)
-                },
-                // QL 20: x0.46. Hatchet 120 x 0.46 x 0.4 = 22, saw 90 -> 16.
-                Event::Coins { delta: 38 },
-            ])
-        );
+        // The logs are locked, and the two tools are the ones in use.
+        let all = BankCmd::SellBelow {
+            item: None,
+            below: Ql::MAX,
+        };
+        let nothing = Err(Refusal::Rule("refused.nothing_to_sell"));
+        assert_eq!(run(&mut sim, all.clone()), nothing);
+        // A spare of one sells, and only it.
+        let saw = item(&sim, "saw");
+        let content = sim.content.clone();
+        sim.world.grant(&content, saw, 1, Ql(200_000));
+        let one = Event::Sold {
+            item: saw,
+            count: 1,
+            ql: Ql(200_000),
+        };
+        // QL 20: x0.46. Saw 90 x 0.46 x 0.4 = 16.
+        let sold = Ok(vec![one, Event::Coins { delta: 16 }]);
+        assert_eq!(run(&mut sim, all), sold);
         assert_ne!(sim.hash(), before);
         assert_eq!(sim.world.bank.count(key), 5);
         // A worn instance stays.
@@ -519,7 +541,7 @@ mod tests {
         assert_eq!(sim.world.bank.count(high), 3, "at the line: kept");
         assert_eq!(sim.world.bank.count(rare), 2, "a rare find: kept");
         assert_eq!(sim.world.bank.count(other), 3, "another item: kept");
-        // Every item: the tools at QL 20 and the oak go.
+        // Every item: the oak goes, and the tools at QL 20 are in use.
         run(
             &mut sim,
             BankCmd::SellBelow {
@@ -529,7 +551,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(sim.world.bank.count(other), 0);
-        assert!(sim.world.bank.instances.is_empty());
+        assert_eq!(sim.world.bank.instances.len(), 2);
     }
 
     #[test]

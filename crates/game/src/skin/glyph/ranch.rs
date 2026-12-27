@@ -1,7 +1,8 @@
 //! The ranch's painter (ticket 0355): under the tabs a strip with what is
 //! ready and its two buttons; at the left a patch for each pen, its trough
 //! and its animals standing in the yard; at the right, on vellum, the sheet
-//! of what is picked. Everything pressed is a `RANCH` hit
+//! of what is picked. The herd book takes all of it ([`super::coats`]).
+//! Everything pressed is a `RANCH` hit
 //! (`pages::ranch::item`), the animals' over their pen's.
 
 use shuyi::prelude::{GlyphBuffer, Rect};
@@ -56,8 +57,19 @@ fn list_of(page: &Region) -> Region {
     )
 }
 
-/// How many pens the page `page` shows, and how many there are.
+/// The herd book's part of the page.
+fn book_of(page: &Region) -> PxRect {
+    let r = page.px();
+    let top = STRIP + S1;
+    Rect::new(r.x + MARGIN, r.y + top, r.w - 2 * MARGIN, r.h - top)
+}
+
+/// How many pens the page `page` shows, and how many there are; of the herd
+/// book, its kinds.
 pub fn rows(view: &PensView, page: &Region) -> (usize, usize) {
+    if let Some(book) = &view.open {
+        return (super::coats::shown(book_of(page), page), book.kinds.len());
+    }
     let shown = list_of(page).px().h / PEN_STEP;
     (usize::try_from(shown.max(1)).unwrap_or(1), view.homes.len())
 }
@@ -90,6 +102,11 @@ pub fn paint(
     let book = Rect::new(right - w, px.y + S1, w, TAB);
     let hit = (widget::RANCH, item::BOOK);
     kit.button(&view.book.label, book, Press::Quiet, hit);
+    if let Some(open) = &view.open {
+        let at = (book_of(page), page);
+        super::coats::paint(skin, open, scroll, at, look, buf);
+        return;
+    }
     let left = right - SHEET_W - GAP;
     strip(&mut kit, view, Rect::new(x, px.y + STRIP, left - x, 48));
     let list = super::scroll::paint(skin, Bar::Page, scroll, &list_of(page), look, buf);
@@ -439,6 +456,11 @@ fn paint_sheet(
         put(&mut kit, button, *at);
     }
     let [mut y, facts, traits, lines, needs] = spots.tops;
+    if !sheet.genes.is_empty() {
+        let all = i32::try_from(sheet.genes.len()).unwrap_or(0) * (ROW + 2);
+        kit.buf
+            .hit(Rect::new(x, y, w, all), widget::RANCH, item::GENES);
+    }
     for gene in &sheet.genes {
         gene_line(&mut kit, gene, Rect::new(x, y, w, ROW + 2));
         y += ROW + 2;
@@ -552,6 +574,9 @@ pub fn side(
     page: &Region,
     m: Measure<'_>,
 ) -> (ScrollView, Option<PxRect>) {
+    if view.open.is_some() {
+        return (ScrollView::default(), None);
+    }
     let room = spots(m, &view.sheet, page).list.px();
     let rows = rows_of(m, &view.sheet.rows, (room.w, room.h));
     let window = super::scroll::uneven(at, &rows.heights, room.h);

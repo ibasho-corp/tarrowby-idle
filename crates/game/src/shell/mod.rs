@@ -54,12 +54,15 @@ use shuyi::ui::storage::StorageError;
 
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
+use crate::pages::in_use;
+use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
     self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench, yard,
 };
 use crate::pointing::{self, Gate};
+use crate::session::run::{self as ended, Run};
 use crate::session::saves::{self, Wrote};
 use crate::session::system::Mail;
 use crate::session::{FrameOut, STEPS_PER_SECOND, Session};
@@ -103,6 +106,8 @@ pub struct Shell {
     gate: Gate,
     /// The screen last built.
     shown: Option<Shown>,
+    /// The game's menu or the credits lie over it, or did till this frame.
+    covered: bool,
     /// The clicks a debug channel asked for, one a frame.
     #[cfg(feature = "tools")]
     script: std::collections::VecDeque<cheats::Click>,
@@ -136,6 +141,7 @@ impl Shell {
             sounds: Sounds::default(),
             gate: Gate::default(),
             shown: None,
+            covered: false,
             #[cfg(feature = "tools")]
             script: std::collections::VecDeque::new(),
         }
@@ -178,7 +184,13 @@ impl Shell {
 
     /// Writes the save into `ctx`'s storage now.
     pub fn save(&mut self, ctx: &mut Ctx<Data>) {
-        let write = self.prepare_save(clock::now_ms());
+        self.save_as(ctx, Run::Open);
+    }
+
+    /// Writes the save into `ctx`'s storage now, which says the world stands
+    /// as `run`.
+    fn save_as(&mut self, ctx: &mut Ctx<Data>, run: Run) {
+        let write = self.prepare_save(clock::now_ms(), run);
         self.saved(saves::write(&mut ctx.storage, &write));
     }
 
@@ -191,16 +203,27 @@ impl Shell {
     }
 
     /// The save to write at wall time `now_ms`, the guide's place in it: a
-    /// file imported elsewhere goes on from there.
-    pub fn prepare_save(&mut self, now_ms: Option<u64>) -> saves::Write {
+    /// file imported elsewhere goes on from there. Its head says how the world
+    /// stands, `run`, and the page shown.
+    pub fn prepare_save(&mut self, now_ms: Option<u64>, run: Run) -> saves::Write {
         self.keep();
-        self.session.prepare_save(now_ms)
+        let mut write = self.session.prepare_save(now_ms);
+        write.head.run = run;
+        self.ui.page.id().clone_into(&mut write.head.page);
+        write
     }
 
     /// Has the next save say where the guide stands and what was told of.
     fn keep(&mut self) {
         self.session.keep_guide(self.ui.guide.kept.text());
         self.session.keep_opened(self.ui.news.text());
+    }
+
+    /// The time without a frame up to `now_ms`, in milliseconds, while the world
+    /// was the screen shown and played here: under the menu it has none.
+    pub fn gap(&self, now_ms: Option<u64>) -> Option<u64> {
+        let plays = !self.covered && !self.ui.elsewhere;
+        (self.session.since_frame(now_ms)).filter(|_| plays)
     }
 
     /// What the player set about the screens, as `prefs` has it.
@@ -271,6 +294,10 @@ impl Shell {
             ];
             note(ctx.text_with("load.gone", &words));
             all = all.saturating_add(paid.0);
+        }
+        if notes.lessons.0 > 0 {
+            let coins = fmt.coins(notes.lessons.0);
+            note(ctx.text_with("load.lessons", &[("coins", &coins)]));
         }
         if !notes.gone.is_empty() {
             let coins = fmt.coins(all);
@@ -423,7 +450,11 @@ impl Shell {
             scroll,
             side,
             hint: String::new(),
-            toasts: ui.toasts.views(&text, &fmt),
+            // None lies over a window, not even in the frame it comes up in.
+            toasts: match &modal {
+                Some(_) => Vec::new(),
+                None => ui.toasts.views(&text, &fmt),
+            },
             floaters: ui.toasts.floater_views(),
             find: finds::card(ui, sim, &text, &fmt),
             guide,
@@ -445,11 +476,12 @@ impl Shell {
         view.header.finished = ui.stopped == Some(StopReason::UntilMet);
         let want = ui.stopped.as_ref().and_then(need::Want::of_stop);
         let lack = want.map(|want| need::plain(sim, want, true, &text));
-        view.header.lack = lack.filter(|need| need.source.is_some());
+        view.header.lack = lack.filter(need::NeedView::leads);
         let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
         }
+        view.header.tool = in_use::tool(sim, ui, &view.page, &text, &fmt);
         news::settle(ui, sim, view, &text);
         if let Some(pet) = &mut view.header.pet {
             pet.cheer = ui.toasts.cheer();
@@ -515,8 +547,9 @@ impl Shell {
                 }
                 widget::GUIDE => intents.push(Intent::Guide),
                 widget::PET if hit.item == collection::item::IN_HEAD => {
-                    let shown = session.sim.world.pets.shown;
-                    intents.extend(shown.map(Intent::Pet));
+                    let pets = &session.sim.world.pets;
+                    let old = pets.shown_old.map(Intent::OldPet);
+                    intents.extend(pets.shown.map(Intent::Pet).or(old));
                 }
                 // Something needed, wherever it is shown: to where it is had.
                 // A menu open over the page takes the click that closes it.
@@ -559,6 +592,12 @@ impl Shell {
         intents
     }
 
+    /// Closes the guide: its note says once where it is had again, then it goes.
+    fn put_guide_away(&mut self, ctx: &mut Ctx<Data>) {
+        self.ui.guide.close();
+        self.ui.guide.kept.write(ctx);
+    }
+
     /// Carries out `intents`: the last of them that pauses saves and
     /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
@@ -586,15 +625,14 @@ impl Shell {
                 | Intent::Go(_)
                 | Intent::Upgrade(_)
                 | Intent::See(_)
+                | Intent::Thing(_)
+                | Intent::Kit(_)
                 | Intent::Road(_)
                 | Intent::Pet(_)
+                | Intent::OldPet(_)
                 | Intent::Coats(_)
                 | Intent::UseIn(..) => self.travel(ctx, intent),
-                Intent::PutGuideAway => {
-                    // The note says once where it is had again; then it goes.
-                    self.ui.guide.close();
-                    self.ui.guide.kept.write(ctx);
-                }
+                Intent::PutGuideAway => self.put_guide_away(ctx),
                 Intent::ShowGuide(on) => {
                     self.ui.guide.show(on);
                     self.ui.guide.kept.write(ctx);
@@ -612,11 +650,7 @@ impl Shell {
                 Intent::Modal(modal) => self.ui.open(modal),
                 Intent::Close => self.ui.modal = None,
                 Intent::Pause => pause = true,
-                Intent::Fold(group) => {
-                    let ui = &mut self.ui;
-                    let shut = sidebar::shut(&self.session.sim, &ui.folded, &ui.unfolded);
-                    ui.fold(&group, shut.contains(&group));
-                }
+                Intent::Fold(group) => self.fold(&group),
                 Intent::Export => {
                     self.keep();
                     saves::offer(ctx, &self.session, clock::now_ms());
@@ -640,7 +674,7 @@ impl Shell {
                     self.play_here(ctx);
                     return Transition::None;
                 }
-                Intent::Leave(PauseChoice::Quit) => return Transition::Quit,
+                Intent::Leave(PauseChoice::Quit) => return quit(ctx),
                 Intent::Leave(choice) => {
                     return Transition::pop_with(Left::by(choice, self.gate));
                 }
@@ -665,6 +699,13 @@ impl Shell {
             return Transition::Push(Box::new(CreditsScreen::default().after(self.gate)));
         }
         Transition::None
+    }
+
+    /// Folds the sidebar's `group`, or unfolds it.
+    fn fold(&mut self, group: &str) {
+        let ui = &mut self.ui;
+        let shut = sidebar::shut(&self.session.sim, &ui.folded, &ui.unfolded);
+        ui.fold(group, shut.contains(group));
     }
 
     /// Shows the place `intent` leads to.
@@ -703,11 +744,39 @@ impl Shell {
                 self.ui.shop.pick = None;
                 pets::go(&mut self.ui, &self.session.sim, skill);
             }
+            Intent::OldPet(id) => {
+                self.leave_bank();
+                self.ui.bench.leave();
+                self.ui.shop.pick = None;
+                pets::go_to_old(&mut self.ui, &self.session.sim, id);
+            }
             Intent::Coats(species) => {
                 self.leave_bank();
                 self.ui.bench.leave();
                 self.ui.shop.pick = None;
                 pets::go_to_coats(&mut self.ui, &self.session.sim, species);
+            }
+            Intent::Thing(_) | Intent::Kit(_) => {
+                let sim = &self.session.sim;
+                let (what, found) = match intent {
+                    Intent::Thing(what) => (what, in_use::way(sim, what)),
+                    Intent::Kit(id) => {
+                        let row = kit_list::row_of(sim, id);
+                        let row = row.map(|(page, row)| (page, Some(row)));
+                        let bank = (intent::PageRef::Bank, None);
+                        (rules::Holding::Instance(id), row.unwrap_or(bank))
+                    }
+                    _ => return,
+                };
+                let (page, Some(row)) = found else {
+                    self.travel(ctx, Intent::See(what));
+                    return;
+                };
+                self.travel(ctx, Intent::Open(page.clone()));
+                // What tells of a thing is on the first tab.
+                self.ui.tabs.remove(&page);
+                self.ui.scrolls.remove(&page);
+                self.ui.selection.insert(page, row);
             }
             Intent::See(holding) => {
                 self.leave_bank();
@@ -750,6 +819,7 @@ impl Shell {
         self.ui.hover = None;
         self.ui.held = false;
         self.ui.grab = None;
+        self.covered = true;
     }
 
     /// Plays what says how loud the sound group at `group` of
@@ -953,7 +1023,7 @@ impl Shell {
         let text = Text::over(ctx, &sim.content.text);
         let why = toasts::refusal_words(refusal, sim, &text);
         let icon = toasts::refusal_icon(refusal, sim);
-        let way = need::Want::of(refusal).and_then(|want| want.source(sim));
+        let way = need::Want::of(refusal).and_then(|want| need::way(sim, want));
         ui.toasts.add_for(toasts::Part::Refused(why), icon, way);
         if *refusal == Refusal::BankFull && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);
@@ -1104,6 +1174,10 @@ impl Screen<Data> for Shell {
         self.cheats(ctx);
         self.read_mail(ctx);
         let now = clock::now_ms();
+        if let Some(line) = ended::stalled(self.gap(now)) {
+            ended::log(ctx, line);
+        }
+        self.covered = false;
         // Back after a while: another window may have gone on with the game.
         if self.session.back_from_away(now) {
             self.ui.elsewhere |= saves::taken(&ctx.storage, self.session.owner());
@@ -1127,8 +1201,7 @@ impl Screen<Data> for Shell {
             self.ui.toasts.note(&part, icon);
             self.ui.open(ModalOpen::Notice(words));
         }
-        self.ui.toasts.hold = matches!(self.ui.modal, Some(ModalOpen::Away(_)))
-            || self.session.sim.world.away.is_some();
+        self.ui.toasts.hold = self.ui.modal.is_some() || self.session.sim.world.away.is_some();
         let over = self.ui.hover.filter(|on| on.widget == widget::TOAST.0);
         let over = over.and_then(|on| usize::try_from(on.item).ok());
         let pinned = usize::from(self.ui.toasts.pinned.is_some());
@@ -1206,10 +1279,11 @@ impl Screen<Data> for Shell {
         match left.map(|left| left.choice) {
             Some(PauseChoice::Save) => return self.menu(ctx),
             Some(choice @ (PauseChoice::Title | PauseChoice::Quit)) => {
-                self.save(ctx);
+                let quits = choice == PauseChoice::Quit;
+                self.save_as(ctx, if quits { Run::Quit } else { Run::Title });
                 if self.save_failed.is_none() {
                     return match choice {
-                        PauseChoice::Quit => Transition::Quit,
+                        PauseChoice::Quit => quit(ctx),
                         _ => Transition::pop_with(Left::by(choice, self.gate)),
                     };
                 }
@@ -1241,11 +1315,24 @@ impl Screen<Data> for Shell {
             Some((over, held)) => (Some(over), held),
             None => (over, held),
         };
+        // What is pretended to be pointed at has its hint too.
+        #[cfg(feature = "tools")]
+        let pretended = (over != self.view.hover).then(|| {
+            let text = Text::over(ctx, &self.session.sim.content.text);
+            let mut view = self.view.clone();
+            view.hover = over;
+            view.hint = hint_of(&view, &self.session.sim, &text);
+            view
+        });
+        #[cfg(feature = "tools")]
+        let shown = pretended.as_ref().unwrap_or(&self.view);
+        #[cfg(not(feature = "tools"))]
+        let shown = &self.view;
         let look = Look::of(ctx).pointed(over, held).at(now);
         let look = look.still(self.ui.still);
         let layout = ShellLayout::of(buf, Head::of(&self.view.page));
         let skin = crate::skin::of(&ctx.game);
-        crate::skin::glyph::shell::paint(skin.as_ref(), &self.view, &layout, &look, buf);
+        crate::skin::glyph::shell::paint(skin.as_ref(), shown, &layout, &look, buf);
         #[cfg(feature = "tools")]
         if ctx.debug_view.is_on(cheats::LOOK_KIT) {
             let rims = bank::rarity_names(&Text::of(ctx));
@@ -1283,4 +1370,10 @@ fn told_once(told: &mut BTreeSet<ItemId>, events: &[Event]) -> Vec<Event> {
         _ => true,
     });
     news.cloned().collect()
+}
+
+/// Quits the game, which the log says.
+fn quit(ctx: &mut Ctx<Data>) -> Transition<Data> {
+    ended::log(ctx, ended::over(Run::Quit, None));
+    Transition::Quit
 }

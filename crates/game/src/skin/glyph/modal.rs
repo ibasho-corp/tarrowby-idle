@@ -8,6 +8,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use super::bank::press;
 use super::combat::{PORTRAIT, portrait};
 use super::shell::cols;
 use crate::shell::layout::Region;
@@ -17,7 +18,8 @@ use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
 use crate::view::overlay::{
-    AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView, WonView,
+    AllowView, AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
+    WonView,
 };
 use crate::view::{ButtonView, ScrollView};
 
@@ -27,6 +29,8 @@ pub const DIM: f32 = 0.45;
 pub const TITLE: i32 = 64;
 /// A small modal's width in cells.
 const SMALL: i32 = 66;
+/// The width of the list of what may be used, whose rows say more.
+const LIST: i32 = 82;
 /// The picture beside a small modal's words.
 const PICTURE: i32 = 72;
 /// What a modal's buttons take at its foot.
@@ -45,6 +49,10 @@ const HEADLINE: i32 = 32;
 const LAMP: (i32, i32) = (48 + S3, 88);
 /// What the columns' heads take.
 const HEADS: i32 = 28;
+/// The rows of its lists that show at least, however much there is to say over them.
+const LEAST: usize = 2;
+/// The lines of a long summary that take a row under the lists.
+const LINES: usize = 2;
 
 /// Paints `view` over `under`, in the box `modal` holds at most.
 pub fn paint(
@@ -65,13 +73,14 @@ pub fn paint(
     } else {
         let kit = Kit::new(skin, look, buf);
         let ch = modal.cell.1.max(1);
-        let tall = TITLE + small_height(&kit, &view.body, SMALL * modal.cell.0) + FOOT;
+        let wide = width(&view.body);
+        let tall = TITLE + small_height(&kit, &view.body, wide * modal.cell.0) + FOOT;
         let tall = if view.buttons.is_empty() {
             tall - BUTTON
         } else {
             tall
         };
-        modal.centered(SMALL, (tall + ch - 1) / ch)
+        modal.centered(wide, (tall + ch - 1) / ch)
     };
     let r = boxed.px();
     if r.w < 8 * S3 || r.h < TITLE + FOOT {
@@ -108,9 +117,10 @@ pub fn paint(
             kit.bar(at, bar.done, bar.total, Tone::Work);
         }
         ModalBody::Away(away) => {
-            let list = away_summary(&mut kit, away, body, r);
+            let over = over_lists(away, modal);
+            let list = away_summary(&mut kit, away, over, body, r);
             let large = large(away, modal);
-            away_lists(skin, away, large, view.scroll, &list, look, buf);
+            away_lists(skin, away, (large, over), view.scroll, &list, look, buf);
         }
         ModalBody::Find(find) => {
             find_body(&mut kit, find, body, look);
@@ -118,6 +128,10 @@ pub fn paint(
         ModalBody::Uses(uses) => {
             kit.text(Face::Body, &uses.about, body.x, body.y - S2, Ink::Tan);
             use_list(skin, uses, view.scroll, body, look, buf);
+        }
+        ModalBody::Allow(allow) => {
+            allow_words(&mut kit, allow, body);
+            allow_list(skin, allow, view.scroll, body, look, buf);
         }
         ModalBody::Confirm(confirm) => {
             let mut y = body.y;
@@ -140,16 +154,7 @@ pub fn paint(
         }
         ModalBody::Pet(card) => pet_card(&mut kit, card, body, look.now()),
         ModalBody::Won(won) => won_body(&mut kit, won, body),
-        ModalBody::StorageFull(lines) => {
-            let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
-            kit.item(CHEST, false, tray, Rim::Common);
-            let left = PICTURE + S3;
-            let mut at = Rect::new(body.x + left, body.y + S2, body.w - left, body.h);
-            for line in lines {
-                let h = kit.text_wrapped(Face::Body, line, at, Ink::Parchment);
-                at = Rect::new(at.x, at.y + h, at.w, at.h - h);
-            }
-        }
+        ModalBody::StorageFull(lines) => full_body(&mut kit, lines, body),
     }
     let gone = matches!(view.body, ModalBody::Confirm(_));
     buttons(&mut Kit::new(skin, look, buf), &view.buttons, gone, r);
@@ -165,6 +170,157 @@ pub fn use_rows(view: &UsesView, modal: &Region) -> usize {
     let room = (modal.px().h - TITLE - FOOT - LINE - S3) / ROW;
     let room = usize::try_from(room).unwrap_or(0);
     view.rows.len().min(USES).min(room.max(1))
+}
+
+/// The full bank's chest, with `lines` beside it.
+fn full_body(kit: &mut Kit<'_>, lines: &[String], body: Rect) {
+    let tray = Rect::new(body.x, body.y, PICTURE, PICTURE);
+    kit.item(CHEST, false, tray, Rim::Common);
+    let left = PICTURE + S3;
+    let mut at = Rect::new(body.x + left, body.y + S2, body.w - left, body.h);
+    for line in lines {
+        let h = kit.text_wrapped(Face::Body, line, at, Ink::Parchment);
+        at = Rect::new(at.x, at.y + h, at.w, at.h - h);
+    }
+}
+
+/// What is over the list of what may be used, at the top of `body`: the buttons of
+/// what the choice holds for, each a `MODAL` hit from [`hit::SCOPE`] on, and a line.
+fn allow_words(kit: &mut Kit<'_>, view: &AllowView, body: Rect) {
+    let (mut x, top) = (body.x, body.y - S2);
+    for (item, scope) in (hit::SCOPE..).zip(&view.scopes) {
+        let w = kit.button_width(&scope.label).min(body.x + body.w - x);
+        let at = Rect::new(x, top, w, BUTTON);
+        kit.button(&scope.label, at, press(scope), (widget::MODAL, item));
+        x += w + S2;
+    }
+    let (words, ink) = match &view.warn {
+        Some(warn) => (warn, Ink::Danger),
+        None => (&view.about, Ink::Tan),
+    };
+    let words = kit.fitted(Face::Body, words, body.w);
+    let y = top + allow_head(view) - LINE;
+    kit.text(Face::Body, &words, body.x, y, ink);
+}
+
+/// What the buttons and the line over the list of what may be used take.
+fn allow_head(view: &AllowView) -> i32 {
+    let line = view.scopes.is_empty() || view.warn.is_some() || !view.about.is_empty();
+    let buttons = if view.scopes.is_empty() {
+        0
+    } else {
+        BUTTON + S2
+    };
+    buttons + if line { LINE } else { 0 }
+}
+
+/// The most things the list of what may be used shows at once.
+const ALLOWS: usize = 9;
+/// A row's switch.
+const SWITCH: i32 = 56;
+/// How tall a row's switch and its "Only this" are.
+const SMALL_BUTTON: i32 = 24;
+
+/// How wide a small modal with `body` is, in cells.
+const fn width(body: &ModalBody) -> i32 {
+    match body {
+        ModalBody::Allow(_) => LIST,
+        _ => SMALL,
+    }
+}
+
+/// How many of the things of `view` show at once in the box `modal` holds.
+pub fn allow_rows(view: &AllowView, modal: &Region) -> usize {
+    let room = (modal.px().h - TITLE - FOOT - allow_head(view) - S3) / ROW;
+    let room = usize::try_from(room).unwrap_or(0);
+    view.rows.len().min(ALLOWS).min(room.max(1))
+}
+
+/// The cells of `body` a list takes under the `head` over it.
+fn list_of(body: PxRect, head: i32, (cw, ch): (i32, i32)) -> Region {
+    let top = (body.y + head + ch - 1) / ch;
+    let tall = ((body.y + body.h) / ch - top).max(0);
+    Region::new(Rect::new(body.x / cw, top, body.w / cw, tall), (cw, ch))
+}
+
+/// What may be used, in `body` from the row it is scrolled to: each a `MODAL`
+/// hit from [`hit::ROW`] on that switches it, with the way to where it is had
+/// under its name.
+// check-text: not a data name, the view's words in the player's language
+fn allow_list(
+    skin: &dyn Skin,
+    view: &AllowView,
+    scroll: ScrollView,
+    body: PxRect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let list = list_of(body, allow_head(view), buf.spec().cell_px());
+    let at = super::scroll::paint(skin, Bar::Modal, scroll, &list, look, buf).px();
+    let mut kit = Kit::new(skin, look, buf);
+    let rows = (hit::ROW..).zip(&view.rows).skip(usize::from(scroll.first));
+    let mut y = at.y;
+    // cut: it scrolls.
+    for (item, row) in rows.take(usize::from(scroll.shown)) {
+        let on = row.switch.lit;
+        let bright = on || row.bright;
+        let r = Rect::new(at.x, y, at.w, ROW - S1);
+        kit.tag(r, false);
+        kit.buf.hit(r, widget::MODAL, item);
+        let tray = Rect::new(r.x + S1, r.y + 2, TRAY, TRAY);
+        kit.item(
+            &row.icon.id,
+            !bright,
+            tray,
+            if bright { Rim::Common } else { Rim::Empty },
+        );
+        if row.used {
+            let at = (tray.x + TRAY - 20, tray.y + TRAY - 20);
+            kit.in_use(Rect::new(at.0, at.1, 16, 16));
+        }
+        let mark = Rect::new(
+            r.x + r.w - S2 - SWITCH,
+            r.y + (r.h - SMALL_BUTTON) / 2,
+            SWITCH,
+            SMALL_BUTTON,
+        );
+        kit.tag(mark, on);
+        let ink = if on { Ink::Moss } else { Ink::Ash };
+        let top = kit.middle(Face::Note, mark) - 1;
+        kit.text_center(Face::Note, &row.switch.label, mark, top, ink);
+        let mut right = mark.x - GAP;
+        if let Some(button) = &row.only {
+            let wide = kit.width(Face::Note, &button.label) + 2 * S2;
+            let only = Rect::new(mark.x - S1 - wide, mark.y, wide, SMALL_BUTTON);
+            let press = if button.enabled {
+                Press::Quiet
+            } else {
+                Press::Off
+            };
+            let own = (widget::MODAL, item - hit::ROW + hit::ONLY);
+            kit.button(&button.label, only, press, own);
+            right = only.x - GAP;
+        }
+        if let Some((ql, band)) = &row.ql {
+            right -= kit.width(Face::Note, ql) + 22;
+            let top = kit.middle(Face::Note, r);
+            let ink = if bright { Ink::Text } else { Ink::Dim };
+            kit.quality_in(Face::Note, *band, ql, (right, top), ink);
+            right -= GAP;
+        }
+        let x = tray.x + TRAY + GAP;
+        let name = kit.fitted(Face::Body, &row.name, right - x);
+        let ink = if bright { Ink::Parchment } else { Ink::Dim };
+        kit.text(Face::Body, &name, x, r.y + 1, ink);
+        let words = if row.need.full.is_empty() {
+            &row.need.count
+        } else {
+            &row.need.full
+        };
+        let ink = (Face::Note, Ink::Tan);
+        kit.need_line(Some(&row.need), words, ink, (x, r.y + 21), right - x);
+        y += ROW;
+    }
 }
 
 /// Something found, over `body`: large in its tray, its name and what it does.
@@ -200,10 +356,7 @@ fn use_list(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let (cw, ch) = buf.spec().cell_px();
-    let top = (body.y + LINE + ch - 1) / ch;
-    let tall = ((body.y + body.h) / ch - top).max(0);
-    let list = Region::new(Rect::new(body.x / cw, top, body.w / cw, tall), (cw, ch));
+    let list = list_of(body, LINE, buf.spec().cell_px());
     let at = super::scroll::paint(skin, Bar::Modal, scroll, &list, look, buf).px();
     let mut kit = Kit::new(skin, look, buf);
     let rows = (hit::ROW..).zip(&view.rows).skip(usize::from(scroll.first));
@@ -268,6 +421,10 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
         ModalBody::Uses(uses) => {
             let rows = i32::try_from(uses.rows.len().min(USES)).unwrap_or(1);
             LINE + S3 + rows * ROW
+        }
+        ModalBody::Allow(allow) => {
+            let rows = i32::try_from(allow.rows.len().min(ALLOWS)).unwrap_or(1);
+            allow_head(allow) + S3 + rows * ROW
         }
         ModalBody::Quantity(_) => kit.line_height(Face::Display),
         ModalBody::StorageFull(_) => PICTURE,
@@ -397,29 +554,59 @@ fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], gone: bool, r: PxRect) {
     }
 }
 
-/// What the away report's summary takes: its headline and lines, beside
-/// the lamp.
-fn summary_height(view: &AwayView) -> i32 {
-    let lines = i32::try_from(view.summary.len()).unwrap_or(0);
+/// How many lines of the away report's summary stand over its lists in the box
+/// `modal` holds: all of them, or as many as leave [`LEAST`] rows. The others
+/// come after the lists.
+fn over_lists(view: &AwayView, modal: &Region) -> usize {
+    let room = modal.px().h - TITLE - HEADLINE - S3 - HEADS - FOOT;
+    let fits = |rows: usize| {
+        let rows = i32::try_from(rows).unwrap_or(0);
+        usize::try_from((room - rows * ROW) / LINE).unwrap_or(0)
+    };
+    let all = view.summary.len();
+    if all <= fits(view.lines().min(LEAST)) {
+        all
+    } else {
+        fits(LEAST)
+    }
+}
+
+/// What the away report's summary takes: its headline and its first `lines`,
+/// beside the lamp.
+fn summary_height(lines: usize) -> i32 {
+    let lines = i32::try_from(lines).unwrap_or(0);
     (HEADLINE + lines * LINE).max(LAMP.1)
 }
 
-/// What it takes but for its rows.
-fn around(view: &AwayView) -> i32 {
-    let heads = if view.lines() == 0 { 0 } else { HEADS };
-    TITLE + summary_height(view) + S3 + heads + FOOT
+/// What the report takes but for its rows.
+fn around(view: &AwayView, modal: &Region) -> i32 {
+    let heads = if away_total(view, modal) == 0 {
+        0
+    } else {
+        HEADS
+    };
+    TITLE + summary_height(over_lists(view, modal)) + S3 + heads + FOOT
 }
 
 /// The rows the away report's lists show in the box `modal` holds: what
 /// its summary leaves above the buttons.
 pub fn away_rows(view: &AwayView, modal: &Region) -> usize {
-    usize::try_from(((modal.px().h - around(view)) / ROW).max(0)).unwrap_or(0)
+    usize::try_from(((modal.px().h - around(view, modal)) / ROW).max(0)).unwrap_or(0)
+}
+
+/// The rows there are: those of the lists, then what of a long summary found no
+/// room over them.
+pub fn away_total(view: &AwayView, modal: &Region) -> usize {
+    let after = view.summary.len() - over_lists(view, modal);
+    view.lines() + after.div_ceil(LINES)
 }
 
 /// Whether its things stand large: they are a haul, and the box has room for
 /// them all.
 fn large(view: &AwayView, modal: &Region) -> bool {
-    view.haul() && view.columns()[0].len().saturating_sub(1) * HAUL <= away_rows(view, modal)
+    let things = view.columns()[0].len().saturating_sub(1);
+    let whole = over_lists(view, modal) == view.summary.len();
+    whole && view.haul() && things * HAUL <= away_rows(view, modal)
 }
 
 /// The report's box: as tall as its rows need, `modal` at most.
@@ -428,24 +615,30 @@ fn away_box(view: &AwayView, modal: &Region) -> Region {
     let lines = if large(view, modal) {
         view.lines().max(things * HAUL)
     } else {
-        view.lines()
+        away_total(view, modal)
     };
     let rows = i32::try_from(lines).unwrap_or(i32::MAX / ROW).min(64);
     let ch = modal.cell.1.max(1);
-    let tall = around(view) + rows * ROW;
+    let tall = around(view, modal) + rows * ROW;
     modal.centered(modal.cells.w, (tall + ch - 1) / ch)
 }
 
 /// The away report's top in `body`: the lamp, lit if the work goes on, the
-/// headline and the lines under it, and a rule, its light kept on the
-/// `sheet`; says the cells left for its lists.
-fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect) -> Region {
+/// headline and the first `over` lines under it, and a rule, its light kept on
+/// the `sheet`; says the cells left for its lists.
+fn away_summary(
+    kit: &mut Kit<'_>,
+    view: &AwayView,
+    over: usize,
+    body: PxRect,
+    sheet: PxRect,
+) -> Region {
     let top = body.y - S2;
-    let tall = summary_height(view);
+    let tall = summary_height(over);
     kit.lamp(body.x, top + (tall - LAMP.1) / 2, view.going, sheet);
     let x = body.x + LAMP.0;
     let room = body.w - LAMP.0;
-    let lines = i32::try_from(view.summary.len()).unwrap_or(0);
+    let lines = i32::try_from(over).unwrap_or(0);
     let mut y = top + (tall - HEADLINE - lines * LINE) / 2;
     let time = kit.width(Face::Body, &view.time);
     let line = kit.fitted(Face::Name, &view.headline, room - time - S3);
@@ -453,7 +646,7 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
     let base = y + (kit.line_height(Face::Name) - kit.line_height(Face::Body)) / 2 + 2;
     kit.text(Face::Body, &view.time, end + GAP, base, Ink::ScriptCoin);
     y += HEADLINE;
-    for line in &view.summary {
+    for line in &view.summary[..over] {
         let line = kit.fitted(Face::Body, line, room);
         kit.text(Face::Body, &line, x, y, Ink::ScriptDim);
         y += LINE;
@@ -462,7 +655,7 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
     let left = body.x / cw;
     // On the nearest cell, and the rule over it, so its head never lies on it.
     let from = (top + tall + 2 * S2 + ch / 2) / ch * ch;
-    if view.lines() > 0 {
+    if view.lines() > 0 || over < view.summary.len() {
         kit.fill(Rect::new(body.x, from - S2, body.w, 2), Ink::ScriptRule);
     }
     let foot = body.y + body.h;
@@ -476,11 +669,12 @@ fn away_summary(kit: &mut Kit<'_>, view: &AwayView, body: PxRect, sheet: PxRect)
 }
 
 /// The away report's two columns in `list`, from the row they are scrolled
-/// to: the things, and what was learned; one alone takes the whole width.
+/// to: the things, and what was learned; one alone takes the whole width. Under
+/// both come the summary's lines from `over` on, which found no room above.
 fn away_lists(
     skin: &dyn Skin,
     view: &AwayView,
-    large: bool,
+    (large, over): (bool, usize),
     scroll: ScrollView,
     list: &Region,
     look: &Look,
@@ -488,6 +682,21 @@ fn away_lists(
 ) {
     let at = super::scroll::paint(skin, Bar::Modal, scroll, list, look, buf).px();
     let mut kit = Kit::new(skin, look, buf);
+    let (first, shown) = (usize::from(scroll.first), usize::from(scroll.shown));
+    for (row, lines) in (view.lines()..).zip(view.summary[over..].chunks(LINES)) {
+        if row < first || row >= first + shown {
+            continue;
+        }
+        let mut y = at.y + HEADS + i32::try_from(row - first).unwrap_or(0) * ROW;
+        for line in lines {
+            let line = kit.fitted(Face::Body, line, at.w);
+            kit.text(Face::Body, &line, at.x, y, Ink::ScriptDim);
+            y += LINE;
+        }
+    }
+    if first >= view.lines() && first > 0 {
+        return;
+    }
     let columns = view.columns();
     let filled = columns.iter().filter(|rows| !rows.is_empty()).count();
     let w = if filled > 1 { (at.w - S4) / 2 } else { at.w };
@@ -629,6 +838,24 @@ mod tests {
         }
         assert!(large(&report(2, 8), &modal));
         assert!(!large(&report(4, 8), &modal));
+    }
+
+    #[test]
+    fn a_long_summary_leaves_room_for_the_lists() {
+        let modal = Region::new(Rect::new(0, 0, 84, 36), (8, 16));
+        for lines in 0..40 {
+            for things in 0..12 {
+                let mut view = report(things, 0);
+                view.summary = vec![String::new(); lines];
+                let rows = away_rows(&view, &modal);
+                assert!(rows >= view.lines().min(LEAST), "{lines} {things}");
+                let over = over_lists(&view, &modal);
+                assert_eq!(away_total(&view, &modal) == view.lines(), over == lines);
+                let tall = around(&view, &modal);
+                assert!(tall <= modal.px().h, "{lines} {things}: {tall}");
+            }
+        }
+        assert_eq!(over_lists(&report(0, 0), &modal), 3);
     }
 
     #[test]

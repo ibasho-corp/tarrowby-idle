@@ -2,6 +2,7 @@
 //! line of the log and of the away report, marks on the menu and the tab until
 //! the player looks; and what is closed says what opens it.
 
+use game::session::run::Run;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::shell::news::JOBS;
@@ -150,6 +151,107 @@ fn the_guide_is_done_with_a_page_before_its_other_skills_are_told_of() {
     assert_eq!(told(&h), ["Forestry"]);
 }
 
+/// Joinery is Carpentry work: its tab opens with a level, not with a skill.
+#[test]
+fn a_tab_that_opens_later_than_its_skill_is_marked_until_it_is_looked_at() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    h.wait(1.0);
+    let known = shell(&h).ui().news.text();
+    assert!(!known.contains("tab.carpentry.joinery"), "{known}");
+    learn(&mut h, "carpentry", 8);
+    h.wait(1.0);
+    assert!(told(&h).iter().all(|name| name != "Joinery"));
+    assert_eq!(row(&h, "carpentry").unwrap().mark, "New");
+    there(h.screen_mut::<Shell>()).ui_mut().page = PageRef::Page("carpentry".to_owned());
+    h.wait(0.1);
+    // Upgrading opened with it: each keeps its mark until it is looked at.
+    let marked = |h: &H| {
+        let tabs = view(h).page.tabs().to_vec();
+        let new = tabs
+            .into_iter()
+            .enumerate()
+            .filter(|(_, t)| t.mark == "New");
+        new.map(|(n, t)| (u32::try_from(n).unwrap(), t.id))
+            .collect::<Vec<_>>()
+    };
+    let new = marked(&h);
+    let ids: Vec<&str> = new.iter().map(|(_, id)| id.as_str()).collect();
+    assert_eq!(ids, ["joinery", "improve"]);
+    click_hit(&mut h, widget::TAB, new[0].0);
+    h.wait(0.1);
+    assert_eq!(marked(&h), [new[1].clone()]);
+    assert_eq!(row(&h, "carpentry").unwrap().mark, "New");
+    click_hit(&mut h, widget::TAB, new[1].0);
+    h.wait(0.1);
+    assert_eq!(marked(&h).len(), 0);
+    assert_eq!(row(&h, "carpentry").unwrap().mark, "");
+    // A save of 0.6.0 knows no tabs: those open there are no news.
+    let sim = &shell(&h).session().sim;
+    let old = game::shell::news::News::read("page.carpentry,skill.carpentry;", sim);
+    assert!(old.text().contains("tab.carpentry.joinery"));
+    assert!(old.text().ends_with(';'), "{}", old.text());
+}
+
+/// Stone cutting was a skill of the Masonry page (ticket 0696). Who knew only
+/// that one is not told of Masonry as something new.
+#[test]
+fn a_skill_known_by_its_old_name_is_no_news() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    learn(&mut h, "mining", 7);
+    learn(&mut h, "digging", 5);
+    let sim = &shell(&h).session().sim;
+    let read = |text: &str| game::shell::news::News::read(text, sim).text();
+    let known = read("page.masonry,skill.stone_cutting;");
+    assert!(known.contains("skill.masonry"), "{known}");
+    assert!(!known.contains("skill.stone_cutting"), "{known}");
+    assert!(known.contains("tab.masonry.stone_cutting"), "{known}");
+    assert!(known.ends_with(';'), "{known}");
+    let fresh = read("page.masonry,skill.stone_cutting;skill.stone_cutting");
+    assert!(fresh.ends_with(";skill.masonry"), "{fresh}");
+}
+
+/// Stone cutting is Masonry work on a tab of its own (ticket 0696): it opens with the
+/// stone, is marked until it is looked at, and has the chisel at the page's head.
+#[test]
+fn the_stone_cutting_tab_of_masonry_opens_with_the_stone() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    learn(&mut h, "digging", 5);
+    h.wait(1.0);
+    there(h.screen_mut::<Shell>()).ui_mut().page = PageRef::Page("masonry".to_owned());
+    h.wait(0.1);
+    let cut = |h: &H| {
+        let v = view(h);
+        let mut tabs = v.page.tabs().iter().enumerate();
+        let (n, tab) = there(tabs.find(|(_, t)| t.id == "stone_cutting"));
+        (
+            u32::try_from(n).unwrap(),
+            tab.closed.clone(),
+            tab.mark.clone(),
+        )
+    };
+    assert_eq!(cut(&h).1.as_deref(), Some("Opens at Mining 7"));
+    learn(&mut h, "mining", 7);
+    h.wait(1.0);
+    let (n, closed, mark) = cut(&h);
+    assert_eq!((closed, mark.as_str()), (None, "New"));
+    click_hit(&mut h, widget::TAB, n);
+    h.wait(0.1);
+    assert_eq!(cut(&h).2, "");
+    let head = view(&h).header;
+    assert_eq!(head.title, "Masonry");
+    let tool = there(head.tool);
+    assert!(format!("{tool:?}").contains("chisel"), "{tool:?}");
+}
+
 #[test]
 fn a_page_that_opens_is_marked_and_what_opens_at_once_is_one_toast() {
     let mut h = alone();
@@ -186,7 +288,7 @@ fn what_was_told_is_in_the_save_and_an_old_save_is_told_nothing() {
     learn(&mut h, "herb_picking", 6);
     h.wait(1.0);
     let shell_ = h.screen_mut::<Shell>().unwrap();
-    let write = shell_.prepare_save(None);
+    let write = shell_.prepare_save(None, Run::Open);
     let content = shell_.session().sim.content.clone();
     let load = |text: &str| {
         let loaded = game::session::Session::load(content.clone(), text, None);

@@ -25,7 +25,7 @@ cones.
 
 - Four places, and one more at each ten levels of Forestry to 80: twelve.
 - The player chooses the wood of a place, and whether its trees are felled grown
-  or old. *See to the grove* fells what is ready, plants again and tends the
+  or old. *Tend the grove* fells what is ready, plants again and tends the
   rest, then goes back to the work or fight it took the place of.
 - A tree is a sapling, young, grown (4 hours for birch, a day for stillwood) and,
   after three times that, old. It is tended once in each of its first three ages;
@@ -36,19 +36,30 @@ cones.
 
 ## 4. Furniture
 
-Carpentry and Joinery make things that help at home for as long as they are
+Carpentry makes things that help at home for as long as they are
 owned. Of each kind the best one counts, more with its quality; Upgrade raises it.
 
-| Kind | Things | At quality 100 |
-|---|---|---|
-| Seat | stool, chair, carved cabinet | 0.5, 1, 2 points more success in making |
-| Table | side table, long table | the kitchen 3%, 6% faster |
-| Bench | workbench | crafts 4% faster |
-| Rack | tool rack | gathering 3% faster |
-| Post | training post | 4% more damage |
-| Cart | handcart, wagon | 3%, 6% chance of double when gathering |
-| Clock | longcase clock | 50 minutes more offline progress |
-| Chest | oak chest, cedar chest | 4, 8 bank slots each; the best eight count |
+| Kind | Things | At quality 100 | A Fabled one at 100 |
+|---|---|---|---|
+| Seat | stool, chair, carved cabinet | 0.5, 1, 2 points more success in making | 0.65, 1.3, 2.6 |
+| Table | side table, long table | the kitchen 3%, 6% faster | 3.9%, 7.8% |
+| Bench | workbench | crafts 4% faster | 5.2% |
+| Rack | tool rack | gathering 3% faster | 3.9% |
+| Post | training post | 4% more damage | 5.2% |
+| Cart | handcart, wagon | 3%, 6% chance of double when gathering | 3.9%, 7.8% |
+| Clock | longcase clock | 50 minutes more offline progress | 65 minutes |
+| Chest | oak chest, cedar chest | 4, 8 bank slots each; the best eight count | the same |
+
+Each whole ten of quality counts once, and a Rare, Masterwork or Fabled thing counts
+one, two or three times more (ticket 0692). So thirteen times is the most, for
+everything that helps at home ([`quality.md`](quality.md) §7). Of a stack the best
+one counts, and one poorer more never lowers it (ticket 0702). A chest's slots don't
+depend on its quality or its rarity. No work is surer than 99%, nor brings double
+more often than half the time, whatever is owned.
+
+The furniture has a tab of its own, Joinery, from Carpentry 8 on. It is the same
+skill (Nick, 2026-12-25, ticket 0673): the one ladder has something new in one tab
+or the other every few levels.
 
 Furniture sells for little: it is made to be kept, and upgrading it to sell must
 not beat a trade. Ladders, gates, trusses, barrels, casks and doors are made to be

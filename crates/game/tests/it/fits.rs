@@ -12,14 +12,27 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use game::pages::{Place, tabs, tool_pick};
+use game::shell::intent::ModalOpen;
 use game::shell::modal::hit as modal;
-use game::shell::{Shell, cheats};
+use game::shell::{Shell, cheats, guide};
 use game::skin::laid::{self, Laid, What};
 use game::skin::widget;
+use game::view::header;
 use game::view::overlay::ModalBody;
 use game::view::sidebar::RowKind;
+use rules::Command;
+use rules::allow::{self, Taker};
+use rules::body::Meal;
+use rules::content::kinds::action::ActionKind;
+use rules::gear::ToolPick;
 use rules::ids::Table;
-use rules::units::{Coins, Pts};
+use rules::mods::{Modifier, Target};
+use rules::settings::SettingCmd;
+use rules::state::{Instance, Rarity};
+use rules::units::{Coins, Pts, Ql};
+use shuyi::core::TurnRules;
+use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, PxRect};
 
@@ -91,6 +104,10 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
                 ));
                 continue;
             }
+            What::Gone(text) if !long => {
+                out.push(format!("{text:?} has no room and is left out"));
+                continue;
+            }
             What::Words(_) | What::Mark => {}
             What::Button => {
                 // Sewn round the patch it lies on, with nothing of its own between.
@@ -138,7 +155,7 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
                     let same = one.what == What::Words(text.clone());
                     !(same && shift.0.abs() < 6 && shift.1.abs() < 6)
                 }
-                What::Mark | What::Button => m > n,
+                What::Mark | What::Button | What::Panel => m > n,
                 // On a plate of its own it may hang over the edge.
                 What::Seam => m < n && own.is_none_or(|(at, _)| at < m),
                 // On a plate of its own it may stand over a picture's edge.
@@ -238,6 +255,13 @@ impl Found {
     }
 }
 
+/// As [`check`], with the names there are alone: for what was picked as the longest.
+pub fn check_as_it_is(h: &mut H, place: &str) {
+    let mut found = Found::default();
+    found.look(h, place, false);
+    found.none();
+}
+
 /// Fails if anything in the next frame of `h` leaves its box or covers its
 /// neighbor, as it is and with the longest names.
 pub fn check(h: &mut H, place: &str) {
@@ -295,6 +319,19 @@ fn nothing_leaves_its_box_in_the_last_third_of_the_gallery() {
     part_of_the_gallery(2);
 }
 
+/// A notice doesn't lie on the name of what the pointer is over in the yard, however
+/// long the two are: the name keeps beside it.
+#[test]
+fn a_notice_keeps_off_the_name_of_a_thing_in_the_yard() {
+    let shots = gallery();
+    for name in ["homestead-rare", "ware-yard-bare"] {
+        let shot = shots.iter().find(|shot| shot[0] == name).unwrap();
+        let mut h = crate::gpu::on_page(shot[1]);
+        h.wait(9.0);
+        check(&mut h, name);
+    }
+}
+
 /// The picture of the gallery each kind of window is seen in. A new kind has none
 /// until it is added there and here.
 const fn picture_of(body: &ModalBody) -> &'static str {
@@ -306,6 +343,7 @@ const fn picture_of(body: &ModalBody) -> &'static str {
         ModalBody::StorageFull(_) => "storage-full",
         ModalBody::Find(_) => "find-masterwork",
         ModalBody::Uses(_) => "rare-uses",
+        ModalBody::Allow(_) => "need-list",
         ModalBody::Won(_) => "beasts-won",
         ModalBody::Pet(_) => "pet-card",
     }
@@ -324,6 +362,7 @@ fn nothing_leaves_its_box_in_any_kind_of_window() {
         "storage-full",
         "find-masterwork",
         "rare-uses",
+        "need-list",
         "beasts-won",
         "pet-card",
     ];
@@ -346,6 +385,131 @@ fn nothing_leaves_its_box_in_any_kind_of_window() {
         h.steps(1);
         found.look(&mut h, name, true);
     }
+    found.none();
+}
+
+/// What each kind of fault looks like: the check itself is checked.
+#[test]
+fn a_covered_line_and_a_word_left_out_are_faults() {
+    let laid = |what, (x, y, w, h)| Laid {
+        what,
+        rect: PxRect::new(x, y, w, h),
+        over: false,
+    };
+    let words = || laid(What::Words("Oak log".to_owned()), (100, 100, 60, 16));
+    let panel = |at| laid(What::Panel, at);
+    let around = || panel((90, 90, 100, 40));
+    assert_eq!(wrong(&[around(), words()], &[], false).len(), 0);
+    let covered = wrong(&[around(), words(), panel((120, 90, 80, 40))], &[], false);
+    assert_eq!(covered.len(), 1, "{covered:?}");
+    let gone = laid(What::Gone("Oak log".to_owned()), (0, 0, 0, 0));
+    assert_eq!(wrong(&[around(), gone.clone()], &[], false).len(), 1);
+    assert_eq!(wrong(&[around(), gone], &[], true).len(), 0);
+}
+
+/// A tab with recipes to find says so under its list, however many of them are
+/// known, up to where the list has filters.
+#[test]
+fn what_is_to_find_has_its_line_under_every_length_of_list() {
+    let mut h = crate::in_the_world();
+    h.show_debug("cheat_skill_50");
+    h.show_debug("click_sidebar_cooking");
+    h.steps(1);
+    crate::click_hit(&mut h, widget::TAB, 2);
+    let recipes = |h: &H| match h.screen::<Shell>().map(|s| s.view().page.clone()) {
+        Some(game::view::PageView::Workbench(bench)) => bench.recipes.len(),
+        _ => 0,
+    };
+    let hidden = |h: &mut H| {
+        let content = sim(h)?.content.clone();
+        let all = content.kitchen.hidden.iter().copied();
+        let own = |id: &rules::ActionId| {
+            let tab = &content.actions.get(*id).tab;
+            tab.as_deref() == Some("beverages")
+        };
+        Some(all.filter(own).collect::<Vec<_>>())
+    };
+    let hidden = hidden(&mut h).unwrap_or_default();
+    if hidden.is_empty() {
+        return;
+    }
+    let mut found = Found::default();
+    let mut lengths = BTreeSet::new();
+    for n in 0..14 {
+        if let Some(sim) = sim(&mut h) {
+            sim.world.kitchen.learned = hidden.iter().copied().take(n).collect();
+        }
+        h.steps(2);
+        lengths.insert(recipes(&h));
+        found.look(&mut h, &format!("{n} known"), false);
+        let line = (widget::BUTTON, game::pages::workbench::item::TO_FIND);
+        let mut hits = h.game().buffer().hits().iter();
+        assert!(hits.any(|hit| (hit.widget, hit.item) == line), "{n} known");
+    }
+    assert!((9..=12).all(|n| lengths.contains(&n)), "{lengths:?}");
+    found.none();
+}
+
+/// Every list of what may be used, scrolled from end to end, with the names there are,
+/// a long count and a long quality: beside "Only this" and the switch no name is cut. A
+/// click on "Only this" leaves that one on, and a second one changes nothing.
+#[test]
+fn every_list_of_what_may_be_used_has_room_for_only_this() {
+    let mut h = crate::in_the_world();
+    let world = sim(&mut h).unwrap();
+    let content = world.content.clone();
+    world.world.bank.slots = 10_000;
+    let hidden = content.kitchen.hidden.iter().copied();
+    world.world.kitchen.learned.extend(hidden);
+    let stacks = content.items.iter().filter(|(_, def)| def.stack);
+    for (item, _) in stacks {
+        let bank = &mut world.world.bank;
+        bank.put(item, Rarity::Common, 888_800, Ql(88 * Ql::SCALE + 8_800));
+    }
+    let actions = content.actions.iter().map(|(id, _)| Taker::Action(id));
+    let takers: Vec<Taker> = actions.chain([Taker::Trough, Taker::Bow]).collect();
+    let mut found = Found::default();
+    let mut lists = 0;
+    for &tag in content.items_with_tag.keys() {
+        let by = takers.iter().find(|by| by.takes(&content, tag));
+        let Some(&by) = by.filter(|_| allow::fits(&content, tag).len() > 1) else {
+            continue;
+        };
+        lists += 1;
+        let name = content.tags.name(tag);
+        let shell = h.screen_mut::<Shell>().unwrap();
+        shell.ui_mut().open(ModalOpen::Allow(by, tag));
+        for first in (0..allow::fits(&content, tag).len()).step_by(7) {
+            let shell = h.screen_mut::<Shell>().unwrap();
+            shell.ui_mut().modal_scroll = first.try_into().unwrap();
+            h.steps(2);
+            found.look(&mut h, name, false);
+        }
+        let hits = h.game().buffer().hits().iter();
+        let only = |hit: &&Hit| {
+            hit.widget == widget::MODAL && (modal::ONLY..modal::ONLY + 900).contains(&hit.item)
+        };
+        let on = hits.filter(only).map(|hit| hit.rect).next_back().unwrap();
+        let on = (on.x + on.w / 2, on.y + on.h / 2);
+        // A press on the spot of the last, in a window just opened, is no click yet.
+        h.wait(0.6);
+        // Not where the last one was: the pointer has to come here.
+        h.point(on.0 - 1, on.1);
+        h.point(on.0, on.1);
+        h.steps(1);
+        let hint = h.screen::<Shell>().unwrap().view().hint.clone();
+        assert!(hint.contains("only this"), "{name}: {hint:?}");
+        found.look(&mut h, name, false);
+        for _ in 0..2 {
+            h.click(on.0, on.1);
+            h.steps(1);
+            let world = sim(&mut h).unwrap();
+            let rule = allow::rule(&content, &world.world, by, tag);
+            let fits = allow::fits(&content, tag).iter();
+            assert_eq!(fits.filter(|i| rule.may(**i)).count(), 1, "{name}");
+        }
+    }
+    assert!(lists > 0);
     found.none();
 }
 
@@ -415,6 +579,7 @@ fn rich(world: World) -> H {
         cheats::RARES,
         cheats::GEAR,
         cheats::WORN,
+        cheats::WARES,
         cheats::FARM,
         cheats::GROVE,
         cheats::VEINS,
@@ -423,6 +588,7 @@ fn rich(world: World) -> H {
         cheats::DRAUGHTS,
         cheats::FIND_ALL,
         cheats::HOMESTEAD_TOP,
+        cheats::HOMESTEAD_RARE,
         cheats::ROADS_ALL,
         cheats::RANCH_FULL,
         cheats::PETS_ALL,
@@ -627,4 +793,307 @@ fn the_menu_of_kinds_has_room_for_all_there_are() {
             assert!(kinds.len() <= 11, "{}: {}", page.id, kinds.len());
         }
     }
+}
+
+/// The longest names a tool has are those of the smith's longest metal: each is
+/// whole on the sheet of every recipe its kind is for, and in every step of an
+/// upgrade (ticket 0665).
+#[test]
+fn a_tool_of_the_longest_name_is_whole_wherever_it_is_used() {
+    const LONGEST: &str = "black_bronze";
+    let mut h = rich(World::Rich);
+    let mut places = Vec::new();
+    if let Some(sim) = sim(&mut h) {
+        let content = sim.content.clone();
+        for (item, def) in content.items.iter() {
+            let Some(tool) = def.tool.as_ref().filter(|_| def.id.ends_with(LONGEST)) else {
+                continue;
+            };
+            sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
+            let pick = SettingCmd::Tool {
+                kind: tool.kind,
+                skill: None,
+                pick: Some(ToolPick::Item(item)),
+            };
+            sim.apply(&Command::Setting(pick)).unwrap();
+        }
+        for (_, page) in content.pages.iter() {
+            for (tab, (_, actions)) in (0u8..).zip(tabs(sim, page)) {
+                places.extend(actions.into_iter().filter_map(|action| {
+                    let def = content.actions.get(action);
+                    let used = def.tool.is_some() && def.kind == ActionKind::Make;
+                    (used || def.kind == ActionKind::Improve).then(|| Place {
+                        page: page.id.clone(),
+                        tab,
+                        action: def.id.clone(),
+                    })
+                }));
+            }
+        }
+    }
+    let (mut seen, mut cut) = (0, BTreeSet::new());
+    for place in &places {
+        let world = h.screen::<Shell>().map(|s| s.session().sim.clone());
+        if let (Some(sim), Some(shell)) = (world, h.screen_mut::<Shell>()) {
+            guide::go_to(shell.ui_mut(), &sim, place);
+        }
+        let all = frame(&mut h);
+        let hits = h.game().buffer().hits();
+        let rows = hits.iter().filter(|hit| hit.widget == widget::RECIPE);
+        let rows: Vec<PxRect> = rows.map(|hit| hit.rect).collect();
+        for one in &all {
+            let What::Words(text) = &one.what else {
+                continue;
+            };
+            let listed = rows.iter().any(|row| holds(*row, one.rect));
+            if listed || !text.starts_with("Black") {
+                continue;
+            }
+            seen += 1;
+            if text.ends_with('…') {
+                cut.insert(format!("{}: {}", place.action, words(one)));
+            }
+        }
+    }
+    // The Tools page's list, each of its kinds told of, and its window.
+    let page = |h: &mut H, item: u32| {
+        let rows = h.screen::<Shell>().map(|s| s.view().sidebar.rows.clone());
+        let mut rows = (0..).zip(rows.into_iter().flatten());
+        let tools = rows.find(|(_, row)| row.id == "tools").map(|(n, _)| n);
+        crate::click_hit(h, widget::SIDEBAR, tools.unwrap());
+        crate::click_hit(h, widget::RECIPE, item);
+    };
+    page(&mut h, 0);
+    let kinds = h.game().buffer().hits().iter();
+    let kinds = kinds.filter(|hit| hit.widget == widget::RECIPE).count();
+    for kind in (0..).take(kinds) {
+        page(&mut h, kind);
+        for window in [false, true] {
+            if window {
+                let there = h.game().buffer().hits().iter();
+                let mut there = there.map(|hit| (hit.widget, hit.item));
+                if !there.any(|hit| hit == (widget::BUTTON, 0)) {
+                    continue;
+                }
+                crate::click_hit(&mut h, widget::BUTTON, 0);
+            }
+            for one in &frame(&mut h) {
+                if let What::Words(text) = &one.what
+                    && text.starts_with("Black")
+                {
+                    seen += 1;
+                    if text.ends_with('…') {
+                        cut.insert(format!("tools {kind}: {}", words(one)));
+                    }
+                }
+            }
+            if window {
+                crate::click_hit(&mut h, widget::MODAL, modal::CLOSE);
+            }
+        }
+    }
+    assert!(seen > 200 || places.len() < 100, "{seen}");
+    assert!(cut.is_empty(), "{} are cut: {cut:#?}", cut.len());
+}
+
+/// The hint of the tool at a page's head is whole on the hint row, with the
+/// longest name, the longest line of a metal, and wear (ticket 0668).
+#[test]
+fn the_longest_hint_of_a_heads_tool_is_whole() {
+    let mut seen = 0;
+    for metal in ["black_bronze", "sky_steel"] {
+        let mut h = rich(World::Rich);
+        let Some(sim) = sim(&mut h) else {
+            return;
+        };
+        let content = sim.content.clone();
+        for (item, def) in content.items.iter() {
+            if def.tool.is_some() && def.id.ends_with(metal) {
+                sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
+                let last = sim.world.bank.instances.values_mut().next_back();
+                last.unwrap().ql = Ql(88 * Ql::SCALE + 88);
+            }
+        }
+        h.steps(1);
+        let rows = h.screen::<Shell>().map(|s| s.view().sidebar.rows.clone());
+        for (row, what) in (0..).zip(rows.into_iter().flatten()) {
+            if what.kind == RowKind::Group {
+                continue;
+            }
+            crate::click_hit(&mut h, widget::SIDEBAR, row);
+            let head = h
+                .screen::<Shell>()
+                .and_then(|s| s.view().header.tool.clone());
+            let at = head.and_then(|tool| crate::hit_px(&h, widget::NEED, tool.need.hit));
+            let Some((x, y)) = at else {
+                continue;
+            };
+            h.point(x, y);
+            h.steps(2);
+            let hint = h.screen::<Shell>().map(|s| s.view().hint.clone());
+            let hint = hint.unwrap_or_default();
+            let all = frame(&mut h);
+            let own = |one: &&Laid| one.what == What::Words(hint.clone());
+            let drawn = all.iter().find(own);
+            let drawn = drawn.unwrap_or_else(|| panic!("no hint {hint:?}"));
+            assert!(
+                holds(Rect::new(0, 0, 1280, 720), drawn.rect),
+                "{}",
+                words(drawn)
+            );
+            seen += u32::from(hint.contains("Click to pick"));
+        }
+    }
+    assert!(seen > 3, "{seen}");
+}
+
+/// The slip under a page's skill names what adds to it in whole: each food and each thing
+/// worn or at home, of every rarity, with Rested beside it (ticket 0693).
+#[test]
+fn what_adds_to_skill_is_named_in_whole() {
+    let mut h = crate::in_the_world();
+    let content = sim(&mut h).unwrap().content.clone();
+    let foods = content.items.iter().filter(|(_, def)| def.food.is_some());
+    let foods: Vec<_> = foods.map(|(item, _)| item).collect();
+    let gains = |mods: &[Modifier]| mods.iter().any(|m| matches!(m.target, Target::Gain(_)));
+    let mut things = content.items.iter().filter(|(_, def)| {
+        let worn = def.equip.as_ref().is_some_and(|e| gains(&e.mods));
+        worn || def.home.as_ref().is_some_and(|h| gains(&h.mods))
+    });
+    let (x, y) = crate::hit_px(&h, widget::HEADER, header::SKILL).unwrap();
+    h.point(x, y);
+    let (mut seen, mut cut) = (0, BTreeSet::new());
+    for (n, &item) in foods.iter().enumerate() {
+        let thing = things.next();
+        for rarity in [Rarity::Rare, Rarity::Supreme, Rarity::Fantastic] {
+            if n > 0 && thing.is_none() && rarity != Rarity::Supreme {
+                continue;
+            }
+            let world = &mut sim(&mut h).unwrap().world;
+            world.buffs.rested = 1_000_000_000;
+            world.body.meal = Some(Meal {
+                item,
+                ql: Ql::MAX,
+                left: Countdown::new(9_999),
+                rarity,
+            });
+            world.equipped.clear();
+            if let Some((own, def)) = thing {
+                world.bank.stacks.retain(|key, _| key.item == own);
+                if let Some(equip) = &def.equip {
+                    let id = world.new_instance();
+                    let held = Instance {
+                        rarity,
+                        ..Instance::new(own, Ql::MAX)
+                    };
+                    world.bank.instances.insert(id, held);
+                    world.equipped.insert(equip.slot, id);
+                } else {
+                    world.bank.put(own, rarity, 1, Ql::MAX);
+                }
+            }
+            h.steps(2);
+            let head = h.screen::<Shell>().map(|s| s.view().header.skill.clone());
+            let facts = head.flatten().unwrap().more;
+            let all = frame(&mut h);
+            for fact in facts {
+                seen += 1;
+                let drawn = |own: &str| all.iter().any(|l| l.what == What::Words(own.to_owned()));
+                if !drawn(&fact.label) || !drawn(&fact.value) {
+                    cut.insert(fact.label);
+                }
+            }
+        }
+    }
+    assert!(seen > foods.len() * 3, "{seen}");
+    assert!(cut.is_empty(), "{} are cut: {cut:#?}", cut.len());
+}
+
+/// What the metal of a tool gives is whole on its sheet in the bank, also where it
+/// gives two things, and no line of the sheet lies on another.
+#[test]
+fn the_bonus_of_a_metal_tool_is_whole_on_its_sheet() {
+    let mut h = rich(World::Rich);
+    let content = sim(&mut h).unwrap().content.clone();
+    let more = game::text::Text::of(h.ctx()).get("combat.drop_sep");
+    let (mut seen, mut bad) = (0, BTreeSet::new());
+    for (item, def) in content.items.iter() {
+        if def.tool.is_none() || rules::gear::metal(&content, item).is_none() {
+            continue;
+        }
+        let sim = sim(&mut h).unwrap();
+        sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
+        let newest = sim.world.bank.instances.keys().next_back();
+        let what = rules::Holding::Instance(*newest.unwrap());
+        let world = sim.clone();
+        let shell = h.screen_mut::<Shell>().unwrap();
+        game::pages::bank::show(shell.ui_mut(), &world, what, 8);
+        h.steps(2);
+        let all = frame(&mut h);
+        let said = |one: &Laid| matches!(&one.what, What::Words(text) if text.contains(&more) && text.contains('%'));
+        seen += usize::from(all.iter().any(said));
+        for line in wrong(&all, &[], false) {
+            bad.insert(format!("{}: {line}", def.id));
+        }
+        let sim = self::sim(&mut h).unwrap();
+        if let rules::Holding::Instance(id) = what {
+            sim.world.bank.instances.remove(&id);
+        }
+    }
+    assert!(seen > 10, "{seen}");
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// What a thing does, in two lines over why it can't be made, begins inside the
+/// seam round it: a hatchet's metal and its blows, and a table for the home.
+#[test]
+fn two_lines_of_what_a_thing_does_are_inside_the_seam() {
+    let shots = gallery();
+    for (name, begins) in [
+        ("smithing-tools", "Hard silver: "),
+        ("rare-home-make", "At home: "),
+    ] {
+        let shot = shots.iter().find(|shot| shot[0] == name);
+        let mut h = crate::gpu::on_page(shot.unwrap()[1]);
+        h.steps(30);
+        let all = frame(&mut h);
+        let first = |one: &&Laid| matches!(&one.what, What::Words(t) if t.starts_with(begins));
+        let line = all.iter().find(first).unwrap();
+        let around = |b: &&Laid| b.what == What::Panel && b.rect.contains(line.rect.x, line.rect.y);
+        let patch = all
+            .iter()
+            .filter(around)
+            .min_by_key(|b| b.rect.w * b.rect.h);
+        let under = line.rect.y - patch.unwrap().rect.y;
+        assert!(under >= 12, "{name}: {under}");
+        assert_eq!(wrong(&all, &[], false), Vec::<String>::new(), "{name}");
+    }
+}
+
+/// The two buttons that say whose work a pick is for are whole in the window of
+/// every tool, from the page of every skill that uses it (ticket 0669).
+#[test]
+fn whose_work_a_tool_is_picked_for_is_said_in_whole() {
+    let mut h = crate::in_the_world();
+    let content = sim(&mut h).unwrap().content.clone();
+    let (mut seen, mut cut) = (0, BTreeSet::new());
+    for &(kind, skill) in content.tool_work.keys() {
+        let open = tool_pick::at_head(sim(&mut h).unwrap(), (kind, skill, 0));
+        let shell = h.screen_mut::<Shell>().unwrap();
+        shell.ui_mut().open(ModalOpen::Tool(open.unwrap()));
+        h.steps(2);
+        let all = frame(&mut h);
+        let said = all.iter().filter_map(|one| match &one.what {
+            What::Words(text) => Some(text),
+            _ => None,
+        });
+        for text in said.filter(|t| t.starts_with("Only for ") || t.starts_with("For all work: ")) {
+            seen += 1;
+            if text.ends_with('…') {
+                cut.insert(text.clone());
+            }
+        }
+    }
+    assert!(seen > content.tool_work.len(), "{seen}");
+    assert!(cut.is_empty(), "{cut:#?}");
 }

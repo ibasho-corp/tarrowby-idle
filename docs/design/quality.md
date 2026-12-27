@@ -43,7 +43,7 @@ how hard a weapon hits, how much a meal nourishes and what the Trader pays.
 
 | Item | What higher QL gives [tune] |
 |---|---|
-| Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes |
+| Tool | Faster actions (up to −30% time at QL 100), higher effective skill (up to +10), better QL of what it makes. Its metal gives something of its own ([`smithing.md`](smithing.md) §2) |
 | Weapon | More damage (×0.5 at QL 0 to ×1.5 at QL 100) |
 | Armour | More damage reduction |
 | Food | More Nourishment, longer Talents |
@@ -58,7 +58,7 @@ usable because its damage goes evenly from ×0.5 at QL 0 to ×1.5 at QL 100.
 
 ```
 target = lower of (node's QL cap, what your effective skill allows)
-         + what a rare tool adds (3, 6 or 10)
+         + what a rare tool adds (3, 6 or 10), and one of hard silver (2)
 result = somewhere between 60% and 100% of target (seeded roll),
          the low end rising with Familiarity
 ```
@@ -97,6 +97,8 @@ result = 60%-100% of target, the low end rising with Familiarity
   one band. The chance, the quality and the count shown follow it. With one
   band only the work stops when that band runs out and says so. It holds for
   crafts, upgrades, building and loads, and for loose tool heads too.
+- **What may be used** is the player's choice too, wherever any of a kind will do
+  ("any fuel", "any plank", "any meat"). See below.
 - What feeds a gathering or a prayer (bait, candles) and what brings a worn
   thing back to its best takes the worst first: its QL changes nothing there.
 - A sale of part of a stack takes the worst first; the bank can sell one band
@@ -109,11 +111,79 @@ result = 60%-100% of target, the low end rising with Familiarity
 - Tools, weapons, armour, jewelry and other gear are **single items**, each
   with its own QL, best QL, rarity, enchants and maker's mark.
 
+### What may be used of a kind
+
+Tickets 0660 to 0662. A click on a need of any of a kind opens a list of all that fits,
+held or not, with a switch each and a button that leaves that one alone on.
+
+- **What is off is never used**: live, away, in a load, in an upgrade or by itself.
+- **Fuel** is one choice for the whole game. For any other kind the choice is the recipe's
+  own. **Use everywhere** makes it hold for all that takes that kind, and **Each recipe for
+  itself** gives each its own choice back.
+- Fields and beds, pens, compost, the troughs and the bow have a choice each, as a recipe does.
+- **When what is on runs out the work stops** and names what is off: "Out of allowed fuel.
+  Birch log is switched off". A click on that opens the list. The count of what is held, the
+  most that can be made, the forecast and "Can make" count what is on alone.
+- Where the player said nothing and locked what is on, the stop names the lock.
+- Best first, worst first or one band holds among what is on.
+- **Everything is on at first** but the fuels worth more than wood ([`stations.md`](stations.md)
+  §3). An item says so itself (`asked`).
+- One rule decides it, `rules/src/allow.rs`, and whatever uses a thing up by its kind asks it. The test
+  `whoever_takes_any_of_a_kind_asks_the_rule` names each file that reads kinds for another reason.
+- **Named by the player, so not asked there**: a hearth's fuel, a cure of the bag, a meal, a
+  seed, a cutting, what a new dish is tried with, a rare unit. A rare thing is never used without being picked.
+
+### Which tool is used
+
+Tickets 0664 and 0667. **The tool with the highest quality is used. A rare one and one of a better metal
+count as some quality more**: 3, 6 or 10 for the rarity, 3, 6 or 12 for the metal
+([`smithing.md`](smithing.md) §2). Of two alike, the one had first.
+
+**The metal counts only at work it helps.** Black bronze does nothing for an upgrade, so there a
+black bronze file counts as an iron one of its quality. Two works of one skill may use two tools:
+both are told of as used.
+
+**The player may pick another**, by its item ("Steel hatchet"), for all work or for one skill's.
+
+- A skill's own pick goes before the one for all work. Picking for all work clears every
+  skill's own for that kind of tool. "The best one" can be a skill's own pick too.
+- Of the item picked, the best is used, so a better one of it is taken up by itself. One of
+  another metal isn't, however good.
+- When the last of the item goes, the game picks again. The pick stays, and holds once there
+  is one again.
+- Wear changes no pick. A locked tool is used as any other.
+- It is the same live and away, and the save keeps it.
+- It is picked at the head of a page of work and on the Tools page ([`ui.md`](ui.md)), with one
+  click, and one click on "Best one" gives it back. The bank's **Use for all work** does what it says; where
+  that would clear a skill's own pick it opens the window first.
+
+### Bowls, jars, jugs and crucibles
+
+Tickets 0690, 0691 and 0700. **Work turns out better with the right ware, and is done as well without one.**
+
+| Ware | Better with one |
+|---|---|
+| Clay bowl | soups, stews, broths, porridges, puddings, fools and white sauce |
+| Clay jar | preserves, dried fruit and raisins, salves and tonics |
+| Clay jug | every drink |
+| Crucible | steel and the finer metals, not bronze, pewter or brass |
+
+- It adds 1 quality at quality 0 and 4 at 100, on top of the skill, the materials and the tool.
+- It is kept. It breaks 1 time in 25 at quality 0 and 1 in 50 at 100, whether the work succeeds or not.
+- The best one is used. A locked one and a rare one never are.
+- It is no lack: work doesn't stop when the last one breaks. The sheet shows it dim, and a click goes to
+  where it is made.
+- A load of the jar shelf uses one for each tonic.
+- The first time work ever uses one of a kind, a notice says so, or the report of the time away: that
+  it can break, and that Lock keeps it. The hint of a ware and the bank's sheet of it say that too.
+- With a bank so full that the better thing would need a slot of its own, none is used, and
+  the sheet says so, a load's too.
+
 ## 5. Upgrading
 
 Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab
 on Smithing and Carpentry, from skill 5. It works on the tools, weapons,
-shields, armour, jewelry and strongboxes those trades make, each by the skill
+shields, armour and jewelry those trades make, each by the skill
 that makes it, not on loose heads or crates. A worn thing gets back
 to its best there first, at any skill (§6); basic tools and stone ones do only
 that.
@@ -205,6 +275,7 @@ Ticket 0231.
   the QL it has, never below QL 1. A tool wears by the time it works, a weapon
   by its swings, a shield and worn armour by the swings of the foe. Dying
   counts as an hour of use. What lies in the bank doesn't wear.
+- A tool of bronze or sky steel wears **half as fast**, whatever it is used for.
 - So 12 hours of use take **7%** with nothing keeping a thing up: QL 50 ends
   the night at 46.5. It is the same live and away, and at any QL (a test holds
   every kind of work to a tenth at most).
@@ -244,7 +315,9 @@ work the owned one that helps it most is worn, as the best tool is used. They
 help by their quality: at 100, a body piece makes its work 4% faster, gloves 3%,
 shoes 2%, and the three packs give a 2, 4 or 8% chance to find double when
 gathering. They never change how much skill an hour teaches, are never worn in
-a fight, wear with the work they help and are kept up with the tool.
+a fight, wear with the work they help and are kept up with the tool. The best is
+the highest QL with its rarity's help; what is in use is marked everywhere
+(`ui.md`, *What is in use is told of*).
 
 ## 7. Rarity: rare, supreme, fantastic
 
@@ -281,6 +354,7 @@ hour.
 | Shield: chance to block | +3% | +6% | +10% |
 | Armour, a full set: less damage taken | 3% | 6% | 10% |
 | Bed: Rested earned | +25% | +50% | +100% |
+| At home (furniture, a stove, a lamp): counts as so much more quality | 10 | 20 | 30 |
 | Meal: all it gives | ×1.5 | ×2 | ×3 |
 | Meal: lasts | 6 h | 12 h | 48 h |
 | Elixir: lasts | ×1.5 | ×2 | ×3 |
@@ -288,7 +362,7 @@ hour.
 | Sells for: single things and food | ×10 | ×100 | ×1,000 |
 
 **Nothing takes a rare thing by itself**: no work, no meal eaten alone, no
-upkeep, no "sell worse". Rare tools, weapons, shields and beds are used, as that is
+upkeep, no "sell worse". Rare tools, weapons, shields, beds and things at home are used, as that is
 what they are for.
 
 **Using rare material.** On the workbench the player picks rare units for a

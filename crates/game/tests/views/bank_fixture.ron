@@ -32,7 +32,9 @@
             best_raw: 200000,
             ql_band: 1,
             rarity: 0,
-            marks: [],
+            marks: [
+                InUse,
+            ],
             ask: Some((
                 titles: ("Sell it?", "Sell it?"),
                 question: "This is your only hatchet. Work that needs one will stop.",
@@ -123,6 +125,7 @@
             rarity: 0,
             marks: [
                 Selected,
+                InUse,
             ],
             ask: Some((
                 titles: ("Sell it?", "Sell it?"),
@@ -157,6 +160,7 @@
         rarity: 0,
         marks: [
             Selected,
+            InUse,
         ],
         ask: Some((
             titles: ("Sell it?", "Sell it?"),
@@ -220,6 +224,7 @@
             "80",
             "95",
         ],
+        used_name: "In use",
         rims_name: "Rarity, shown by the border",
         rims: [
             "Common",
@@ -258,6 +263,10 @@
             ),
         ],
         bands: [],
+        used: Some((
+            used: true,
+            words: "Used for Carpentry.",
+        )),
         kept: None,
         buttons: [
             (

@@ -57,11 +57,11 @@ One screen holds the whole game while you play. A fixed grid of text cells
 
 | Part | What it shows |
 |---|---|
-| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); every page with something in this version has its row from the start, dim and with a padlock until it can be used ([`skills.md`](skills.md) §9); a group of padlocks alone is folded at first and says how many they are; each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
+| **Sidebar** (left, 28 cells) | our 8 groups as folding headers (Gathering, Refining, Crafting, Kitchen, Husbandry, Combat, Faith, Character); every page with something in this version has its row from the start, dim and with a padlock until it can be used ([`skills.md`](skills.md) §9); a group of padlocks alone is folded at first and says how many they are; each row shows the page's main skill as a whole number and a 1-pixel bar under it for the **fractional part**; a small marker on the page now running, and a square on one where something waits; a folded group carries both, and New, for the pages it hides; a tab that opens at a level of a skill already worked (Joinery at Carpentry 8) is marked New on its page's row and on itself until it is looked at, without a notice; fixed rows: Bank, Pantry, Shop and Homestead on top, then the groups, then Collection, Log, Settings; the footer shows Brawn, Craft and Spirit |
 | **Header** (4 rows) | the **active strip** on every page: what's running, its progress bar and a Stop; the meal's time left and Rested; coins, bank slots used, and the **Menu** button (pause, back to the title). The page's name and its skill with **all 6 decimals** are in the page's own head. Planned: favor (for followers), the next work order |
 | **Page** | the page's own layout (below) |
 | **Hint row** (bottom) | what a click does on the thing under the pointer, in words; it **names no key** (§5) |
-| **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off, and stays so; a failed try only floats "Failed" and is counted in the Log |
+| **Toasts** | top-right over the page's painted place, merged ("+7 birch log, quality 31.20" rather than seven toasts), each kind can be turned off, and stays so; a failed try only floats "Failed" and is counted in the Log. None shows while a window is open: what came meanwhile shows once it is closed, none left out |
 | **Modals** | a framed box over the dimmed page; the sidebar, header and the game itself keep running |
 
 ## 2. The look
@@ -238,14 +238,15 @@ and in look.
 | **Combat** | area picker; your panel (wounds by kind, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue |
 | **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
-| **Shop** | the Trader's stock and buy-back, bank slots, and the travelling merchant's cart |
+| **Shop** | the Trader's stock and buy-back, bank slots, the travelling merchant's cart, and a tab of lessons with a row for every skill (`economy.md` §6) |
 | **Collection** | a tab of pets (a tile each, those to come in shadow) and one of rare finds; the one picked told of on vellum. In the sidebar after the first hour of work, a pet or a find ([`pets.md`](pets.md) §4) |
 | **Homestead** | the yard over the whole width at the top: everything built stands in it ([`stations.md`](stations.md) §6); under it every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, and side by side its fire or its loads and its next grade: what the rest takes, how far it is, Build. A click in the yard picks the tray. In the sidebar once there is something to build or to load. Later the notice board of contracts |
 | **Kitchen** | a workbench whose last tab, Discover, finds new recipes (above); later the Talents shown once eaten |
 | **Farming / Ranch** | plot cards with growth bars; a row for each pen with its animals standing in it, and a sheet of the one picked |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
-| **Arms / Tools** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
+| **Tools** | its first tab lists every kind of tool some work takes, in two columns: the one in use with its quality and what its metal gives, one of none held, and with a padlock one whose work is closed, with what opens it. The one picked is told of on vellum: what it adds, Upgrade, and each work it is for, a click away from the window that picks another. Auto-repair at the top. The second tab is the sheet of tool skills |
+| **Arms / Tool skills** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
 | **Settings** | the volumes, fullscreen, less movement, the guide, toast kinds, save export and import, the credits, the version (no keys: §5) |
@@ -270,14 +271,18 @@ and in look.
   none; beside them the odds, what they teach and the quality they add. Start then
   reads **Make one**. **Use it** in the bank lists the recipes it goes in.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
-  bonus, where it came from.
+  bonus, where it came from. Built for the skill gained (ticket 0693): the pointer on the
+  skill of a page's head opens a slip with a line for the meal, Rested and each thing at
+  home or worn that adds to it, and what they come to together. Lessons are of the one
+  skill, the rest the same for all, at work and in fights.
 - **Stops are explained**: when the action stops, the header says why ("out
   of iron ore", "bank full", "no hammer") and the Log keeps it. A click on it
   goes to where what ran out is had.
 - **What is needed leads to where it is had** (ticket 0615). Every material, tool,
   station, cure or level a page asks for is a link, with one look: its icon in a tray,
   empty and marked while there is too little of it, its name, how many are held of how
-  many, and the small arrow. It leads there when enough is held too. The line that
+  many, and the small arrow. For a road and a building, which take their material a load or a piece at a time,
+  too little is less than the next one takes. It leads there when enough is held too. The line that
   says why something can't be done is a link as well, and the hint row names the page.
   What the player came for is picked there, or lit in the grid until the next click.
   A notice of what ran out leads there too (its second line names the page), and so do the
@@ -285,6 +290,44 @@ and in look.
   some. What would help against a great beast is a link too, gear to the best of its kind
   that can be made now. On a sheet with little room a need is one line. Code:
   `pages/need.rs`, `skin/need.rs`; no page paints its own.
+- **What is in use is told of** (tickets 0651 to 0653). The game picks the best tool,
+  clothes, bow, arrows, bed, home things and cures by itself, so it always says which.
+  A rare home thing's sheet says how much quality it counts for more, and what it gives with that. There
+  is one answer (`rules::in_use`) and one set of words and one sign, a check (`pages/in_use.rs`);
+  no page works it out.
+  - **At the head of a page of work** stands the tool of the work under the pointer, the one
+    running or the one picked: its icon, name and quality. Its hint says what it adds and its
+    wear, and a click shows it on its page. With none owned the same place says which is
+    needed and leads to its source.
+    With two to pick from, the click opens **the list of tools held** instead (tickets 0667 and 0668), the same
+    widget as the list of what may be used: best first, each with its quality, what its metal gives
+    and its wear, the one in use with the check. **Two buttons on top say whose work a pick is for**,
+    the one that holds lit: "Only for Carpentry", and "For all work", which names the skills,
+    of more than two the first and how many more. From a skill's page it begins with the skill's, where others use the tool too; from the Tools page's "All
+    work" and from the bank with all. One click picks, with no question; "Best one" gives the choice
+    back. A pick for all work clears every skill's own, and a red line says whose. **Use for all
+    work** in the bank picks with one click, but opens the window where a skill has its own pick. A pick with none
+    left says "None held" and where it is had. The Tools page opens the same window. Code: `pages/tool_pick.rs`.
+  - **When a better one takes over** one notice says so, in the Log and the away report too:
+    "You now use Hatchet 24.10 instead of Basic hatchet 5.00". A click shows it. Nothing is
+    said of the first of its kind, of the steps of upgrading the one in use, or of one that takes over
+    because the other wore down. Arrows and cures are told of the first time there are any.
+    A bow is used in fights only while there are arrows for it; for hunting it is a tool like any other.
+  - **In the bank** what is in use has the check on its tile, and its sheet says what for. A
+    spare's sheet names the one that is used instead, a click away. The Upgrade tab and the
+    Gear, Arms and Tools pages have the same check and words.
+  - Armor, jewelry, and a weapon or shield in hand are the player's choice: a spare's sheet
+    says what is worn, not that it is better.
+- **The report of a time away** (ticket 0680) shows two rows of its lists at least: the lines of a
+  long summary that find no room above them come after them, in the same scroll.
+- **A need of any of a kind opens a list** (ticket 0661): everything that fits, each with its
+  picture, its name, how many are held and where it is had (a link), its
+  quality, a switch and **Only this**, which switches it on and all others off in one go: work
+  under way never finds everything off.
+  While there is too little of it and nothing is switched off that would help, a click
+  goes to where it is had instead, as for any other need. What is held comes first. A dish nobody has found is left out. A kind with one thing alone has no
+  list. The need says what is used next, and has a small sieve on its tray once the player chose.
+  Code: `pages/allow.rs`. The test `every_need_by_a_tag_opens_a_list_of_all_that_fits` goes over the content.
 - **Where a thing is had** (ticket 0616) is decided in one place, `pages/source.rs`.
   In this order: a shop that gives it for nothing; open work done for it, the one that
   gives most an hour first; a crop or a tree; a walk or a cast that often finds it; a shop that
@@ -296,7 +339,7 @@ and in look.
   meant, where it can be had now.
 - **What asks first** (ticket 0617): only what loses something for good that a slip could
   cost (`shell/asks.rs`, where every command has its line): a meal or a draught another takes
-  the place of, the wishbone, a rare thing or the only or best tool sold, what has grown on a plot, an animal,
+  the place of, the wishbone, a rare thing, the only tool of its kind or anything in use sold (of a stack at home, only where home gives less without it), what has grown on a plot, an animal,
   a load that has been in its station for a minute or more (ticket 0646: its time is lost). A save
   imported over a game asks too, but not over one played for under a minute. All
   else is done at once. What is free is taken with one click, and what costs has its price
@@ -364,7 +407,7 @@ controls*). Technical shape:
 - **Scroll** with the mouse wheel, or the scroll bar beside every list and
   grid.
 - Right-click on an item opens its menu; shift-click acts on many (not
-  built yet); hover shows a number's breakdown (not built yet).
+  built yet); hover shows a number's breakdown (built for the skill gained).
 - **A click ends where it changes what is on screen** (ticket 0641). After another
   screen, window, page, tab, menu or list came up, the pointer points at nothing until it
   moves, so no hint speaks of what happens to lie there. A second press on the same spot

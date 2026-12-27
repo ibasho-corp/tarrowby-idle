@@ -7,21 +7,23 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use rules::away::AwayReport;
 use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::draughts::DraughtCmd;
-use rules::event::Discard;
+use rules::event::{Discard, Sink};
 use rules::event::{Event, StopReason};
 use rules::farm::{self, FarmCmd};
 use rules::grove::{self, GroveCmd};
 use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ItemId, Table};
+use rules::in_use::{InUse, Role, Thing};
 use rules::projects::ProjectCmd;
-use rules::state::{ImproveStep, Rarity, Until};
+use rules::state::{ImproveStep, Rarity, StackKey, Until};
 use rules::units::{Mult, Pts, Ql};
-use rules::{Command, Sim};
+use rules::{Command, Holding, InstanceId, Sim};
 
 use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
@@ -33,7 +35,7 @@ use crate::session::Session;
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::sidebar::RowKind;
-use crate::view::{HoverRef, ShellView};
+use crate::view::{HoverRef, PageView, ShellView};
 
 use super::intent::{Intent, ModalOpen};
 use super::modal::{ConfirmOpen, QuantityFor, QuantityOpen};
@@ -249,6 +251,10 @@ pub const HOMESTEAD_TOP: &str = "cheat_homestead_top";
 /// and pets.
 // check-text: not player text, a debug channel's id
 pub const HOMESTEAD_ALL: &str = "cheat_homestead_all";
+/// One of each thing that gives something at home, Rare, Masterwork and Fabled in
+/// turn.
+// check-text: not player text, a debug channel's id
+pub const HOMESTEAD_RARE: &str = "cheat_homestead_rare";
 /// Fires picked for every hearth and loads in every other station, and work
 /// begun at the first.
 // check-text: not player text, a debug channel's id
@@ -288,6 +294,16 @@ pub const CLOTH: &str = "cheat_cloth";
 // check-text: not player text, a debug channel's id
 pub const OPENS: &str = "cheat_opens";
 
+/// Every skill far enough for lessons, and the coins for some.
+// check-text: not player text, a debug channel's id
+pub const LESSONS: &str = "cheat_lessons";
+/// Every skill's last lesson to learn, and too few coins for it.
+// check-text: not player text, a debug channel's id
+pub const LESSONS_LAST: &str = "cheat_lessons_last";
+/// Every lesson learned.
+// check-text: not player text, a debug channel's id
+pub const LESSONS_ALL: &str = "cheat_lessons_all";
+
 /// The level that opens the ranch, and what its first pen takes.
 // check-text: not player text, a debug channel's id
 pub const RANCH_NEW: &str = "cheat_ranch_new";
@@ -311,9 +327,21 @@ pub const CAMP_STRONG: &str = "cheat_camp_strong";
 /// One of each chest of that place's camp.
 // check-text: not player text, a debug channel's id
 pub const CAMP_CHESTS: &str = "cheat_camp_chests";
+/// Tools of two metals beside the first ones: something to pick from.
+// check-text: not player text, a debug channel's id
+pub const METAL: &str = "cheat_metal";
+/// Some of each ware, and some goods and tools of the work they help.
+// check-text: not player text, a debug channel's id
+pub const WARES: &str = "cheat_wares";
+/// One of every tool there is, and the slots for them.
+// check-text: not player text, a debug channel's id
+pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 61] = [
+pub const ALL: [&str; 68] = [
+    LESSONS,
+    LESSONS_LAST,
+    LESSONS_ALL,
     COATS,
     RANCH_NEW,
     RANCH,
@@ -370,12 +398,16 @@ pub const ALL: [&str; 61] = [
     HOMESTEAD_TOP,
     HOMESTEAD_NEW,
     HOMESTEAD_ALL,
+    HOMESTEAD_RARE,
     HOMESTEAD_LIT,
     FULL_BANK,
     // After the levels that open the places.
     CAMP,
     CAMP_STRONG,
     CAMP_CHESTS,
+    METAL,
+    WARES,
+    ALL_TOOLS,
 ];
 
 /// How many recipes [`long_list`] gives a tab.
@@ -532,7 +564,7 @@ const WIDGETS: [(&str, WidgetKey); 23] = [
 pub struct Click {
     /// What it lands on.
     widget: WidgetKey,
-    /// Which: a number, a sidebar row's id or a tab's.
+    /// Which: a number, a sidebar row's id, a tab's or the tag of a recipe's need.
     item: String,
     /// Whether it is a right-click.
     right: bool,
@@ -554,6 +586,27 @@ impl Click {
                 let mut tabs = view.page.tabs().iter();
                 return u32::try_from(tabs.position(|t| t.id == self.item)?).ok();
             }
+            if self.widget == widget::NEED {
+                // The tool at the page's head, by its kind.
+                let tool = view.header.tool.as_ref().map(|tool| &tool.need);
+                let kind = format!("tool.{}", self.item);
+                if let Some(tool) = tool.filter(|need| need.want == kind) {
+                    return Some(tool.hit);
+                }
+                // Any of a kind a recipe takes, by its tag.
+                let PageView::Workbench(bench) = &view.page else {
+                    return None;
+                };
+                let detail = bench.detail.as_ref()?;
+                // Or what it is better with.
+                let ware = detail.ware.as_ref().map(|ware| &ware.need);
+                if let Some(ware) = ware.filter(|_| self.item == WARE) {
+                    return Some(ware.hit);
+                }
+                let own = format!("tag.{}", self.item);
+                let mut inputs = detail.inputs.iter();
+                return Some(inputs.find(|input| input.need.want == own)?.need.hit);
+            }
             let mut rows = view.sidebar.rows.iter();
             let row = rows.position(|r| r.kind != RowKind::Group && r.id == self.item)?;
             u32::try_from(row).ok()
@@ -569,6 +622,9 @@ impl Click {
     }
 }
 
+/// What a click on the ware of the open recipe names.
+// check-text: not player text, the click channels' own word
+const WARE: &str = "ware";
 /// What a step that types is named.
 // check-text: not player text, the click channels' own word
 const TYPE: &str = "type";
@@ -610,7 +666,10 @@ fn goods(sim: &Sim) -> Vec<Command> {
         });
         steps.chain([profile.restore])
     });
-    let first = |tag| content.items_with_tag.get(&tag)?.first().copied();
+    let first = |tag| {
+        let mut of = content.items_with_tag.get(&tag)?.iter().copied();
+        of.find(|&item| !content.items.get(item).asked.contains(&tag))
+    };
     let items: std::collections::BTreeSet<_> = all.filter_map(first).collect();
     let grant = |item| {
         let ql = Ql(40 * Ql::SCALE);
@@ -855,18 +914,91 @@ fn rares(sim: &Sim) -> Vec<Command> {
     all.into_iter().filter_map(stock).collect()
 }
 
+/// What [`HOMESTEAD_RARE`] gives.
+fn rare_home(sim: &Sim) -> Vec<Command> {
+    let tiers = [Rarity::Rare, Rarity::Supreme, Rarity::Fantastic];
+    let all = sim.content.items.iter();
+    let all = all.filter(|(_, def)| def.home.as_ref().is_some_and(|h| !h.mods.is_empty()));
+    let ql = Ql(64 * Ql::SCALE);
+    all.zip(tiers.into_iter().cycle())
+        .map(|((item, _), rarity)| {
+            Command::Cheat(CheatCmd::Stock {
+                item,
+                rarity,
+                count: 1,
+                ql,
+                best: ql,
+            })
+        })
+        .collect()
+}
+
 /// What [`WORN`] gives: items by id, each with its quality and its best.
 // check-text: not player text, items' ids
-fn worn(sim: &Sim) -> Vec<Command> {
-    let content = &sim.content;
+const WORN_TOOLS: [(&str, u32, u32); 3] = [
+    ("pickaxe", 19, 31),
+    ("hatchet", 24, 27),
+    ("shortsword", 27, 33),
+];
+/// What [`METAL`] gives, in the same way.
+// check-text: not player text, items' ids
+const METAL_TOOLS: [(&str, u32, u32); 5] = [
+    ("hatchet_bronze", 28, 28),
+    ("hatchet_steel", 41, 44),
+    ("pickaxe_bronze", 22, 22),
+    ("hammer_steel", 38, 38),
+    ("hammer_black_bronze", 35, 35),
+];
 
-    let all = [
-        ("pickaxe", 19, 31),
-        ("hatchet", 24, 27),
-        ("shortsword", 27, 33),
+/// What [`WARES`] gives.
+// check-text: not player text, items' ids
+fn wares(sim: &Sim) -> Vec<Command> {
+    const GOODS: [(&str, u32, u32); 14] = [
+        ("clay_bowl", 14, 31),
+        ("clay_jar", 9, 44),
+        ("clay_jug", 6, 38),
+        ("crucible", 3, 52),
+        ("cooking_pot", 1, 33),
+        ("carrot", 400, 28),
+        ("onion", 400, 26),
+        ("sage", 400, 35),
+        ("sloe", 60, 24),
+        ("lump_iron", 60, 41),
+        ("charcoal", 60, 37),
+        ("nettles", 60, 31),
+        ("mint", 60, 29),
+        ("honey", 30, 34),
     ];
-    let stock = |(id, ql, best): (&str, u32, u32)| {
-        let (item, _) = content.items.find(id)?;
+    let grant = |&(id, count, ql): &(&str, u32, u32)| {
+        let (item, _) = sim.content.items.find(id)?;
+        let ql = Ql(ql * Ql::SCALE);
+        Some(Command::Cheat(CheatCmd::Grant { item, count, ql }))
+    };
+    GOODS.iter().filter_map(grant).collect()
+}
+
+/// What [`ALL_TOOLS`] gives.
+fn all_tools(sim: &Sim) -> Vec<Command> {
+    let items = sim.content.items.iter();
+    let tools = items.filter(|(_, def)| def.tool.is_some() && !def.stack);
+    let tools = (0u32..).zip(tools).map(|(n, (item, _))| {
+        let ql = Ql((30 + n * 17 % 25) * Ql::SCALE);
+        Command::Cheat(CheatCmd::Stock {
+            item,
+            rarity: rules::state::Rarity::Common,
+            count: 1,
+            ql,
+            best: ql,
+        })
+    });
+    let slots = Command::Cheat(CheatCmd::Slots(400));
+    std::iter::once(slots).chain(tools).collect()
+}
+
+/// Each of `all` in the bank.
+fn stock(sim: &Sim, all: &[(&str, u32, u32)]) -> Vec<Command> {
+    let stock = |&(id, ql, best): &(&str, u32, u32)| {
+        let (item, _) = sim.content.items.find(id)?;
         Some(Command::Cheat(CheatCmd::Stock {
             item,
             rarity: rules::state::Rarity::Common,
@@ -875,7 +1007,7 @@ fn worn(sim: &Sim) -> Vec<Command> {
             best: Ql(best * Ql::SCALE),
         }))
     };
-    all.into_iter().filter_map(stock).collect()
+    all.iter().filter_map(stock).collect()
 }
 
 /// What the cheat `id` of the pets does: hours worked, and pets that come.
@@ -1171,6 +1303,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         LUCKY_MASTERWORK => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Supreme))],
         LUCKY_FABLED => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Fantastic))],
         RARES => rares(sim),
+        HOMESTEAD_RARE => rare_home(sim),
         RESTED => vec![Command::Cheat(CheatCmd::Rested(rules::Steps::secs(7_200)))],
         FEAST => {
             let foods = content.items.iter().filter_map(|(item, def)| {
@@ -1202,7 +1335,10 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             let steps = u32::try_from(steps).unwrap_or(0);
             vec![Command::Advance { steps }]
         }
-        WORN => worn(sim),
+        WORN => stock(sim, &WORN_TOOLS),
+        METAL => stock(sim, &METAL_TOOLS),
+        WARES => wares(sim),
+        ALL_TOOLS => all_tools(sim),
         VEINS => vec![Command::Cheat(CheatCmd::Veins)],
         TREASURE => vec![Command::Cheat(CheatCmd::Treasure)],
         CAMP => vec![Command::Cheat(CheatCmd::Camp(0))],
@@ -1222,18 +1358,19 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             let set = skill.map(|(skill, _)| CheatCmd::SetSkill { skill, to });
             set.map(Command::Cheat).into_iter().collect()
         }
+        LESSONS => vec![Command::Cheat(CheatCmd::Lessons(0))],
+        LESSONS_LAST => vec![Command::Cheat(CheatCmd::Lessons(9))],
+        LESSONS_ALL => vec![Command::Cheat(CheatCmd::Lessons(10))],
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
-            let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
-            let owned = tools.filter(|(item, _)| sim.world.bank.owns(*item));
-            owned
-                .map(|(item, _)| {
-                    Command::Bank(BankCmd::SellBelow {
-                        item: Some(item),
-                        below: Ql::MAX,
-                    })
-                })
-                .collect()
+            // One by one: "Sell lower" leaves those in use.
+            let held = sim.world.bank.instances.iter();
+            let tools = held.filter(|(_, i)| content.items.get(i.item).tool.is_some());
+            let sell = |(id, _): (&InstanceId, _)| BankCmd::Sell {
+                what: Holding::Instance(*id),
+                count: 1,
+            };
+            tools.map(sell).map(Command::Bank).collect()
         }
         SKILL_50 => content
             .skills
@@ -1263,11 +1400,143 @@ fn show_out(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
     }
 }
 
+/// A better hatchet than the one before it takes over, in `sim`'s world: what was
+/// used, and what is.
+// check-text: not player text, an item's id
+fn taken_over(sim: &Sim) -> Option<(Role, Thing, Thing)> {
+    let (hatchet, def) = sim.content.items.find("hatchet")?;
+    let role = Role::Tool(def.tool.as_ref()?.kind);
+    let best = *InUse::of(sim).filling(&role).first()?;
+    let held = sim.world.bank.instances.iter();
+    let other = held.map(|(id, i)| (Holding::Instance(*id), i.item));
+    let mut other = other.filter(|&(what, item)| item == hatchet && what != best);
+    let of = |what| Thing::of(&sim.world, what);
+    Some((role, of(other.next()?.0)?, of(best)?))
+}
+
+/// Its notice, or the report of an hour `away` in which it came.
+fn show_in_use(ui: &mut UiState, sim: &Sim, text: &Text<'_>, away: bool) {
+    let Some((role, from, to)) = taken_over(sim) else {
+        return;
+    };
+    let news = Event::TookOver { role, from, to };
+    if !away {
+        let fmt = crate::fmt::Fmt::of(text.ctx());
+        ui.toasts.events(&[news], false, sim, text, &fmt);
+        return;
+    }
+    let mut report = AwayReport {
+        credited: rules::Steps::secs(3_600),
+        ..AwayReport::default()
+    };
+    report.push(Event::Got {
+        key: StackKey::common(to.item),
+        count: 1,
+        ql: to.ql,
+    });
+    report.push(news);
+    ui.open(ModalOpen::Away(Box::new(report)));
+}
+
+/// The notice that the last clay jar work may use broke, with a locked one left or not.
+// check-text: not player text, an item's id
+fn show_ware_broke(ui: &mut UiState, sim: &Sim, text: &Text<'_>, kept: bool) {
+    let Some((item, _)) = sim.content.items.find("clay_jar") else {
+        return;
+    };
+    let mut sim = sim.clone();
+    let key = StackKey::common(item);
+    sim.world.bank.stacks.remove(&key);
+    if kept {
+        sim.world.grant(&sim.content, item, 1, KIT_QL);
+        if let Some(jar) = sim.world.bank.stacks.get_mut(&key) {
+            jar.locked = true;
+        }
+    }
+    let fmt = crate::fmt::Fmt::of(text.ctx());
+    let news = Event::WareBroke { item, last: true };
+    ui.toasts.events(&[news], false, &sim, text, &fmt);
+}
+
+/// The notice that work uses a clay jar for the first time.
+// check-text: not player text, an item's id
+fn show_ware_used(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
+    let Some((item, _)) = sim.content.items.find("clay_jar") else {
+        return;
+    };
+    let fmt = crate::fmt::Fmt::of(text.ctx());
+    ui.toasts
+        .events(&[Event::WareUsed { item }], false, sim, text, &fmt);
+}
+
+/// The report of three days away in which about everything happened: what the
+/// character did by itself, a better hatchet, and more lines and rows than fit.
+// check-text: not player text, items' and creatures' ids
+fn show_away_full(ui: &mut UiState, sim: &Sim) {
+    let content = &sim.content;
+    let hour = rules::Steps::secs(3_600);
+    let mut report = AwayReport {
+        credited: rules::Steps(hour.0 * 14),
+        beyond_cap: rules::Steps(hour.0 * 58),
+        fighting_at_start: true,
+        completions: 1_934,
+        meal_over: Some(rules::Steps(hour.0 * 9)),
+        season: Some(rules::farm::Season::Winter),
+        deaths: 2,
+        rests: 66,
+        coins: 12_345,
+        ..AwayReport::default()
+    };
+    if let Some((role, from, to)) = taken_over(sim) {
+        report.push(Event::TookOver { role, from, to });
+    }
+    report.wares_used.extend(content.wares.first());
+    for (n, (creature, _)) in (1..=7u32).zip(content.creatures.iter()) {
+        report.kills.insert(creature, n * 23);
+    }
+    let cuts = content.actions.iter();
+    let cuts = cuts.filter(|(_, def)| def.kind == ActionKind::Butcher);
+    for (n, (action, def)) in (1..=6u32).zip(cuts) {
+        let got = def.outputs.iter().map(|o| (o.item, u64::from(n) * 40));
+        let cut = rules::away::Butchered {
+            cut: n * 31,
+            missed: n,
+            got: got.collect(),
+        };
+        report.butchered.insert(action, cut);
+    }
+    for (n, (item, def)) in (1u64..).zip(content.items.iter()) {
+        if def.stack && report.got.len() < 14 {
+            let sum = n * 7 * 312_000;
+            report.got.insert(StackKey::common(item), (n * 7, sum));
+        } else if def.improve.is_some() {
+            // Four things want one kind, and others one each.
+            let kinds = [
+                "lump", "lump", "lump", "lump", "plank", "log", "shaft", "cloth",
+            ];
+            let tag = kinds.get(report.cant_restore.len());
+            let tag = tag.and_then(|tag| content.tags.get(tag));
+            report.cant_restore.extend(tag.map(|tag| (item, tag)));
+        }
+    }
+    for (species, _) in content.species.iter().take(2) {
+        report.coats.insert(species, 0b10);
+    }
+    for (skill, _) in content.skills.iter().take(9) {
+        let points = (Pts::points(20), Pts::points(23));
+        report.skills.insert(skill, points);
+    }
+    ui.open(ModalOpen::Away(Box::new(report)));
+}
+
 /// Opens over the page what the channel `id` names, on the first action of
 /// the world: `show_confirm`, `show_quantity`, `show_full` (the bank-full
 /// notice), `show_toasts` (one toast of each kind that fits), `show_out` (what
 /// is out, and the page it is had on), `show_won` (the great beast that leaves
-/// the most, beaten) or `show_log` (a visit's worth of log).
+/// the most, beaten), `show_in_use` (a better hatchet that takes over; with
+/// `_away` the report of it), `show_ware_broke` (the last clay jar broke; `show_ware_kept`, with a locked one left;
+/// `show_ware_used`, work uses one for the first time),
+/// `show_away_full` (a report with more than fits) or `show_log` (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
     let Some((action, def)) = sim.content.actions.iter().next() else {
@@ -1311,6 +1580,12 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
             }
         }
         Some("out") => show_out(ui, sim, text),
+        Some("in_use") => show_in_use(ui, sim, text, false),
+        Some("in_use_away") => show_in_use(ui, sim, text, true),
+        Some("ware_broke") => show_ware_broke(ui, sim, text, false),
+        Some("ware_used") => show_ware_used(ui, sim, text),
+        Some("ware_kept") => show_ware_broke(ui, sim, text, true),
+        Some("away_full") => show_away_full(ui, sim),
         Some("log") => {
             let content = &sim.content;
             let got = |id: &str, count: u64, ql: u64| {

@@ -28,6 +28,7 @@ use shuyi::ui::widgets::{Ask, Menu, MenuEvent, MenuItem};
 use crate::fmt::Fmt;
 use crate::pointing::{self, Gate};
 use crate::session;
+use crate::session::run::{self, Run};
 use crate::session::saves::{self, LoadError, Loaded, SaveHead};
 use crate::session::system::Mail;
 use crate::shell::Shell;
@@ -108,6 +109,8 @@ pub struct Title {
     pointed: Option<(HoverRef, bool)>,
     /// What the pointer may do since what is shown last changed.
     gate: Gate,
+    /// Whether the log was told how the last run ended.
+    begun: bool,
 }
 
 impl Title {
@@ -190,7 +193,10 @@ impl Title {
                 Transition::None
             }
             Row::NewGame => self.new_game(ctx),
-            Row::Quit => Transition::Quit,
+            Row::Quit => {
+                run::log(ctx, run::over(Run::Quit, None));
+                Transition::Quit
+            }
         }
     }
 
@@ -338,6 +344,12 @@ impl Screen<Data> for Title {
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
         crate::sound::title(ctx);
         self.now = self.now.saturating_add(u64::from(input.ticks()));
+        if !std::mem::replace(&mut self.begun, true) && ctx.platform.can_quit() {
+            let head = saves::head(&ctx.storage);
+            if let Some(line) = head.and_then(|h| run::last(&h)) {
+                run::log(ctx, line);
+            }
+        }
         self.read_mail(ctx);
         let pointer = self.gate.pass(input.pointer(), input.ticks());
         let pointer = pointer.as_ref();

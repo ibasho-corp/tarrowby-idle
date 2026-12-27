@@ -5,27 +5,33 @@
 //! says what is wanted, and the shell goes to its source ([`go`]) and says so
 //! in the hint row ([`hint`]).
 //!
-//! What is held enough of leads there too.
+//! What is held enough of leads there too. Where any of a kind will do, the
+//! hit opens the list of what may be used instead ([`super::allow`]), and each
+//! thing there leads to its source.
 
+use rules::allow::Taker;
 use rules::combat::{CombatEvent, REFUSED_NO_WEAPON, STOPPED_NO_WEAPON};
 use rules::content::Content;
 use rules::content::kinds::action::{Input, Req};
 use rules::content::kinds::item::{CureKind, ItemDef};
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
-use rules::ids::{ItemId, ProjectId, SkillId, TagId, ToolKind};
+use rules::ids::{InstanceId, ItemId, ProjectId, SkillId, TagId, ToolKind};
+use rules::in_use::Thing;
 use rules::medicine::MedicineEvent;
 use rules::projects::{self, ProjectEvent};
 use rules::refusal::Refusal;
-use rules::state::Pick;
-use rules::{Sim, body};
+use rules::state::{Pick, Rarity, StackKey};
+use rules::{Holding, Sim, body};
 use serde::Serialize;
 
 use super::{
-    Place, collection, homestead, item_name, locked_away, picks, plainest, source, tool_name,
+    Place, allow, collection, homestead, in_use, item_name, kit_list, locked_away, picks, plainest,
+    source, tool_name, tool_pick, ware,
 };
 use crate::fmt::Fmt;
-use crate::shell::intent::{Intent, PageRef};
+use crate::shell::intent::{Intent, ModalOpen, PageRef};
+use crate::shell::toasts::tier_of;
 use crate::text::Text;
 use crate::view::IconRef;
 
@@ -34,8 +40,8 @@ use crate::view::IconRef;
 pub enum Want {
     /// An item.
     Item(ItemId),
-    /// Any of what has a tag.
-    Tag(TagId),
+    /// Any of what has a tag, for who takes it.
+    Tag(TagId, Taker),
     /// A tool of a kind.
     Tool(ToolKind),
     /// A station, or a project.
@@ -50,7 +56,21 @@ pub enum Want {
     Weapon,
     /// The best gear of a kind that can be made now.
     Better(Gear),
+    /// Something held, to look at: what is in use.
+    Thing(Holding),
+    /// The tool of some work, to look at: its row on the Tools page, also of one
+    /// that is fought with too.
+    Kit(InstanceId),
+    /// Another tool of a kind for the work of a skill, of those held; and which
+    /// of its work this is, by how the metals help it (`rules::gear::Samples`).
+    Pick(ToolKind, SkillId, u8),
 }
+
+/// The `NEED` items of single things begin here, those of stacks at half of it.
+const SINGLE: u32 = 1 << 30;
+const STACK: u32 = 1 << 29;
+/// And those of the tools of work here.
+const KIT: u32 = 1 << 31;
 
 /// Gear there is better of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -84,12 +104,22 @@ const CURES: [CureKind; 3] = [CureKind::Dressing, CureKind::Salve, CureKind::Ton
 impl Want {
     /// The `NEED` items of each kind of want: its id is the rest.
     const EACH: u32 = 1 << 16;
+    /// The kinds of the tags start here, and there are fewer than so many.
+    const TAGS: u32 = 16;
+    const MOST_TAGS: u32 = 1 << 12;
 
     /// The item of its `NEED` hit.
     pub fn hit(self) -> u32 {
         let (kind, id) = match self {
+            Want::Thing(Holding::Instance(id)) => return SINGLE | id.0,
+            Want::Kit(id) => return KIT | id.0,
+            Want::Thing(Holding::Stack(key)) => {
+                let rarity = u32::from(tier_of(key.rarity));
+                return STACK | u32::from(key.tier) << 18 | rarity << 16 | u32::from(key.item.0);
+            }
             Want::Item(id) => (0, id.0),
-            Want::Tag(id) => (1, id.0),
+            // Every tag has a kind of its own, over the others.
+            Want::Tag(tag, by) => (Self::TAGS + u32::from(tag.0), by.code()),
             Want::Tool(id) => (2, id.0),
             Want::Station(id) => (3, id.0),
             Want::Skill(id) => (4, id.0),
@@ -103,6 +133,10 @@ impl Want {
                 let at = GEAR.iter().position(|g| *g == gear).unwrap_or(0);
                 (8, u16::try_from(at).unwrap_or(0))
             }
+            Want::Pick(kind, skill, nth) => {
+                let kind = u16::from(nth) << 14 | kind.0 << 8 | skill.0;
+                (9, kind)
+            }
         };
         kind * Self::EACH + u32::from(id)
     }
@@ -110,9 +144,27 @@ impl Want {
     /// What the `NEED` item `hit` wants.
     pub fn from_hit(hit: u32) -> Option<Want> {
         let id = u16::try_from(hit % Self::EACH).ok()?;
+        if let Some(id) = hit.checked_sub(KIT) {
+            return (id < SINGLE).then_some(Want::Kit(InstanceId(id)));
+        }
+        if hit >= SINGLE {
+            let id = InstanceId(hit - SINGLE);
+            return (hit < SINGLE * 2).then_some(Want::Thing(Holding::Instance(id)));
+        }
+        if hit >= STACK {
+            return Some(Want::Thing(Holding::Stack(StackKey {
+                item: ItemId(id),
+                rarity: match hit >> 16 & 3 {
+                    0 => Rarity::Common,
+                    1 => Rarity::Rare,
+                    2 => Rarity::Supreme,
+                    _ => Rarity::Fantastic,
+                },
+                tier: u8::try_from((hit - STACK) >> 18).ok()?,
+            })));
+        }
         Some(match hit / Self::EACH {
             0 => Want::Item(ItemId(id)),
-            1 => Want::Tag(TagId(id)),
             2 => Want::Tool(ToolKind(id)),
             3 => Want::Station(ProjectId(id)),
             4 => Want::Skill(SkillId(id)),
@@ -120,15 +172,23 @@ impl Want {
             6 => Want::Food,
             7 => Want::Weapon,
             8 => Want::Better(*GEAR.get(usize::from(id))?),
-            _ => return None,
+            9 => {
+                let nth = u8::try_from(id >> 14).ok()?;
+                Want::Pick(ToolKind(id >> 8 & 0x3f), SkillId(id & 0xff), nth)
+            }
+            kind => {
+                let tag = kind.checked_sub(Self::TAGS);
+                let tag = u16::try_from(tag.filter(|tag| *tag < Self::MOST_TAGS)?).ok()?;
+                Want::Tag(TagId(tag), Taker::from_code(id))
+            }
         })
     }
 
-    /// What `input` asks for.
-    pub fn of_input(input: &Input) -> Want {
+    /// What `input` asks for, taken by `by`.
+    pub fn of_input(input: &Input, by: Taker) -> Want {
         match input {
             Input::Item { item, .. } => Want::Item(*item),
-            Input::Tag { tag, .. } => Want::Tag(*tag),
+            Input::Tag { tag, .. } => Want::Tag(*tag, by),
         }
     }
 
@@ -139,7 +199,8 @@ impl Want {
             Refusal::NoInputs(item)
             | Refusal::NoInputsIn(item, _)
             | Refusal::Locked(Req::Item(item)) => Want::Item(*item),
-            Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) => Want::Tag(*tag),
+            Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) => Want::Tag(*tag, Taker::Any),
+            Refusal::NoneAllowed(by, tag, _) => Want::Tag(*tag, *by),
             Refusal::NoTool(kind) => Want::Tool(*kind),
             Refusal::NoStation(p) | Refusal::Locked(Req::Station(p)) => Want::Station(*p),
             Refusal::Locked(Req::Skill(skill, _)) => Want::Skill(*skill),
@@ -152,7 +213,10 @@ impl Want {
     pub fn of_stop(why: &StopReason) -> Option<Want> {
         Some(match why {
             StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => Want::Item(*item),
-            StopReason::OutOfAny(tag) | StopReason::OutOfAnyIn(tag, _) => Want::Tag(*tag),
+            StopReason::OutOfAny(tag) | StopReason::OutOfAnyIn(tag, _) => {
+                Want::Tag(*tag, Taker::Any)
+            }
+            StopReason::NoneAllowed(by, tag, _) => Want::Tag(*tag, *by),
             StopReason::NoTool(kind) => Want::Tool(*kind),
             StopReason::Rule(key) if key == STOPPED_NO_WEAPON => Want::Weapon,
             _ => return None,
@@ -164,9 +228,18 @@ impl Want {
         let content = &sim.content;
         Some(match event {
             Event::Stopped { why } => return Want::of_stop(why),
-            Event::CantRestore { tag, .. } => Want::Tag(*tag),
+            Event::CantRestore { item, tag } => {
+                return Want::of(&allow::none_to_restore(sim, *item, *tag));
+            }
             Event::MealOver { .. } if body::next_food(sim).is_none() => Want::Food,
-            Event::Medicine(MedicineEvent::Out { item, .. }) => Want::Item(*item),
+            Event::Medicine(MedicineEvent::Out { item, .. }) | Event::WareBroke { item, .. } => {
+                Want::Item(*item)
+            }
+            // To the one it used, whose sheet has the lock.
+            Event::WareUsed { item } => match rules::work::ware::pick(&sim.world.bank, *item) {
+                Some((key, _)) => Want::Thing(Holding::Stack(key)),
+                None => Want::Item(*item),
+            },
             Event::Combat(CombatEvent::NoArrows { .. }) => return Want::arrows(content),
             Event::Farm(FarmEvent::NoSeed { crop, .. }) => {
                 Want::Item(content.crops.get(*crop).plant)
@@ -180,21 +253,16 @@ impl Want {
     }
 
     /// Any arrow.
-    // check-text: not player text, a tag
     pub fn arrows(content: &Content) -> Option<Want> {
-        content.tags.get("arrow").map(Want::Tag)
+        rules::allow::arrow(content).map(|tag| Want::Tag(tag, Taker::Bow))
     }
 
     /// The items that will do.
     pub fn items(self, content: &Content) -> Vec<ItemId> {
         match self {
             Want::Item(item) => vec![item],
-            Want::Tag(tag) => content
-                .items_with_tag
-                .get(&tag)
-                .cloned()
-                .unwrap_or_default(),
-            Want::Tool(kind) => {
+            Want::Tag(tag, _) => rules::allow::fits(content, tag).to_vec(),
+            Want::Tool(kind) | Want::Pick(kind, ..) => {
                 let all = content.items.iter();
                 let own = all.filter(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind));
                 own.map(|(id, _)| id).collect()
@@ -219,7 +287,7 @@ impl Want {
                 let own = content.items.iter().filter(|(_, d)| gear.is(d));
                 own.map(|(id, _)| id).collect()
             }
-            Want::Station(_) | Want::Skill(_) => Vec::new(),
+            Want::Station(_) | Want::Skill(_) | Want::Thing(_) | Want::Kit(_) => Vec::new(),
         }
     }
 
@@ -227,9 +295,15 @@ impl Want {
     // check-text: not a data name, ids
     pub fn id(self, content: &Content) -> String {
         match self {
+            Want::Thing(Holding::Stack(key)) => {
+                format!("used.{}", content.items.get(key.item).id)
+            }
+            Want::Thing(Holding::Instance(id)) | Want::Kit(id) => format!("used.{}", id.0),
             Want::Item(id) => format!("item.{}", content.items.get(id).id),
-            Want::Tag(id) => format!("tag.{}", content.tags.name(id)),
-            Want::Tool(id) => format!("tool.{}", content.tool_kinds.name(id)),
+            Want::Tag(id, _) => format!("tag.{}", content.tags.name(id)),
+            Want::Tool(id) | Want::Pick(id, ..) => {
+                format!("tool.{}", content.tool_kinds.name(id))
+            }
             Want::Station(id) => format!("project.{}", content.projects.get(id).id),
             Want::Skill(id) => format!("skill.{}", content.skills.get(id).id),
             Want::Cure(kind) => format!("bag.{}", rules::medicine::name(kind)),
@@ -246,7 +320,7 @@ impl Want {
     pub fn name(self, content: &Content, text: &Text<'_>) -> String {
         match self {
             Want::Item(item) => item_name(content, item, text),
-            Want::Tool(kind) => tool_name(content, kind, text),
+            Want::Tool(kind) | Want::Pick(kind, ..) => tool_name(content, kind, text),
             _ => text.get(&self.id(content)),
         }
     }
@@ -258,7 +332,7 @@ impl Want {
             Want::Station(p) => return homestead::icon_of(content, p),
             Want::Skill(skill) => Some(content.skills.get(skill).icon.clone()),
             _ => {
-                let items = self.items(content);
+                let items = self.allowed(sim);
                 let mut held = items.iter().copied();
                 let held = held.find(|&i| items.len() > 1 && picks::held(sim, i, Pick::Best) > 0);
                 let item = held.or_else(|| plainest(content, &items));
@@ -268,8 +342,52 @@ impl Want {
         icon.map_or_default(IconRef::new)
     }
 
-    /// How many of it `pick` may take: none of what is locked.
+    /// The items that will do and may be used: of any of a kind those that are
+    /// switched on, or all of them if none is.
+    fn allowed(self, sim: &Sim) -> Vec<ItemId> {
+        let all = self.items(&sim.content);
+        let Want::Tag(tag, by) = self else {
+            return all;
+        };
+        let rule = rules::allow::rule(&sim.content, &sim.world, by, tag);
+        let on: Vec<ItemId> = all.iter().copied().filter(|&i| rule.may(i)).collect();
+        if on.is_empty() { all } else { on }
+    }
+
+    /// Whether a click on it opens the list of what may be used: any of a kind
+    /// will do, there is more than one of it, and the player can say which.
+    pub fn choice(self, sim: &Sim) -> Option<(Taker, TagId)> {
+        let Want::Tag(tag, by) = self else {
+            return None;
+        };
+        let more = || by.takes(&sim.content, tag) && allow::told(sim, tag).len() > 1;
+        (by != Taker::Any && more()).then_some((by, tag))
+    }
+
+    /// It as something there is too little of: where nothing is switched off that
+    /// would help, a click goes to where it is had and not to the list.
+    fn to_get(self, sim: &Sim) -> Want {
+        let Want::Tag(tag, by) = self else {
+            return self;
+        };
+        let rule = rules::allow::rule(&sim.content, &sim.world, by, tag);
+        match rule.lacking(&sim.world.bank, Pick::Best) {
+            Refusal::NoneOf(_) => Want::Tag(tag, Taker::Any),
+            _ => self,
+        }
+    }
+
+    /// Whether the player said which of it may be used.
+    fn chosen(self, sim: &Sim) -> bool {
+        let of = self.choice(sim);
+        of.is_some_and(|(by, tag)| rules::allow::rule(&sim.content, &sim.world, by, tag).chosen())
+    }
+
+    /// How many of it `pick` may take: none of what is locked or switched off.
     pub fn held(self, sim: &Sim, pick: Pick) -> u64 {
+        if let Want::Tag(tag, by) = self {
+            return allow::held(sim, (by, tag), pick);
+        }
         let items = self.items(&sim.content);
         items.iter().map(|&item| picks::held(sim, item, pick)).sum()
     }
@@ -277,13 +395,13 @@ impl Want {
     /// Where it is had.
     pub fn source(self, sim: &Sim) -> Option<Place> {
         match self {
-            Want::Item(_) | Want::Tag(_) => {
-                let items = self.items(&sim.content);
+            Want::Item(_) | Want::Tag(..) => {
+                let items = self.allowed(sim);
                 // It is there, but nothing may use it: it is unlocked there.
                 let kept = |refusal| locked_away(sim, &refusal);
                 let kept = match self {
                     Want::Item(item) => kept(Refusal::NoInputs(item)),
-                    Want::Tag(tag) => kept(Refusal::NoneOf(tag)),
+                    Want::Tag(tag, _) => kept(Refusal::NoneOf(tag)),
                     _ => None,
                 };
                 if let Some(item) = kept.filter(|_| self.held(sim, Pick::Best) == 0) {
@@ -301,13 +419,26 @@ impl Want {
                 source(sim, &items)
             }
             Want::Food => source::meal(sim).or_else(|| source(sim, &self.items(&sim.content))),
-            Want::Tool(_) | Want::Cure(_) | Want::Weapon => source(sim, &self.items(&sim.content)),
+            Want::Tool(_) | Want::Pick(..) | Want::Cure(_) | Want::Weapon => {
+                source(sim, &self.items(&sim.content))
+            }
             Want::Better(gear) => {
                 let items = self.items(&sim.content);
                 source::finest(sim, &items, gear == Gear::Weapon).or_else(|| source(sim, &items))
             }
             Want::Station(p) => homestead::place_of(&sim.content, p),
+            Want::Kit(id) => Some(Place {
+                page: kit_list::row_of(sim, id)?.0.id().to_owned(),
+                ..Place::default()
+            }),
             Want::Skill(skill) => collection::work_of(sim, skill),
+            Want::Thing(what) => {
+                Thing::of(&sim.world, what)?;
+                Some(Place {
+                    page: in_use::way(sim, what).0.id().to_owned(),
+                    ..Place::default()
+                })
+            }
         }
     }
 }
@@ -333,12 +464,23 @@ pub struct NeedView {
     pub from: String,
     /// Where it is had: a click goes there.
     pub source: Option<Place>,
+    /// Whether a click opens the list of what may be used instead.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub choice: bool,
+    /// Whether the player said there what may be used.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chosen: bool,
     /// The item of its `NEED` hit.
     #[serde(skip)]
     pub hit: u32,
 }
 
 impl NeedView {
+    /// Whether a click on it does anything.
+    pub fn leads(&self) -> bool {
+        self.choice || self.source.is_some()
+    }
+
     /// The same called `name`, where a page has its own words for it.
     #[must_use]
     pub fn called(mut self, name: String) -> NeedView {
@@ -362,6 +504,7 @@ impl NeedView {
 
 /// `want`, `short` or not, in words of its own.
 pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
+    let want = if short { want.to_get(sim) } else { want };
     let content = &sim.content;
     let source = want.source(sim);
     let from = source.as_ref();
@@ -381,6 +524,8 @@ pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
         full,
         from,
         source,
+        choice: want.choice(sim).is_some(),
+        chosen: want.chosen(sim),
         hit: want.hit(),
     }
 }
@@ -399,6 +544,20 @@ pub fn counted(
     plain(sim, want, held < n, text).said(words, text)
 }
 
+/// `n` of `want` for work that goes on a `load` at a time, of which `held`
+/// are there: too little only when not even the next load can be had.
+pub fn by_loads(
+    sim: &Sim,
+    want: Want,
+    (held, n, load): (u64, u64, u64),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> NeedView {
+    let mut need = counted(sim, want, (held, n), text, fmt);
+    need.short = held < load.min(n);
+    need
+}
+
 /// `n` of `want`, of what the bank and the pantry have.
 pub fn need(sim: &Sim, want: Want, n: u64, text: &Text<'_>, fmt: &Fmt) -> NeedView {
     counted(sim, want, (want.held(sim, Pick::Best), n), text, fmt)
@@ -408,7 +567,7 @@ pub fn need(sim: &Sim, want: Want, n: u64, text: &Text<'_>, fmt: &Fmt) -> NeedVi
 /// done leads to what ends it.
 pub fn lack(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> Option<NeedView> {
     let need = plain(sim, Want::of(refusal)?, true, text);
-    need.source.is_some().then_some(need)
+    need.leads().then_some(need)
 }
 
 /// The same for work of the skill `own`: none for a level of that skill, which
@@ -423,17 +582,70 @@ pub fn place_name(place: &Place, text: &Text<'_>) -> String {
     text.get(&format!("page.{}", place.page))
 }
 
-/// What a click on the `NEED` item `hit` asks for: where that is had.
+/// What a click on the `NEED` item `hit` asks for.
 pub fn go(sim: &Sim, hit: u32) -> Option<Intent> {
-    let place = Want::from_hit(hit)?.source(sim)?;
-    Some(super::workbench::visit(&place))
+    way(sim, Want::from_hit(hit)?)
+}
+
+/// What a click on `want` asks for: the list of what may be used, or where it
+/// is had.
+pub fn way(sim: &Sim, want: Want) -> Option<Intent> {
+    if let Want::Thing(what) = want {
+        return Some(Intent::Thing(what));
+    }
+    if let Want::Kit(id) = want {
+        return Some(Intent::Kit(id));
+    }
+    if let Want::Pick(kind, skill, nth) = want {
+        let open = tool_pick::at_head(sim, (kind, skill, nth))?;
+        return Some(Intent::Modal(ModalOpen::Tool(open)));
+    }
+    if let Some((by, tag)) = want.choice(sim) {
+        return Some(Intent::Modal(ModalOpen::Allow(by, tag)));
+    }
+    Some(super::workbench::visit(&want.source(sim)?))
+}
+
+/// What a notice calls the click on `way`: the page it goes to, or what the list
+/// it opens is for.
+pub fn way_name(way: &Intent, text: &Text<'_>) -> String {
+    match way {
+        Intent::Go(place) => place_name(place, text),
+        Intent::Open(page) => text.get(&format!("page.{}", page.id())),
+        // Only things that aren't food are led to so.
+        Intent::Thing(Holding::Stack(_)) => text.get("page.bank"),
+        _ => text.get("away.choose"),
+    }
 }
 
 /// The hint of the `NEED` item `hit` (`Nails: click to go to Smithing`).
 pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
     let want = Want::from_hit(hit)?;
+    if let Want::Thing(what) = want {
+        return in_use::hint(sim, what, text);
+    }
+    if let Want::Kit(id) = want {
+        return in_use::kit_hint(sim, id, text);
+    }
+    if let Want::Pick(kind, skill, nth) = want {
+        return in_use::pick_hint(sim, (kind, skill, nth), text);
+    }
+    if want.choice(sim).is_some() {
+        let name = want.name(&sim.content, text);
+        // check-text: not a data name, text keys
+        let key = if want.chosen(sim) {
+            "hint.chosen"
+        } else {
+            "hint.choose"
+        };
+        return Some(text.ctx().text_with(key, &[("what", &name)]));
+    }
     let page = place_name(&want.source(sim)?, text);
     let name = want.name(&sim.content, text);
+    let name = match want {
+        Want::Item(item) => ware::hint(sim, item, text).unwrap_or(name),
+        _ => name,
+    };
     let words = [("what", &name as _), ("page", &page as _)];
     Some(text.ctx().text_with("hint.need", &words))
 }
@@ -446,7 +658,9 @@ mod tests {
     fn a_hit_says_what_is_wanted() {
         for want in [
             Want::Item(ItemId(7)),
-            Want::Tag(TagId(0)),
+            Want::Tag(TagId(0), Taker::Any),
+            Want::Tag(TagId(90), Taker::Action(rules::ActionId(700))),
+            Want::Tag(TagId(4), Taker::Bow),
             Want::Tool(ToolKind(3)),
             Want::Station(ProjectId(60)),
             Want::Skill(SkillId(u16::MAX)),
@@ -454,6 +668,14 @@ mod tests {
             Want::Food,
             Want::Weapon,
             Want::Better(Gear::Shield),
+            Want::Pick(ToolKind(25), SkillId(130), 3),
+            Want::Thing(Holding::Instance(InstanceId(70_000))),
+            Want::Kit(InstanceId(70_000)),
+            Want::Thing(Holding::Stack(StackKey {
+                item: ItemId(900),
+                rarity: Rarity::Supreme,
+                tier: 1,
+            })),
         ] {
             assert_eq!(Want::from_hit(want.hit()), Some(want));
         }

@@ -24,6 +24,7 @@
 //!    constant inside a span. (`advance_by` asserts no clock is passed.)
 
 use crate::event::Sink;
+use crate::in_use::Ears;
 use crate::sim::Sim;
 use crate::units::Steps;
 use crate::{
@@ -84,6 +85,7 @@ pub(crate) const ORDER: [Hooks; 13] = [
 /// event (or the end), elapses every clock by that much, then fires what
 /// is due in `ORDER` until nothing is.
 pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
+    let mut sink = Ears::new(sim, sink);
     while left > 0 {
         let due = ORDER
             .iter()
@@ -110,15 +112,17 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
         sim.world.now = Steps(sim.world.now.0.saturating_add(step));
         sink.now(sim.world.now);
         left -= step;
+        sink.begin(sim);
         let mut guard = 0u8;
         while let Some(h) = ORDER.iter().find(|h| (h.next_due)(sim) == 0) {
-            (h.fire)(sim, sink);
+            (h.fire)(sim, &mut sink);
             guard += 1;
             debug_assert!(guard < 64, "a clock restarted at length 0");
             if guard >= 64 {
                 break;
             }
         }
+        sink.end(sim);
         // Invariant 4: after the firings, every clock is at least a step
         // away.
         debug_assert!(

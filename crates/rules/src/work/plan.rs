@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::allow::{self, Taker};
 use crate::bank_cmd;
 use crate::body;
 use crate::command::Holding;
@@ -16,8 +17,10 @@ use crate::gear;
 use crate::grove;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
 use crate::improve::{self, RestorePlan, UpgradePlan};
+use crate::kitchen;
+use crate::lessons;
 use crate::loot;
-use crate::mods::{self, Target};
+use crate::mods;
 use crate::projects;
 use crate::ranch;
 use crate::rarity;
@@ -25,12 +28,13 @@ use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
 use crate::roads;
 use crate::sim::Sim;
-use crate::state::{Bank, Pick, Rarity, StackKey, Until};
+use crate::state::{Bank, Pick, Rarity, Singles, StackKey, Until};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::veins::{self, Vein};
 
 use super::check::{self, Parts, ToolInHand};
 use super::gain::{self, Basis, Lesson};
+use super::ware::{self, WarePlan};
 use super::{familiarity, quality, tools};
 
 /// Steps in an hour of play.
@@ -63,7 +67,7 @@ pub struct Plan {
     pub made_per_hour_milli: u64,
     /// The gain-rating pips, 1 to 5.
     pub stars: u8,
-    /// The tool it uses: the best owned of the kind.
+    /// The tool it uses: the one picked, or the best owned of the kind.
     pub tool: Option<InstanceId>,
     /// Which stacks and instances the inputs come from, and their quality:
     /// one for each input there is enough of, in the inputs' order.
@@ -88,12 +92,15 @@ pub struct Plan {
     pub target: Ql,
     /// The shares of `target` a success's quality falls between.
     pub spread: (Mult, Mult),
-    /// The quality a rare tool adds to that.
+    /// The quality the tool's rarity, its metal and the ware add to that.
     pub more_ql: Ql,
+    /// The ware it uses, which is held ([`ActionDef::ware`]).
+    pub ware: Option<WarePlan>,
     /// The chance a success brings double: what it gathers, or a stack it
-    /// makes (`Target::Double`).
+    /// makes, cuts from a corpse or harvests (`Target::Double`).
     pub double: Chance,
-    /// The chance a success of a `Make` uses nothing up (`Target::Refund`).
+    /// The chance a success uses nothing up (`Target::Refund`, and what a tool's
+    /// metal gives where one single thing is made or built).
     pub refund: Chance,
     /// The vein it is mined from.
     pub vein: Option<Vein>,
@@ -209,10 +216,9 @@ impl Sim {
             .project
             .and_then(|p| projects::barred(content, world, p));
         missing.extend(built.or_else(|| roads::barred(content, world, action)));
-        let tool = def
-            .tool
-            .as_ref()
-            .and_then(|u| gear::best_tool(content, &world.bank, u.kind));
+        let at = gear::Work::At(action);
+        let best = |kind| gear::best_tool(content, world, &world.bank, (kind, at));
+        let tool = def.tool.as_ref().and_then(|u| best(u.kind));
         if let Some(u) = &def.tool
             && u.need == Need::Required
             && tool.is_none()
@@ -254,9 +260,8 @@ impl Sim {
         let most = Chance::ONE.0 / 2;
         let double = Chance(plan.double.0.saturating_add(second).min(most));
         let spread = quality::spread(core, def, plan.familiarity);
-        let (lo, hi) = quality::range(aim, spread);
-        let ql = (lo.add_capped(plan.more_ql), hi.add_capped(plan.more_ql));
         let room = Room::of(content, &world.bank, &takes);
+        let (ware, more_ql, ql) = room.bettered((self, action), plan.more_ql, (aim, spread));
         if !room.holds(def, ql) {
             missing.push(Refusal::BankFull);
         }
@@ -277,6 +282,8 @@ impl Sim {
             missing,
             target: aim,
             spread,
+            more_ql,
+            ware,
             double,
             vein,
             rare: help,
@@ -320,7 +327,7 @@ pub(crate) fn attempt(
     let core = &content.tuning.core;
     let def = content.actions.get(action);
     let fam = familiarity::level(core, familiarity::completions(world, action));
-    let help = mods::Gathered::of(content, world, def);
+    let help = mods::Gathered::of(content, world, def, hand.map(|t| t.instance));
     let parts = Parts::with(content, world, (def, help.iter()), hand, fam);
     let eff = parts.eff();
     let margin = check::margin(eff, difficulty);
@@ -329,8 +336,11 @@ pub(crate) fn attempt(
     let pre_margin = check::margin(parts.pre_tool(), difficulty);
     let pre_chance = check::chance_of(content, world, def, pre_margin);
     // A rare tool's help is a factor of its own, beside the lasting bonuses.
-    let tier = hand.map(|t| rarity::gives::tier_of(&world.bank, t.instance));
-    let (rare_speed, more_ql) = rarity::gives::tool(content, tier.unwrap_or_default());
+    let tool = hand.and_then(|t| world.bank.instances.get(&t.instance));
+    let tier = tool.map_or(Rarity::Common, |tool| tool.rarity);
+    let (rare_speed, _) = rarity::gives::tool(content, tier);
+    let more_ql = tool.map_or(Ql::ZERO, |tool| gear::more_ql(content, tool));
+    let (double, refund) = help.twice_or_back(content, def);
     let steps = match pace {
         Pace::Tool(ql) => {
             let quick = tools::quickness(content, world, def);
@@ -362,7 +372,7 @@ pub(crate) fn attempt(
         ql: (Ql::ZERO, Ql::ZERO),
         gain: won,
         gain_fail: lost,
-        gain_per_hour: per_hour(chance, won, lost, steps),
+        gain_per_hour: an_hour(sim, def.skill, chance, (won, lost), steps),
         made_per_hour_milli: 0,
         stars: gain::stars(core, unfed, parts.skill, basis.lesson),
         tool: hand.map(|t| t.instance),
@@ -378,20 +388,9 @@ pub(crate) fn attempt(
         target: Ql::ZERO,
         spread: (Mult::ZERO, Mult::ZERO),
         more_ql,
-        double: match def.kind {
-            ActionKind::Gather | ActionKind::Make => mods::again_by(
-                help.iter(),
-                |t| matches!(t, Target::Double(sel) if sel.reaches(content, def)),
-            ),
-            _ => Chance::ZERO,
-        },
-        refund: match def.kind {
-            ActionKind::Make => mods::again_by(
-                help.iter(),
-                |t| matches!(t, Target::Refund(sel) if sel.reaches(content, def)),
-            ),
-            _ => Chance::ZERO,
-        },
+        ware: None,
+        double,
+        refund,
         vein: None,
         grove: None,
         rare: Help::default(),
@@ -412,15 +411,15 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
             .flat_map(|&item| bank.stacks_of(item))
             .collect(),
         instances: if items.clone().all(|&item| content.items.get(item).stack) {
-            BTreeMap::new()
+            Singles::default()
         } else {
-            let items: BTreeSet<ItemId> = items.copied().collect();
-            let held = bank.instances.iter();
-            let held = held.filter(|(_, i)| items.contains(&i.item));
-            held.map(|(id, i)| (*id, i.clone())).collect()
+            let held = items.flat_map(|&item| bank.instances.of(item));
+            held.map(|(id, i)| (id, i.clone())).collect()
         },
         splits: BTreeMap::new(),
         slots: bank.slots,
+        // Nothing is put in it.
+        best_known: BTreeSet::new(),
     }
 }
 
@@ -438,7 +437,8 @@ pub(crate) fn lacking_in(lacking: Refusal, pick: Pick) -> Refusal {
 /// units the player picked for it first (`PlaySettings::pick`): an item input the
 /// highest quality stack holding enough (or the best instances, for an
 /// item that doesn't stack), a tag input the pinned stack while it
-/// qualifies, else the highest quality (for gathering, praying and casting, the plainest).
+/// qualifies, else the highest quality (for gathering, praying and casting, the plainest)
+/// of what the player lets it use ([`crate::allow`]).
 /// The `rare` units the player picked go in first, each a take of its own. A missing input goes to `missing`
 /// (once each).
 fn take_inputs(
@@ -488,7 +488,11 @@ fn take_inputs(
                 (picked, Refusal::NoInputs(item))
             }
             Input::Tag { tag, min_ql, .. } => {
+                let rule = allow::rule(&sim.content, &sim.world, Taker::Action(action), tag);
+                // What a dish is tried with was put in by the player.
+                let tried = !kitchen::knows(&sim.content, &sim.world, action);
                 let pin = sim.world.settings.pin(action, tag);
+                let pin = pin.filter(|key| tried || rule.may(key.item));
                 // The quality of bait or of a candle at a prayer changes little:
                 // the plainest goes first.
                 let kind = def.kind;
@@ -498,11 +502,11 @@ fn take_inputs(
                 );
                 let plain = plain && pin.is_none() && min_ql.is_none();
                 let found = if plain {
-                    let key = bank.pick_plainest(&sim.content, tag, u64::from(count));
+                    let key = bank.pick_plainest(&sim.content, &rule, u64::from(count));
                     key.map(|key| (key, Pick::Worst))
                 } else {
                     let asks = (u64::from(count), min_ql);
-                    bank.pick_tag_as(&sim.content, tag, asks, pin, pick)
+                    bank.pick_tag_as(&rule, asks, pin, pick)
                 };
                 let stack = found.map(|(key, way)| of_stack(bank, key, count, way));
                 let pinned = found.is_some_and(|(key, _)| Some(key) == pin);
@@ -510,7 +514,7 @@ fn take_inputs(
                 let instances = tagged
                     .into_iter()
                     .flatten()
-                    .filter(|&&i| !pinned && !sim.content.items.get(i).stack)
+                    .filter(|&&i| !pinned && !sim.content.items.get(i).stack && rule.may(i))
                     .filter_map(|&i| instances_of(sim, (bank, kept), i, (count, min_ql), pick));
                 // A stack before instances of the same quality, then the
                 // lowest item.
@@ -522,7 +526,12 @@ fn take_inputs(
                         Pick::Best | Pick::Only(_) if t.ql > best.ql => t,
                         _ => best,
                     });
-                (picked, Refusal::NoneOf(tag))
+                // Looking for why goes over the bank: only where there is too little.
+                let lacking = match picked {
+                    Some(_) => Refusal::NoneOf(tag),
+                    None => rule.lacking(&sim.world.bank, pick),
+                };
+                (picked, lacking)
             }
         };
         let Some(take) = picked else {
@@ -591,12 +600,12 @@ fn instances_of(
         let fits = !matches!(pick, Pick::Only(only) if only != ql.band());
         fits && min_ql.is_none_or(|min| ql >= min)
     };
-    let held = bank.instances.iter();
+    let held = bank.instances.of(item);
     let mut free: Vec<(Ql, InstanceId)> = held
-        .filter(|(id, i)| i.item == item && !i.locked && may(i.ql) && !kept.contains(id))
+        .filter(|(id, i)| !i.locked && may(i.ql) && !kept.contains(id))
         .filter(|(_, i)| i.rarity == Rarity::Common)
-        .filter(|(id, _)| !bank_cmd::in_use(&sim.world, **id))
-        .map(|(id, i)| (i.ql, *id))
+        .filter(|(id, _)| !bank_cmd::in_use(&sim.world, *id))
+        .map(|(id, i)| (i.ql, id))
         .collect();
     free.sort_unstable_by_key(|&(ql, id)| match pick {
         Pick::Worst => (ql.0, id),
@@ -654,6 +663,36 @@ impl<'a> Room<'a> {
             spent: spent.into_keys().collect(),
             freed,
         }
+    }
+
+    /// The ware `action` uses, the quality that and `more` add to what is made
+    /// aiming at `aim` with `spread`, and the range then. A ware never fills the bank:
+    /// where only what is made without it has room, it isn't used. A load takes one for
+    /// each unit that has its room when it is done: where neither the worst nor the best
+    /// would, none in between does.
+    fn bettered(
+        &self,
+        (sim, action): (&Sim, ActionId),
+        more: Ql,
+        (aim, spread): (Ql, (Mult, Mult)),
+    ) -> (Option<WarePlan>, Ql, (Ql, Ql)) {
+        let def = self.content.actions.get(action);
+        let (lo, hi) = quality::range(aim, spread);
+        let with = |more: Ql| (lo.add_capped(more), hi.add_capped(more));
+        let ware = ware::plan(self.content, self.bank, def).filter(|ware| {
+            if def.kind == ActionKind::Burn {
+                let better = with(more.add_capped(ware.adds));
+                let plain = with(more);
+                let freed = || projects::freed_by_load(sim, action);
+                return [(plain.0, better.0), (plain.1, better.1)]
+                    .into_iter()
+                    .any(|qls| ware::fits(self.content, self.bank, def, qls, freed));
+            }
+            self.holds(def, with(more.add_capped(ware.adds))) || !self.holds(def, with(more))
+        });
+        let adds = ware.map_or(Ql::ZERO, |ware| ware.adds);
+        let more = more.add_capped(adds);
+        (ware, more, with(more))
     }
 
     /// Whether `n` more slots are free.
@@ -724,6 +763,19 @@ pub(crate) fn per_hour(chance: Chance, gain: Pts, gain_fail: Pts, steps: u32) ->
     let expected = c * u128::from(gain.0) + (one - c) * u128::from(gain_fail.0);
     let per_hour = expected * HOUR / (one * u128::from(steps.max(1)));
     Pts(u32::try_from(per_hour).unwrap_or(u32::MAX))
+}
+
+/// [`per_hour`] of `skill`, with its lessons, which no attempt's own gain has
+/// yet (`gain::award` adds them).
+pub(crate) fn an_hour(
+    sim: &Sim,
+    skill: SkillId,
+    chance: Chance,
+    (won, lost): (Pts, Pts),
+    steps: u32,
+) -> Pts {
+    let bare = per_hour(chance, won, lost, steps);
+    lessons::hourly(&sim.content, &sim.world, skill, bare)
 }
 
 /// `made`, and as much again as the chance `double` gives.

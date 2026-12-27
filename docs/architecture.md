@@ -137,13 +137,17 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `sim.rs` | `Sim`, `Sim::new`, `TurnRules for Sim` (dispatch to systems), `Sim::hash` | 0204 |
 | `time.rs` | `Hooks`, `ORDER`, `advance_by` (the only loop that moves time) | 0204 |
 | `work/mod.rs` | the activity system: `HOOKS`, `start`, `stop`, `complete` (one completion, fixed order) | 0205 |
+| `work/ware.rs` | the ware an action names (`ActionDef.ware`): which one is used, what it adds, how often it breaks; loads (`projects.rs`) ask it a unit at a time | 0690 |
 | `work/plan.rs` | `Plan`, `Sim::plan` (pure; the UI's numbers and the rules' numbers are the same code) | 0205 |
 | `work/check.rs`, `gain.rs`, `quality.rs`, `tools.rs`, `familiarity.rs` | the formulas of §9 | 0205 |
 | `mods.rs` | `Mods`, `Target`, `Sel`, `Op`, `Source`, `Mods::of`, `value`, `mult`, `blocks`, `why` | T18 (stub returns identity in 0201) |
 | `away.rs` | `AwayRun`, `AwayReport` (a `Sink`), `Away`/`CatchUp` handling | 0206 |
 | `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
 | `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
+| `in_use.rs` | `InUse`: whether a thing is in use, for what, and what is used in its place; `Event::TookOver` | 0651 |
 | `gear.rs` | `GearCmd` (`Wear`, `TakeOff`), slots, armour, sets, two hands | 0205 (tools), 0219 (hands), T24 (armour) |
+| `gear/metal.rs` | what a tool's metal gives (`MaterialDef.tool`): `tool_mods`, `more_ql`, `wear_every`, `second`, `helps`, `tool_rank` | 0663 |
+| `gear/pick.rs` | which tool is used: `best_tool`, the player's `ToolPicks` | 0664 |
 | `improve.rs` | upgrading: back to the best first, a pass's steps, the limit, keeping gear up as the character works, `forecast` | 0220, 0231 |
 | `veins.rs`, `caskets.rs` | the rock face, its veins and searches; treasure caskets and trails | 0385 to 0389 |
 | `body.rs` | `Body`, `BodyCmd` (`Eat`, `SetLarder`), wounds healing, the meal; `HOOKS` | 0208 (wounds/heal), T25 (food) |
@@ -153,6 +157,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `loot.rs` | a loot table's rolls into the bank: a kill's drops, and what work finds (an action's `extra`) | 0208, 0304 |
 | `combat/{mod,swing,spawn}.rs` | `Fight`, `FightCmd`, swings as checks, wounds, kills, prefixes | 0208, T24 |
 | `projects.rs` | projects, stations, loads, `ProjectCmd`; `HOOKS` | 0309 |
+| `allow.rs` | what may be used where any of a kind will do | 0660 |
 | `fires.rs` | which station serves work and what it gives there; fires and fuel | 0336 |
 | `farm/{mod,jobs,rotation,seasons,save}.rs` | plots, `FarmCmd`; the jobs of a round; what follows what and the soil; the year; the save; `HOOKS` | T21 |
 | `ranch/` | pens, animals, breeding, coats and their sets, sales, the rounds, taming, the beast beside the character; `RanchCmd`; `HOOKS` | 0355, 0356, 0631, 0633 |
@@ -847,7 +852,10 @@ while the character does something else (a cut between two fights).
 3. Draw `Draws<6>` from `rng.work`.
 4. Success: `never_fails` or `ppb_hit(d[0], plan.chance)`.
 5. Consume inputs (all on success; on failure `fail_consumes` of them, floored; none on a success
-   whose `d[3]`, read from its top, hits the plan's `refund`).
+   whose `d[3]`, read from its top, hits the plan's `refund`). Then the ware the plan uses, if it uses
+   one, breaks or not, success or not: one draw of `rng.world`, made only when a ware is used
+   (`ware::used`, `WareBroke`). The first use of each kind is kept in `records.wares` and told once
+   (`WareUsed`).
 6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), twice what stacks when `d[3]` hits
    the plan's `double`; `extra` loot from `rng.loot`. A `Build` of a project sets a piece of it
    instead (§10.6). An upgrade works on its item instead,
@@ -916,8 +924,17 @@ A new item starts below its potential on purpose; upgrading raises it.
 
 ### 9.5 Tools and wear
 
-- The rules use the best owned instance whose `ToolDef.kind` matches (highest QL, then
-  lowest `InstanceId`); `Need::Required` refuses without one, `Need::Helps` runs slower without.
+- `gear::best_tool(content, world, bank, (kind, skill))` says which owned instance whose
+  `ToolDef.kind` matches is used, and nothing else does (a test reads the source for it): the item
+  picked for the work's skill, else the one picked for all work, while one of it is owned; among those
+  left the highest `gear::tool_rank` (QL, and what its rarity and metal count for), then the lowest
+  `InstanceId`. `Need::Required` refuses without one, `Need::Helps` runs slower without.
+- `PlaySettings.tools` keeps the picks (`SettingCmd::Tool`). `in_use::Role::ToolFor(kind, skill)` is the
+  role of a skill with one of its own; `Role::Tool(kind)` is all other work.
+- **A tool's metal** is a source of modifiers of its own: `mods::Gathered::of` takes the tool in hand and
+  adds `gear::tool_mods` after the lasting ones, so `Speed`, `Chance` and `Double` are read where they
+  always are. `Ql` is read by `gear::more_ql` and `Wear` by `gear::metal::wear_every` alone. Its `Double`
+  becomes a `Refund` where there is no second one (`gear::metal::second`).
 - Wear is by time, in one place (`gear::wear`): `Instance.used` counts the steps of use, and each
   `wear_every` of them takes `wear_share` of the quality the thing has, never below `Ql::MIN_MADE`.
   A tool counts its attempt, a weapon its swing, a shield and worn armour the foe's swing, and death
@@ -974,7 +991,7 @@ pub struct StackKey { pub item: ItemId, pub rarity: Rarity, pub tier: u8 /* 0, o
 pub enum Rarity { Common, Rare, Supreme, Fantastic }
 pub struct Lot { pub count: u64, pub ql_sum: u64 }        // units of one band; ql_sum = Σ ql_raw x count
 pub enum Pick { Best, Worst, Only(Band) }                 // which units go first
-pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, bands: [Lot; 6] }   // the sums of the bands'
+pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, bands: [Lot; 6], tops: [Ql; 6] }   // the sums of the bands'
 impl Stack {
     pub fn ql(&self) -> Ql;                   // ql_sum / count, floor; Ql(0) when empty
     pub fn put(&mut self, n: u64, ql: Ql);    // Wurm combines by weight; every unit of an item weighs the same
@@ -984,16 +1001,26 @@ impl Stack {
 }
 pub struct Instance { pub item: ItemId, pub ql: Ql, pub best: Ql, pub used: u32, pub rarity: Rarity,
                       pub enchants: BTreeMap<EnchantId, Power>, pub locked: bool }
-pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: BTreeMap<InstanceId, Instance>,
-                  pub splits: BTreeMap<ItemId, Ql>, pub slots: u16 }
+pub struct Bank { pub stacks: BTreeMap<StackKey, Stack>, pub instances: Singles,
+                  pub splits: BTreeMap<ItemId, Ql>, pub slots: u16, pub best_known: BTreeSet<ItemId> }
 impl Bank { pub fn used(&self, content: &Content) -> u16; pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool; }
 ```
+
+`Singles` is a map of the instances by their ids that also knows which are of an item (`of`,
+`of_items`); a save holds the map alone. `Content.uses` lists the items that are a tool of a kind, a
+weapon, a shield, a home thing and so on. So a plan or a blow asks for the few things it needs and
+never goes over all that is held: with metal tools and their parts that is over a thousand (0703).
 
 The pantry (0217) is no second store: its stacks are in `stacks` too, and only take no slot.
 `Content::in_pantry(item)` says which those are, from the content and never from a save.
 
 A save writes a stack's bands only when its units aren't all in the band of its average, so one from
 before ticket 0380 loads with each stack in that band and hashes as it did.
+
+A stack of an item in `best_known` (what stacks and helps at home, `home::stacks`; from the content, never saved)
+knows the best unit of each band, `tops`, where it is better than the band's average (ticket 0702). That unit is one of the
+band's: it goes first with `Best`, else last, at its own quality, and the others at the average of the rest. So a
+poorer unit put in never lowers what `peek(1, Best)` says. Everything goes in through `Bank::put_lot` and `Bank::join`.
 
 `PlaySettings.picks` keeps, by action, which units it takes (`SettingCmd::Pick`; `Best` where nothing
 is kept). `Plan.takes` says it for each input (`Take.pick`), and a completion takes just those. With
@@ -1127,7 +1154,16 @@ takes are as before; a block awards the shield's skill `block_gain`.
   One attempt is all of it; `Build` goes on to its end, and `Tend` until its plan is refused with
   `refused.nothing_due`.
 - **At home** (`home.rs`): an item's `home: (spot, mods, holds)`. Of a spot the best thing owned counts;
-  eight chests do. `Bank::room` is the slots and what they hold.
+  eight chests do. Its `mods` count `home::times`: `quality / 10`, and 1, 2 or 3 more by its rarity (`tuning/rarity`'s
+  `home`). A stack counts as one thing, by its best unit (§10.1), and adds no slots; `SellBelow` leaves that unit. `Bank::room` is the slots and what they hold.
+- **How long a meal lasts** (`body::lasts`): the food's time or a rare meal's, times `mods::lasts` for a
+  dish or a drink (`Target::Lasts`). Eating and every page ask it; a meal under way keeps its `Countdown`.
+- **What adds to the skill gained** (`fed.rs`): `parts` names the sources of `body::gain_mults`, and the
+  rest it can't name, so that they always come to the whole.
+- **Lessons** (`lessons.rs`, ticket 0698): a shop with `lessons` gets an offer for each skill that rises, made when
+  the content is built. `gain::raise` alone pays them, for every way a skill rises, with `lessons::more`: it goes by
+  the points there were, so the smallest gains lose nothing to rounding. `Plan.gain` is without them, what is
+  told an hour with them. State: `World.lessons.learned` by skill, not by the shop's places.
 - **Worn things** (`gear.rs`): `worn_mods` counts each as its `counts` says, and `armour` is the
   share of a blow the six body slots take, at most 60%.
 - **Records** (`records.rs`): `got`, `killed`, `did`.
@@ -1193,7 +1229,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 75 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 68 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1244,7 +1280,7 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
     (id: "woodcutting", group: "gathering", layout: Cards, hosts: ["woodcutting", "forestry"], icon: "page_woodcutting", sort: 10,
      tabs: [(id: "fell", skills: ["woodcutting"]), (id: "grove", skills: ["forestry"])]),
     (id: "smithing", group: "crafting", layout: Workbench, icon: "page_smithing", sort: 140,
-     hosts: ["smithing", "blacksmithing", "weaponsmithing", "armoursmithing", "jewelry_making", "locksmithing"],
+     hosts: ["smithing", "blacksmithing", "weaponsmithing", "armoursmithing", "jewelry_making"],
      tabs: [(id: "smelt", skills: ["smithing"]), (id: "blacksmithing", skills: ["blacksmithing"]),
             (id: "improve", kinds: [Improve])]),
 ])
@@ -1444,7 +1480,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (75 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (68 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1454,7 +1490,7 @@ Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`)
 | `save_auto` | the live `SaveFile` |
 | `save_prev` | the previous good save: at a session's first write, every 10 min of play and whenever it is missing, the save being replaced becomes it if it reads |
 | `save_kept` | the last save replaced that this build couldn't read (a later version's, or a damaged one), as it was |
-| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241) |
+| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner, run, page }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241). `run` says how that world stands, played or left and how, and `page` what was shown: the next start logs a run that ended without closing (`session/run.rs`, 0655) |
 | `screens` | the player's, for every world: notifications off, groups folded, less movement |
 
 When it saves: every 20 s of play (counted in ticks), when an away run closes, after `Buy`,
@@ -1753,14 +1789,14 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Wayfaring | Gathering | Cards | climbing, tracking, mapmaking | M2 |
 | Roadbuilding | Gathering | Cards for now | roadbuilding (ticket 0227) | M2 |
 | Firemaking | Refining | Workbench | firemaking | M2 |
-| Masonry | Refining | Workbench | masonry, stone_cutting | M2 |
+| Masonry | Refining | Workbench | masonry (Stations, Masonry, Stone cutting) | M2 |
 | Pottery | Refining | Workbench | pottery (Shape, Fire) | M2 |
-| Carpentry | Crafting | Workbench | carpentry, joinery, boatbuilding | M1 (carpentry) |
+| Carpentry | Crafting | Workbench | carpentry, boatbuilding (Carpentry, Joinery, Boatbuilding, Upgrade) | M1 (carpentry) |
 | Bowcraft | Crafting | Workbench | bowcraft | M2 |
-| Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making, locksmithing (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Locks, Improve) | M1 (smelt, blacksmithing) |
+| Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Improve) | M1 (smelt, blacksmithing) |
 | Tailoring | Crafting | Workbench | tailoring, cloth_tailoring, leatherworking | M2 |
 | Alchemy | Crafting | Workbench | alchemy, healing | M2 |
-| Cooking | Kitchen | Kitchen / Workbench | cooking + hot food, baking, beverages, dairy, milling | M2 |
+| Cooking | Kitchen | Kitchen / Workbench | cooking, baking (Hot food, Baking, Beverages, Dairy, Mill, Discover) | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
 | Ranch | Husbandry | Cards (its first tab is Pens) | ranching | M2 |

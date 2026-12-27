@@ -1,6 +1,7 @@
-// Charcoal. It has no `fuel` tag, or recipes that take any fuel would eat it.
+// Charcoal. As a fuel it is `asked` for: a recipe burns it only where the
+// player switches it on.
 // Stand-in numbers, invented.
 (items: [
-    (id: "charcoal", stack: true, weight: "1kg", value: "6c", icon: "item.charcoal",
+    (id: "charcoal", stack: true, asked: ["fuel"], weight: "1kg", value: "6c", icon: "item.charcoal",
      fuel: (heat: "10%", burns: "8m")),
 ])

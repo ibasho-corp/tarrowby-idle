@@ -428,18 +428,20 @@ fn tools_are_picked_by_quality_then_lowest_id() {
         inst.best = Ql(best.max(ql));
         bank.instances.insert(InstanceId(id), inst);
     }
+    let best = |sim: &Sim| {
+        let world = &sim.world;
+        gear::best_tool(&content, world, &world.bank, (felling, None))
+    };
     assert_eq!(
-        gear::best_tool(&content, bank, felling),
+        best(&sim),
         Some((InstanceId(10), Ql(300_000))),
         "a tie goes to the lowest id"
     );
+    let bank = &mut sim.world.bank;
     bank.instances.get_mut(&InstanceId(12)).unwrap().ql = Ql(300_001);
-    assert_eq!(
-        gear::best_tool(&content, bank, felling).map(|t| t.0),
-        Some(InstanceId(12))
-    );
-    bank.instances.clear();
-    assert_eq!(gear::best_tool(&content, bank, felling), None);
+    assert_eq!(best(&sim).map(|t| t.0), Some(InstanceId(12)));
+    sim.world.bank.instances.clear();
+    assert_eq!(best(&sim), None);
     let fell = action(&sim, "fell_birch");
     assert_eq!(
         sim.plan(fell, None).unwrap().missing,

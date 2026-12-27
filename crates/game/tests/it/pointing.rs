@@ -19,6 +19,7 @@ use game::skin::widget;
 use game::title::Title;
 use game::view::HoverRef;
 use game::view::header::MENU;
+use game::view::overlay::ToastKind;
 use game::view::sidebar::RowKind;
 use rules::Command;
 use shuyi::ui::RawInputEvent;
@@ -64,6 +65,16 @@ fn over(h: &H) -> Option<HoverRef> {
     }
 }
 
+/// Whether `on` is a notice that came in by itself in the last three steps: the
+/// work under way found something just then, whatever was clicked.
+fn came_in(h: &H, on: HoverRef) -> bool {
+    let shell = h.screen::<Shell>().filter(|_| on.widget == widget::TOAST.0);
+    let toasts = shell.map(|s| &s.view().toasts);
+    let nth = usize::try_from(on.item).unwrap_or(usize::MAX);
+    let toast = toasts.and_then(|all| all.get(nth));
+    toast.is_some_and(|t| t.age < 3 && t.kind == ToastKind::Got)
+}
+
 /// What the world's screen keeps that a click may change, but for where the
 /// pointer is.
 fn kept(h: &H) -> Option<UiState> {
@@ -72,6 +83,8 @@ fn kept(h: &H) -> Option<UiState> {
     (ui.hover, ui.held, ui.modal_age, ui.aim) = (None, false, 0, None);
     (ui.toasts, ui.finds, ui.guide, ui.news) = <_>::default();
     ui.led = None;
+    // What a fight that goes on writes by itself, whenever a blow lands.
+    ui.loot = <_>::default();
     Some(ui)
 }
 
@@ -145,7 +158,7 @@ fn twice(h: &mut H, (x, y): (i32, i32), place: &str, faults: &mut Vec<String>) -
         let now = there(h);
         if now != was {
             h.steps(3);
-            if let Some(still) = over(h) {
+            if let Some(still) = over(h).filter(|still| !came_in(h, *still)) {
                 faults.push(format!("{place}: {was:?} gave way to {still:?}"));
             }
             let first = seen(h);
@@ -279,6 +292,17 @@ fn a_click_that_changes_the_page_never_reaches_what_comes_up() {
 #[test]
 fn nor_does_it_with_an_empty_bank() {
     every_click(crate::fits::used_up(), 100);
+}
+
+/// The same with everything there and little skill: nothing can be made better.
+#[test]
+fn nor_does_it_with_little_skill() {
+    let mut h = crate::fits::everything();
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let world = &mut shell.session_mut().sim.world;
+    world.skills.fill(rules::Pts::points(10));
+    h.steps(2);
+    every_click(h, 100);
 }
 
 /// A new game, its pages mostly locked, and a save of one's own, whose path

@@ -12,7 +12,9 @@ use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::shop::Give;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, ImproveStep, Rarity, Until};
-use rules::{Coins, Command, Content, Event, InstanceId, Pts, Ql, Sim, bank_cmd, gear, improve};
+use rules::{
+    Coins, Command, Content, Event, InstanceId, ItemId, Pts, Ql, Sim, bank_cmd, gear, improve,
+};
 use shuyi::core::TurnRules;
 
 const HOUR: u64 = 3_600 * 60;
@@ -66,7 +68,7 @@ fn at(
     for (_, profile) in content.improve.iter() {
         for step in &profile.steps {
             if let ImproveStep::Tool(kind) = step.uses
-                && gear::best_tool(content, &sim.world.bank, kind).is_none()
+                && gear::best_tool(content, &sim.world, &sim.world.bank, (kind, None)).is_none()
             {
                 let of_kind = |d: &ItemDef| d.tool.as_ref().is_some_and(|t| t.kind == kind);
                 let (item, _) = there(content.items.iter().find(|(_, d)| of_kind(d)));
@@ -78,7 +80,10 @@ fn at(
             ImproveStep::Tool(_) => None,
         });
         for tag in steps.chain([profile.restore]) {
-            let item = content.items_with_tag[&tag][0];
+            // What is used until the player says otherwise.
+            let mut of = content.items_with_tag[&tag].iter();
+            let asked = |i: ItemId| content.items.get(i).asked.contains(&tag);
+            let item = *there(of.find(|&&i| !asked(i)));
             sim.world.bank.stacks.retain(|key, _| key.item != item);
             sim.world.bank.put(item, Rarity::Common, 90_000, ql(goods));
         }
@@ -233,7 +238,7 @@ fn everything_that_wears_can_be_brought_back() {
     let mut n = 0;
     for (item, def) in content.items.iter() {
         if def.tool.is_none() && def.equip.is_none() {
-            // Jewelry and strongboxes never wear: upgrading only raises them.
+            // Jewelry never wears: upgrading only raises it.
             if let Some((profile, _)) = def.improve {
                 let steps = &content.improve.get(profile).steps;
                 assert!(!steps.is_empty(), "{} never wears", def.id);
@@ -342,7 +347,10 @@ fn stock(sim: &mut Sim, action: rules::ActionId, goods: u32) {
             Input::Item { item, .. } => *item,
             Input::Tag { tag, .. } => {
                 let mut of = content.items_with_tag[tag].iter();
-                *there(of.find(|&&i| content.items.get(i).stack))
+                *there(of.find(|&&i| {
+                    let def = content.items.get(i);
+                    def.stack && !def.asked.contains(tag)
+                }))
             }
         };
         if content.items.get(item).stack {

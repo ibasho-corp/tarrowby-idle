@@ -560,12 +560,13 @@ fn trays(kit: &mut Kit<'_>, view: &YardView, r: PxRect) {
 }
 
 /// The name of what the pointer is over in the yard over `place`, on a tag above
-/// it: over all that is painted there but the page's `title`.
+/// it: over all that is painted there but the page's `title`, and beside the
+/// `notices`, which come over it.
 // check-text: not a data name, the view's words in the player's language
 pub fn label(
     skin: &dyn Skin,
     (view, title): (&YardView, &str),
-    head: &Region,
+    (head, notices): (&Region, &[PxRect]),
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
@@ -605,6 +606,9 @@ pub fn label(
     let up = at.y - tag_h - S3;
     let y = if up >= place.y { up } else { at.y + at.h + S1 };
     let y = y.min(place.y + place.h - tag_h).max(place.y) / 2 * 2;
+    let under = |one: &&PxRect| one.intersect(&Rect::new(x, y, tag_w, tag_h)).is_some();
+    let free = notices.iter().filter(under).map(|one| one.x - tag_w - S1);
+    let x = free.fold(x, i32::min).max(place.x + S1) / 2 * 2;
     let title = super::header::title_in(&kit, title, head);
     let beside = x >= title.x + title.w || x + tag_w <= title.x;
     let y = if beside || y >= title.y + title.h || y + tag_h <= title.y {

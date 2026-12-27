@@ -15,6 +15,7 @@
 //! The game is played with the mouse alone (ADR-0011): `input` reads only
 //! the pointer.
 
+pub mod allow;
 pub mod bag;
 pub mod bank;
 pub mod bench_list;
@@ -33,6 +34,8 @@ pub mod goods;
 pub mod grove;
 pub mod homestead;
 pub mod hunt;
+pub mod in_use;
+pub mod kit_list;
 pub mod kitchen;
 pub mod loads;
 pub mod need;
@@ -47,9 +50,11 @@ pub mod sheet;
 pub mod shop;
 pub mod source;
 pub mod standing;
+pub mod tool_pick;
 pub mod treasure;
 pub mod upgrade;
 pub mod veins;
+pub mod ware;
 pub mod wear_facts;
 pub mod workbench;
 pub mod yard;
@@ -57,18 +62,20 @@ pub mod yard;
 use std::collections::BTreeSet;
 
 use rules::Sim;
+use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::skill::SkillKind;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
+use rules::lessons;
 use rules::projects;
 use rules::refusal::Refusal;
 use rules::state::{Activity, ImproveStep, Instance, Pick};
 use rules::units::{Mult, Pts};
 use rules::work::plan::Plan;
-use rules::work::{self, familiarity, gain};
+use rules::work::{self, familiarity, gain, pay};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
 
@@ -79,6 +86,7 @@ use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::{IconRef, Level, Motion, StackChip, TabView, ToolChip};
 
+pub use rules::in_use::works_with;
 pub use source::source;
 
 use need::{NeedView, Want};
@@ -179,7 +187,8 @@ pub struct PlanView {
     pub next_level: String,
     /// The same with two decimals and no unit (`+0.14`), beside a label.
     pub gain: String,
-    /// The outputs expected per hour (`611/h`), or nothing.
+    /// The outputs expected per hour (`611/h`), the coins of what is paid for, or
+    /// nothing.
     pub made_per_hour: String,
     /// The same with no unit (`611`), beside a label.
     pub made: String,
@@ -228,16 +237,27 @@ pub struct PlanLabels {
 impl PlanLabels {
     /// The labels in `text`'s language, for `action`: what an hour of
     /// it makes is said in its skill's own word where that has one
-    /// (`made.mining`, "Mined").
+    /// (`made.mining`, "Mined"), or its tab's (`made.cooking.mill`, "Milled").
     // check-text: not a data name, text keys
     pub fn of(sim: &Sim, action: Option<ActionId>, text: &Text<'_>) -> PlanLabels {
         let content = &sim.content;
-        let skill = action.map(|a| &content.skills.get(content.actions.get(a).skill).id);
-        let own = skill.and_then(|id| text.find(&format!("made.{id}")));
+        let own = action.and_then(|a| {
+            let def = content.actions.get(a);
+            let skill = &content.skills.get(def.skill).id;
+            let tab = def.tab.as_deref().unwrap_or("");
+            let of_tab = text.find(&format!("made.{skill}.{tab}"));
+            of_tab.or_else(|| text.find(&format!("made.{skill}")))
+        });
         let made = own.map(|word| {
             text.ctx()
                 .text_with("pages.label_made_own", &[("made", &word)])
         });
+        let pays = action.is_some_and(|a| content.actions.get(a).pays.is_some());
+        let made = if pays {
+            Some(text.get("pages.label_paid"))
+        } else {
+            made
+        };
         PlanLabels {
             chance: text.get("pages.label_chance"),
             quality: text.get("pages.label_quality"),
@@ -302,10 +322,20 @@ pub fn toward_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>, fmt: &Fmt) -> 
     )
 }
 
+/// Which of `page`'s tabs an action goes on: the one its content names, else
+/// the first of its skill or its kind.
+pub fn tab_of(page: &PageDef, def: &ActionDef) -> Option<usize> {
+    let named = def.tab.as_ref();
+    let named = named.and_then(|name| page.tabs.iter().position(|t| t.id == *name));
+    named.or_else(|| {
+        let mut tabs = page.tabs.iter();
+        tabs.position(|t| t.skills.contains(&def.skill) || t.kinds.contains(&def.kind))
+    })
+}
+
 /// The tabs a skill page shows and the actions each lists, the lowest
 /// level needed first (then the easiest, then content order). An
-/// action goes on the tab its content names, else on the first tab of its
-/// skill or its kind; a page with no tabs lists everything on one. A tab
+/// action goes on its own tab ([`tab_of`]); a page with no tabs lists everything on one. A tab
 /// with nothing to list is left out, and so are recipes not found yet and the
 /// kinds whose system hasn't landed. Upgrading goes on a tab of its own kind
 /// alone ([`upgrade`]).
@@ -336,16 +366,11 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
         if over.is_some() {
             continue;
         }
-        let by_name = def
-            .tab
-            .as_ref()
-            .and_then(|name| page.tabs.iter().position(|t| t.id == *name));
-        let tab = by_name.or_else(|| {
-            page.tabs
-                .iter()
-                .position(|t| t.skills.contains(&def.skill) || t.kinds.contains(&def.kind))
-        });
-        let slot = if page.tabs.is_empty() { Some(0) } else { tab };
+        let slot = if page.tabs.is_empty() {
+            Some(0)
+        } else {
+            tab_of(page, def)
+        };
         if let Some(i) = slot {
             out[i].1.push(id);
         }
@@ -438,19 +463,6 @@ pub fn ready(sim: &Sim, page: &PageDef) -> bool {
         let skill = sim.content.actions.get(load.action).skill;
         load.done && page.hosts.contains(&skill)
     })
-}
-
-/// Whether `action` is done with a tool of `kind`: its own, or for the
-/// farm's work one some crop is harvested with.
-pub fn works_with(content: &Content, action: ActionId, kind: ToolKind) -> bool {
-    use rules::farm::{in_garden, plans};
-    let crops = || {
-        let garden = in_garden(content, action);
-        let mut crops = content.crops.iter();
-        crops.any(|(_, c)| c.garden == garden && c.tool == Some(kind))
-    };
-    let own = content.actions.get(action).tool.as_ref();
-    own.is_some_and(|t| t.kind == kind) || (plans(content, action) && crops())
 }
 
 /// The best `held` has been, in words (`best 52.00`), while it is worn.
@@ -573,19 +585,28 @@ fn level_text(sim: &Sim, (skill, level): (SkillId, rules::Pts), text: &Text<'_>)
     text.ctx().text_with("open.level", &words)
 }
 
-/// What opens a tab of `actions` that waits for another trade: none is open,
-/// and the first asks for a level of a skill that isn't its own.
+/// What opens a tab of `actions` that waits for work elsewhere: none is open, and
+/// the first asks for a level of another skill, or of its own, which some
+/// other tab's work can raise.
 fn closed(sim: &Sim, actions: &[ActionId], text: &Text<'_>) -> Option<String> {
     let first = sim.content.actions.get(*actions.first()?);
     let unmet = sim.first_unmet(&first.requires);
-    let elsewhere = matches!(unmet, Some(Req::Skill(skill, _)) if *skill != first.skill);
+    let own = sim.content.actions_of_skill.get(&first.skill);
+    let raised = own.into_iter().flatten().any(|&a| sim.unlocked(a));
+    let elsewhere = matches!(unmet, Some(Req::Skill(skill, _)) if raised || *skill != first.skill);
     let shut = elsewhere && !actions.iter().any(|&a| sim.unlocked(a));
     shut.then(|| opens_at(sim, first, text)).flatten()
 }
 
 /// The levels `def` waits for, in words (`Opens at Carpentry 10`).
 fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
-    let ctx = text.ctx();
+    let levels = levels_of(sim, def, text)?;
+    let words = [("levels", &levels as _)];
+    Some(text.ctx().text_with("open.at", &words))
+}
+
+/// The levels `def` waits for (`Carpentry 10`); none when it waits for none.
+fn levels_of(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
     let waits = def.requires.iter().filter_map(|req| match req {
         Req::Skill(skill, level) if sim.world.skill(*skill) < *level => {
             Some(level_text(sim, (*skill, *level), text))
@@ -593,7 +614,7 @@ fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
         _ => None,
     });
     let levels = waits.collect::<Vec<_>>().join(&text.get("open.and"));
-    (!levels.is_empty()).then(|| ctx.text_with("open.at", &[("levels", &levels)]))
+    (!levels.is_empty()).then_some(levels)
 }
 
 /// What opens `skill`, in words, while none of its work can be done and it was
@@ -630,16 +651,18 @@ pub fn running(sim: &Sim) -> Option<(ActionId, (u32, u32))> {
 /// The icon of `def`: its own, else that of the first thing it gives, else
 /// its skill's.
 pub fn action_icon(content: &Content, def: &ActionDef) -> IconRef {
-    let id = def
-        .icon
-        .clone()
-        .or_else(|| {
-            def.gives(content)
-                .next()
-                .map(|item| content.items.get(item).icon.clone())
-        })
-        .unwrap_or_else(|| content.skills.get(def.skill).icon.clone());
-    IconRef::new(id)
+    IconRef::new(action_icon_id(content, def))
+}
+
+/// The id of the icon of `def`: its own, or that of what it gives first, or
+/// its skill's.
+pub fn action_icon_id<'a>(content: &'a Content, def: &'a ActionDef) -> &'a str {
+    let gives = || {
+        let item = def.gives(content).next()?;
+        Some(content.items.get(item).icon.as_str())
+    };
+    let own = def.icon.as_deref().or_else(gives);
+    own.unwrap_or_else(|| content.skills.get(def.skill).icon.as_str())
 }
 
 /// The name of `item`.
@@ -652,8 +675,12 @@ pub fn item_in_line(content: &Content, item: ItemId, text: &Text<'_>) -> String 
     item_name(content, item, text).to_lowercase()
 }
 
-/// The name of a tool of `kind`: the first item that is one.
+/// The name of a tool of `kind`, of any metal (`Hatchet`): the kind's own, else
+/// the first item's that is one.
 pub fn tool_name(content: &Content, kind: ToolKind, text: &Text<'_>) -> String {
+    if let Some(own) = text.find(&format!("tool.{}", content.tool_kinds.name(kind))) {
+        return own;
+    }
     let mut items = content.items.iter();
     items
         .find(|(_, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind))
@@ -782,6 +809,12 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             let band = picks::band_name(*band);
             ctx.text_with("pages.none_in", &[("what", &any), ("band", &band)])
         }
+        Refusal::NoneAllowed(_, tag, off) => allow::none_words(
+            content,
+            (*tag, *off),
+            ["pages.none_allowed", "pages.none_on"],
+            text,
+        ),
         Refusal::BankFull => text.get("pages.bank_full"),
         Refusal::Rule(rules::veins::REFUSED_NO_VEIN) => text.get("pages.no_vein"),
         Refusal::Rule(rules::veins::REFUSED_OPEN) => text.get("pages.vein_open"),
@@ -832,17 +865,20 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let ql_span = ql.map_or_else(String::new, |(lo, hi)| {
         format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
     });
-    let (made, made_per_hour) = if ql.is_none() && def.project.is_none() {
+    let (made, made_per_hour) = if let Some(coins) = pay::per_hour(content, &sim.world, def, plan) {
+        let n = fmt.coins(coins.0);
+        let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
+        (n, words)
+    } else if ql.is_none() && def.project.is_none() {
         (String::new(), String::new())
     } else {
-        let n = if def.project.is_some() {
+        let n = fmt.an_hour(if def.project.is_some() {
             // The courses laid.
-            let hour = STEPS_PER_SECOND * 3_600 * u64::from(chance_ppb);
+            let hour = STEPS_PER_SECOND * 3_600_000 * u64::from(chance_ppb);
             hour / u64::from(plan.steps).max(1) / u64::from(CHANCE_SCALE)
         } else {
-            plan.made_per_hour_milli / 1_000
-        };
-        let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+            plan.made_per_hour_milli
+        });
         let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
         (n, words)
     };
@@ -893,7 +929,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         made_per_hour,
         made,
         takes,
-        uses: uses(sim, def, text, fmt),
+        uses: uses(sim, plan.action, text, fmt),
         asks_tool: asks_tool(sim, def, held.is_none(), text),
         finds,
         tool,
@@ -907,12 +943,13 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     }
 }
 
-/// What an attempt of `def` asks for and uses up.
-fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedView> {
+/// What an attempt of `action` asks for and uses up.
+fn uses(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Vec<NeedView> {
+    let def = sim.content.actions.get(action);
     let inputs = projects::inputs(&sim.content, &sim.world, def).iter();
     let need = |input: &Input| {
         let (Input::Item { count, .. } | Input::Tag { count, .. }) = input;
-        let want = Want::of_input(input);
+        let want = Want::of_input(input, Taker::Action(action));
         let short = want.held(sim, Pick::Best) < u64::from(*count);
         let count = fmt.count(i64::from(*count));
         need::plain(sim, want, short, text).said(count, text)
@@ -994,35 +1031,13 @@ pub struct SkillRow {
 /// those. The rest are names with nothing behind them yet.
 pub fn begun(sim: &Sim) -> BTreeSet<SkillId> {
     let content = &sim.content;
-    let fight = &content.tuning.combat;
-    let tools = content
-        .items
-        .iter()
-        .filter_map(|(_, def)| def.tool.as_ref()?.skill);
-    let weapons = content.items.iter().filter_map(|(_, i)| i.fights_with());
     let risen = content
         .skills
         .iter()
         .map(|(id, _)| id)
         .filter(|&id| sim.world.skill(id) > rules::Pts::points(1));
-    let raised = content
-        .actions
-        .iter()
-        .filter(|(_, def)| !LATER.contains(&def.kind))
-        .map(|(_, def)| def.skill)
-        .chain(tools)
-        .chain(weapons)
-        .chain([fight.fighting, fight.normal].into_iter().flatten())
-        .chain(fight.styles.iter().map(|style| style.skill))
-        .chain(risen);
-    let mut all = BTreeSet::new();
-    for skill in raised {
-        // Up to its root; a parent already in has its own in too.
-        let mut at = Some(skill);
-        while let Some(skill) = at.filter(|&skill| all.insert(skill)) {
-            at = content.skills.get(skill).parent;
-        }
-    }
+    let mut all = lessons::can_rise(content);
+    all.extend(lessons::and_parents(content, risen));
     all
 }
 
@@ -1146,6 +1161,9 @@ mod tests {
         };
         assert_eq!(made("mine_iron"), "Mined / hr");
         assert_eq!(made("smith_nails"), "Forged / hr");
+        // One skill, and a word for each tab.
+        assert_eq!(made("make_salt"), "Milled / hr");
+        assert_eq!(made("make_nettle_tea"), "Brewed / hr");
         assert_eq!(PlanLabels::of(&sim, None, &text).made, "Items / hr");
     }
 

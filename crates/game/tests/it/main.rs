@@ -41,11 +41,13 @@ mod shell;
 mod sound;
 mod upgrade;
 mod veins;
+mod wares;
 mod wood;
 mod yard;
 
 use std::path::Path;
 
+use game::session::run::Run;
 use game::session::{Session, saves};
 use game::shell::Shell;
 use game::shell::pause::{PauseChoice, PauseMenu};
@@ -370,7 +372,7 @@ fn an_imported_world_brings_its_own_guide() {
     played(&mut h);
     let shell = h.screen_mut::<Shell>().unwrap();
     shell.ui_mut().guide.kept.chain = 2;
-    let export = shell.prepare_save(None).text;
+    let export = shell.prepare_save(None, Run::Open).text;
     shell.ui_mut().guide.kept.away = true;
     let picked = |text| SystemEvent::FileChosen(ChosenFile::picked("save.ron", text));
     h.system(picked(export));

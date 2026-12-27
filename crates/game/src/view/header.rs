@@ -7,8 +7,11 @@
 
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::page::{PageDef, PageLayout};
+use rules::fed::{self, From};
+use rules::in_use::Thing;
 use rules::kitchen;
 use rules::state::{Activity, Until, Work};
+use rules::units::Mult;
 use rules::{InstanceId, Sim, SkillId, combat, farm, improve};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
@@ -16,8 +19,10 @@ use shuyi::core::timer::Countdown;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
+use crate::pages::in_use::ToolHead;
 use crate::pages::need::NeedView;
 use crate::pages::{self, collection, draughts, food, item_in_line, tabs};
+use crate::shell::finds;
 use crate::shell::intent::PageRef;
 use crate::text::Text;
 
@@ -47,6 +52,9 @@ pub const MEAL: u32 = 4;
 
 /// The item of Rested: a click keeps it for later, or uses it again.
 pub const RESTED: u32 = 5;
+
+/// The item of a page's skill, whose slip says what adds to the skill gained.
+pub const SKILL: u32 = 7;
 
 /// The Rested the character has.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -92,6 +100,9 @@ pub struct SkillLine {
     /// The draught that helps it, and the work it has left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub draught: Option<String>,
+    /// What adds to the skill gained, by name, and what it comes to: for the slip.
+    #[serde(skip)]
+    pub more: Vec<Fact>,
 }
 
 /// What kind of thing is running.
@@ -157,6 +168,9 @@ pub struct HeaderView {
     pub icon: IconRef,
     /// Its lead skill, for a content page that hosts one.
     pub skill: Option<SkillLine>,
+    /// The name of the slip of what adds to the skill gained.
+    #[serde(skip)]
+    pub gains: String,
     /// The coins, as text.
     pub coins: String,
     /// The coins, in copper.
@@ -179,6 +193,10 @@ pub struct HeaderView {
     /// What it was for want of, and where that is had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lack: Option<NeedView>,
+    /// The tool of the work the page shows: the one in use, or the one that
+    /// lacks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool: Option<ToolHead>,
     /// Whether it stopped because it was done: no trouble.
     pub finished: bool,
     /// The words of the Menu button.
@@ -233,6 +251,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
             decimals,
             next: next_level(sim, id, text, fmt),
             draught: draughts::banner(sim, id, text, fmt),
+            more: adds(sim, id, text, fmt),
         }
     });
     let icon = def.map_or_else(|| format!("page.{}", page.id()), |p| p.icon.clone());
@@ -248,6 +267,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
         title: text.get(&format!("page.{}", page.id())),
         icon: IconRef::new(icon),
         skill,
+        gains: text.get("gain.title"),
         coins: fmt.coins(world.coins.0),
         copper: world.coins.0,
         coin_names: ["coin.gold", "coin.silver", "coin.copper"].map(|key| text.get(key)),
@@ -258,6 +278,7 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
         idle: text.get("shell.idle"),
         stopped: None,
         lack: None,
+        tool: None,
         finished: false,
         menu: text.get("shell.menu"),
         meal: meal(sim, text, fmt),
@@ -271,7 +292,36 @@ pub fn build(sim: &Sim, (page, tab): (&PageRef, u8), text: &Text<'_>, fmt: &Fmt)
 
 /// The pet of `sim`'s world that is shown beside the work.
 fn pet(sim: &Sim, text: &Text<'_>) -> Option<PetView> {
-    let skill = sim.world.pets.shown?;
+    let pets = &sim.world.pets;
+    let awake = rules::pets::at_work(&sim.content, &sim.world).is_some();
+    if let Some(id) = pets.shown_old {
+        let ([name, kind, _], was) = collection::old_words(sim, id, text)?;
+        let kind_name = kind.to_lowercase();
+        let faster = collection::faster(sim);
+        let hint = match collection::old_helps(sim, id, text) {
+            Some(skill) => text.ctx().text_with(
+                "hint.pet",
+                &[
+                    ("name", &name),
+                    ("kind", &kind_name),
+                    ("skill", &skill),
+                    ("faster", &faster),
+                ],
+            ),
+            None => text.ctx().text_with(
+                "hint.pet_old",
+                &[("name", &name), ("kind", &kind_name), ("skill", &was)],
+            ),
+        };
+        return Some(PetView {
+            id: rules::pets::old(&sim.content, id)?.def.id.clone(),
+            name,
+            hint,
+            awake,
+            cheer: None,
+        });
+    }
+    let skill = pets.shown?;
     let def = sim.content.pets.get(&skill)?;
     let [name, kind, _] = collection::words(sim, skill, text);
     let hint = text.ctx().text_with(
@@ -287,7 +337,7 @@ fn pet(sim: &Sim, text: &Text<'_>) -> Option<PetView> {
         id: def.id.clone(),
         name,
         hint,
-        awake: rules::pets::at_work(&sim.content, &sim.world).is_some(),
+        awake,
         cheer: None,
     })
 }
@@ -313,6 +363,49 @@ fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<S
         _ => vec![sim.plan_until(work.action, work.target, work.until).ok()?],
     };
     pages::next_level(sim, &plans, skill, text, fmt)
+}
+
+/// What adds to the gain of `skill`, a line each, and all of it where there are a few
+/// (`rules::fed`): the same at work and in fights, and for every skill but its
+/// lessons.
+// check-text: not a data name, text keys
+fn adds(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+    let (content, world) = (&sim.content, &sim.world);
+    let name = |from: From| match from {
+        From::Meal => world
+            .body
+            .meal
+            .as_ref()
+            .map_or_default(|meal| finds::name(sim, meal.item, meal.rarity, text)),
+        From::Rested => text.get("shell.meter.rested"),
+        From::Lessons => text.get("shop.lessons"),
+        From::Thing(what) => Thing::of(world, what)
+            .map_or_default(|thing| finds::name(sim, thing.item, thing.rarity, text)),
+        From::Rest => text.get("gain.other"),
+    };
+    let parts = fed::parts(content, world, skill);
+    let (mut names, mut shares): (Vec<String>, Vec<i64>) =
+        parts.iter().map(|&(from, by)| (name(from), by)).unzip();
+    if parts.len() > 1 {
+        let whole = i64::from(fed::whole(content, world, skill).0) - i64::from(Mult::SCALE);
+        names.push(text.get("gain.all"));
+        shares.push(whole);
+    }
+    if names.is_empty() {
+        return vec![Fact::new(text.get("gain.none"), String::new())];
+    }
+    // To the hundredth of a percent the rules reckon in, so the last line is what the
+    // others come to as they are shown.
+    let shares: Vec<u64> = shares.iter().map(|by| by.max(&0).unsigned_abs()).collect();
+    let said = fmt.shares(&shares);
+    let said = said
+        .iter()
+        .map(|by| text.ctx().text_with("gain.by", &[("share", by)]));
+    names
+        .into_iter()
+        .zip(said)
+        .map(|(name, by)| Fact::new(name, by))
+        .collect()
 }
 
 /// The meal of `sim`'s character, if it is on one.
@@ -433,6 +526,7 @@ mod tests {
         for (page, tab, skill) in [
             ("smithing", 0, "smithing"),
             ("smithing", 1, "blacksmithing"),
+            ("smithing", 2, "blacksmithing"),
             ("woodcutting", 0, "woodcutting"),
         ] {
             let page = PageRef::Page(page.to_owned());

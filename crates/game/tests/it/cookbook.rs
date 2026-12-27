@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rules::content::kinds::action::{ActionDef, Input};
 use rules::content::kinds::shop::Give;
 use rules::kitchen::{self, Larder, Supply, Vessel};
-use rules::{ActionId, Content, ItemId, Pts, Sim, SkillId};
+use rules::{ActionId, Content, ItemId, Pts, Sim};
 
 /// The game's content, if it has recipes to find.
 fn cookbook() -> Option<Arc<Content>> {
@@ -90,10 +90,10 @@ fn what_a_new_player_buys_leads_to_a_dish_soon() {
     }
 }
 
-/// The skills with a dish to find that a player at `level` in everything, with
+/// The tabs with a dish to find that a player at `level` in everything, with
 /// nothing in the bank, can cook with what can be come by, and that is at most
 /// ten levels under it.
-fn within_reach(content: &Arc<Content>, level: u32) -> BTreeSet<SkillId> {
+fn within_reach(content: &Arc<Content>, level: u32) -> BTreeSet<Option<String>> {
     let mut sim = Sim::new(content.clone(), 1);
     sim.world.skills.fill(Pts::points(level));
     sim.world.bank.stacks.clear();
@@ -108,20 +108,47 @@ fn within_reach(content: &Arc<Content>, level: u32) -> BTreeSet<SkillId> {
         let new = d.difficulty.0 + Pts::points(10).0 > Pts::points(level).0;
         new && sim.unlocked(id) && d.inputs.iter().all(near)
     });
-    near.map(|(_, d)| d.skill).collect()
+    near.map(|(_, d)| d.tab.clone()).collect()
 }
 
 #[test]
 fn at_every_level_there_is_a_dish_to_find() {
     let Some(content) = cookbook() else { return };
-    let of = |id: &ActionId| content.actions.get(*id).skill;
-    let skills: BTreeSet<SkillId> = content.kitchen.hidden.iter().map(of).collect();
+    let of = |id: &ActionId| content.actions.get(*id).tab.clone();
+    let tabs: BTreeSet<Option<String>> = content.kitchen.hidden.iter().map(of).collect();
     for level in 1..=95 {
         let near = within_reach(&content, level);
         assert!(!near.is_empty(), "{level}");
         // The grain for a first loaf is found at foraging 9: from there on
         // each tab has its own.
-        assert!(level < 10 || near == skills, "{level}: {near:?}");
+        assert!(level < 10 || near == tabs, "{level}: {near:?}");
+    }
+}
+
+/// Four of the kitchen's tabs train one skill: each says how many dishes it
+/// has to find itself.
+#[test]
+fn a_tab_counts_its_own_dishes_to_find() {
+    let Some(content) = cookbook() else { return };
+    let mut h = crate::in_the_world();
+    h.show_debug("cheat_skill_50");
+    h.steps(1);
+    h.show_debug("click_sidebar_cooking");
+    h.steps(1);
+    for (n, tab) in (0..).zip(["hot_food", "baking", "beverages", "dairy", "mill"]) {
+        crate::click_hit(&mut h, game::skin::widget::TAB, n);
+        let shell = h.screen::<game::shell::Shell>();
+        let shell = shell.unwrap_or_else(|| panic!("no shell"));
+        let game::view::PageView::Workbench(bench) = &shell.view().page else {
+            panic!("no recipes on {tab}");
+        };
+        let shown = bench.tabs.iter().find(|t| t.current);
+        assert_eq!(shown.map(|t| t.id.as_str()), Some(tab));
+        let hidden = content.kitchen.hidden.iter();
+        let hidden = hidden.filter(|&&id| content.actions.get(id).tab.as_deref() == Some(tab));
+        let left = hidden.count();
+        let words = (left > 0).then(|| format!("{left} to find"));
+        assert_eq!(bench.to_find, words, "{tab}");
     }
 }
 

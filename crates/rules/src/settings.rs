@@ -4,11 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::allow::{self, Allow, Taker};
 use crate::buffs;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionKind, Input};
 use crate::event::Sink;
-use crate::ids::{ActionId, ItemId, TagId};
+use crate::gear::pick::{self, ToolPick};
+use crate::ids::{ActionId, ItemId, SkillId, TagId, ToolKind};
 use crate::improve;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -37,6 +39,15 @@ pub enum SettingCmd {
         /// Which units.
         pick: Pick,
     },
+    /// Says what may be used where any of a kind is taken ([`crate::allow`]).
+    Allow {
+        /// Who takes it.
+        taker: Taker,
+        /// Any of what.
+        tag: TagId,
+        /// What changes.
+        what: Allow,
+    },
     /// Keeps Rested for later, or uses it again.
     KeepRested(bool),
     /// Brings what the character uses back to its best as it works, or not.
@@ -54,6 +65,16 @@ pub enum SettingCmd {
     Butcher(bool),
     /// Opens fights with the bow, or not.
     Bow(bool),
+    /// Says which tool of a kind is used ([`crate::gear::pick`]).
+    Tool {
+        /// The kind.
+        kind: ToolKind,
+        /// For whose work; for all, over every skill's own, with `None`.
+        skill: Option<SkillId>,
+        /// Which one: `None` goes back to the pick for all work, or for all
+        /// work to the best one.
+        pick: Option<ToolPick>,
+    },
 }
 
 /// Whether the player chooses which units `action` takes: it makes, burns,
@@ -86,6 +107,8 @@ pub fn picks(content: &Content, action: ActionId) -> bool {
 /// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
 pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
+        SettingCmd::Allow { taker, tag, what } => allow::apply(sim, (taker, tag), what),
+        SettingCmd::Tool { kind, skill, pick } => pick::apply(sim, (kind, skill), pick),
         SettingCmd::KeepRested(on) => {
             buffs::keep(&mut sim.world, on);
             Ok(())

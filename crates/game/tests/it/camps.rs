@@ -255,11 +255,20 @@ fn the_tab_says_why_the_character_is_out_of_a_camp() {
     };
     assert!(note(true, 0).starts_with("You left this camp"));
     assert!(note(true, 70).starts_with("Too strong for you"));
-    sim(&mut h).world.skills.fill(Pts::points(1));
-    let PageView::Camps(tab) = view(&mut h) else {
-        panic!("not the tab")
+    // With none, when the next one is found, and with a low level from which.
+    let mut about = |found: u32, level: u32| {
+        let world = &mut sim(&mut h).world;
+        world.skills.fill(Pts::points(level));
+        world.hunt.camps.camp = None;
+        world.hunt.camps.found = found;
+        let PageView::Camps(tab) = view(&mut h) else {
+            panic!("not the tab")
+        };
+        tab.about
     };
-    assert!(tab.about.contains("from Fighting 5"), "{}", tab.about);
+    assert!(about(0, 50).contains("after 1 to 2 hours of fighting"));
+    assert!(about(2, 50).contains("after 3 to 7 hours of fighting"));
+    assert!(about(0, 1).contains("from Fighting 5"));
 }
 
 /// What only camps give is told by a card of its own before all else that was in

@@ -132,8 +132,10 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
     let rock = cards.iter().position(|c| is_face(&c))?;
     let face = ActionId(cards[rock].id);
     let ctx = text.ctx();
-    let tool = content.actions.get(face).tool.as_ref();
-    let tool = tool.and_then(|t| gear::best_tool(content, &sim.world.bank, t.kind));
+    let (def, world) = (content.actions.get(face), &sim.world);
+    let tool = def.tool.as_ref();
+    let tool = tool
+        .and_then(|t| gear::best_tool(content, world, &world.bank, (t.kind, gear::Work::At(face))));
     let odds = veins::odds(sim, face, tool.map_or(Ql::ZERO, |(_, ql)| ql));
     let turn = |odds: Chance| fmt.chance(of_a_turn(&cards[rock], odds));
     let on_off = |on: bool| text.get(if on { "rock.on" } else { "rock.off" });
@@ -154,7 +156,12 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
             (Some(why), None, _) => why.clone(),
             (_, Some(open), _) => left_of(open),
             (_, _, Some((_, chance))) => turn(*chance),
-            (_, _, None) if look => text.get("rock.after_first"),
+            (_, _, None) if look => {
+                // An ore never found yet, which comes before all others.
+                let first = odds.rows.first().map(|&(ore, _)| content.actions.get(ore));
+                let ore = first.map_or_default(|def| ore_name(sim, def, text));
+                ctx.text_with("rock.after_first", &[("ore", &ore)])
+            }
             _ => text.get("rock.not_looked"),
         };
         let found = sim.world.veins.found.get(&id).copied().unwrap_or(0);

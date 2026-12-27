@@ -79,7 +79,7 @@ fn a_cap_is_put_on_and_taken_off_by_the_mouse() {
     }
     // The page is there from the start, with the first sword and shield.
     open(&mut h, "gear");
-    assert_eq!(worn(&h, "main_hand").as_deref(), Some("Shortsword"));
+    assert_eq!(worn(&h, "main_hand").as_deref(), Some("Iron shortsword"));
     give(&mut h, "banded_cap_iron", 30);
     open(&mut h, "gear");
     pick(&mut h, "head");
@@ -119,7 +119,10 @@ fn a_greatsword_leaves_the_shield_where_it_is_unused() {
     assert!(worn(&h, "off_hand").is_some());
     assert!(view(&h).note.is_some(), "it says the shield isn't used");
     pick(&mut h, "main_hand");
-    let row = view(&h).options.iter().position(|o| o.name == "Shortsword");
+    let row = view(&h)
+        .options
+        .iter()
+        .position(|o| o.name == "Iron shortsword");
     let row = row.and_then(|n| u32::try_from(n).ok());
     click_hit(&mut h, widget::RECIPE, row.expect("the first sword"));
     pick(&mut h, "off_hand");

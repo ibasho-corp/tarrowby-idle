@@ -425,6 +425,21 @@ impl<'a> Kit<'a> {
         self.fill(Rect::new(at.x + 6, at.y + 12, 2, 2), Ink::Parchment);
     }
 
+    /// The mark of a need the player chose for, at the bottom left corner of a
+    /// tray over `r`: a sieve, that lets only some through.
+    pub fn chosen(&mut self, r: PxRect) {
+        let (x, y) = (r.x - 2, r.y + r.h - 14);
+        // Its dark plate hangs over the tray's edge.
+        self.laid(What::Panel, Rect::new(x, y, 18, 16));
+        self.sieve(x, y);
+    }
+
+    /// The same mark, 18 by 16 from `(x, y)`.
+    pub fn sieve(&mut self, x: i32, y: i32) {
+        const SIEVE: [&str; 5] = ["xxxxxxx", ".xxxxx.", "..xxx..", "...x...", "...x..."];
+        self.sign(Rect::new(x, y, 18, 16), &SIEVE, Ink::Ochre);
+    }
+
     /// `text` as wide as `width` at most, an ellipsis where it is cut.
     pub fn fitted(&self, face: Face, text: &str, width: i32) -> String {
         self.measure().fitted(face, text, width)
@@ -989,6 +1004,13 @@ impl<'a> Kit<'a> {
             let ink = if step == 0 { Ink::Grow1 } else { Ink::Grow3 };
             self.fill(Rect::new(x, y + 2 * step, wide, 2), ink);
         }
+    }
+
+    /// The sign of what the game uses now, on every page: a check on a dark plate
+    /// over `r`.
+    pub fn in_use(&mut self, r: PxRect) {
+        const CHECK: [&str; 5] = ["....x", "...xx", "x.xx.", "xxx..", ".x..."];
+        self.sign(r, &CHECK, Ink::Moss);
     }
 
     /// `count` on a dark plate that ends at `right`, from `y`.

@@ -12,6 +12,8 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use crate::pages::bank::Fact;
+use crate::pages::in_use::ToolHead;
 use crate::pages::yard::YardView;
 use crate::shell::layout::{Head, Region};
 use crate::skin::space::{BAR, BUTTON, S1, S2, S3, S4};
@@ -117,32 +119,81 @@ pub fn paint(
 /// everything else, as it hangs over the page.
 // check-text: not a data name, the view's words in the player's language
 pub fn meal_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut GlyphBuffer) {
-    const W: i32 = 320;
-    const LINE: i32 = 24;
-    let on = look
-        .over()
-        .is_some_and(|o| o.widget == widget::HEADER.0 && o.item == header::MEAL);
+    if let (Some(meal), Some(at)) = (&view.meal, pointed(header::MEAL, look, buf)) {
+        slip(
+            skin,
+            (&meal.name, &meal.facts),
+            (Side::Right, at),
+            look,
+            buf,
+        );
+    }
+}
+
+/// The slip under a page's skill while the pointer is on it: what adds to the
+/// skill gained.
+pub fn gain_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut GlyphBuffer) {
+    if let (Some(skill), Some(at)) = (&view.skill, pointed(header::SKILL, look, buf)) {
+        slip(
+            skin,
+            (&view.gains, &skill.more),
+            (Side::Left, at),
+            look,
+            buf,
+        );
+    }
+}
+
+/// Where the header's `item` is, while the pointer is on it.
+fn pointed(item: u32, look: &Look, buf: &GlyphBuffer) -> Option<PxRect> {
+    let over = look.over();
+    over.filter(|o| o.widget == widget::HEADER.0 && o.item == item)?;
     let hits = buf.hits().iter();
-    let at = hits.filter(|h| h.widget == widget::HEADER && h.item == header::MEAL);
-    let (true, Some(meal), Some(at)) = (on, &view.meal, at.map(|h| h.rect).next_back()) else {
-        return;
-    };
-    let lines = i32::try_from(meal.facts.len()).unwrap_or(0);
+    let at = hits.filter(|h| h.widget == widget::HEADER && h.item == item);
+    at.map(|h| h.rect).next_back()
+}
+
+/// How wide a slip of facts is, if no line of it is longer.
+const SLIP: i32 = 320;
+
+/// The end that a slip shares with what it hangs under.
+#[derive(Clone, Copy)]
+enum Side {
+    Left,
+    Right,
+}
+
+/// A slip with a `name` and `facts` under `at`, wide enough for the longest of them:
+/// a rare dish has a long name.
+// check-text: not a data name, the view's words in the player's language
+fn slip(
+    skin: &dyn Skin,
+    (name, facts): (&str, &[Fact]),
+    (side, at): (Side, PxRect),
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    const LINE: i32 = 24;
+    const EDGES: i32 = 2 * S3 + 4;
+    let lines = i32::try_from(facts.len()).unwrap_or(0);
     let tall = (S3 + 32 + lines * LINE + S3 + 15) / 16 * 16;
-    let r = Rect::new(
-        (at.x + at.w - W) / 8 * 8,
-        (at.y + at.h + S4) / 16 * 16,
-        W,
-        tall,
-    );
     let mut kit = Kit::new(skin, look, buf);
+    let line = |f: &Fact| kit.width(Face::Note, &f.label) + S3 + kit.width(Face::Body, &f.value);
+    let longest = facts.iter().map(line).max().unwrap_or(0);
+    let longest = longest.max(kit.width(Face::Name, name)) + EDGES;
+    let wide = (longest.max(SLIP) + 15) / 16 * 16;
+    let left = match side {
+        Side::Left => at.x,
+        Side::Right => at.x + at.w - wide,
+    };
+    let r = Rect::new(left / 8 * 8, (at.y + at.h + S4) / 16 * 16, wide, tall);
     kit.clear(r);
     kit.patch(r, Patch::Rest);
-    let (x, w) = (r.x + S3 + 2, r.w - 2 * S3 - 4);
-    let name = kit.fitted(Face::Name, &meal.name, w);
+    let (x, w) = (r.x + S3 + 2, r.w - EDGES);
+    let name = kit.fitted(Face::Name, name, w);
     kit.text(Face::Name, &name, x, r.y + S3 - 2, Ink::Copper);
     let mut y = r.y + S3 + 30;
-    for fact in &meal.facts {
+    for fact in facts {
         kit.fact(
             &fact.label,
             &fact.value,
@@ -296,16 +347,76 @@ pub fn head(
     let y = place.y + 12;
     kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
     let end = r.x + SKILL_END;
-    paint_skill(&mut kit, skill, &view.title, (x + 2, y + 58), end);
+    let under = (x + 2, place.y + place.h - TOOL_H - 2);
+    let after = view.tool.as_ref().map_or(x, |tool| {
+        paint_tool(&mut kit, tool, under, r.x + TOOL_END) + S3
+    });
+    paint_skill(&mut kit, skill, &view.title, (x + 2, y + 58), (end, after));
 }
+
+/// The line of the tool at a head's foot, and the farthest it goes, from the
+/// head's left: short of where a notice of two lines comes down.
+const TOOL_H: i32 = 22;
+const TOOL_END: i32 = 500;
+
+/// The tool of the work the page shows from `(x, y)`, no farther than `end`: its
+/// picture, its name and its quality, or that one is needed. All of it is a link.
+/// Says where it ends.
+// check-text: not a data name, the view's words in the player's language
+fn paint_tool(kit: &mut Kit<'_>, tool: &ToolHead, (x, y): (i32, i32), end: i32) -> i32 {
+    let lacks = tool.need.short;
+    let ql = if lacks {
+        0
+    } else {
+        S2 + 22 + kit.width(Face::Note, &tool.ql)
+    };
+    let arrow = if tool.need.source.is_some() {
+        kit.link_width(Face::Note, "")
+    } else {
+        0
+    };
+    let from = x + ICON + S2;
+    let words = kit.fitted(Face::Note, &tool.words, end - from - ql - arrow - S2);
+    let wide = kit.width(Face::Note, &words) + ql + arrow;
+    let plate = Rect::new(x - S1, y, (from - x + wide + 2 * S1 + 1) / 2 * 2, TOOL_H);
+    kit.plate(plate, if tool.stops { Ink::Danger } else { Ink::Edge });
+    let icon = Rect::new(x, y + (TOOL_H - ICON) / 2, ICON, ICON);
+    kit.icon(&tool.need.icon.id, lacks, icon);
+    let line = kit.middle(Face::Note, plate);
+    let ink = if tool.stops {
+        Ink::Danger
+    } else {
+        Ink::Parchment
+    };
+    let mut at = kit.text(Face::Note, &words, from, line, ink);
+    if !lacks {
+        at = kit.quality_in(Face::Note, tool.band, &tool.ql, (at + S2, line), Ink::Tan);
+    }
+    if arrow > 0 {
+        kit.link(Face::Note, "", (at, line), ink);
+    }
+    kit.need_hit(&tool.need, plate);
+    plate.x + plate.w
+}
+
+/// The tool's picture.
+const ICON: i32 = 16;
 
 /// A page's lead skill from `(x, y)`: its name when it isn't the page's,
 /// its whole points large, its decimals, and the way to the next point, to
-/// `end`.
+/// `end`; the draught that helps it stands under the bar, past `after`.
 // check-text: not a data name, the view's words in the player's language
-fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, i32), end: i32) {
+fn paint_skill(
+    kit: &mut Kit<'_>,
+    skill: &SkillLine,
+    title: &str,
+    (x, y): (i32, i32),
+    (end, after): (i32, i32),
+) {
     let low = y + 13;
     let mut at = x;
+    let own = Rect::new(x - S1, y, end - x + 2 * S1, low + 3 + BAR - y);
+    kit.buf.hit(own, widget::HEADER, header::SKILL);
     if skill.name != title {
         at = kit.text_on_scene(Face::Body, &skill.name, at, low, Ink::Tan) + S2;
     }
@@ -322,7 +433,7 @@ fn paint_skill(kit: &mut Kit<'_>, skill: &SkillLine, title: &str, (x, y): (i32, 
         kit.text_on_scene(
             Face::Note,
             draught,
-            bar.x + 2,
+            after.max(bar.x + 2),
             bar.y + BAR + 1,
             Ink::Parchment,
         );

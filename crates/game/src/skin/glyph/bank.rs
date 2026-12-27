@@ -17,9 +17,10 @@ use shuyi::ui::frame::PxRect;
 
 use super::modal::close_mark;
 use crate::pages::bank::{
-    BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, SEARCH_BOX,
+    BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, OTHER, SEARCH_BOX,
     SlotMark, SlotView,
 };
+use crate::pages::in_use::UseView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
@@ -172,6 +173,8 @@ fn foot(kit: &mut Kit<'_>, view: &BankView, r: PxRect) {
     }
 }
 
+/// The sign of what is in use.
+const USED: i32 = 16;
 /// Between the slots used and their meter.
 const GAP_BAR: i32 = 12;
 
@@ -197,6 +200,10 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
     if !slot.count.is_empty() {
         kit.count(&slot.count, at.x + TRAY - 4, at.y + 4);
+    }
+    if slot.has(SlotMark::InUse) {
+        // Beside the picture, not over its edge.
+        kit.in_use(Rect::new(at.x + TRAY - 18, at.y + 28, 14, USED));
     }
     if slot.has(SlotMark::Locked) {
         kit.padlock(at.x + 6, at.y + 28, 1);
@@ -298,7 +305,15 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let icon = (picked.icon.id.as_str(), Rim::of_rarity(picked.rarity));
     let rows = i32::try_from(picked.buttons.len().div_ceil(2)).unwrap_or(2);
     let buttons = r.y + r.h - rows * BUTTON - (rows - 1) * S2 - S3;
-    let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 };
+    let wide = r.w - 2 * PAD - USED - S2;
+    let used = picked.used.as_ref();
+    let lines = used.map_or_default(|u| kit.some_lines(Face::Note, &u.words, wide, 3));
+    let line = kit.line_height(Face::Note);
+    let said_tall = match i32::try_from(lines.len()).unwrap_or(0) {
+        0 => 0,
+        lines => lines * line + S2,
+    };
+    let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 } - said_tall;
     // Food says more, and has more buttons: its picture gives way as far as its
     // facts need the room.
     let sides = [(LARGE, HUNG), (SMALL, HUNG), (TINY, HUNG), (TINY, S3)];
@@ -329,8 +344,18 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     kit.quality_in(Face::Body, picked.ql_band, &picked.ql, (x, at), Ink::Script);
     let y = bands(kit, picked, r, y + LINE);
     facts(kit, &picked.facts, r, y, foot);
+    if let Some(used) = used {
+        let at = Rect::new(r.x + PAD, foot, r.w - 2 * PAD, said_tall);
+        use_lines(kit, used, &lines, at);
+    }
     if let Some(kept) = &picked.kept {
-        kit.text_center(Face::Note, kept, r, foot + S1, Ink::ScriptDanger);
+        kit.text_center(
+            Face::Note,
+            kept,
+            r,
+            foot + said_tall + S1,
+            Ink::ScriptDanger,
+        );
     }
     // Two by two, the third pair first: eating is what food is for.
     let w = (r.w - 2 * PAD - S2) / 4 * 2;
@@ -343,6 +368,29 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
         );
         let item = 1 + u32::try_from(i).unwrap_or(0);
         kit.button(&b.label, at, press(b), (widget::BUTTON, item));
+    }
+}
+
+/// What `used` says, `lines`, over `r`: the sign before it for what is in use; for
+/// a spare the way to what is used in its place.
+fn use_lines(kit: &mut Kit<'_>, used: &UseView, lines: &[String], r: PxRect) {
+    let line = kit.line_height(Face::Note);
+    let mut x = r.x;
+    if used.used {
+        kit.in_use(Rect::new(x, r.y + (line - USED) / 2, USED, USED));
+        x += USED + S2;
+    }
+    for (n, words) in (0..).zip(lines) {
+        let at = (x, r.y + n * line);
+        let last = usize::try_from(n + 1).is_ok_and(|n| n == lines.len());
+        if used.other.is_some() && last {
+            kit.link(Face::Note, words, at, Ink::Script);
+        } else {
+            kit.text(Face::Note, words, at.0, at.1, Ink::Script);
+        }
+    }
+    if used.other.is_some() {
+        kit.link_hit(Rect::new(r.x - S1, r.y, r.w + S2, r.h - S1), OTHER);
     }
 }
 
@@ -390,7 +438,7 @@ fn ledger(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect) {
 }
 
 /// What the key to the slots takes at the sheet's foot.
-const KEY_H: i32 = 180;
+const KEY_H: i32 = 206;
 /// A tray of the key.
 const KEY_TRAY: i32 = 40;
 
@@ -410,6 +458,15 @@ fn key(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect, y: i32) {
         let x = x + at * share(view.marks.len());
         kit.quality_in(Face::Note, band, from, (x, y), Ink::Script);
     }
+    y += kit.line_height(Face::Note) + S2;
+    kit.in_use(Rect::new(x, y, USED, USED));
+    kit.text(
+        Face::Note,
+        &view.used_name,
+        x + USED + S2,
+        y - 1,
+        Ink::Script,
+    );
     y += kit.line_height(Face::Note) + S2;
     y = heading(kit, &view.rims_name, y);
     for (at, (rarity, name)) in (0..).zip((0u8..).zip(&view.rims)) {

@@ -30,6 +30,7 @@ pub fn all(
     curves(content, raws, cx);
     reachable(content, raws, options, cx);
     builds(content, raws, cx);
+    wares(content, raws, cx);
     sets(content, raws, cx);
     text_keys(content, raws, cx);
     deny(content, raws, text_at, options, cx);
@@ -244,6 +245,39 @@ fn builds(content: &Content, raws: &Raws, cx: &mut Cx) {
             let message = format!("action `{}` builds nothing: no project, no road", def.id);
             cx.error(at, None, message);
         }
+    }
+}
+
+/// A ware is of work that makes something, stacks, and is neither used up nor
+/// made by that work.
+fn wares(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let known = |ware: &ItemId| ware.0 < content.items.len();
+    for (id, def) in content.actions.iter() {
+        let Some(ware) = def.ware.filter(known) else {
+            continue;
+        };
+        let used = def.inputs.iter().any(|input| match input {
+            Input::Item { item, .. } => *item == ware,
+            Input::Tag { tag, .. } => content
+                .items_with_tag
+                .get(tag)
+                .is_some_and(|all| all.contains(&ware)),
+        });
+        let wrong = if !matches!(def.kind, ActionKind::Make | ActionKind::Burn) {
+            "only a `Make` or a `Burn` has one"
+        } else if !content.items.get(ware).stack {
+            "it must stack"
+        } else if used {
+            "it can't be an input too"
+        } else if def.outputs.iter().any(|out| out.item == ware) {
+            "it can't be made with itself"
+        } else {
+            continue;
+        };
+        let at = &raws.actions[usize::from(id.0)].at;
+        let name = &content.items.get(ware).id;
+        let message = format!("action `{}` has the ware `{name}`: {wrong}", def.id);
+        cx.error(at, Some("ware"), message);
     }
 }
 

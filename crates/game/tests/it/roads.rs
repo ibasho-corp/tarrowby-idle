@@ -9,6 +9,7 @@ use game::shell::intent::PageRef;
 use game::skin::widget;
 use game::view::PageView;
 use rules::content::fixtures::with_roads;
+use rules::content::kinds::action::Input;
 use rules::roads::Laid;
 use rules::{Pts, Ql, Sim};
 
@@ -130,6 +131,29 @@ fn what_lacks_is_said_and_a_click_goes_where_it_is_had() {
         PageRef::Shop,
         "the quarry sells it"
     );
+}
+
+/// A stretch is laid a load at a time: what is there for the next one is not
+/// lacking, though it is less than the whole takes.
+#[test]
+fn a_material_is_lacking_only_when_the_next_load_is() {
+    let mut h = on_roads();
+    let load = {
+        let sim = sim(&mut h);
+        let content = sim.content.clone();
+        let (action, _) = content.actions.find("lay_market_grit").unwrap();
+        let input = &content.actions.get(action).inputs[0];
+        let (Input::Item { count, .. } | Input::Tag { count, .. }) = input;
+        *count
+    };
+    let need = |h: &mut H| view(h).detail.stretch.unwrap_or_default().needs[0].clone();
+    for (held, short) in [(load - 1, true), (1, false)] {
+        give(&mut h, "grit", held);
+        h.steps(2);
+        let need = need(&mut h);
+        assert_eq!(need.short, short, "{need:?}");
+        assert!(need.count.contains(" of "), "{need:?}");
+    }
 }
 
 #[test]

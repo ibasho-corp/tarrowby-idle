@@ -6,7 +6,8 @@
 //!   (`+7 birch log, quality 31.20`). Each shows for [`LIFE_TICKS`] ([`LONG_LIFE_TICKS`]
 //!   for a rare find); at most [`MAX_TOASTS`] show, the
 //!   next waiting for one to leave ([`MAX_WAITING`] at most). None shows
-//!   while [`Toasts::hold`] is on, under the away report. Each [`ToastKind`] can be turned off; the log
+//!   while [`Toasts::hold`] is on, under an open window: what came meanwhile
+//!   shows after it, all of it. Each [`ToastKind`] can be turned off; the log
 //!   keeps every one.
 //! - **Floaters**: each skill gain (`+0.022230`) rises for
 //!   [`FLOATER_TICKS`].
@@ -26,7 +27,8 @@ use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::hunt::camps::CampEvent;
 use rules::hunt::uniques::BeastEvent;
-use rules::ids::{ActionId, SkillId};
+use rules::ids::{ActionId, ItemId, SkillId, TagId};
+use rules::in_use::{Role, Thing};
 use rules::medicine::MedicineEvent;
 use rules::projects::ProjectEvent;
 use rules::rarity::How;
@@ -34,15 +36,18 @@ use rules::roads::RoadEvent;
 use rules::state::Rarity;
 use rules::units::Pts;
 use rules::veins::VeinEvent;
-use rules::{ProjectId, Refusal, RoadId, Sim, SpeciesId};
+use rules::{Holding, ProjectId, Refusal, RoadId, Sim, SpeciesId};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
+use crate::pages::allow::{none_to_restore, none_words};
 use crate::pages::bank::Fact;
 use crate::pages::camps;
 use crate::pages::coats;
 use crate::pages::draughts;
+use crate::pages::gear_facts;
 use crate::pages::hunt;
+use crate::pages::in_use;
 use crate::pages::need::{self, Want};
 use crate::pages::picks::band_name;
 use crate::pages::plots;
@@ -50,7 +55,7 @@ use crate::pages::ranch;
 use crate::pages::refusal_text;
 use crate::pages::roads;
 use crate::pages::upgrade::stuff;
-use crate::pages::workbench;
+use crate::pages::ware;
 use crate::pages::{
     Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
@@ -144,6 +149,8 @@ pub enum Part {
     Treasure(String),
     /// Money changed, in copper coins.
     Coins(i64),
+    /// Patients paid, in copper coins.
+    Paid(u64),
     /// A thing was upgraded: its name, its quality before and now, and
     /// whether no step of the last pass missed.
     Upgraded(String, (u32, u32), bool),
@@ -177,6 +184,8 @@ pub enum Part {
     Stopped(String),
     /// A meal is over and nothing is next: what it was.
     MealOver(String),
+    /// Something is used from now on in the place of another.
+    TookOver(Box<TookOver>),
     /// The medicine bag used the last of a cure.
     OutOfCure(String),
     /// Something of the player's is out: the arrows. In words.
@@ -187,7 +196,7 @@ pub enum Part {
     Ripe(Vec<String>),
     /// Time away was caught up: its steps, and what ran.
     Away(u64, Option<String>),
-    /// Something to know of the save or the clock, in words, and whether it
+    /// Something to know of the save, the clock or a ware, in words, and whether it
     /// is good news. No switch turns it off, and no report takes its place.
     Told(String, bool),
     /// A station is finished: its name.
@@ -209,12 +218,29 @@ pub enum Part {
     },
 }
 
+/// The news that something is used in the place of another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TookOver {
+    /// For what: one that takes over again for the same joins it.
+    role: Role,
+    /// What is used now, in a sentence.
+    now: String,
+    /// The same of what it is used in the place of.
+    instead: String,
+    /// The name of that.
+    from: String,
+    /// What its metal gives, of a tool of a better one.
+    gives: Option<String>,
+    /// It: a click goes to where it is told of.
+    what: Holding,
+}
+
 impl Part {
     /// The icon of its kind, for one with none of its own.
     // check-text: not player text, icon ids
     pub fn icon(&self) -> &'static str {
         match self {
-            Part::Coins(_) => "coins",
+            Part::Coins(_) | Part::Paid(_) => "coins",
             Part::Rare(..)
             | Part::Vein(..)
             | Part::Casket(..)
@@ -224,7 +250,9 @@ impl Part {
             | Part::LuckLost(_)
             | Part::Lucky => "spark",
             Part::Map(_) | Part::Step(..) => "page.wayfaring",
-            Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) => "page.tools",
+            Part::Upgraded(..) | Part::Restored(..) | Part::CantRestore(..) | Part::TookOver(_) => {
+                "page.tools"
+            }
             Part::Ripe(_) => "page.farming",
             Part::Pet { .. } => PAW,
             Part::Away(..) => "meter.rested",
@@ -261,9 +289,11 @@ impl Part {
     /// Its kind.
     pub fn kind(&self) -> ToastKind {
         match self {
-            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Ripe(_) => {
-                ToastKind::Got
-            }
+            Part::Got { .. }
+            | Part::Upgraded(..)
+            | Part::Restored(..)
+            | Part::Ripe(_)
+            | Part::TookOver(_) => ToastKind::Got,
             Part::Level { .. }
             | Part::Learned(_)
             | Part::Hunt(_)
@@ -271,7 +301,7 @@ impl Part {
             | Part::Camp(..)
             | Part::Opened(_)
             | Part::Road(..) => ToastKind::Level,
-            Part::Coins(_) | Part::Bought { .. } => ToastKind::Coins,
+            Part::Coins(_) | Part::Paid(_) | Part::Bought { .. } => ToastKind::Coins,
             Part::Rare(..)
             | Part::Treasure(_)
             | Part::Coat(..)
@@ -308,7 +338,11 @@ impl Part {
     const fn streams(&self) -> bool {
         matches!(
             self,
-            Part::Got { .. } | Part::Upgraded(..) | Part::Restored(..) | Part::Failed(..)
+            Part::Got { .. }
+                | Part::Paid(_)
+                | Part::Upgraded(..)
+                | Part::Restored(..)
+                | Part::Failed(..)
         )
     }
 
@@ -329,7 +363,7 @@ impl Part {
             | Part::Camp(..)
             | Part::Coat(..)
             | Part::Told(..) => LONG_LIFE_TICKS,
-            Part::Refused(_) | Part::MealOver(_) => READ_TICKS,
+            Part::Refused(_) | Part::MealOver(_) | Part::TookOver(_) => READ_TICKS,
             Part::Beast(..) => u32::MAX,
             _ => LIFE_TICKS,
         }
@@ -343,7 +377,7 @@ impl Part {
             | Part::Told(..)
             | Part::Opened(_)
             | Part::Beast(..) => self.life(),
-            Part::Camp(..) => READ_TICKS,
+            Part::Camp(..) | Part::TookOver(_) => READ_TICKS,
             _ => LIFE_TICKS,
         }
     }
@@ -361,6 +395,7 @@ impl Part {
             | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_))
+            | (Part::Paid(_), Part::Paid(_))
             | (Part::Opened(_), Part::Opened(_))
             | (Part::Ripe(_), Part::Ripe(_)) => true,
             (Part::Failed(a, _), Part::Failed(b, _))
@@ -368,6 +403,7 @@ impl Part {
             | (Part::Road(a, _), Part::Road(b, _))
             | (Part::Restored(a, _), Part::Restored(b, _))
             | (Part::Waits(a), Part::Waits(b)) => a == b,
+            (Part::TookOver(a), Part::TookOver(b)) => a.role == b.role,
             // One that goes on from where the other ended.
             (Part::Upgraded(a, (_, to), _), Part::Upgraded(b, (from, _), _)) => {
                 a == b && to == from
@@ -417,10 +453,16 @@ impl Part {
                 *copper = copper.saturating_add(*c);
             }
             (Part::Coins(a), Part::Coins(b)) => *a = a.saturating_add(*b),
+            (Part::Paid(a), Part::Paid(b)) => *a = a.saturating_add(*b),
             (Part::Upgraded(_, (_, to), clean), Part::Upgraded(_, (_, now), c)) => {
                 (*to, *clean) = (*now, *c);
             }
             (Part::Restored(_, ql), Part::Restored(_, now)) => *ql = *now,
+            // Of several in a row, what was used before the first of them.
+            (Part::TookOver(a), Part::TookOver(b)) => {
+                (a.now, a.what) = (b.now.clone(), b.what);
+                a.gives.clone_from(&b.gives);
+            }
             (Part::Ripe(all), Part::Ripe(more)) => {
                 all.extend(
                     more.iter()
@@ -481,6 +523,10 @@ impl Tally {
                 *to = to.saturating_add(delta.unsigned_abs());
                 return;
             }
+            Part::Paid(copper) => {
+                self.earned = self.earned.saturating_add(*copper);
+                return;
+            }
             Part::Bought { copper, .. } => {
                 self.spent = self.spent.saturating_add(*copper);
                 return;
@@ -509,6 +555,7 @@ impl Tally {
             | Part::Stopped(_)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
+            | Part::TookOver(_)
             | Part::Gone(_)
             | Part::Refused(_)
             | Part::Ripe(_)
@@ -545,7 +592,9 @@ pub struct Toast {
     /// Ticks since it began or last grew.
     pub age: u32,
     /// Where what it says there is no more of is had: a click goes there.
-    pub way: Option<Place>,
+    pub way: Option<Intent>,
+    /// It came while none showed: it is never forgotten for want of room.
+    pub kept: bool,
 }
 
 /// A floater rising.
@@ -599,7 +648,7 @@ impl Toasts {
     }
 
     /// The same, which leads to `way`.
-    pub fn add_for(&mut self, part: Part, icon: String, way: Option<Place>) {
+    pub fn add_for(&mut self, part: Part, icon: String, way: Option<Intent>) {
         self.note(&part, &icon);
         self.show_with(part, icon, way);
     }
@@ -618,7 +667,7 @@ impl Toasts {
 
     /// [`show`](Self::show) with the icon `icon` as its picture, leading to
     /// `way`.
-    fn show_with(&mut self, part: Part, icon: String, way: Option<Place>) {
+    fn show_with(&mut self, part: Part, icon: String, way: Option<Intent>) {
         if part.quiet() || self.off.contains(&part.kind()) && !part.always() {
             return;
         }
@@ -635,15 +684,21 @@ impl Toasts {
             icon,
             age: 0,
             way,
+            kept: self.hold,
         });
         self.fill();
-        while self.waiting.len() > MAX_WAITING {
-            self.waiting.pop_front();
+        while self.waiting.iter().filter(|t| !t.kept).count() > MAX_WAITING
+            && let Some(first) = self.waiting.iter().position(|t| !t.kept)
+        {
+            self.waiting.remove(first);
         }
     }
 
     /// The ticks since a level was gained, while its toast shows.
     pub fn cheer(&self) -> Option<u32> {
+        if self.hold {
+            return None;
+        }
         let levels = self
             .shown
             .iter()
@@ -704,7 +759,7 @@ impl Toasts {
     pub fn away(&mut self, report: &AwayReport, what: Option<String>, sim: &Sim, text: &Text<'_>) {
         let short = away_steps(report) < AWAY_CARD_STEPS;
         let lacks = report.stopped.as_ref();
-        let lacks = lacks.and_then(|(why, _)| Want::of_stop(why)?.source(sim));
+        let lacks = lacks.and_then(|(why, _)| need::way(sim, Want::of_stop(why)?));
         for (part, icon) in away_parts(report, what, sim, text) {
             self.log.push_front(Entry {
                 part: part.clone(),
@@ -775,13 +830,14 @@ impl Toasts {
         let index = index.checked_sub(usize::from(self.pinned.is_some()))?;
         let toast = self.shown.get(index)?;
         if let Some(way) = &toast.way {
-            return Some(workbench::visit(way));
+            return Some(way.clone());
         }
         let all = match &toast.part {
             Part::Opened(all) => all,
             Part::Beast(.., place) | Part::Camp(.., place) => {
                 return Some(Intent::Go(place.clone()));
             }
+            Part::TookOver(news) => return Some(Intent::Thing(news.what)),
             Part::Coat(.., species) => return Some(Intent::Coats(*species)),
             _ => return None,
         };
@@ -820,13 +876,13 @@ impl Toasts {
 
     /// The toasts' views, the one that stays first.
     pub fn views(&self, text: &Text<'_>, fmt: &Fmt) -> Vec<ToastView> {
-        let view = |part: &Part, icon: &str, age, way: Option<&Place>| ToastView {
+        let view = |part: &Part, icon: &str, age, way: Option<&Intent>| ToastView {
             kind: part.kind(),
             icon: IconRef::new(icon),
             text: words(part, text, fmt),
             tail: tail(part, text, fmt),
             lines: match way {
-                Some(way) => vec![need::place_name(way, text)],
+                Some(way) => vec![need::way_name(way, text)],
                 None => lines(part, text),
             },
             copper: part.copper(),
@@ -891,6 +947,11 @@ impl Toasts {
                 // check-text: not player text, the names of the text's parts
                 let words = [("what", what as _), ("under", &under as _)];
                 (text.ctx().text_with("camp.log", &words), None)
+            }
+            Part::TookOver(news) => {
+                // check-text: not player text, the names of the text's parts
+                let words = [("now", &news.now as _), ("from", &news.from as _)];
+                (text.ctx().text_with("use.log", &words), None)
             }
             Part::Coat(what, under, _) => {
                 // check-text: not player text, the names of the text's parts
@@ -966,7 +1027,7 @@ impl Toasts {
             if logged || (spoils && matches!(part, Part::Got { .. })) {
                 self.note(&part, &icon);
             } else {
-                let way = want.and_then(|want| want.source(sim));
+                let way = want.and_then(|want| need::way(sim, want));
                 self.add_for(part, icon, way);
             }
         }
@@ -1088,11 +1149,17 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::NotPassed { item }
         | Event::RareLeft { item, .. }
         | Event::LeftBehind { item, .. }
+        | Event::WareUsed { item }
+        | Event::WareBroke { item, .. }
         | Event::Improved { item, .. }
         | Event::Restored { item, .. }
         | Event::CantRestore { item, .. }
         | Event::MealOver { item }
         | Event::Bought { item, .. }
+        | Event::TookOver {
+            to: Thing { item, .. },
+            ..
+        }
         | Event::Medicine(MedicineEvent::Out { item, .. })
         // What it stopped for want of.
         | Event::Stopped {
@@ -1141,6 +1208,19 @@ pub fn parts(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String)
     all.map(|(part, icon, _)| (part, icon)).collect()
 }
 
+/// That `item` needs repair, and there is no `tag` for it, or none that is on.
+fn cant_restore(sim: &Sim, item: ItemId, tag: TagId, text: &Text<'_>) -> Part {
+    let content = &sim.content;
+    let stuff = match none_to_restore(sim, item, tag) {
+        Refusal::NoneAllowed(..) => {
+            let some = some_of(content, tag, text);
+            text.ctx().text_with("toast.allowed", &[("what", &some)])
+        }
+        _ => stuff(content, tag, text),
+    };
+    Part::CantRestore(item_in_line(content, item, text), stuff)
+}
+
 /// The same, each with what it says there is no more of.
 fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Option<Want>)> {
     let content = &sim.content;
@@ -1180,10 +1260,7 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
                 ..
             } => Some(Part::Upgraded(item(*id), (from.0, ql.0), *clean)),
             Event::Restored { item: id, ql, .. } => Some(Part::Restored(item(*id), ql.0)),
-            Event::CantRestore { item: id, tag } => {
-                let item = item_in_line(content, *id, text);
-                Some(Part::CantRestore(item, stuff(content, *tag, text)))
-            }
+            Event::CantRestore { item: id, tag } => Some(cant_restore(sim, *id, *tag, text)),
             Event::Learned { action } => Some(Part::Learned(action_name(
                 content.actions.get(*action),
                 text,
@@ -1218,6 +1295,7 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
             }),
             Event::Coins { .. } if paid.is_some() => None,
             Event::Coins { delta } => Some(Part::Coins(*delta)),
+            Event::Paid { coins, .. } => Some(Part::Paid(coins.0)),
             Event::MealOver { item: id } => Some(Part::MealOver(item(*id))),
             Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
                 Some(Part::OutOfCure(item(*id)))
@@ -1250,6 +1328,28 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
         }
     }
     parts
+}
+
+/// The news that work has begun to use the ware `item`, told once ever: the player may
+/// have kept it for something else. No switch turns it off.
+fn ware_used(sim: &Sim, item: ItemId, text: &Text<'_>) -> Part {
+    let item = item_in_line(&sim.content, item, text);
+    let words = [("item", &item as _)];
+    Part::Told(text.ctx().text_with("toast.ware_used", &words), true)
+}
+
+/// The news that `to` is used for `role` in the place of `from`.
+fn took_over(sim: &Sim, role: &Role, (from, to): (&Thing, &Thing), text: &Text<'_>) -> Part {
+    let fmt = Fmt::of(text.ctx());
+    let [now, instead, from] = in_use::took_over(sim, role, (from, to), text, &fmt);
+    Part::TookOver(Box::new(TookOver {
+        role: role.clone(),
+        now,
+        instead,
+        from,
+        gives: gear_facts::metal_line(&sim.content, to.item, rules::gear::Work::All, text, &fmt),
+        what: to.what,
+    }))
 }
 
 /// What `event` is in the words of the page it belongs to, with its icon.
@@ -1349,6 +1449,14 @@ fn away_parts(
             parts.push((part, def.icon.clone()));
         }
     }
+    for (role, (from, to)) in &report.took_over {
+        let icon = content.items.get(to.item).icon.clone();
+        parts.push((took_over(sim, role, (from, to), text), icon));
+    }
+    for &ware in &report.wares_used {
+        let icon = content.items.get(ware).icon.clone();
+        parts.push((ware_used(sim, ware, text), icon));
+    }
     for &road in report.roads.keys() {
         let icon = sim.content.roads.get(road).icon.clone();
         parts.push((stretch_done(sim, road, text), icon));
@@ -1362,8 +1470,12 @@ fn away_parts(
         let icon = part.icon().to_owned();
         parts.push((part, icon));
     };
-    if report.coins != 0 {
-        own(Part::Coins(report.coins));
+    let (paid, coins) = report.earned();
+    if paid > 0 {
+        own(Part::Paid(paid));
+    }
+    if coins != 0 {
+        own(Part::Coins(coins));
     }
     if let Some((why, _)) = &report.stopped
         && !(report.learned.is_some() && *why == StopReason::UntilMet)
@@ -1526,11 +1638,28 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
 fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     let item = |id| text.get(&format!("item.{}", sim.content.items.get(id).id));
     Some(match event {
+        Event::TookOver { role, from, to } => took_over(sim, role, (from, to), text),
         Event::LeftBehind { item: id, .. } => {
             let item = item_in_line(&sim.content, *id, text);
             let words = text
                 .ctx()
                 .text_with("toast.left_behind", &[("item", &item)]);
+            Part::Gone(words)
+        }
+        Event::WareUsed { item } => ware_used(sim, *item, text),
+        // One of many is no news, nor is the last if more were made since.
+        Event::WareBroke { item: id, last } => {
+            if !last || ware::ready(sim, *id) > 0 {
+                return None;
+            }
+            let item = item_in_line(&sim.content, *id, text);
+            // check-text: not a data name, text keys
+            let key = if sim.world.bank.owns(*id) {
+                "toast.ware_kept"
+            } else {
+                "toast.ware_broke"
+            };
+            let words = text.ctx().text_with(key, &[("item", &item)]);
             Part::Gone(words)
         }
         Event::Rarity {
@@ -1624,6 +1753,12 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
             let (any, band) = (any_of(content, *tag, text), band_name(*band));
             ctx.text_with("stop.needs_in", &[("item", &any), ("band", &band)])
         }
+        StopReason::NoneAllowed(_, tag, off) => none_words(
+            content,
+            (*tag, *off),
+            ["stop.none_allowed", "stop.none_on"],
+            text,
+        ),
         StopReason::NoTool(kind) => {
             let tool = tool_name(content, *kind, text).to_lowercase();
             ctx.text_with("stop.no_tool", &[("tool", &tool)])
@@ -1665,6 +1800,12 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
             let (any, band) = (any_of(content, *tag, text), band_name(*band));
             ctx.text_with("refused.none_in", &[("item", &any), ("band", &band)])
         }
+        Refusal::NoneAllowed(_, tag, off) => none_words(
+            content,
+            (*tag, *off),
+            ["pages.none_allowed", "pages.none_on"],
+            text,
+        ),
         Refusal::Unknown => text.get("refused.unknown"),
         Refusal::Locked(_) => text.get("refused.locked"),
         Refusal::NoStation(_) => text.get("refused.no_station"),
@@ -1696,6 +1837,10 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
         Part::Opened(all) => all,
         Part::Beast(_, at, _) => return vec![at.clone()],
         Part::Coat(_, under, _) => return vec![under.clone()],
+        Part::TookOver(news) => {
+            let gives = news.gives.iter().cloned();
+            return [news.instead.clone()].into_iter().chain(gives).collect();
+        }
         Part::Camp(_, under, _) => return under.clone(),
         _ => return Vec::new(),
     };
@@ -1811,14 +1956,17 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 None => ctx.text_with("toast.away_idle", &[("time", &time)]),
             }
         }
-        _ => luck_words(part, text),
+        _ => luck_words(part, text, fmt),
     }
 }
 
-/// `part` in words, one of what luck brought: a rare thing, a vein, a casket.
-fn luck_words(part: &Part, text: &Text<'_>) -> String {
+/// `part` in words, one of what luck brought: a rare thing, a vein, a casket; and
+/// what is used in the place of another, and what patients paid.
+fn luck_words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
     match part {
+        Part::TookOver(news) => news.now.clone(),
+        Part::Paid(copper) => ctx.text_with("toast.paid", &[("coins", &fmt.coins(*copper))]),
         Part::Rare(tier, item) => {
             let key = match tier {
                 3 => "toast.fabled",
@@ -1939,6 +2087,27 @@ mod tests {
         assert_eq!(views(&toasts), 1);
         toasts.clear();
         assert_eq!(views(&toasts), 0);
+    }
+
+    #[test]
+    fn what_comes_while_none_shows_all_shows_after_it() {
+        let mut toasts = Toasts {
+            hold: true,
+            ..Toasts::default()
+        };
+        // check-text: not player text, test names
+        let find = |n: usize| Part::Rare(1, format!("find {n}"));
+        let all = MAX_TOASTS + MAX_WAITING + 5;
+        (0..all).for_each(|n| toasts.add(find(n)));
+        toasts.hold = false;
+        // What comes later pushes none of them out.
+        toasts.add(find(all));
+        let mut seen = Vec::new();
+        while let Some(toast) = toasts.shown.first() {
+            seen.push(toast.part.clone());
+            toasts.dismiss(0);
+        }
+        assert_eq!(seen, (0..=all).map(find).collect::<Vec<_>>());
     }
 
     #[test]

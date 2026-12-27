@@ -185,23 +185,32 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
         ("From Fighting 10", 500)
     );
     assert!(!beast.known && view.here.is_none());
-    assert_eq!(
-        view.none,
-        "None here now. The first turns up from Fighting 10."
-    );
+    assert_eq!(view.none, "The first one comes from Fighting 10.");
     assert_eq!(click(&view), []);
 
     sim.world.skills.fill(rules::Pts::points(20));
     let view = build(&sim);
     assert!(view.beasts[0].known);
     assert_eq!(view.beasts[0].note, "Not beaten yet");
-    assert_eq!(view.none, "None here now. One turns up every few days.");
+    let none = |sim: &Sim| build(sim).none;
+    assert!(
+        view.none
+            .contains("6 to 18 hours after you reach Fighting 10"),
+        "{}",
+        view.none
+    );
+    sim.world.hunt.uniques.shown = 1;
+    assert!(none(&sim).contains("1 to 2.5 days after"), "{}", none(&sim));
+    sim.world.hunt.uniques.shown = 0;
+    // The rules of the fight are told where there is one.
+    assert_eq!(view.about, "");
     let boar = content.creatures.names.get("old_boar").expect("a boar");
     let come = Command::Cheat(CheatCmd::Beast(boar));
     sim.apply_to(&come, &mut rules::event::Discard)
         .unwrap_or_else(|e| panic!("refused: {e:?}"));
     let view = build(&sim);
     assert!(view.beasts.is_empty() && view.none.is_empty());
+    assert!(view.about.contains("heals fully if you lose"));
     let here = view.here.as_ref().expect("it is here");
     let facts: Vec<_> = here.facts.iter().map(|f| f.label.as_str()).collect();
     assert_eq!(
@@ -211,13 +220,14 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
             "Rounds left",
             "Time to beat",
             "Stays",
+            "Skill / hr",
             "Type",
             "First win, for good"
         ]
     );
     assert_eq!(here.facts[1].value, "10 of 10");
     assert_eq!(here.facts[3].value, "about 3 days");
-    assert_eq!(here.facts[5].value, "2.0% more damage");
+    assert_eq!(here.facts[6].value, "2.0% more damage");
     assert_eq!(here.health, "Health left: 650 of 650");
     let [Intent::Run(command)] = &click(&view)[..] else {
         panic!("no command");
@@ -232,7 +242,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     // The other content has none.
     let bare = fresh();
     let view = hunt::build(&bare, &on_tab("combat", 1), &text, &fmt);
-    assert!(view.beasts.is_empty() && view.here.is_none() && !view.about.is_empty());
+    assert!(view.beasts.is_empty() && view.here.is_none() && !view.none.is_empty());
 }
 
 #[test]
@@ -512,7 +522,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 75);
+    assert_eq!(content.skills.len(), 68);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);
@@ -557,7 +567,7 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
         (detail.skill.id, held.name, held.in_hand)
     };
     let of = |skill: &str, name: &str, on| (skill.to_owned(), name.to_owned(), Some(on));
-    assert_eq!(held(&h), of("swords", "Shortsword", true));
+    assert_eq!(held(&h), of("swords", "Iron shortsword", true));
     let pick = |h: &mut H, skill: &str| {
         let at = arms(h).skill_ids().position(|s| s == skill);
         let at = u32::try_from(at.expect(skill)).expect("a few skills");
@@ -566,15 +576,15 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
     pick(&mut h, "shields");
     assert_eq!(held(&h), of("shields", "Wooden buckler", true));
     pick(&mut h, "axes");
-    assert_eq!(held(&h), of("axes", "Hatchet", false));
+    assert_eq!(held(&h), of("axes", "Iron hatchet", false));
     click(&mut h, widget::BUTTON, sheet::WEAR);
     assert_eq!(the_shell(&h).view().hint, "Click to use this in fights");
-    assert_eq!(held(&h), of("axes", "Hatchet", true));
+    assert_eq!(held(&h), of("axes", "Iron hatchet", true));
     open(&mut h, "combat");
     let PageView::Combat(view) = the_shell(&h).view().page.clone() else {
         panic!("not the combat page");
     };
-    assert_eq!(view.you.weapon.expect("a weapon").name, "Hatchet");
+    assert_eq!(view.you.weapon.expect("a weapon").name, "Iron hatchet");
     assert_eq!(view.you.figure, "you.axes.shield");
 }
 
@@ -786,6 +796,10 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     h.steps(1);
     for id in &sheets {
         open(&mut h, id);
+        // The Tools page has its list of tools first.
+        if id == "tools" {
+            click(&mut h, widget::TAB, 1);
+        }
         let PageView::Sheet(view) = the_shell(&h).view().page.clone() else {
             panic!("{id} isn't a sheet");
         };
@@ -870,10 +884,77 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     assert_eq!((rows.len(), view.next.len()), (all, 0));
 }
 
+/// "Go to Tools" in the window that picks a tool goes to its row there, also for a
+/// hatchet in hand, which is told of on Arms, and from the page's second tab.
+#[test]
+fn go_to_tools_goes_to_the_tools_page_with_the_hatchet_in_hand() {
+    use game::pages::need::Want;
+    use rules::gear::GearCmd;
+    use shuyi::core::TurnRules;
+    let mut h = shell();
+    open(&mut h, "tools");
+    click(&mut h, widget::TAB, 1);
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let content = sim.content.clone();
+    for (id, ql) in [("crude_hatchet", 20), ("hatchet", 40)] {
+        let (item, _) = content.items.find(id).unwrap();
+        sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
+    }
+    let held = *sim.world.bank.instances.keys().next_back().unwrap();
+    sim.apply(&Command::Gear(GearCmd::Wear(held))).unwrap();
+    open(&mut h, "woodcutting");
+    let need = the_shell(&h).view().header.tool.clone().unwrap().need;
+    assert!(matches!(Want::from_hit(need.hit), Some(Want::Pick(..))));
+    click(&mut h, widget::NEED, need.hit);
+    let buttons = the_shell(&h).view().modal.clone().unwrap().buttons;
+    let tools = Text::of(h.ctx()).get("tools.page");
+    let at = (0..).zip(&buttons).find(|(_, b)| b.label == tools);
+    click(&mut h, widget::MODAL, at.unwrap().0);
+    assert!(the_shell(&h).view().modal.is_none());
+    let PageView::Kit(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the list of tools: {:?}", the_shell(&h).ui().page);
+    };
+    assert_eq!(view.rows[view.selected].id, "felling");
+}
+
+/// The only hatchet, in hand too, is told of on Arms; the head of Woodcutting,
+/// where it is the tool, leads to its row on Tools, and its hint says so.
+#[test]
+fn the_tool_at_the_head_goes_to_the_tools_page_with_the_hatchet_in_hand() {
+    use rules::gear::GearCmd;
+    use shuyi::core::TurnRules;
+    let mut h = shell();
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let content = sim.content.clone();
+    let hatchet = |sim: &rules::Sim| {
+        let mut all = sim.world.bank.instances.iter();
+        let kind = |item| content.items.get(item).tool.as_ref().map(|t| t.kind);
+        let felling = content.tool_kinds.get("felling");
+        all.find(|(_, held)| kind(held.item) == felling)
+            .map(|(&id, _)| id)
+    };
+    let held = hatchet(sim).unwrap();
+    sim.apply(&Command::Gear(GearCmd::Wear(held))).unwrap();
+    open(&mut h, "woodcutting");
+    let need = the_shell(&h).view().header.tool.clone().unwrap().need;
+    assert!(!need.choice);
+    assert_eq!(need.source.map(|to| to.page).as_deref(), Some("tools"));
+    let sim = &the_shell(&h).session().sim;
+    let text = Text::of(h.ctx());
+    let hint = game::pages::need::hint(sim, need.hit, &text).unwrap();
+    assert!(hint.contains(&text.get("page.tools")), "{hint}");
+    click(&mut h, widget::NEED, need.hit);
+    let PageView::Kit(view) = the_shell(&h).view().page.clone() else {
+        panic!("not the list of tools: {:?}", the_shell(&h).ui().page);
+    };
+    assert_eq!(view.rows[view.selected].id, "felling");
+}
+
 #[test]
 fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     let mut h = shell();
     open(&mut h, "tools");
+    click(&mut h, widget::TAB, 1);
     let sheet = |h: &H| match the_shell(h).view().page.clone() {
         PageView::Sheet(view) => view,
         other => panic!("not a sheet: {other:?}"),
@@ -886,7 +967,7 @@ fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     click(&mut h, widget::RECIPE, u32::try_from(saw).unwrap_or(0));
     let detail = sheet(&h).detail.expect("a skill told of");
     assert_eq!(detail.skill.id, "saw");
-    assert_eq!(detail.held.expect("a saw is held").name, "Saw");
+    assert_eq!(detail.held.expect("a saw is held").name, "Iron saw");
     let to: Vec<&str> = detail
         .rises
         .iter()
@@ -899,7 +980,7 @@ fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     };
     // On a recipe the saw is used for.
     let detail = bench.detail.expect("a recipe picked");
-    assert_eq!(detail.plan.tool.expect("its tool").name, "Saw");
+    assert_eq!(detail.plan.tool.expect("its tool").name, "Iron saw");
 }
 
 #[test]

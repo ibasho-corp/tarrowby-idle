@@ -10,18 +10,22 @@ use serde::{Deserialize, Serialize};
 
 pub mod activity;
 pub mod bank;
+pub mod singles;
 
 pub use activity::{Activity, ImproveStep, Until, Work};
 pub use bank::{Bank, Instance, Lot, Pass, Pick, Rarity, Stack, StackKey};
+pub use singles::Singles;
 
+use crate::allow::Choices;
 use crate::away::AwayRun;
 use crate::content::Content;
+use crate::gear::ToolPicks;
 use crate::ids::{ActionId, CharId, InstanceId, ItemId, SkillId, SlotId, TagId};
 use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
 use crate::{
-    body, buffs, farm, ghosts, grove, hunt, kitchen, medicine, pets, projects, queue, ranch,
-    rarity, records, roads, shelf, shop, tales, tracks, veins,
+    body, buffs, farm, ghosts, grove, hunt, kitchen, lessons, medicine, pets, projects, queue,
+    ranch, rarity, records, roads, shelf, shop, tales, tracks, veins,
 };
 
 /// Whether `part` is as a new world has it: such a part is left out of the
@@ -101,6 +105,9 @@ pub struct World {
     /// so a world that never bought hashes as before shops counted.
     #[serde(default, skip_serializing_if = "shop::Shops::is_empty")]
     pub shops: shop::Shops,
+    /// The lessons learned in each skill.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lessons: lessons::Lessons,
     /// What the character has done, counted.
     #[serde(default, skip_serializing_if = "is_default")]
     pub records: records::Records,
@@ -195,6 +202,7 @@ impl World {
             stats: Stats::default(),
             upgrades: BTreeSet::new(),
             shops: shop::Shops::default(),
+            lessons: lessons::Lessons::default(),
             records: records::Records::default(),
             pets: pets::Pets::default(),
             tales: tales::Tales::default(),
@@ -231,6 +239,7 @@ impl World {
             }
         }
         world.bank.slots = start.bank_slots;
+        world.bank.best_known = crate::home::stacks(content);
         for &(item, count, ql) in &start.bank {
             world.grant(content, item, count, ql);
         }
@@ -317,6 +326,12 @@ pub struct PlaySettings {
     /// Whether fights open without the bow.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_bow: bool,
+    /// What work that takes any of a kind may use.
+    #[serde(default, skip_serializing_if = "Choices::is_empty")]
+    pub allow: Choices,
+    /// Which tools are used, where the player picked.
+    #[serde(default, skip_serializing_if = "ToolPicks::is_empty")]
+    pub tools: ToolPicks,
 }
 
 impl PlaySettings {

@@ -210,6 +210,11 @@ fn thing(kit: &mut Kit<'_>, option: &OptionRow, r: PxRect) {
     );
     let last = option.worn.as_ref().or(option.change.as_ref());
     if let Some(last) = last {
+        let mut x = x;
+        if option.worn.is_some() {
+            kit.in_use(Rect::new(x, below + 1, 16, 16));
+            x += 16 + S2;
+        }
         let last = kit.fitted(Face::Note, last, end - S2 - x);
         kit.text(Face::Note, &last, x, below, Ink::Ochre);
     }

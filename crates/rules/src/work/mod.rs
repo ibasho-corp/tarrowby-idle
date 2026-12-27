@@ -10,9 +10,11 @@
 pub mod check;
 pub mod familiarity;
 pub mod gain;
+pub mod pay;
 pub mod plan;
 pub mod quality;
 pub mod tools;
+pub mod ware;
 
 pub use plan::{Plan, Source, Take};
 
@@ -51,7 +53,7 @@ use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 use crate::wardrobe;
 
-use crate::units::{Mult, Pts, Ql, mul_div};
+use crate::units::{Coins, Mult, Pts, Ql, mul_div};
 use crate::{caskets, veins};
 
 use gain::{Gains, Lesson};
@@ -380,7 +382,7 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     if !waiting.is_empty() && why != StopReason::UntilMet && !left {
         let held = work.target.and_then(|t| sim.world.bank.instances.get(&t));
         match (&why, held) {
-            (StopReason::OutOfAny(tag), Some(held)) => {
+            (StopReason::OutOfAny(tag) | StopReason::NoneAllowed(_, tag, _), Some(held)) => {
                 let (item, tag) = (held.item, *tag);
                 sink.push(Event::CantRestore { item, tag });
             }
@@ -555,6 +557,7 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
         Refusal::NoneOf(tag) => StopReason::OutOfAny(tag),
         Refusal::NoInputsIn(item, band) => StopReason::OutOfInputsIn(item, band),
         Refusal::NoneIn(tag, band) => StopReason::OutOfAnyIn(tag, band),
+        Refusal::NoneAllowed(taker, tag, off) => StopReason::NoneAllowed(taker, tag, off),
         Refusal::BankFull => StopReason::BankFull,
         Refusal::Rule(combat::REFUSED_NO_WEAPON) => {
             StopReason::Rule(Cow::Borrowed(combat::STOPPED_NO_WEAPON))
@@ -631,7 +634,8 @@ pub(crate) struct Once {
 /// 4. Success: never fails (nor does bringing a thing back to its best), or `d[0]` hits the plan's chance.
 /// 5. Consume the inputs (rare units only on success, and then always): all on success, `fail_consumes` of each
 ///    (floored) on failure; none on a success whose `d[3]`, read from its
-///    top, hits the plan's `refund`.
+///    top, hits the plan's `refund`. The ware used stays or breaks, by a draw of
+///    its own from `rng.world` ([`ware`]).
 /// 6. On success, the outputs: each when `d[4]` hits its chance, its
 ///    count from `d[5]`, all at the quality `d[1]` rolls in the plan's
 ///    range, twice what stacks when `d[3]` hits the plan's `double`; then its
@@ -802,7 +806,7 @@ fn rare_tier(
 }
 
 /// Step 5: uses up the inputs of `plan`, whose attempt was a `success` or not
-/// and drew `again`.
+/// and drew `again`; its ware may break.
 fn spend(
     content: &Content,
     world: &mut World,
@@ -824,6 +828,9 @@ fn spend(
         if n > 0 {
             use_up(world, take, n, sink);
         }
+    }
+    if let Some(ware) = &plan.ware {
+        ware::used(world, ware, sink);
     }
 }
 
@@ -898,7 +905,7 @@ pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink
     }
 }
 
-/// Step 6: a success's outputs into the bank (the plan checked the room
+/// Step 6: what a success pays, its outputs into the bank (the plan checked the room
 /// for each at its most, or work that passes things by leaves it), then its
 /// finds, then the one that is `rare`, room or not. Says whether something came
 /// out rare.
@@ -912,6 +919,12 @@ fn give(
     let def = content.actions.get(plan.action);
     let ql = plan.made(d[1]);
     let double = ppb_hit(d[3], plan.double);
+    if let Some(coins) = pay::paid(content, world, def, ql, (d[5], d[4])) {
+        let coins = Coins(coins.0.saturating_mul(if double { 2 } else { 1 }));
+        world.coins = Coins(world.coins.0.saturating_add(coins.0));
+        let action = plan.action;
+        sink.push(Event::Paid { action, coins });
+    }
     let mut made: Vec<Drop> = Vec::new();
     for out in &def.outputs {
         if !ppb_hit(d[4], out.chance) {
@@ -1011,8 +1024,9 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     }
     let (target, until) = (work.target, work.until);
     let rare = work.rare.clone();
-    // A vein found is mined, then this goes on.
-    if turn(sim, (was.action, Until::Due), sink) {
+    // A vein found is mined, then this goes on. One left from before waits until
+    // an ore never found yet turns up.
+    if !veins::seeks_new(sim, was.action) && turn(sim, (was.action, Until::Due), sink) {
         return;
     }
     let content = Arc::clone(&sim.content);

@@ -20,14 +20,16 @@ use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::ids::ActionId;
+use rules::in_use::Thing;
 use rules::rarity::pass;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
-use rules::{Holding, Sim};
+use rules::{Holding, Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
-use crate::pages::need::{self, Want};
+use crate::pages::in_use;
+use crate::pages::need::{self, NeedView, Want};
 use crate::pages::roads;
 use crate::pages::{self, Place, action_icon, action_name, rares, refusal_text, workbench};
 use crate::skin::widget;
@@ -48,7 +50,8 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 12] = [
+const SECTIONS: [&str; 13] = [
+    "in_use",
     "pets",
     "came",
     "coats",
@@ -89,8 +92,12 @@ pub mod hit {
     pub const OUTSIDE: u32 = u32::MAX - 1;
     /// Its close mark.
     pub const CLOSE: u32 = u32::MAX - 2;
+    /// The buttons on top of its list, from here on.
+    pub const SCOPE: u32 = 50;
     /// Its list's rows, from here on.
     pub const ROW: u32 = 100;
+    /// "Only this" of each row of the list of what may be used, from here on.
+    pub const ONLY: u32 = 1_000;
 }
 
 /// What a count picked is for.
@@ -172,7 +179,12 @@ pub fn shown(
     if let ModalBody::Away(away) = &mut view.body {
         add_opened(away, ui.news.away_rows(text), text);
         let shown = crate::skin::glyph::modal::away_rows(away, region);
-        view.scroll = ScrollView::new(ui.modal_scroll, shown, away.lines());
+        let all = crate::skin::glyph::modal::away_total(away, region);
+        view.scroll = ScrollView::new(ui.modal_scroll, shown, all);
+    }
+    if let ModalBody::Allow(allow) = &view.body {
+        let shown = crate::skin::glyph::modal::allow_rows(allow, region);
+        view.scroll = ScrollView::new(ui.modal_scroll, shown, allow.rows.len());
     }
     if let ModalBody::Uses(uses) = &view.body {
         let shown = crate::skin::glyph::modal::use_rows(uses, region);
@@ -306,7 +318,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 None => vec![lit(button(text, "away.continue"))],
             };
             let mut view = away_view(report, sim, text, fmt);
-            view.next = next.map(|(_, place)| place);
+            view.next = next.map(|(_, intent)| intent);
             ModalView {
                 title: text.get("away.title"),
                 close,
@@ -377,6 +389,8 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             scroll: ScrollView::default(),
             body: ModalBody::Uses(uses_view(sim, *holding, text, fmt)),
         },
+        ModalOpen::Allow(by, tag) => pages::allow::view(sim, (*by, *tag), close, text, fmt),
+        ModalOpen::Tool(open) => pages::tool_pick::view(sim, *open, close, text, fmt),
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
             close,
@@ -441,21 +455,26 @@ pub fn shows_card(report: &AwayReport, sim: &Sim) -> bool {
 }
 
 /// What to do about why the report's work stopped: the button's words, and
-/// where it goes.
-fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String, Place)> {
+/// what it does.
+fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String, Intent)> {
     let page = |page: PageRef| Place {
         page: page.id().to_owned(),
         ..Place::default()
     };
     let why = &report.stopped.as_ref()?.0;
     if *why == StopReason::BankFull {
-        return Some((text.get("storage_full.open_bank"), page(PageRef::Bank)));
+        let bank = workbench::visit(&page(PageRef::Bank));
+        return Some((text.get("storage_full.open_bank"), bank));
     }
     // The line over it says what ran out: this, where there is more.
-    let place = Want::of_stop(why)?.source(sim)?;
+    let want = Want::of_stop(why)?;
+    if want.choice(sim).is_some() {
+        return Some((text.get("away.choose"), need::way(sim, want)?));
+    }
+    let place = want.source(sim)?;
     let from = need::place_name(&place, text);
     let label = text.ctx().text_with("away.go", &[("page", &from)]);
-    Some((label, place))
+    Some((label, workbench::visit(&place)))
 }
 
 /// The view of `report`, named from `sim`'s content.
@@ -663,6 +682,112 @@ fn opened(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<String> {
     }
 }
 
+/// The line `says` makes of `kinds`, as many of them as fit in it, the first
+/// ones, and how many more there are; none for no kinds.
+fn kinds_line(kinds: &[String], text: &Text<'_>, says: impl Fn(&str) -> String) -> Option<String> {
+    let sep = text.get("combat.drop_sep");
+    let line = |named: usize| {
+        let more = kinds.len() - named;
+        let more = (more > 0).then(|| text.ctx().text_with("away.kinds_more", &[("n", &more)]));
+        let all = kinds[..named].iter().cloned().chain(more);
+        says(&all.collect::<Vec<_>>().join(&sep))
+    };
+    let most = kinds.len().min(4);
+    let fits = |n: &usize| line(*n).chars().count() <= SUMMARY;
+    (most > 0).then(|| line((1..=most).rev().find(fits).unwrap_or(1)))
+}
+
+/// What the character butchered by itself between its fights: the corpses and
+/// how many wait now, then what came of them.
+fn butchered(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    if report.butchered.is_empty() {
+        return Vec::new();
+    }
+    let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+    let some = |n: u64, name: String| {
+        ctx.text_with("combat.drop", &[("count", &count(n)), ("item", &name)])
+    };
+    let most_first = |mut all: Vec<(u64, String)>| -> Vec<String> {
+        all.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+        all.into_iter().map(|(n, name)| some(n, name)).collect()
+    };
+    let cut = report.butchered.iter().filter(|(_, all)| all.cut > 0);
+    let cut = cut.map(|(&action, all)| {
+        let name = action_name(content.actions.get(action), text);
+        (u64::from(all.cut), name)
+    });
+    let waits = rules::butchery::waiting(sim);
+    let cut = kinds_line(&most_first(cut.collect()), text, |all| {
+        let words = [("corpses", &all as _), ("n", &count(waits) as _)];
+        if waits > 0 {
+            ctx.text_with("away.butchered_waits", &words)
+        } else {
+            ctx.text_with("away.butchered", &words[..1])
+        }
+    });
+    let mut got: std::collections::BTreeMap<_, u64> = std::collections::BTreeMap::new();
+    for (&item, &n) in report.butchered.values().flat_map(|all| &all.got) {
+        *got.entry(item).or_default() += n;
+    }
+    let got = got.into_iter();
+    let got = got.map(|(item, n)| (n, pages::item_name(content, item, text)));
+    let got = kinds_line(&most_first(got.collect()), text, |all| {
+        ctx.text_with("away.butchered_got", &[("goods", &all)])
+    });
+    cut.into_iter().chain(got).collect()
+}
+
+/// What patients paid, which goes before the things that came in.
+// check-text: not player text, an icon's id
+fn paid_row(report: &AwayReport, text: &Text<'_>, fmt: &Fmt) -> Option<AwayRow> {
+    const COINS: &str = "coins";
+    let (paid, _) = report.earned();
+    (paid > 0).then(|| AwayRow {
+        lack: None,
+        id: COINS.to_owned(),
+        icon: IconRef::new(COINS),
+        name: text.get("away.paid"),
+        value: String::new(),
+        note: fmt.coins(paid),
+        rarity: 0,
+        raw: (i64::try_from(paid).unwrap_or(i64::MAX), 0),
+        spent: false,
+    })
+}
+
+/// What needs repair and has nothing to repair it with: a line of each kind of
+/// thing that takes, and what waits for it.
+// check-text: not player text, text keys and their words' names
+fn not_repaired(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<String> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    let mut kinds: std::collections::BTreeMap<_, Vec<String>> = std::collections::BTreeMap::new();
+    for (&item, &tag) in &report.cant_restore {
+        // There may be some that the player switched off.
+        let why = pages::allow::none_to_restore(sim, item, tag);
+        let off = matches!(why, Refusal::NoneAllowed(..));
+        let item = pages::item_name(content, item, text);
+        kinds.entry((tag, off)).or_default().push(item);
+    }
+    let lines = kinds.into_iter().filter_map(|((tag, off), items)| {
+        let what = pages::some_of(content, tag, text);
+        let what = if off {
+            ctx.text_with("toast.allowed", &[("what", &what)])
+        } else {
+            what
+        };
+        if let [item] = &items[..] {
+            let words = [("item", item as _), ("what", &what as _)];
+            return Some(ctx.text_with("toast.cant_restore", &words));
+        }
+        kinds_line(&items, text, |all| {
+            let words = [("what", &what as _), ("items", &all as _)];
+            ctx.text_with("away.cant_restore", &words)
+        })
+    });
+    lines.collect()
+}
+
 /// The report's lines above its lists.
 fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
     let (content, ctx) = (&sim.content, text.ctx());
@@ -677,8 +802,17 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     });
     let laying = report.activity_at_start;
     let laying = laying.is_some_and(|a| content.road_of(a).is_some());
+    // The corpses cut between fights have a line of their own.
+    let cuts = report.butchered.values();
+    let cuts: u64 = cuts.map(|b| u64::from(b.cut) + u64::from(b.missed)).sum();
+    let attempts = report.completions.saturating_sub(cuts);
     // Upgrading is told by what got better.
-    if report.completions > 0 && !on_things {
+    let (paid, coins) = report.earned();
+    if attempts > 0 && paid > 0 && report.got.is_empty() {
+        let words = [("attempts", &count(attempts)), ("coins", &fmt.coins(paid))];
+        let words = words.each_ref().map(|(key, word)| (*key, *word as _));
+        summary.push(ctx.text_with("away.attempts_paid", &words));
+    } else if attempts > 0 && !on_things {
         summary.push(ctx.text_with(
             if laying {
                 "away.road_loads"
@@ -686,7 +820,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
                 "away.attempts"
             },
             &[
-                ("attempts", &count(report.completions)),
+                ("attempts", &count(attempts)),
                 // Stacked things and single ones alike.
                 ("made", &count(report.got.values().map(|(n, _)| n).sum())),
             ],
@@ -701,22 +835,11 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let words = [("count", &count(u64::from(n)) as _), ("item", &name as _)];
         ctx.text_with("combat.drop", &words)
     });
-    // The most killed: a line's worth.
     let kills: Vec<String> = kills.collect();
-    let sep = text.get("combat.drop_sep");
-    let line = |named: usize| {
-        let more = kills.len() - named;
-        let more = (more > 0).then(|| ctx.text_with("away.kinds_more", &[("n", &more)]));
-        let all = kills[..named].iter().cloned().chain(more);
-        let all = all.collect::<Vec<_>>().join(&sep);
+    summary.extend(kinds_line(&kills, text, |all| {
         ctx.text_with("away.killed", &[("kills", &all)])
-    };
-    if !kills.is_empty() {
-        let most = kills.len().min(4);
-        let fits = |n: &usize| line(*n).chars().count() <= SUMMARY;
-        let named = (1..=most).rev().find(fits).unwrap_or(1);
-        summary.push(line(named));
-    }
+    }));
+    summary.extend(butchered(report, sim, text, fmt));
     if let Some(when) = report.meal_over {
         let when = fmt.duration_steps(when.0);
         summary.push(ctx.text_with("away.meal_over", &[("when", &when)]));
@@ -743,12 +866,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     summary.extend(on_the_ranch(sim, text, fmt));
     summary.extend(opened(report, sim, text));
     summary.extend(rested(report, sim, text, fmt));
-    for (&item, &tag) in &report.cant_restore {
-        let item = pages::item_name(content, item, text);
-        let what = pages::some_of(content, tag, text);
-        let words = [("item", &item as _), ("what", &what as _)];
-        summary.push(ctx.text_with("toast.cant_restore", &words));
-    }
+    summary.extend(not_repaired(report, sim, text));
     if report.deaths > 0 {
         summary.push(ctx.text_with("away.deaths", &[("deaths", &report.deaths)]));
     }
@@ -756,13 +874,13 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         let rests = count(report.rests.into());
         summary.push(ctx.text_with("away.rests", &[("n", &rests)]));
     }
-    if report.coins != 0 {
-        let coins = fmt.coins(report.coins.unsigned_abs());
-        let key = if report.coins < 0 {
+    if coins != 0 {
+        let key = if coins < 0 {
             "away.coins_spent"
         } else {
             "away.coins_got"
         };
+        let coins = fmt.coins(coins.unsigned_abs());
         summary.push(ctx.text_with(key, &[("coins", &coins)]));
     }
     summary
@@ -815,6 +933,22 @@ fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         }
     });
     roads.collect()
+}
+
+/// A row for each ware that broke: a click goes where it is made.
+// check-text: not a data name, text keys
+fn broke_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let rows = report.wares_broke.iter().map(|(&ware, &n)| {
+        let def = sim.content.items.get(ware);
+        let need = need::plain(sim, Want::Item(ware), false, text);
+        let name = pages::item_name(&sim.content, ware, text);
+        let what = text.get("away.broke");
+        AwayRow {
+            lack: need.leads().then_some(need),
+            ..spent_row(fmt, (&def.id, &def.icon), name, what, u64::from(n))
+        }
+    });
+    rows.collect()
 }
 
 /// The report's lists, each only when it has a row.
@@ -900,7 +1034,8 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
     let mut found = pages::hunt::away_rows(report, sim, text, fmt);
     found.extend(rare_rows(report, sim, text, fmt));
     found.extend(found_rows(report, sim, text, fmt));
-    let lists: [Vec<AwayRow>; 12] = [
+    let lists: [Vec<AwayRow>; 13] = [
+        used_rows(report, sim, text, fmt),
         pets::away_rows(report, sim, text),
         came_rows(report, sim, text),
         coat_rows(report, sim, text, fmt),
@@ -908,8 +1043,8 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         homestead_rows(report, sim, text, fmt),
         road_rows(report, sim, text),
         upgraded_rows(report, sim, text, fmt),
-        got.collect(),
-        used.collect(),
+        paid_row(report, text, fmt).into_iter().chain(got).collect(),
+        used.chain(broke_rows(report, sim, text, fmt)).collect(),
         eaten.collect(),
         skills.collect(),
         chars.collect(),
@@ -924,6 +1059,46 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
             rows,
         })
         .collect()
+}
+
+/// A row of each thing that took the place of another, and of each ware that work
+/// used for the first time, which leads to it.
+fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let row = |(role, (from, to)): (_, &(Thing, Thing))| {
+        let def = sim.content.items.get(to.item);
+        let [.., before] = in_use::took_over(sim, role, (from, to), text, fmt);
+        AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: finds::name(sim, to.item, to.rarity, text),
+            value: text.ctx().text_with("use.was", &[("thing", &before)]),
+            note: fmt.ql(to.ql.0),
+            rarity: toasts::tier_of(to.rarity),
+            raw: (i64::from(from.ql.0), i64::from(to.ql.0)),
+            spent: false,
+            lack: in_use::named(sim, to.what, text, fmt),
+        }
+    };
+    let wares = report.wares_used.iter().map(|&ware| {
+        let def = sim.content.items.get(ware);
+        // To the one it uses, whose sheet has the lock; with none left, where it is made.
+        let left = rules::work::ware::pick(&sim.world.bank, ware);
+        let named = left.and_then(|(key, _)| in_use::named(sim, Holding::Stack(key), text, fmt));
+        let made = || Some(need::plain(sim, Want::Item(ware), false, text)).filter(NeedView::leads);
+        AwayRow {
+            id: def.id.clone(),
+            icon: IconRef::new(def.icon.clone()),
+            name: pages::item_name(&sim.content, ware, text),
+            value: text.get("use.can_break"),
+            // No quality: the words need the row.
+            note: String::new(),
+            rarity: 0,
+            raw: (1, 0),
+            spent: false,
+            lack: named.or_else(made),
+        }
+    });
+    report.took_over.iter().map(row).chain(wares).collect()
 }
 
 /// A row of each animal that was born or came home tamed.
@@ -1215,6 +1390,21 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
             vec![Intent::Close, Intent::UseIn(action, uses.holding)]
         });
     }
+    if let (ModalBody::Allow(allow), Some(row)) = (&view.body, hit.item.checked_sub(hit::ROW)) {
+        let nth = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+        let act = match hit.item.checked_sub(hit::ONLY).map(nth) {
+            Some(n) => {
+                let only = allow.rows.get(n).and_then(|row| row.only.as_ref());
+                only.filter(|b| b.enabled).and_then(|_| allow.onlys.get(n))
+            }
+            None => allow.acts.get(nth(row)),
+        };
+        return act.map_or_default(|act| vec![Intent::Run(Command::Setting(act.clone()))]);
+    }
+    if let (ModalBody::Allow(allow), Some(n)) = (&view.body, hit.item.checked_sub(hit::SCOPE)) {
+        let nth = usize::try_from(n).unwrap_or(usize::MAX);
+        return allow.scope_opens.get(nth).cloned().into_iter().collect();
+    }
     match usize::try_from(hit.item) {
         Ok(i) if view.buttons.get(i).is_some_and(|b| b.enabled) => {
             pressed(&view.body, ui, i, view.buttons.len() > 2)
@@ -1256,6 +1446,7 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
                 _ => vec![Intent::Close],
             }
         }
+        (ModalBody::Allow(allow), _) if let Some(press) = allow.presses.get(i) => press.clone(),
         (ModalBody::StorageFull(_), _) if i == 0 => {
             vec![Intent::Close, Intent::Open(PageRef::Bank)]
         }
@@ -1270,7 +1461,7 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
             vec![Intent::Close, Intent::Open(PageRef::Shop)]
         }
         (ModalBody::Away(view), _) if i == 0 => {
-            let next = view.next.as_ref().map(workbench::visit);
+            let next = view.next.clone();
             std::iter::once(Intent::Close).chain(next).collect()
         }
         (ModalBody::CatchingUp(_), _) => Vec::new(),

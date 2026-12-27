@@ -2,6 +2,7 @@
 //! does. The next job is always worked out from the state and never kept, so
 //! what the player changes meanwhile counts at once.
 
+use crate::allow::Taker;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, Input};
 use crate::event::{Event, Sink};
@@ -9,7 +10,7 @@ use crate::gear;
 use crate::ids::{ActionId, CropId, ItemId, ToolKind};
 use crate::improve;
 use crate::loot;
-use crate::luck::{WORK_DRAWS, span};
+use crate::luck::{WORK_DRAWS, ppb_hit, span};
 use crate::mods;
 use crate::projects;
 use crate::rarity::{self, How};
@@ -20,7 +21,7 @@ use crate::state::{Bank, Pick, Rarity, StackKey, Until, World};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::work::REFUSED_NOTHING_DUE;
 use crate::work::check;
-use crate::work::plan::{Pace, Plan, Take, attempt, of_stack, per_hour};
+use crate::work::plan::{Pace, Plan, Take, an_hour, attempt, of_stack};
 use crate::work::quality;
 
 use super::rotation::{Order, keeps, order, place, soil_after, stands_for, to_sow};
@@ -254,15 +255,27 @@ pub fn harvest(sim: &Sim, plot: &Plot, cared: u8) -> Option<Harvest> {
     let of = |n| amount(content, plot, crop, (cared, picked, off), n);
     Some(Harvest {
         count: (of(def.gives.0), of(def.gives.1)),
-        ql: quality::range(aim, spread),
+        ql: with_more(quality::range(aim, spread), more_ql(sim, &plan)),
     })
+}
+
+/// The quality `plan`'s tool adds to a harvest, by its rarity and its metal.
+fn more_ql(sim: &Sim, plan: &Plan) -> Ql {
+    let held = plan.tool.and_then(|id| sim.world.bank.instances.get(&id));
+    held.map_or(Ql::ZERO, |held| gear::more_ql(&sim.content, held))
+}
+
+/// The range `ql` with `more` on both its ends.
+fn with_more((lo, hi): (Ql, Ql), more: Ql) -> (Ql, Ql) {
+    (lo.add_capped(more), hi.add_capped(more))
 }
 
 /// One attempt of `action` with the best tool of `kind` there is, or by hand:
 /// nobody is ever stuck for want of one.
 fn by_hand(sim: &Sim, action: ActionId, kind: Option<ToolKind>, difficulty: Pts) -> Plan {
-    let (content, bank) = (&*sim.content, &sim.world.bank);
-    let tool = kind.and_then(|kind| gear::best_tool(content, bank, kind));
+    let (content, world, bank) = (&*sim.content, &sim.world, &sim.world.bank);
+    let tool =
+        kind.and_then(|kind| gear::best_tool(content, world, bank, (kind, gear::Work::At(action))));
     let hand = tool.map(|(id, ql)| check::in_hand(content, bank, id, ql));
     let pace = match (kind, hand) {
         (None, _) => EVEN,
@@ -290,6 +303,39 @@ pub fn stroke(sim: &Sim, action: ActionId) -> Plan {
     let difficulty = soil.map_or(def.difficulty, |plot| hard(content, plot, limit));
     let own = def.tool.as_ref().map(|t| t.kind);
     by_hand(sim, action, own, difficulty)
+}
+
+/// The kind of tool `job` is done with: a crop's own for its harvest, none for
+/// sowing the garden, the work's `own` for all else.
+fn tool_of(job: Job, content: &Content, garden: bool, own: Option<ToolKind>) -> Option<ToolKind> {
+    let crop = job.crop.map(|crop| content.crops.get(crop));
+    match (job.what, crop) {
+        (Do::Harvest, Some(crop)) => crop.tool,
+        (Do::Sow, _) if garden => None,
+        _ => own,
+    }
+}
+
+/// The kind of tool the farm's work `action` is done with on `plot`, or with none
+/// named on the next that waits for it; while nothing does, what its crop will be
+/// harvested with, else what the soil is worked with.
+#[must_use]
+pub fn tool(sim: &Sim, action: ActionId, plot: Option<u8>) -> Option<ToolKind> {
+    let (content, world) = (&*sim.content, &sim.world);
+    let garden = in_garden(content, action);
+    let own = content.actions.get(action).tool.as_ref().map(|t| t.kind);
+    let plots = plots(content, world);
+    let there = plot.and_then(|at| Some((at, plots.get(usize::from(at))?)));
+    let Some((plot, there)) = there else {
+        let job = next(content, world, garden);
+        return job.map_or(own, |job| tool_of(job, content, garden, own));
+    };
+    let crop = there.grows.as_ref().map(|g| g.crop);
+    let harvest = crop.and_then(|crop| content.crops.get(crop).tool);
+    match wants(content, world, there) {
+        Ok(Some(what)) => tool_of(Job { plot, what, crop }, content, garden, own),
+        _ => harvest.or(own),
+    }
 }
 
 /// The plan of the next job of the farm's work `def`, which goes on `until`
@@ -320,11 +366,7 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
     let plot = &plots[usize::from(job.plot)];
     let crop = job.crop.map(|crop| content.crops.get(crop));
     let limit = improve::limit(content, world, action);
-    let kind = match (job.what, crop) {
-        (Do::Harvest, Some(crop)) => crop.tool,
-        (Do::Sow, _) if garden => None,
-        _ => own,
-    };
+    let kind = tool_of(job, content, garden, own);
     let difficulty = crop.map_or_else(
         || hard(content, plot, limit),
         |crop| Pts(crop.level.0.saturating_add(farm.harder.0)),
@@ -333,6 +375,8 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
     plan.missing = sim.barred(def);
     plan.plot = Some(job);
     plan.spread = quality::spread(core, def, plan.familiarity);
+    // A metal's second one and its quality are for what is harvested.
+    (plan.double, plan.more_ql) = (Chance::ZERO, Ql::ZERO);
     plan.target = core.ql_from_skill.at(i64::from(plan.eff.0));
     match job.what {
         Do::Sow => {
@@ -348,7 +392,8 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
                 count: 1,
                 min_ql: None,
             });
-            let stacks = one.map(|one| projects::stacks(content, &world.bank, &one, Pick::Worst));
+            let by = Taker::Compost;
+            let stacks = one.map(|one| projects::stacks(content, world, (by, &one), Pick::Worst));
             let plainest = stacks.and_then(|all| all.first().copied());
             let take = plainest.map(|(key, ..)| of_stack(&world.bank, key, 1, Pick::Worst));
             plan.takes.extend(take);
@@ -356,11 +401,13 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
         Do::Harvest => {
             if let Some(g) = &plot.grows {
                 plan.target = aim(content, plot, plan.eff, g.ql, g.cared);
+                plan.double = gear::metal::double(content, &world.bank, plan.tool, def);
+                plan.more_ql = more_ql(sim, &plan);
             }
         }
         Do::Soil | Do::Care => {}
     }
-    plan.ql = quality::range(plan.target, plan.spread);
+    plan.ql = with_more(quality::range(plan.target, plan.spread), plan.more_ql);
     // What a crop teaches goes by how long it grows, as it comes up as often. Not
     // so its sowing, which digging it up again could repeat at once.
     if let Some(crop) = crop.filter(|_| job.what != Do::Sow) {
@@ -382,9 +429,9 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
         plan.gain = of(plan.gain);
         plan.gain_fail = of(plan.gain_fail);
         plan.pre_tool = (of(plan.pre_tool.0), of(plan.pre_tool.1));
-        plan.gain_per_hour = per_hour(plan.chance, plan.gain, plan.gain_fail, plan.steps);
+        let gains = (plan.gain, plan.gain_fail);
+        plan.gain_per_hour = an_hour(sim, def.skill, plan.chance, gains, plan.steps);
     }
-    plan.double = Chance::ZERO;
     plan
 }
 
@@ -415,7 +462,7 @@ pub(crate) fn done(
     };
     let farm = &content.tuning.farm;
     let limit = improve::limit(content, world, plan.action);
-    let ql = quality::roll(plan.target, plan.spread, d[1]);
+    let ql = plan.made(d[1]);
     match (job.what, job.crop) {
         (Do::Soil, _) => {
             let compost = farm.compost.filter(|_| !plan.takes.is_empty());
@@ -476,7 +523,15 @@ pub(crate) fn done(
         }
         (Do::Harvest, Some(crop)) => {
             let ground = (&plot, soil_after(content, &plot, crop, limit));
-            gather(content, world, ground, (job.plot, crop), (ql, d[5]), sink);
+            let twice = ppb_hit(d[3], plan.double);
+            gather(
+                content,
+                world,
+                ground,
+                (job.plot, crop),
+                (ql, d[5], twice),
+                sink,
+            );
         }
         (Do::Sow | Do::Harvest, None) => {}
     }
@@ -532,14 +587,14 @@ fn slot(content: &Content, plot: &Plot, crop: CropId) -> Option<usize> {
     family.or_else(|| plot.stock.iter().position(Option::is_none))
 }
 
-/// Harvests `crop` from `plot`, at quality `ql` and by the draw `x`, which
-/// leaves its soil at `soil`.
+/// Harvests `crop` from `plot`, at quality `ql` and by the draw `x`, `twice` as
+/// much by the tool's metal, which leaves its soil at `soil`.
 fn gather(
     content: &Content,
     world: &mut World,
     (plot, soil): (&Plot, Ql),
     (at, crop): (u8, CropId),
-    (ql, x): (Ql, u32),
+    (ql, x, twice): (Ql, u32, bool),
     sink: &mut dyn Sink,
 ) {
     let Some(grows) = plot.grows else {
@@ -555,6 +610,11 @@ fn gather(
         (grows.cared, grows.picked, grows.off),
         n,
     );
+    let count = if twice {
+        count.saturating_mul(2)
+    } else {
+        count
+    };
     let again = Growing {
         crop,
         sown: world.now,

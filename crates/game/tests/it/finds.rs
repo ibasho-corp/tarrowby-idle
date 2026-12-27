@@ -353,7 +353,7 @@ fn a_rare_thing_says_when_it_goes_in_a_recipe() {
             continue;
         }
         asked += 1;
-        let line = game::pages::rares::does(&content, item, Rarity::Rare, &text, &Fmt::of(h.ctx()));
+        let line = game::pages::rares::does(&sim, item, Rarity::Rare, &text, &Fmt::of(h.ctx()));
         assert_ne!(line, Some(sale.clone()), "{}", content.items.get(item).id);
     }
     assert!(asked > 10, "{asked}");

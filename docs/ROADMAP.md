@@ -61,6 +61,10 @@ Built in this order, after upgrading (0220), more smithing
 
 Until one is built its page is hidden.
 
+## After 1.0
+
+- Locksmithing: after 1.0.
+
 ## M2 and M3 (plan ids, filed when their milestone starts)
 
 - **M2 systems:** T18 modifiers · T19 upgrading (0220, 0221, 0231) · T20 projects,

@@ -86,7 +86,7 @@ macro_rules! row_kinds {
                 let items = &self.items;
                 AllNames {
                     $($field: Names::new(self.$field.iter().map(|r| r.raw.id.clone())),)*
-                    tags: Names::new(items.iter().flat_map(|r| r.raw.tags.iter().cloned())),
+                    tags: Names::new(items.iter().flat_map(|r| r.raw.tags.iter().chain(&r.raw.asked).cloned())),
                     tool_kinds: Names::new(
                         items.iter().filter_map(|r| r.raw.tool.as_ref().map(|t| t.kind.clone())),
                     ),

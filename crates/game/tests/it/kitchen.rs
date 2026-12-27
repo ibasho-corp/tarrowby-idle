@@ -526,3 +526,30 @@ fn a_hint_for_what_is_not_there_says_where_to_get_it() {
     assert_eq!(pan.note, "You have none");
     assert_eq!(pan.why.as_deref(), Some("Needs pan"));
 }
+
+/// A pot on Discover goes by its kind's name and by no metal's or clay's: a new
+/// player's pot is of iron, and which one is used is said at the head.
+#[test]
+fn a_vessel_is_not_named_after_a_material() {
+    let mut h = crate::gpu::on_page("click_sidebar_cooking__tab_5");
+    h.steps(8);
+    let view = kitchen(&mut h);
+    let content = shell(&mut h).session().sim.content.clone();
+    let text = game::text::Text::over(h.ctx(), &content.text);
+    let kinds = content.kitchen.vessels.iter().filter_map(|v| v.tool);
+    let mut kinds = kinds.peekable();
+    assert!(kinds.peek().is_some());
+    for kind in kinds {
+        let name = game::pages::tool_name(&content, kind, &text);
+        let own = |v: &&game::pages::kitchen::VesselView| v.button.label == name;
+        assert!(view.vessels.iter().any(|v| own(&v)), "{name}: {view:?}");
+        for (_, def) in content.items.iter() {
+            let of = def.tool.as_ref().is_some_and(|t| t.kind == kind);
+            if let Some(material) = def.material.filter(|_| of) {
+                let id = &content.materials.get(material).id;
+                let material = text.get(&format!("material.{id}"));
+                assert!(!name.starts_with(&material), "{name}");
+            }
+        }
+    }
+}

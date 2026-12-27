@@ -287,7 +287,7 @@ impl Larder {
         let open = content.actions.iter().filter(|&(id, def)| {
             let tool = def.tool.as_ref().filter(|t| t.need == Need::Required);
             let has = tool.is_none_or(|t| {
-                let owned = || gear::best_tool(content, bank, t.kind).is_some();
+                let owned = || gear::best_tool(content, &sim.world, bank, (t.kind, None)).is_some();
                 *tools.entry(t.kind).or_insert_with(owned)
             });
             has && sim.first_unmet(&def.requires).is_none()

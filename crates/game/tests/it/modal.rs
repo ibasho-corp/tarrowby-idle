@@ -6,7 +6,9 @@
 //! cells.
 
 use game::shell::Shell;
+use game::shell::intent::{Intent, ModalOpen, PageRef};
 use game::shell::modal::hit;
+use game::shell::toasts::Part;
 use game::skin::widget;
 use game::view::sidebar::RowKind;
 use game::view::{ModalBody, PageView, ShellView};
@@ -317,6 +319,38 @@ fn a_click_on_the_notice_of_what_ran_out_goes_to_where_it_is_had() {
     assert!(v.aim.is_some(), "the birch is lit");
 }
 
+/// A window's title and close mark are never under a notice: what comes while
+/// one is open shows after it, and still leads where it did.
+#[test]
+fn notices_wait_until_the_window_is_closed() {
+    let mut h = shell();
+    let place = Intent::Open(PageRef::Shop);
+    let told = |words: &str| Part::Told(words.to_owned(), true);
+    let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
+    ui.toasts.add(told("before"));
+    h.steps(1);
+    assert_eq!(view(&h).toasts.len(), 1);
+    let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
+    ui.open(ModalOpen::Notice("a window".to_owned()));
+    let icon = "coins".to_owned();
+    ui.toasts.add_for(told("meanwhile"), icon, Some(place));
+    h.steps(1);
+    for _ in 0..5 {
+        let v = view(&h);
+        assert!(v.modal.is_some() && v.toasts.is_empty(), "{:?}", v.toasts);
+        let mut hits = h.game().buffer().hits().iter();
+        assert!(hits.all(|hit| hit.widget != widget::TOAST));
+        h.steps(600);
+    }
+    crate::click_hit(&mut h, widget::MODAL, hit::CLOSE);
+    h.steps(1);
+    let texts: Vec<String> = view(&h).toasts.into_iter().map(|t| t.text).collect();
+    assert_eq!(texts, ["before", "meanwhile"]);
+    crate::click_hit(&mut h, widget::TOAST, 1);
+    h.steps(1);
+    assert_eq!(view(&h).header.page, "shop");
+}
+
 /// A fire that went out while away leads from its line in the report to its
 /// station, once the report has settled.
 #[test]
@@ -336,7 +370,8 @@ fn a_fire_that_went_out_leads_to_its_station_from_the_report() {
         .ui_mut()
         .open(game::shell::intent::ModalOpen::Away(Box::new(report)));
     h.steps(120);
-    let hit = hits(&h).into_iter().find(|hit| hit.widget == widget::NEED);
+    // The last: the head of the page under it has a link of its own.
+    let hit = hits(&h).into_iter().rfind(|hit| hit.widget == widget::NEED);
     let (x, y) = centre(hit.expect("the line is a link"));
     h.click(x, y);
     h.steps(1);

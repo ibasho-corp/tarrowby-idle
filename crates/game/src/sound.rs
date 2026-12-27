@@ -312,6 +312,7 @@ impl Mood {
             | PageView::Roads(_) => Mood::Work,
             // Each by name, so that a new page is asked what it is.
             PageView::Sheet(_)
+            | PageView::Kit(_)
             | PageView::Bank(_)
             | PageView::Shop(_)
             | PageView::Homestead(_)
@@ -432,6 +433,7 @@ impl Sounds {
                     | Intent::Tab(_)
                     | Intent::Fold(_)
                     | Intent::Pet(_)
+                    | Intent::OldPet(_)
                     | Intent::Coats(_)
             )
         };
@@ -656,9 +658,12 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Got { .. }
         | Event::Made { .. }
         | Event::LeftBehind { .. }
+        | Event::WareUsed { .. }
+        | Event::WareBroke { .. }
         | Event::Used { .. }
         | Event::Restored { .. }
         | Event::CantRestore { .. }
+        | Event::TookOver { .. }
         | Event::Rarity { .. }
         | Event::NotPassed { .. }
         | Event::RareLeft { .. }
@@ -669,6 +674,8 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Sold { .. }
         | Event::Bought { .. }
         | Event::Coins { .. }
+        | Event::Paid { .. }
+        | Event::Butchered { .. }
         | Event::Project(_)
         | Event::Farm(_)
         | Event::Ranch(_)
@@ -712,7 +719,7 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             Rarity::Supreme => phrase::MASTERWORK,
             Rarity::Fantastic => phrase::FABLED,
         },
-        Event::Coins { .. } => phrase::COIN,
+        Event::Coins { .. } | Event::Paid { .. } => phrase::COIN,
         Event::Stopped { why } => match why {
             StopReason::UntilMet => phrase::STOP,
             // The fall is heard.
@@ -769,25 +776,41 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
 const fn stroke(motion: Motion) -> Phrase {
     match motion {
         Motion::Fell => phrase::CHOP,
-        Motion::Mine | Motion::Break | Motion::Chisel => phrase::PICK,
-        Motion::Pick => phrase::RUSTLE,
-        Motion::Cut | Motion::Carve | Motion::Chop => phrase::CARVE,
+        Motion::Mine | Motion::Break | Motion::Chisel | Motion::Wall => phrase::PICK,
+        Motion::Pick | Motion::Pluck | Motion::Feed | Motion::Offer => phrase::RUSTLE,
+        Motion::Cut
+        | Motion::Carve
+        | Motion::Chop
+        | Motion::Lop
+        | Motion::Peel
+        | Motion::Scrape
+        | Motion::Shear
+        | Motion::Trim => phrase::CARVE,
         Motion::Dig | Motion::Grub | Motion::Lay => phrase::DIG,
         Motion::Rod
         | Motion::Spear
         | Motion::Trap
         | Motion::Scoop
         | Motion::Pour
-        | Motion::Milk => phrase::SPLASH,
+        | Motion::Milk
+        | Motion::Wash
+        | Motion::Sift
+        | Motion::Tap
+        | Motion::Dip => phrase::SPLASH,
         Motion::Pan | Motion::Pot | Motion::Roast => phrase::PAN,
-        Motion::Bake | Motion::Knead | Motion::Churn | Motion::Throw => phrase::DOUGH,
+        Motion::Bake | Motion::Knead | Motion::Churn | Motion::Throw | Motion::Mix => phrase::DOUGH,
         Motion::Mill | Motion::Stir => phrase::GRIND,
         Motion::Saw => phrase::SAW,
-        Motion::Nail | Motion::Forge => phrase::ANVIL,
+        Motion::Nail | Motion::Forge | Motion::Shoe => phrase::ANVIL,
         Motion::Heat | Motion::Smelt => phrase::HEAT,
         Motion::File => phrase::FILE,
         Motion::Quench => phrase::QUENCH,
-        Motion::Rub | Motion::Stroke | Motion::Twist | Motion::Sew => phrase::RUB,
+        Motion::Rub
+        | Motion::Treat
+        | Motion::Groom
+        | Motion::Twist
+        | Motion::Sew
+        | Motion::Weave => phrase::RUB,
         Motion::Shoot => phrase::SHOT,
         Motion::Fit | Motion::Swing => phrase::CRAFT,
     }

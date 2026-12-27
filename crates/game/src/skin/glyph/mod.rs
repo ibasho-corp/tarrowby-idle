@@ -23,6 +23,7 @@ pub mod header;
 pub mod homestead;
 pub mod hover;
 pub mod hunt;
+pub mod kit_list;
 pub mod kitchen;
 pub mod live;
 pub mod loads;

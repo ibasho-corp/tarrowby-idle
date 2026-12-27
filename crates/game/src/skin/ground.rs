@@ -30,6 +30,7 @@ use rules::Content;
 use shuyi::assets::format::{AssetPath, DecodeCx, Formats};
 use shuyi::assets::image::{Image, ImageId};
 use shuyi::prelude::{Bundle, Cell, Ctx, GameData, GlyphBuffer, Rect, Rgb};
+use shuyi::ui::frame::blend::mul;
 use shuyi::ui::frame::painted::{Painted, PaintedId, PaintedSprite};
 use shuyi::ui::frame::{Blend, Item, Layer, Masking, Overlay, PxRect, Sprite};
 
@@ -610,17 +611,6 @@ struct Canvas<'a> {
     pixels: &'a mut [u8],
 }
 
-/// `v` as the engine's raster has it: 0 to 1.
-fn unit(v: u8) -> f32 {
-    f32::from(v) / 255.0
-}
-
-/// Back to a byte, rounded once, as the raster does.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 0..=255
-fn byte(v: f32) -> u8 {
-    (v * 255.0).round().clamp(0.0, 255.0) as u8
-}
-
 impl Canvas<'_> {
     /// The pixels of the row `y` of the console from `x`, `w` wide.
     fn row(&mut self, x: i32, y: i32, w: i32) -> &mut [[u8; 4]] {
@@ -666,9 +656,7 @@ impl Canvas<'_> {
             .collect();
         let (texels, _) = image.rgba.as_chunks::<4>();
         let wide = image.width as usize;
-        let bright = unit(sprite.brightness);
-        let opacity = unit(sprite.opacity);
-        let over = sprite.blend != Blend::Add;
+        let over = sprite.blend == Blend::Alpha;
         for y in r.y..r.y + r.h {
             let down = ((y - clip.y) as f32 + 0.5) / clip.h as f32;
             let line = texel(src_y + down * src_h, image.height) * wide;
@@ -684,15 +672,12 @@ impl Canvas<'_> {
                     to[..3].copy_from_slice(&color);
                     continue;
                 }
-                let alpha = unit(alpha) * opacity;
-                for (to, from) in to.iter_mut().zip(color) {
-                    let (from, under) = (unit(from) * bright, unit(*to));
-                    *to = byte(if over {
-                        from * alpha + under * (1.0 - alpha)
-                    } else {
-                        under + from * alpha
-                    });
-                }
+                // The engine's own rules, in integers: a float is a step off here and there.
+                let [r, g, b] = color.map(|c| mul(c, sprite.brightness));
+                let under = Rgb::new(to[0], to[1], to[2]);
+                let alpha = mul(alpha, sprite.opacity);
+                let Rgb { r, g, b } = sprite.blend.mix(under, Rgb::new(r, g, b), alpha);
+                to[..3].copy_from_slice(&[r, g, b]);
             }
         }
     }

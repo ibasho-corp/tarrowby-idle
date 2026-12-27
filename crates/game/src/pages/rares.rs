@@ -6,10 +6,10 @@ use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
 use rules::ids::ItemId;
 use rules::rarity::gives::{self, TierGives};
-use rules::rarity::{Picked, pass};
+use rules::rarity::{Picked, gives_rare, pass};
 use rules::refusal::Refusal;
 use rules::state::{Activity, Rarity};
-use rules::units::{Mult, Ql, Steps};
+use rules::units::{Mult, Ql};
 use rules::work::plan::Plan;
 use rules::{ActionId, Holding, Sim};
 use serde::Serialize;
@@ -145,7 +145,12 @@ pub fn strap(
 ) -> Option<StrapView> {
     let (content, bank) = (&sim.content, &sim.world.bank);
     let def = content.actions.get(action);
-    let short = |why: &Refusal| matches!(why, Refusal::NoInputs(_) | Refusal::NoneOf(_));
+    let short = |why: &Refusal| {
+        matches!(
+            why,
+            Refusal::NoInputs(_) | Refusal::NoneOf(_) | Refusal::NoneAllowed(..)
+        )
+    };
     if !plan.missing.iter().all(short) {
         return None;
     }
@@ -256,23 +261,19 @@ pub fn place_of(sim: &Sim, action: ActionId) -> Option<Place> {
     })
 }
 
-/// Whether some recipe takes `item` as a part of what it makes, or cuts it up.
+/// Whether some recipe that can give something rare takes `item`, or cuts it up.
 fn is_material(content: &Content, item: ItemId) -> bool {
     let mut all = content.actions.iter();
     all.any(|(_, def)| {
-        matches!(def.kind, ActionKind::Make | ActionKind::Butcher) && def.uses_up(content, item)
+        let takes = matches!(def.kind, ActionKind::Make | ActionKind::Butcher);
+        takes && gives_rare(def) && def.uses_up(content, item)
     })
 }
 
 /// What `item` does for being of `tier`: none for a common one.
 // check-text: not player text, text keys
-pub fn does(
-    content: &Content,
-    item: ItemId,
-    tier: Rarity,
-    text: &Text<'_>,
-    fmt: &Fmt,
-) -> Option<String> {
+pub fn does(sim: &Sim, item: ItemId, tier: Rarity, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+    let content = &sim.content;
     let g: &TierGives = gives::of(content, tier)?;
     let def = content.items.get(item);
     let ctx = text.ctx();
@@ -305,8 +306,13 @@ pub fn does(
             0 => n.to_string(),
             tenth => format!("{n}{}{tenth}", fmt.decimal()),
         };
-        let hours = g.meal_lasts.0.0 / Steps::secs(3_600).0;
-        return Some(ctx.text_with("rare.meal", &[("times", &times), ("hours", &hours)]));
+        let time = super::food::lasts(sim, item, tier, text, fmt);
+        return Some(ctx.text_with("rare.meal", &[("times", &times), ("time", &time)]));
+    }
+    if def.home.as_ref().is_some_and(|h| !h.mods.is_empty()) {
+        // It counts by whole tens of quality.
+        let more = (g.home * 10).to_string();
+        return Some(ctx.text_with("rare.home", &[("n", &more)]));
     }
     if !is_material(content, item) {
         return Some(text.get("rare.keepsake"));

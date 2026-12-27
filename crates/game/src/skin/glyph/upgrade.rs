@@ -21,7 +21,7 @@ use crate::pages::upgrade::{
 };
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
+use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
 use crate::view::ScrollView;
 
@@ -117,6 +117,10 @@ fn thing(kit: &mut Kit<'_>, row: &ThingRow, item: u32, r: PxRect, look: &Look) {
         Rim::of_rarity(row.rarity)
     };
     kit.item(&row.icon.id, false, tray, rim);
+    if row.used {
+        let at = (tray.x + SMALL - 20, tray.y + SMALL - 20);
+        kit.in_use(Rect::new(at.0, at.1, 16, 16));
+    }
     let x = tray.x + SMALL + S2;
     let right = r.x + r.w - S3;
     let left = right - kit.width(Face::Body, &row.ql) - 22;
@@ -128,8 +132,9 @@ fn thing(kit: &mut Kit<'_>, row: &ThingRow, item: u32, r: PxRect, look: &Look) {
     } else {
         Ink::Text
     };
-    let name = kit.fitted(Face::Body, &row.name, left - S2 - x);
-    kit.text(Face::Body, &name, x, y + S1, ink);
+    let faces = [Face::Body, Face::Note];
+    let (face, name) = kit.fitted_in(&faces, &row.name, left - S2 - x);
+    kit.text(face, &name, x, y + S1, ink);
     if let Some((done, of)) = row.progress {
         let bar = Rect::new(x, y + 28, (left - S3 - x).min(150), METER);
         kit.bar(bar, done.into(), of.into(), Tone::Work);
@@ -165,8 +170,10 @@ fn paint_sheet(
     let x = tray.x + LARGE + S3 + 2;
     let right = r.x + r.w - PAD;
     let facts = right - 196;
-    let name = kit.fitted(Face::Head, &d.name, facts - S3 - x);
-    kit.text(Face::Head, &name, x, r.y + 12, Ink::Script);
+    let sizes = [Face::Head, Face::Name];
+    let (face, name) = kit.fitted_in(&sizes, &d.name, facts - S3 - x);
+    let lower = (kit.line_height(Face::Head) - kit.line_height(face)) / 2;
+    kit.text(face, &name, x, r.y + 12 + lower, Ink::Script);
     let y = r.y + 50;
     let end = kit.text(Face::Note, &view.quality, x, y + 5, Ink::ScriptDim);
     kit.quality_in(Face::Name, d.band, &d.ql, (end + S2, y), Ink::Script);
@@ -178,8 +185,17 @@ fn paint_sheet(
         let line = Rect::new(facts, r.y + 18 + n * 20, right - facts, 20);
         kit.fact(label, value, line, Ink::Script);
     }
-    let effect = kit.fitted(Face::Note, &d.effect, right - x);
-    kit.text(Face::Note, &effect, x, r.y + 82, Ink::ScriptDim);
+    // One line or two over the rule.
+    let lines = [
+        Some(&d.effect).filter(|words| !words.is_empty()),
+        d.metal.as_ref(),
+    ];
+    let lines: Vec<&String> = lines.into_iter().flatten().collect();
+    let top = if lines.len() > 1 { 72 } else { 82 };
+    for (n, words) in (0..).zip(lines) {
+        let words = kit.fitted(Face::Note, words, right - x);
+        kit.text(Face::Note, &words, x, r.y + top + n * 15, Ink::ScriptDim);
+    }
     rule(&mut kit, d, Rect::new(x, r.y + 110, right - x, METER));
     let mut at = x;
     for (n, (aim, view)) in (item::AIM..).zip(&d.aims) {
@@ -207,11 +223,11 @@ fn paint_sheet(
     }
     let mut wide = right - tray.x;
     if let Some(pick) = &d.pick {
-        picks::button(&mut kit, pick, (right, r.y + r.h - 38));
+        picks::button(&mut kit, pick, (right, r.y + r.h - 36));
         wide -= 170;
     }
     let pass = kit.fitted(Face::Note, &d.pass, wide);
-    kit.text(Face::Note, &pass, tray.x, r.y + r.h - 34, Ink::ScriptDim);
+    kit.text(Face::Note, &pass, tray.x, r.y + r.h - 32, Ink::ScriptDim);
 }
 
 /// A step's column from the top of `r`: its tray, its name, what it uses
@@ -238,20 +254,16 @@ fn step(kit: &mut Kit<'_>, step: &StepView, idle: bool, r: PxRect) {
     let name = kit.fitted(Face::Note, &step.name, w);
     kit.text(Face::Note, &name, x, r.y + 6, Ink::Script);
     kit.text(Face::Note, &step.chance, x, r.y + 28, Ink::ScriptDim);
-    let y = r.y + STEP + S2;
+    let y = r.y + STEP + S1;
     let ink = if step.missing {
         Ink::Script
     } else {
         Ink::ScriptDim
     };
-    kit.need_words(
-        &step.need,
-        &step.uses,
-        (Face::Note, ink),
-        (r.x, y),
-        r.w - S2,
-    );
-    let at = Rect::new(r.x, r.y, r.w - S1, STEP + S4 + S1);
+    // A tool of a metal has a long name: on two lines, the pass's line is under them.
+    let uses = Rect::new(r.x, y, r.w - S2, 2 * kit.line_height(Face::Note));
+    kit.need_wrapped(Some(&step.need), &step.uses, (Face::Note, ink), uses);
+    let at = Rect::new(r.x, r.y, r.w - S1, STEP + S1 + uses.h);
     kit.need_hit(&step.need, at);
 }
 
@@ -293,6 +305,7 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         toward,
         progress,
         lack,
+        uses,
         button,
     } = &d.foot;
     kit.patch(
@@ -346,6 +359,12 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         return;
     }
     let mut low = middle + 2;
+    if uses.is_some() {
+        let room = Rect::new(left, low, wide - S3, 2 * kit.line_height(Face::Note));
+        let ink = ink(warns[1], Ink::Tan);
+        kit.need_wrapped(uses.as_ref(), second, (Face::Note, ink), room);
+        return;
+    }
     for line in kit.some_lines(Face::Note, second, wide - S3, 2) {
         kit.text(Face::Note, &line, left, low, ink(warns[1], Ink::Tan));
         low += kit.line_height(Face::Note);

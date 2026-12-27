@@ -92,11 +92,17 @@ Guard takes fewer wounds from Easy ones; neither is best everywhere.
 
 **A foe teaches up to a level** (Nick, 2026-12-24; ticket 0620): all it can to ten
 levels past the one it is a match for, then less and less, and barely anything
-from thirty past it on (`skills.md` §2). The page says so in few words: on the
-list *Teaches less*, *Teaches little* or *Barely teaches*, and with the foe the
-level up to which it teaches well (*Teaches little (well up to 34)*). The words go by Fighting; each skill a fight
+from thirty past it on (`skills.md` §2). Each skill a fight
 trains learns by its own level. At every level some foe of an open place teaches
 well: the last, the backward knight, to 100.
+
+**The page shows it as all other work does** (ticket 0671): **Skill / hr +0.41**, the Fighting
+an hour of play with that creature brings the character as it is now, the waits, rests and
+corpses cut included; under 0.01 it says **<0.01**. It stands on each creature of a place, with the creature itself, on a great
+beast and on a camp (for the goblins still standing), and is worked out by the same sum as the
+time to the next level (`combat/pace.rs`). The creature of a place with the most that isn't Deadly
+is marked **Most skill**. One outgrown so far that it teaches under 40% has the words *Low skill gain*
+and a link to the creature that brings the most of all open places.
 
 ## 5. Stance and weak zones
 
@@ -145,7 +151,10 @@ and on each item; all of it the agent's defaults, Nick's to change):
   stack is never used. When the last is gone the game says so once, and the
   fight goes on.
 - Dressings and salves teach Healing. So do **callers**, people who come with a
-  hurt, take a dressing or a salve and leave a small gift.
+  hurt and take a dressing or a salve. Five of the eighteen bring eggs, wool or
+  other goods in return; the rest pay coins (ticket 0697): more for a better
+  cure, and with a bonus to prices, as goods sell for more. A lucky second one
+  pays twice. What they pay has no quality and no rarity.
 
 Going back by itself is what makes idle combat last: a fight you can't win
 turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
@@ -343,7 +352,7 @@ twice, a Fabled one three times as long.
 | Blood of | Alchemy | Helps |
 |---|---|---|
 | Grey Matriarch | 30 | Woodcutting |
-| Cinder Whelp and Dragon | 36 | Hot food |
+| Cinder Whelp and Dragon | 36 | Cooking |
 | Saltmaw | 42 | Fishing |
 | Hollow Whelp and Dragon | 50 | Alchemy |
 | Mossback Chieftain | 55 | Digging |
@@ -355,6 +364,10 @@ A great corpse holds a **wishbone** one time in ten: it makes one single thing a
 rarer (`quality.md` §7).
 
 Nothing a great beast leaves is ever left behind for want of room.
+
+With none here the tab says only when the next one may come, that it comes whatever the
+character does and that a notice tells of it. The rules of the fight stand with a beast that is
+here (ticket 0671). The Camps tab does the same. Both take their times from the tuning.
 
 The Great beasts tab shows the one that is here, with its health, the chance to
 win, how long it stays and about how long it takes to beat as you are, and all the others with the
@@ -394,8 +407,13 @@ Built in ticket 0330.
   quality bound the quality; the **carving knife** helps. A miss costs the time
   and keeps the corpse.
 - The character butchers **between fights** and all through a rest, unless the
-  switch on the Butchery page is off. A corpse with under a 25% chance waits for
-  a better hand. **Butcher all** goes through every kind that waits.
+  switch on the Butchery page is off. After a kill it cuts one corpse, and one more
+  while any waits, so what it missed and what lay there before go down by
+  themselves (ticket 0654). A corpse with under a 25% chance is
+  left for when the skill is higher. **Butcher all** goes through every kind that waits.
+- The Combat page counts what was butchered in the fight and what waits, a time
+  away included. The away report says how many corpses of each kind were cut, how
+  many wait and what came of them.
 - A drop with no room is left behind, which is said once, and the away report has
   how many of each; the fight goes on.
 - Butchery opens at Fighting 2. Its page lists every kind of corpse, held or not.
@@ -490,7 +508,7 @@ metal of its place.
 | Mending stone | a dressing for about 45 wounds, which anyone can use |
 | Goblin brew | a tonic: 10% more damage, 3 less defense at quality 50 |
 | Goblin stew | a dish with full Protein |
-| Goblin banner, tent, torch stand | at home: swings, gathering or making up to 2% faster by quality |
+| Goblin banner, tent, torch stand | at home: swings, gathering or making up to 2% faster by quality, 2.6% for a Fabled one |
 
 **Chests** lie beside the treasure caskets: no bank slot, no limit, no hurry. Each
 has money, two of the goods a fighter and his crafts use at that level, and one in

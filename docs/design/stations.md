@@ -80,7 +80,7 @@ brings the most an hour as it stands, its fire counted. Building one only adds.
 
 | Fuel | Heat | A piece of quality 50 lasts |
 | --- | --- | --- |
-| Any log | 4% | 4 min |
+| Any log, tar, pine resin, tallow, nut oil | 4% | 4 min |
 | Peat | 7% | 8 min |
 | Briquette | 9% | 14 min |
 | Charcoal | 10% | 8 min |
@@ -88,7 +88,13 @@ brings the most an hour as it stands, its fire counted. Building one only adds.
 | Hard charcoal | 13% | 12 min |
 | White charcoal | 20% | 15 min |
 
-Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
+**As "any fuel" of a recipe** logs, peat and pit coal are on at first. Charcoal, hard and white
+charcoal, briquettes, tar, pine resin, tallow and nut oil are off until the player switches
+them on ([`quality.md`](quality.md) §4), so smelting never uses them up by accident. Kindling
+and pitch are no fuel: one log makes three kindling, and tar and a log make more pitch than they
+are, so fuel would come out of fuel. A test looks for that in every recipe.
+
+A hearth's own fuel is a choice apart. Its line says so when the player switched that fuel off for recipes.
 
 ## 4. Loads
 
@@ -109,9 +115,10 @@ Charcoal is not "any fuel" for a recipe, so smelting never uses it up.
 | Skill | Opens | What it is for |
 | --- | --- | --- |
 | Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; charcoal by hand from Woodcutting 7, tar, pitch, and the piles; fuel lasts longer |
-| Pottery | Digging 3 | bricks, bowls, jars, lamps, tiles, crucibles and porcelain: shaped by hand, then fired |
-| Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell |
-| Stone cutting | Mining 7 | blocks, flagstones, slates and carved marble |
+| Pottery | Digging 3 | bricks, tiles, lamps; bowls, jars, jugs and crucibles, which make other work better; plates, a teapot and vases for home: shaped by hand, then fired |
+| Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell; its Stone cutting tab, from Mining 7, has blocks, flagstones, slates and carved marble |
+
+Cutting stone and building with it train one skill (ticket 0696).
 
 Clay ware is a trade that upgrades: it is pared, smoothed and fired again
 ([`quality.md`](quality.md) §5).
@@ -123,7 +130,8 @@ and whatever is built stands there.
 
 - **What stands**: the house; every station in the look of its grade; the shed,
   the stores and the boats; the best thing of each spot at home, in the house or
-  before it, and the bed; every chest that counts, eight at most; the plots with what
+  before it, and the bed: the plates on their shelf, the teapot under them, the vase with
+  its flowers before the door; every chest that counts, eight at most; the plots with what
   grows on them; the pens, one more with each that is laid out, with some of their
   animals; the pets that came and the beast that goes along.
 - **An animal** has the picture of its kind, coat, sex and age.

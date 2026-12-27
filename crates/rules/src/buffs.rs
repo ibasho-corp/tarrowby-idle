@@ -7,12 +7,14 @@
 //! swing on ([`settle`]). Nothing fires when it ends: the loop stops at
 //! that step ([`HOOKS`]), and what completes after it gains as usual.
 
+use std::cmp::Reverse;
+
 use serde::{Deserialize, Serialize};
 
 use crate::body;
 use crate::content::Content;
 use crate::draughts::Draught;
-use crate::ids::InstanceId;
+use crate::ids::{InstanceId, ItemId};
 use crate::rarity;
 use crate::sim::Sim;
 use crate::state::{Instance, World};
@@ -110,16 +112,20 @@ pub(crate) const fn keep(world: &mut World, on: bool) {
     }
 }
 
+/// Whether `item` is a bed.
+#[must_use]
+pub fn is_bed(content: &Content, item: ItemId) -> bool {
+    let tag = content.tags.get(BED);
+    tag.is_some_and(|tag| content.items.get(item).tags.contains(&tag))
+}
+
 /// The best bed owned, if there is one: the highest quality with its tier's
 /// help, then the oldest.
 #[must_use]
 pub fn bed<'a>(content: &Content, world: &'a World) -> Option<(InstanceId, &'a Instance)> {
-    let tag = content.tags.get(BED)?;
-    let owned = world.bank.instances.iter();
-    owned
-        .filter(|(_, i)| content.items.get(i.item).tags.contains(&tag))
-        .max_by_key(|(id, i)| (rarity::rank(content, i), std::cmp::Reverse(**id)))
-        .map(|(id, i)| (*id, i))
+    let owned = world.bank.instances.of_items(&content.uses.beds);
+    let best = |(id, i): &(InstanceId, &Instance)| (rarity::rank(content, i), Reverse(*id));
+    owned.into_iter().max_by_key(best)
 }
 
 /// Credits the Rested `beyond` past the cap gives; says how much came in.

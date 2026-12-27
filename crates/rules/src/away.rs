@@ -24,6 +24,7 @@ use crate::ids::{
     ActionId, AnimalId, CasketId, CharId, CreatureId, InstanceId, ItemId, ProjectId, RoadId,
     SkillId, SpeciesId, TagId,
 };
+use crate::in_use::{Role, Thing};
 use crate::medicine::MedicineEvent;
 use crate::mods::{self, Target};
 use crate::pets::PetEvent;
@@ -116,6 +117,10 @@ pub struct AwayReport {
     pub ran_out: BTreeMap<ItemId, Steps>,
     /// Kills, by creature (the combat system folds its events here).
     pub kills: BTreeMap<CreatureId, u32>,
+    /// The corpses the character cut by itself between fights, by the action
+    /// that cuts them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub butchered: BTreeMap<ActionId, Butchered>,
     /// Deaths.
     pub deaths: u32,
     /// The animals born, and those that came home tamed.
@@ -130,6 +135,12 @@ pub struct AwayReport {
     /// What was left behind for want of room, and how many.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_behind: BTreeMap<ItemId, u64>,
+    /// The wares that work used for the first time ever.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub wares_used: BTreeSet<ItemId>,
+    /// The wares that broke at work, by item.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wares_broke: BTreeMap<ItemId, u32>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
     /// The pets that came: each one's skill, and the time worked in it.
@@ -138,8 +149,15 @@ pub struct AwayReport {
     /// What they were, the best [`AwayReport::FINDS`] of them, as they came.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub finds: Vec<Find>,
+    /// What was used in the place of something else, by what for: what was used
+    /// when the run opened, and what is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub took_over: BTreeMap<Role, (Thing, Thing)>,
     /// Money gained (or lost), in the smallest coin.
     pub coins: i64,
+    /// Of that, what patients paid, by the action that treats them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paid: BTreeMap<ActionId, u64>,
     /// The veins found and the ore taken, by the action that mines it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub veins: BTreeMap<ActionId, (u32, u64)>,
@@ -183,6 +201,27 @@ pub struct AwayReport {
     /// The season that began, if one did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub season: Option<Season>,
+}
+
+/// What the character cut of one kind of corpse by itself.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Butchered {
+    /// The corpses cut.
+    pub cut: u32,
+    /// The attempts that missed, which keep the corpse.
+    pub missed: u32,
+    /// What came of them, by item.
+    pub got: BTreeMap<ItemId, u64>,
+}
+
+impl Butchered {
+    /// Adds `more`.
+    fn join(&mut self, more: Butchered) {
+        let Butchered { cut, missed, got } = more;
+        self.cut.add(cut);
+        self.missed.add(missed);
+        summed(&mut self.got, got);
+    }
 }
 
 /// Something found rare or better while away.
@@ -244,12 +283,14 @@ impl Sink for AwayReport {
                     at: self.since(),
                 });
             }
+            Event::TookOver { role, from, to } => self.took_over(&role, from, to),
             Event::Pet(PetEvent::Joined { skill, after }) => self.pets.push((skill, after)),
             Event::Coins { delta } => self.coins = self.coins.saturating_add(delta),
+            Event::Paid { action, coins } => self.was_paid(action, coins.0),
             Event::Combat(CombatEvent::Killed { creature, .. }) => {
-                let n = self.kills.entry(creature).or_insert(0);
-                *n = n.saturating_add(1);
+                self.kills.entry(creature).or_default().add(1);
             }
+            Event::Butchered { action, success, got } => self.cut_up(action, (success, got)),
             Event::Combat(CombatEvent::Died { .. }) => self.deaths = self.deaths.saturating_add(1),
             Event::Road(RoadEvent::Stretch { road, .. }) => {
                 let n = self.roads.entry(road).or_insert(0);
@@ -258,9 +299,10 @@ impl Sink for AwayReport {
             Event::Vein(event) => self.dug(&event),
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
             Event::LeftBehind { item, count } => {
-                let n = self.left_behind.entry(item).or_default();
-                *n = n.saturating_add(count);
+                self.left_behind.entry(item).or_default().add(count);
             }
+            Event::WareUsed { item } => self.wares_used.extend([item]),
+            Event::WareBroke { item, .. } => self.wares_broke.entry(item).or_default().add(1),
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
             }
@@ -312,6 +354,25 @@ impl Sink for AwayReport {
 }
 
 impl AwayReport {
+    /// The patient of `action` paid `coins`.
+    fn was_paid(&mut self, action: ActionId, coins: u64) {
+        let delta = i64::try_from(coins).unwrap_or(i64::MAX);
+        self.coins = self.coins.saturating_add(delta);
+        let paid = self.paid.entry(action).or_default();
+        *paid = paid.saturating_add(coins);
+    }
+
+    /// What patients paid, and the rest of the money gained or lost.
+    #[must_use]
+    pub fn earned(&self) -> (u64, i64) {
+        let paid = self
+            .paid
+            .values()
+            .fold(0, |all: u64, n| all.saturating_add(*n));
+        let rest = i64::try_from(paid).unwrap_or(i64::MAX);
+        (paid, self.coins.saturating_sub(rest))
+    }
+
     /// The most finds a report names.
     pub const FINDS: usize = 40;
 
@@ -333,6 +394,23 @@ impl AwayReport {
             if let Some((least, _)) = all.min_by_key(|(_, f)| f.tier) {
                 self.finds.remove(least);
             }
+        }
+    }
+
+    /// Notes a corpse cut by `action`, or missed, and what came of it.
+    fn cut_up(&mut self, action: ActionId, (success, got): (bool, Vec<(ItemId, u64)>)) {
+        let one = Butchered {
+            cut: success.into(),
+            missed: (!success).into(),
+            got: got.into_iter().collect(),
+        };
+        self.all_cut(BTreeMap::from([(action, one)]));
+    }
+
+    /// Adds the corpses `more` cut.
+    fn all_cut(&mut self, more: BTreeMap<ActionId, Butchered>) {
+        for (action, more) in more {
+            self.butchered.entry(action).or_default().join(more);
         }
     }
 
@@ -384,6 +462,16 @@ impl AwayReport {
         }
     }
 
+    /// Notes that `to` is used in the place of `from`: of several that came one
+    /// after the other, the first that was used and the last.
+    fn took_over(&mut self, role: &Role, from: Thing, to: Thing) {
+        let row = self.took_over.entry(role.clone()).or_insert((from, to));
+        row.1 = to;
+        if row.0.what == row.1.what {
+            self.took_over.remove(role);
+        }
+    }
+
     /// Notes `count` of `key` used up: of what ran out there was more (a jar
     /// was done).
     fn spent(&mut self, key: StackKey, count: u64) {
@@ -430,15 +518,19 @@ impl AwayReport {
             meal_over,
             ran_out,
             kills,
+            butchered,
             deaths,
             animals,
             coats,
             rests,
             left_behind,
+            wares_used,
+            wares_broke,
             rarities,
             pets,
             finds,
             coins,
+            paid,
             veins,
             no_room,
             caskets,
@@ -454,6 +546,7 @@ impl AwayReport {
             roads,
             hunt,
             season,
+            took_over,
         } = next;
         let first = self.credited.0.saturating_add(self.beyond_cap.0);
         let later = |at: Steps| Steps(first.saturating_add(at.0));
@@ -461,12 +554,8 @@ impl AwayReport {
         self.latest(learned, settled, season);
         let over = self.meal_over.filter(|_| eaten.is_empty());
         self.meal_over = meal_over.map(later).or(over);
-        // Something went on after it.
-        if completions > 0 || !kills.is_empty() {
-            self.stopped = None;
-        }
         let stopped = stopped.map(|(why, when)| (why, later(when)));
-        self.stopped = stopped.or(self.stopped.take());
+        self.stops(stopped, completions > 0 || !kills.is_empty());
         self.credited.0.add(credited.0);
         self.beyond_cap.0.add(beyond_cap.0);
         self.rested_gained.0.add(rested_gained.0);
@@ -475,7 +564,7 @@ impl AwayReport {
         self.deaths.add(deaths);
         self.rests.add(rests);
         self.trail_steps.add(trail_steps);
-        self.coins = self.coins.saturating_add(coins);
+        self.earned_more(coins, paid);
         for (have, n) in self.rarities.iter_mut().zip(rarities) {
             have.add(n);
         }
@@ -491,23 +580,43 @@ impl AwayReport {
         summed(&mut self.veins, veins);
         summed(&mut self.used, used);
         summed(&mut self.left_behind, left_behind);
+        self.wares(wares_used, wares_broke);
         summed(&mut self.restored, restored);
         summed(&mut self.eaten, eaten);
         summed(&mut self.kills, kills);
+        self.all_cut(butchered);
         summed(&mut self.caskets, caskets);
         summed(&mut self.loads, loads);
         summed(&mut self.roads, roads);
         self.hunt.join(hunt);
         self.animals.extend(animals);
-        self.owned(coats);
+        self.owned(coats, took_over);
         self.pets.extend(pets);
         self.no_room.extend(no_room);
+        self.stations([built, went_out, waits, ran_dry]);
+        self.found_later(finds, first);
+        self.at = at;
+    }
+
+    /// Adds the money of the run after this one, and what of it patients paid.
+    fn earned_more(&mut self, coins: i64, paid: BTreeMap<ActionId, u64>) {
+        self.coins = self.coins.saturating_add(coins);
+        summed(&mut self.paid, paid);
+    }
+
+    /// Adds the wares the run after this one first used, and those that broke.
+    fn wares(&mut self, used: BTreeSet<ItemId>, broke: BTreeMap<ItemId, u32>) {
+        self.wares_used.extend(used);
+        summed(&mut self.wares_broke, broke);
+    }
+
+    /// Adds what came of building and of the stations in the run after this one:
+    /// built, out, waiting for room, and with nothing to load.
+    fn stations(&mut self, [built, went_out, waits, ran_dry]: [BTreeSet<ProjectId>; 4]) {
         self.built.extend(built);
         self.went_out.extend(went_out);
         self.waits.extend(waits);
         self.ran_dry.extend(ran_dry);
-        self.found_later(finds, first);
-        self.at = at;
     }
 
     /// Names the finds of the run after this one, which was `first` steps long.
@@ -518,11 +627,24 @@ impl AwayReport {
         }
     }
 
-    /// Adds the coats the run after this one owned first.
-    fn owned(&mut self, coats: BTreeMap<SpeciesId, u8>) {
+    /// Adds the coats the run after this one owned first, and what it used in the
+    /// place of something else.
+    fn owned(&mut self, coats: BTreeMap<SpeciesId, u8>, took_over: BTreeMap<Role, (Thing, Thing)>) {
+        for (role, (from, to)) in took_over {
+            self.took_over(&role, from, to);
+        }
         for (species, new) in coats {
             *self.coats.entry(species).or_default() |= new;
         }
+    }
+
+    /// What stopped the run after this one, which `went_on` after this one's
+    /// own stop or not.
+    fn stops(&mut self, stopped: Option<(StopReason, Steps)>, went_on: bool) {
+        if went_on {
+            self.stopped = None;
+        }
+        self.stopped = stopped.or(self.stopped.take());
     }
 
     /// The dish learned, the easier foe and the season, as last told.
@@ -780,6 +902,12 @@ mod tests {
     #[test]
     fn a_report_with_everything_in_it_joins_whole() {
         let key = StackKey::common(ItemId(1));
+        let thing = |id| Thing {
+            what: crate::command::Holding::Instance(InstanceId(id)),
+            item: ItemId(1),
+            rarity: Rarity::Common,
+            ql: Ql(id),
+        };
         // No field may be left out here either.
         let full = AwayReport {
             credited: Steps(600),
@@ -803,11 +931,21 @@ mod tests {
             meal_over: Some(Steps(9)),
             ran_out: BTreeMap::from([(ItemId(5), Steps(8))]),
             kills: BTreeMap::from([(CreatureId(1), 6)]),
+            butchered: BTreeMap::from([(
+                ActionId(3),
+                Butchered {
+                    cut: 5,
+                    missed: 1,
+                    got: BTreeMap::from([(ItemId(7), 9)]),
+                },
+            )]),
             deaths: 1,
             animals: vec![AnimalId(3)],
             coats: BTreeMap::from([(SpeciesId(0), 5)]),
             rests: 2,
             left_behind: BTreeMap::from([(ItemId(6), 5)]),
+            wares_used: BTreeSet::from([ItemId(6)]),
+            wares_broke: BTreeMap::from([(ItemId(6), 7)]),
             rarities: [1, 0, 0],
             pets: vec![(SkillId(0), Steps(100))],
             finds: vec![Find {
@@ -818,6 +956,7 @@ mod tests {
                 at: Steps(4),
             }],
             coins: 12,
+            paid: BTreeMap::from([(ActionId(2), 12)]),
             veins: BTreeMap::from([(ActionId(1), (1, 9))]),
             no_room: BTreeSet::from([ActionId(1)]),
             caskets: BTreeMap::from([(CasketId(0), 1)]),
@@ -831,6 +970,7 @@ mod tests {
             from: Steps(0),
             at: Steps(600),
             roads: BTreeMap::from([(RoadId(0), 2)]),
+            took_over: BTreeMap::from([(Role::Weapon, (thing(1), thing(2)))]),
             hunt: hunt::Told {
                 camps: hunt::camps::Told {
                     found: 1,
@@ -853,6 +993,8 @@ mod tests {
         assert_eq!(joined.animals.len(), 2);
         assert_eq!(joined.pets.len(), 2);
         assert_eq!(joined.roads[&RoadId(0)], 4);
+        let cut = &joined.butchered[&ActionId(3)];
+        assert_eq!((cut.cut, cut.missed, cut.got[&ItemId(7)]), (10, 2, 18));
         assert_eq!(joined.stopped, Some((StopReason::BankFull, Steps(665))));
         // Work that went on since is no longer stopped.
         let went_on = AwayReport {

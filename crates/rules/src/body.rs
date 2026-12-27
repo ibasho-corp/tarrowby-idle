@@ -16,6 +16,7 @@ use crate::content::Content;
 use crate::content::kinds::item::FoodDef;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
+use crate::mods::{self, Served};
 use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -295,20 +296,43 @@ pub(crate) const fn busy(world: &World) -> bool {
     matches!(world.activity, Activity::Working(_) | Activity::Fighting(_))
 }
 
+/// How long a meal of `item` of `tier` begun now lasts: the food's own time, or a
+/// rare meal's, times what the lasting bonuses add for a dish or a drink
+/// ([`mods::lasts`]). None for what is no food. The one rule of it: eating and
+/// every page ask it. A meal keeps the time it began with, whatever is
+/// owned after.
+#[must_use]
+pub fn lasts(content: &Content, world: &World, (item, tier): (ItemId, Rarity)) -> Steps {
+    let def = content.items.get(item);
+    let Some(food) = &def.food else {
+        return Steps(0);
+    };
+    let (_, own) = rarity::gives::meal(content, tier);
+    let own = own.unwrap_or(Steps(u64::from(food.lasts)));
+    let kinds = [Served::Dish, Served::Drink].into_iter();
+    let mut kinds = kinds.filter(|kind| {
+        let tag = content.tags.get(kind.tag());
+        tag.is_some_and(|tag| def.tags.contains(&tag))
+    });
+    let by = kinds
+        .next()
+        .map_or(Mult::ONE, |kind| mods::lasts(content, world, kind));
+    Steps(by.apply(own.0))
+}
+
 /// Eats one of the stack of `key`, as `pick` says: it is the meal now.
 fn eat(sim: &mut Sim, key: StackKey, pick: Pick, sink: &mut dyn Sink) -> Result<(), Refusal> {
     if key.item.0 >= sim.content.items.len() {
         return Err(Refusal::Unknown);
     }
-    let Some(food) = &sim.content.items.get(key.item).food else {
+    if sim.content.items.get(key.item).food.is_none() {
         return Err(Refusal::Unknown);
-    };
+    }
     let world = &mut sim.world;
     if world.bank.stack(key).is_none_or(|s| s.count_of(pick) == 0) {
         return Err(Refusal::NoInputs(key.item));
     }
-    let (_, lasts) = rarity::gives::meal(&sim.content, key.rarity);
-    let lasts = lasts.map_or(food.lasts, Steps::clamp_u32);
+    let lasts = lasts(&sim.content, world, (key.item, key.rarity)).clamp_u32();
     let ql = world.bank.take_as(key, 1, pick).ql();
     world.body.meal = Some(Meal {
         item: key.item,
@@ -333,14 +357,14 @@ pub fn next_food(sim: &Sim) -> Option<StackKey> {
     let used = |item| work.is_some_and(|def| def.uses_up(&sim.content, item));
     let tuning = &sim.content.tuning.body.meal;
     let mut best: Option<((Mult, Mult), StackKey)> = None;
-    for (key, stack) in &world.bank.stacks {
+    for (key, stack) in world.bank.stacks_of_all(&world.body.auto_eat) {
         let Some(ql) = stack
             .peek(1, Pick::Best)
             .filter(|_| !stack.locked && key.is_plain())
         else {
             continue;
         };
-        if !world.body.auto_eat.contains(&key.item) || used(key.item) {
+        if used(key.item) {
             continue;
         }
         let Some(food) = &sim.content.items.get(key.item).food else {
@@ -349,7 +373,7 @@ pub fn next_food(sim: &Sim) -> Option<StackKey> {
         let protein = if fights { food.protein } else { Mult::ZERO };
         let worth = (protein, nourishment(tuning, food, ql));
         if best.is_none_or(|(most, _)| worth > most) {
-            best = Some((worth, *key));
+            best = Some((worth, key));
         }
     }
     best.map(|(_, key)| key)
@@ -464,14 +488,13 @@ fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
 /// Adds `by` wounds (at most 100). Natural healing's clock starts when it
 /// isn't running, so a first wound heals a whole period later.
 pub(crate) fn wound(content: &Content, world: &mut World, by: Ql) {
-    let every = heal_every(content, world);
-    let body = &mut world.body;
     if by == Ql::ZERO {
         return;
     }
-    body.wounds = body.wounds.add_capped(by);
-    if body.heal.ready() {
-        body.heal = Countdown::new(every);
+    world.body.wounds = world.body.wounds.add_capped(by);
+    // Asked for only where it is used: it goes by every lasting bonus.
+    if world.body.heal.ready() {
+        world.body.heal = Countdown::new(heal_every(content, world));
     }
 }
 

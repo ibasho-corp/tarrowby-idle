@@ -6,14 +6,15 @@
 //! player looks for, and that have no vein open already ([`odds`]):
 //!
 //! ```text
-//! first ore, never found:   first + first_creep x turns
-//! an ore of n looked for:   (chance x (1 + Mining/100 + Prospecting/50 + pickaxe/200) x ease
+//! the first find of all:    first + first_creep x turns
+//! an ore never found yet:   x 3, and no other until then
+//! one of n found before:    (chance x (1 + Mining/100 + Prospecting/50 + pickaxe/200) x ease
 //!                            + creep x turns) / n
-//! one never found yet:      x 3, and first_creep in place of creep
 //! ```
 //!
-//! `turns` counts the attempts since the last find, misses too and those at a
-//! vein, so nobody waits for ever. A search by an action that `seeks` an ore finds a vein of it with
+//! `turns` counts the attempts at the rock since the last find, misses too, so
+//! nobody waits for ever. Only the rock uncovers veins: mining one never does,
+//! and doesn't count (ticket 0670). A search by an action that `seeks` an ore finds a vein of it with
 //! every success, and a richer one.
 //!
 //! ```text
@@ -26,9 +27,8 @@
 //! ([`second`]). Unless the player says no, a vein found is mined at once, as an
 //! errand (`Until::Due`) that goes back to the rock when the vein is empty. Of
 //! several open, the hardest ore the bank has room for goes first; one passed
-//! over for want of room is told once ([`VeinEvent::NoRoom`]).
-//! An ore never found yet may turn up while a vein is mined, as at the rock: a
-//! new ore doesn't wait for an old vein to run out.
+//! over for want of room is told once ([`VeinEvent::NoRoom`]). A vein left open
+//! from before waits while an ore never found yet is still to come ([`seeks_new`]).
 //! Ore mined by hand goes on at the rock too: the work never stops for it.
 //!
 //! A find draws from `rng.world`; whether there is one is the attempt's own
@@ -53,10 +53,10 @@ use crate::units::{Chance, Pts, Ql};
 pub const REFUSED_NO_VEIN: &str = "refused.no_vein";
 /// The text key of a search refused because the vein it looks for is open.
 pub const REFUSED_OPEN: &str = "refused.vein_open";
+/// How many times as easily as the first find of all another ore's first one comes.
+pub const NEW: u64 = 3;
 /// The best cap a vein has.
 pub const CAP_MOST: Ql = Ql(95 * Ql::SCALE);
-/// How many times as easily an ore's first vein is found.
-pub const NEW: u64 = 3;
 /// The most ore in a vein.
 pub const MOST: u32 = 9_999;
 
@@ -79,7 +79,7 @@ pub struct Veins {
     pub open: BTreeMap<ActionId, Vein>,
     /// How many veins of each were ever found.
     pub found: BTreeMap<ActionId, u32>,
-    /// Attempts at the rock and at veins since the last find.
+    /// Attempts at the rock since the last find.
     pub turns: u32,
     /// Whether veins are left for the player to mine.
     pub leave: bool,
@@ -197,6 +197,26 @@ pub fn looked_for(world: &World, action: ActionId) -> bool {
     !world.veins.skip.contains(&action)
 }
 
+/// Whether `face` may uncover a vein of `ore` now: it is open to the character
+/// and looked for, and none of its veins is open.
+fn may_come(sim: &Sim, ore: ActionId) -> bool {
+    looked_for(&sim.world, ore) && at(&sim.world, ore).is_none() && sim.unlocked(ore)
+}
+
+/// The easiest ore `face` may uncover that was never found yet: it comes before
+/// all others. None for what is no rock face.
+fn new_at(sim: &Sim, face: ActionId) -> Option<ActionId> {
+    let mut ores = ores(&sim.content, face).into_iter();
+    ores.find(|&ore| may_come(sim, ore) && !sim.world.veins.found.contains_key(&ore))
+}
+
+/// Whether work of `action` goes on at the rock though a vein is open there: the
+/// last try found none, and an ore never found yet is still to come. It turns up
+/// within a few tries.
+pub(crate) fn seeks_new(sim: &Sim, action: ActionId) -> bool {
+    sim.world.veins.turns > 0 && new_at(sim, action).is_some()
+}
+
 /// The chance the next success at `face` uncovers a vein, with a pickaxe of
 /// quality `tool`. Nothing while no ore is looked for or every vein is open.
 #[must_use]
@@ -207,23 +227,20 @@ pub fn odds(sim: &Sim, face: ActionId, tool: Ql) -> Odds {
         return Odds::default();
     };
     let turns = u64::from(world.veins.turns);
-    let ores = ores(content, face);
-    let looked =
-        |id: &ActionId| looked_for(world, *id) && at(world, *id).is_none() && sim.unlocked(*id);
     let one = u64::from(Chance::ONE.0);
     let part = |x: u64| Chance(u32::try_from(x.min(one)).unwrap_or(Chance::ONE.0));
-    // The first find of all is the easiest ore's, soon.
-    if let Some(&first) = ores.first()
-        && !world.veins.found.contains_key(&first)
-        && looked(&first)
-    {
-        let chance = part(u64::from(f.first.0) + u64::from(f.first_creep.0) * turns);
+    // A new ore doesn't wait behind another vein of an old one.
+    if let Some(new) = new_at(sim, face) {
+        let first = u64::from(f.first.0) + u64::from(f.first_creep.0) * turns;
+        let times = if world.veins.found.is_empty() { 1 } else { NEW };
+        let chance = part(first * times);
         return Odds {
             chance,
-            rows: vec![(first, chance)],
+            rows: vec![(new, chance)],
         };
     }
-    let looked: Vec<ActionId> = ores.into_iter().filter(looked).collect();
+    let mut looked = ores(content, face);
+    looked.retain(|&ore| may_come(sim, ore));
     let n = u64::try_from(looked.len()).unwrap_or(1).max(1);
     let help = 200
         + 2 * u64::from(world.skill(def.skill).whole())
@@ -231,12 +248,8 @@ pub fn odds(sim: &Sim, face: ActionId, tool: Ql) -> Odds {
         + u64::from(tool.0 / Ql::SCALE);
     let row = |id: ActionId| {
         let ease = content.actions.get(id).vein.as_ref().map_or(0, |v| v.ease);
-        // One never found yet turns up soon.
-        let new = !world.veins.found.contains_key(&id);
-        let ease = u64::from(ease) * if new { NEW } else { 1 };
-        let own = u64::from(f.chance.0) * help * ease / 20_000;
-        let creep = if new { f.first_creep } else { f.creep };
-        let all = (own + u64::from(creep.0) * turns).min(one);
+        let own = u64::from(f.chance.0) * help * u64::from(ease) / 20_000;
+        let all = (own + u64::from(f.creep.0) * turns).min(one);
         (id, part(all / n))
     };
     let rows: Vec<(ActionId, Chance)> = looked.into_iter().map(row).collect();
@@ -247,7 +260,8 @@ pub fn odds(sim: &Sim, face: ActionId, tool: Ql) -> Odds {
 }
 
 /// An attempt at a face or a search, `success` or not, with the attempt's draw
-/// `d` and the pickaxe's quality `tool`: a vein may be uncovered.
+/// `d` and the pickaxe's quality `tool`: a vein may be uncovered. One at a vein
+/// does nothing.
 pub(crate) fn turned(
     sim: &mut Sim,
     action: ActionId,
@@ -262,18 +276,10 @@ pub(crate) fn turned(
         }
         return;
     }
-    let face = def.vein.as_ref().map_or(action, |v| v.of);
-    if content.actions.get(face).face.is_none() {
+    if def.face.is_none() {
         return;
     }
-    let mut odds = odds(sim, face, tool);
-    if def.vein.is_some() {
-        let found = &sim.world.veins.found;
-        odds.rows.retain(|(ore, _)| !found.contains_key(ore));
-        if odds.rows.is_empty() {
-            sim.world.veins.turns = sim.world.veins.turns.saturating_add(1);
-        }
-    }
+    let odds = odds(sim, action, tool);
     if odds.rows.is_empty() {
         return;
     }

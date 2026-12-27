@@ -7,15 +7,19 @@
 //! of the shared files (architecture §3): each page ticket changes its own
 //! line, so the lines merge in ticket order.
 
+use rules::allow::Taker;
 use rules::content::kinds::page::PageLayout;
-use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId};
+use rules::ids::PetId;
+use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId, TagId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
+use crate::pages::tool_pick::ToolOpen;
 use crate::pages::{
     Place, bag, bank, camps, cards, character, closed, collection, combat, gear, grove, homestead,
-    hunt, kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade, workbench,
+    hunt, kit_list, kitchen, loads, plots, ranch, roads, settings, sheet, shop, treasure, upgrade,
+    workbench,
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
@@ -115,8 +119,12 @@ pub enum ModalOpen {
     Find(Found),
     /// The recipes a rare thing goes in.
     Uses(Holding),
+    /// What may be used of a kind, by who takes any of it.
+    Allow(Taker, TagId),
     /// A great beast that was beaten.
     Won(hunt::Won),
+    /// Which tool is used.
+    Tool(ToolOpen),
 }
 
 /// What the player asked for.
@@ -134,10 +142,16 @@ pub enum Intent {
     Upgrade(InstanceId),
     /// Show the pet of this skill on the Collection page.
     Pet(SkillId),
-    /// Show the coats of this kind of animal on the Collection page.
+    /// Show this one of a skill that is no more.
+    OldPet(PetId),
+    /// Show the coats of this kind of animal in the herd book.
     Coats(SpeciesId),
     /// Show a thing in the bank or the pantry, picked.
     See(Holding),
+    /// Show where a thing in use is told of, else the thing in the bank.
+    Thing(Holding),
+    /// Show the row of the Tools page that tells of a tool in use.
+    Kit(InstanceId),
     /// Show an action's recipe with one of a rare thing chosen for it.
     UseIn(ActionId, Holding),
     /// Put the guide away for this world, by its close mark.
@@ -228,6 +242,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
                     PageView::Combat(Box::new(combat::build(sim, ui, text, &fmt)))
                 }
                 PageLayout::Beasts => PageView::Beasts(Box::new(hunt::build(sim, ui, text, &fmt))),
+                PageLayout::Kit => PageView::Kit(Box::new(kit_list::build(sim, ui, text, &fmt))),
                 PageLayout::Camps => PageView::Camps(Box::new(camps::page(sim, ui, text, &fmt))),
                 PageLayout::Plots => PageView::Plots(Box::new(plots::build(sim, ui, text))),
                 PageLayout::Pens => PageView::Pens(Box::new(ranch::build(sim, ui, text))),
@@ -291,6 +306,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Beasts(view) => hunt::input(view, pointer),
         PageView::Camps(view) => camps::page_input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
+        PageView::Kit(view) => kit_list::input(view, pointer),
         PageView::Sheet(view) => sheet::pointer(view, pointer),
         PageView::Plots(view) => plots::input(view, ui, pointer),
         PageView::Character(view) => character::input(view, pointer),

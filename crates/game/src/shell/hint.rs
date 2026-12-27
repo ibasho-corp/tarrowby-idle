@@ -3,9 +3,8 @@
 //! click it is empty.
 
 use crate::pages::PlanView;
-use crate::pages::bank::BAND;
-use crate::pages::collection::CollectionBody;
-use crate::pages::collection::item::{IN_HEAD, TILE};
+use crate::pages::bank::{BAND, OTHER, SlotMark};
+use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
@@ -23,7 +22,8 @@ use crate::pages::{bag, camps, cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
 
-use crate::view::header::{COINS, MEAL, MENU, RESTED, STOP};
+use crate::view::header::{COINS, MEAL, MENU, RESTED, SKILL, STOP};
+use crate::view::overlay::ModalBody;
 use crate::view::sidebar::{RowKind, SidebarRow};
 use crate::view::{CampsView, CombatView, HoverRef, PageView, PensView, ShellView};
 use shuyi::ui::frame::WidgetKey;
@@ -34,6 +34,23 @@ const PICK: HoverRef = HoverRef {
     item: picks::ITEM,
 };
 
+/// The hint of "Only this" in the list of what may be used.
+fn of_only(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
+    let ModalBody::Allow(allow) = &view.modal.as_ref()?.body else {
+        return None;
+    };
+    let row = over.item.checked_sub(super::modal::hit::ONLY);
+    let row = row.filter(|_| over.widget == widget::MODAL.0)?;
+    let row = allow.rows.get(usize::try_from(row).ok()?)?;
+    let key = if row.only.as_ref()?.enabled {
+        "hint.only"
+    } else {
+        "hint.only_on"
+    };
+    // check-text: not a data name, the view's, already as the player reads it
+    Some(text.ctx().text_with(key, &[("item", &row.name)]))
+}
+
 /// The hint of `view`'s frame for what the pointer is over.
 pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let Some(over) = view.hover else {
@@ -42,7 +59,7 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     let item = usize::try_from(over.item).unwrap_or(usize::MAX);
     let own = opens(over, view, text).or_else(|| of_page(over, &view.page, text));
     let own = own.or_else(|| of_pet(over, view, text));
-    if let Some(hint) = own {
+    if let Some(hint) = own.or_else(|| of_only(over, view, text)) {
         return hint;
     }
     let gone = view
@@ -57,6 +74,10 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
             item: COINS,
         } if widget == widget::HEADER.0 => "hint.coins",
         HoverRef { widget, item: MEAL } if widget == widget::HEADER.0 => "hint.meal",
+        HoverRef {
+            widget,
+            item: SKILL,
+        } if widget == widget::HEADER.0 => "hint.gain",
         HoverRef {
             widget,
             item: RESTED,
@@ -152,20 +173,11 @@ fn of_pet(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
     if over.widget != widget::PET.0 {
         return None;
     }
-    Some(match (&view.header.pet, over.item) {
-        (Some(pet), IN_HEAD) => pet.hint.clone(),
-        (_, tile) => {
-            let PageView::Collection(page) = &view.page else {
-                return None;
-            };
-            let CollectionBody::Coats(coats) = &page.body else {
-                return Some(text.get("hint.pet_tile"));
-            };
-            let row = usize::try_from(tile.checked_sub(TILE)?).ok()?;
-            let page = text.get(&format!("page.{}", coats.kinds.get(row)?.place.page));
-            text.ctx().text_with("pets.go", &[("page", &page)])
-        }
-    })
+    if let (Some(pet), IN_HEAD) = (&view.header.pet, over.item) {
+        return Some(pet.hint.clone());
+    }
+    let on = matches!(view.page, PageView::Collection(_));
+    on.then(|| text.get("hint.pet_tile"))
 }
 
 /// The hint of a tab that is closed: what opens it; and of a toast that leads
@@ -200,12 +212,23 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         _ if over == PICK && matches!(page, PageView::Workbench(_) | PageView::Upgrade(_)) => {
             Some(text.get("hint.pick"))
         }
-        PageView::Bank(bank) if over.widget == widget::BUTTON.0 && over.item >= BAND => {
+        PageView::Bank(bank)
+            if over.widget == widget::BUTTON.0 && (BAND..OTHER).contains(&over.item) =>
+        {
             let bands = bank.detail.iter().flat_map(|d| &d.bands);
             let mut on = bands.filter(|b| BAND + u32::from(b.band) == over.item);
             let lit = on.next()?.lit;
             // check-text: not player text, text keys
             Some(text.get(if lit { "hint.band_off" } else { "hint.band" }))
+        }
+        PageView::Bank(bank) if over.widget == widget::BUTTON.0 && over.item == OTHER => {
+            bank.detail.as_ref()?.used.as_ref()?.other?;
+            Some(text.get("hint.other"))
+        }
+        PageView::Bank(bank) if over.widget == widget::SLOT.0 => {
+            let slot = bank.slot(u16::try_from(over.item).ok()?)?;
+            slot.has(SlotMark::InUse)
+                .then(|| text.get("hint.slot_used"))
         }
         PageView::Beasts(_) if over.widget == widget::CREATURE.0 => {
             Some(text.get("hint.fight_beast"))
@@ -280,6 +303,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             let go = over.item == crate::pages::treasure::item::GO;
             Some(text.get(if go { "hint.trail" } else { "hint.open_casket" }))
         }
+        PageView::Kit(_) => kit(over, text),
         PageView::Sheet(_) | PageView::Character(_) if over.widget == widget::BUTTON.0 => {
             match over.item {
                 UPKEEP => Some(text.get("hint.upkeep")),
@@ -290,6 +314,19 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The hint of what is `over` on the Tools page's list.
+fn kit(over: HoverRef, text: &Text<'_>) -> Option<String> {
+    // check-text: not player text, text keys
+    let key = match over.item {
+        _ if over.widget == widget::RECIPE.0 => "hint.kit",
+        _ if over.widget != widget::BUTTON.0 => return None,
+        UPKEEP => "hint.upkeep",
+        UPGRADE => "hint.upgrade_thing",
+        _ => "hint.kit_pick",
+    };
+    Some(text.get(key))
 }
 
 /// The hint of what is `over` on the farm.
@@ -323,9 +360,14 @@ fn plots(over: HoverRef, page: &PlotsView, text: &Text<'_>) -> Option<String> {
 /// The hint of what is `over` on the ranch's pens.
 // check-text: not a data name, the view's words in the player's language
 fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::ranch::item::{ANIMAL, BOOK, FEMALE, FILL, MALE, PEN, ROUNDS, SHEET};
+    use crate::pages::ranch::item::{ANIMAL, BOOK, FEMALE, FILL, GENES, MALE, PEN, ROUNDS, SHEET};
     if over.widget != widget::RANCH.0 {
         return None;
+    }
+    if let Some(book) = &page.open
+        && let Some(kind) = book.kinds.iter().find(|k| k.hit == over.item)
+    {
+        return Some(kind.leads.clone());
     }
     let mut chips = page.homes.iter().flat_map(|h| {
         let animals = h.animals.iter();
@@ -338,7 +380,9 @@ fn ranch(over: HoverRef, page: &PensView, text: &Text<'_>) -> Option<String> {
         ROUNDS if page.progress.is_some() => "hint.stop",
         ROUNDS => "hint.rounds",
         FILL => "hint.fill",
+        BOOK if page.open.is_some() => "hint.herd_book_close",
         BOOK => "hint.herd_book",
+        GENES => "ranch.about_mark",
         FEMALE => "hint.female",
         MALE => "hint.male",
         n if n >= ANIMAL => {
@@ -373,7 +417,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
     if over.widget == widget::YARD.0 {
         return Some(match page.yard.at(over.item)?.2? {
             Go::Pick(_) => text.get("hint.station"),
-            Go::Pet(_) => text.get("hint.pet_tile"),
+            Go::Pet(_) | Go::OldPet(_) => text.get("hint.pet_tile"),
             Go::To(place) => {
                 let name = text.get(&format!("page.{}", place.page));
                 text.ctx().text_with("hint.page", &[("name", &name)])
@@ -412,7 +456,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of its creatures, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{BESIDE, CONDITION, FLEE, FOOD, GEAR, STYLE};
+    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, STYLE};
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
@@ -429,6 +473,10 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         camps::item::SEE => "hint.camp_see",
         BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
+        BETTER => {
+            let foe = page.fight.as_ref()?.foe.as_ref()?;
+            return Some(foe.better.as_ref()?.words.clone());
+        }
         CONDITION => {
             let foe = page.preview.as_ref();
             let foe = foe.or_else(|| page.fight.as_ref()?.foe.as_ref());
@@ -533,15 +581,19 @@ fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String
     }
     let at = |first: u32| usize::try_from(over.item.checked_sub(first)?).ok();
     let aim = page.detail.as_ref().and_then(|d| d.aims.get(at(AIM)?));
+    let (aim, button) = aim?;
+    if !button.enabled {
+        // The page says why.
+        return Some(String::new());
+    }
     // check-text: not player text, text keys
-    aim.map(|(aim, _)| match aim {
+    Some(text.get(match aim {
         Aim::Five => "hint.aim_five",
         Aim::Ten => "hint.aim_ten",
         Aim::Limit => "hint.aim_limit",
         Aim::On => "hint.aim_on",
         Aim::Best => "hint.aim_best",
-    })
-    .map(|key| text.get(key))
+    }))
 }
 
 /// The hint of what is `over` on the Roads tab.
@@ -600,7 +652,7 @@ fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String
 // check-text: not a data name, the view's words in the player's language
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
     use workbench::item::{
-        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, ORDER, SEARCH, TO_FIND, USES,
+        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, METAL, ORDER, SEARCH, TO_FIND, USES,
     };
     if over.widget == widget::BUTTON.0 && workbench::off(bench, over.item) && over.item != 0 {
         return Some(String::new());
@@ -642,6 +694,7 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
         CAN_MAKE if filters.can_make.lit => "hint.can_make_off",
         CAN_MAKE => "hint.can_make",
         ORDER => "hint.order",
+        METAL => "hint.metal",
         USES => "hint.uses",
         CLEAR => "hint.clear",
         _ => return None,

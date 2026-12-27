@@ -20,7 +20,7 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
-use super::combat::{ThreatView, foe_name, threat_view};
+use super::combat::{HourView, ThreatView, foe_name, hour_view, threat_view};
 use super::treasure::{CasketRow, lines};
 use super::{Place, action_name, hunt, item_name, refusal_text, tabs};
 use crate::fmt::Fmt;
@@ -84,6 +84,9 @@ pub struct StripView {
     pub note: String,
     /// How a camp's chief measures up.
     pub threat: Option<ThreatView>,
+    /// The skill an hour the goblins in it bring.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hour: Option<HourView>,
     /// Goes into the camp, or to the chests.
     pub button: ButtonView,
     /// The button's item.
@@ -124,6 +127,9 @@ pub struct CampCard {
     pub picture: (String, IconRef),
     /// How its chief measures up.
     pub threat: Option<ThreatView>,
+    /// The skill an hour the goblins in it bring.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hour: Option<HourView>,
     /// Its defenders, in the order they come.
     pub defenders: Vec<DefenderView>,
     /// How many are left, and its chests.
@@ -261,7 +267,7 @@ fn goes_in(sim: &Sim) -> bool {
 
 /// What the Places tab shows of camps in the place `area`; nothing with no
 /// camp there and no chest.
-pub fn build(sim: &Sim, area: AreaId, text: &Text<'_>, _fmt: &Fmt) -> Option<CampView> {
+pub fn build(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> Option<CampView> {
     let camp = sim.world.hunt.camps.camp.as_ref();
     let camp = camp.filter(|c| c.area == area);
     let mut view = CampView {
@@ -284,6 +290,7 @@ pub fn build(sim: &Sim, area: AreaId, text: &Text<'_>, _fmt: &Fmt) -> Option<Cam
             words: grade_name(sim, camp.grade, text),
             note: counted(left, "camp.left_one", "camp.left", text),
             threat: chief.and_then(|c| threat_view(sim, c, Some(camp.grade), text)),
+            hour: hour(sim, camp, text, fmt),
             button: ButtonView {
                 label: text.get("camp.clear"),
                 enabled: camps::can_clear(sim).is_ok(),
@@ -341,14 +348,33 @@ pub fn input(view: &CampView, hit: Hit) -> Option<Intent> {
     }
 }
 
-/// How camps are found, or from which level the first one is.
+/// With a camp, how long it stays; with none, when the next one is found, or
+/// from which level the first one is.
 fn about(sim: &Sim, text: &Text<'_>) -> String {
-    let from = sim.content.tuning.hunt.camps.from;
-    if rules::combat::fights_at(&sim.content, &sim.world, from) {
+    let tuning = &sim.content.tuning.hunt.camps;
+    let state = &sim.world.hunt.camps;
+    if state.camp.is_some() {
         return text.get("camp.about");
     }
-    let words = [("level", &from.whole() as _)];
-    text.ctx().text_with("camp.about_from", &words)
+    if !rules::combat::fights_at(&sim.content, &sim.world, tuning.from) {
+        let words = [("level", &tuning.from.whole() as _)];
+        return text.ctx().text_with("camp.about_from", &words);
+    }
+    // check-text: not player text, text keys
+    let (key, (from, to)) = if state.found == 0 {
+        ("camp.none_first", tuning.first)
+    } else {
+        ("camp.none", tuning.wait)
+    };
+    let time = hunt::span(from, to, text);
+    text.ctx().text_with(key, &[("time", &time)])
+}
+
+/// The skill an hour the goblins still standing in `camp` bring.
+fn hour(sim: &Sim, camp: &Camp, text: &Text<'_>, fmt: &Fmt) -> Option<HourView> {
+    let left = camp.foes.iter().skip(usize::from(camp.fallen));
+    let left: Vec<_> = left.map(|&c| (c, Some(camp.grade), 1)).collect();
+    hour_view(sim, &left, text, fmt)
 }
 
 /// The Camps tab of the page `ui` shows.
@@ -378,7 +404,7 @@ pub fn page(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CampsView {
     CampsView {
         tabs: hunt::page_tabs(sim, ui, text),
         heads: [text.get("camp.head"), text.get("camp.chests_head")],
-        camp: state.camp.as_ref().map(|camp| card(sim, camp, text)),
+        camp: state.camp.as_ref().map(|camp| card(sim, camp, text, fmt)),
         about: about(sim, text),
         by_itself: ButtonView {
             label: text.get("camp.by_itself"),
@@ -450,7 +476,7 @@ const fn prize(event: &Event) -> Option<ItemId> {
 }
 
 /// The camp there is.
-fn card(sim: &Sim, camp: &Camp, text: &Text<'_>) -> CampCard {
+fn card(sim: &Sim, camp: &Camp, text: &Text<'_>, fmt: &Fmt) -> CampCard {
     let state = &sim.world.hunt.camps;
     let inside = camps::is_in(&sim.world);
     let can = camps::can_clear(sim);
@@ -480,6 +506,7 @@ fn card(sim: &Sim, camp: &Camp, text: &Text<'_>) -> CampCard {
         place: place_name(sim, camp.area, text),
         picture: picture(sim, camp.area),
         threat: chief.and_then(|c| threat_view(sim, c, Some(camp.grade), text)),
+        hour: hour(sim, camp, text, fmt),
         defenders: defenders(sim, camp, text),
         left: words.join(&text.get("combat.drop_sep")),
         note: match can {

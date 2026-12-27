@@ -17,7 +17,7 @@ it from end to end.
 | Find 623 of them by trying ingredients, with free hints | Cooking, *Discover* |
 | Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Pantry |
 | Smelt ten metals and mix thirteen more; smith nails, tool heads and a sword blade; fit heads and blades to shafts and handles | Smithing |
-| Forge fourteen weapons, eighteen pieces of armour and three shields in up to five metals; set stones in rings and necklaces; make locks and strongboxes | Smithing |
+| Forge fourteen weapons, eighteen pieces of armour and three shields in up to five metals; set stones in rings and necklaces | Smithing |
 | Wear armour and jewelry, and see what it all comes to | Gear |
 | Saw planks, carve handles and shafts, nail crates (Carpentry 5) and shields (6) together | Carpentry |
 | Shape clay and fire it in a kiln, cut stone, mix mortar and burn charcoal | Pottery, Masonry, Firemaking |

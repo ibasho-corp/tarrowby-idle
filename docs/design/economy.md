@@ -79,6 +79,15 @@ as a second job of the same level, and about twice that with the rarest coats (`
 animal's price never falls, however many are sold, and buying one to sell again never gains. The
 road to the trader raises the price of goods, not of animals.
 
+The minutes count the bowls, jars, jugs and crucibles that break, about 1 in 33 (`quality.md` §4).
+
+**What a made good is for.** Every good has a use: some work, building, road or boat takes it, it is
+worn, eaten, burned or shot, or it helps at home. What is only sold is on a list by name in
+`crates/game/tests/goods.rs` (ticket 0694), and the test fails for a new good with no use, and for
+one on the list that has got one. A part that only goes into things that are sold counts as sold.
+On the list are garden pieces, great lights, hangings and rugs, dyes, some jewelry, and finds
+such as antlers and amber.
+
 ## 3. The bank
 
 | What | Proposed [tune] |
@@ -87,7 +96,7 @@ road to the trader raises the price of goods, not of animals.
 | Start | **64 slots** |
 | Buy more | +8 slots from the Trader, **20s** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
-| Strongboxes | 3 to 18 slots from the locksmith; only the best one owned counts (`smithing.md` §7) |
+| Chests | an oak chest 4 slots, a cedar chest 8; the best eight owned count (`wood.md` §4) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 
@@ -104,7 +113,8 @@ The whole list of bank tools (meeting what Melvor Idle 2 added):
 - **Lock** an item so it can't be sold or used up: no work, upgrade or meal by
   itself takes from it, and what lacks it says that it is locked.
 - **Sell below QL...**: sell every unit of an item under a QL line in one go
-  (respecting locks).
+  (respecting locks). It never takes a single thing that is in use, nor a rare thing. Of a
+  stack that is used up, arrows and cures, it sells the units under the line, in use or not.
 - **Split stack** at a QL line (see `quality.md` §4).
 - An **item panel**: QL (and the best it was, while worn), rarity, enchants, maker, value, "where from"
   and "what uses it" links to the Almanac.
@@ -187,10 +197,27 @@ the Homestead phase.
 | Replacement tools early | until you can make good ones |
 | Merchant offers | rare seeds, rugs, recipe scraps |
 | Hiring help on projects [later, optional] | pay coins to skip a project part's labour, never its materials |
+| Lessons, from level 50 | for coins with nothing left to buy (below) |
 | Keeping gear up | a lump, a plank or a stone for each QL or so that use takes |
 
 Not proposed: upkeep or rent (Wurm's deed upkeep). It punishes absence and
 breaks pillar 3.
+
+**Lessons** (ticket 0698) are a tab of the Shop. A lesson makes one skill gain 2% more for good, up to 10 lessons
+a skill, which is 20%.
+
+- Every skill that rises by itself has a row, tool, weapon and parent skills too. A row below level 50 has a
+  padlock and says what it needs. At 100 there is nothing more to learn.
+- The first costs 5g and each next 1.35 times the last: 5g, 6g 75s, 9g 11s 25c, up to 74g 46s 74c. All ten cost
+  272g 94s 70c.
+- At 5g an hour, what a player at 90 earns by selling all they make (an estimate), one skill takes about 55 hours
+  of selling and ten about 550. At 1g 70s, at level 70, one takes about 160.
+- All ten take a sixth off the hours a skill needs. From 50 to 90 a skill takes 66 hours of its best work (mean of 30
+  skills, Farming left out), 55 with all ten from the start, and 60 when each is bought as soon as the skill's own
+  work could have paid for it. From 90 to 99: 172, 143 and 144.
+- The pacing bots buy none and reach what they reached before: nobody needs a lesson to go on.
+- When two skills are joined, the higher count stays and what the other's lessons cost is paid back in coins. A
+  skill that is gone keeps its count in the save.
 
 ## Where this came from
 

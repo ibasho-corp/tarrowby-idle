@@ -3,9 +3,11 @@
 //! what `apply` does.
 
 use proptest::prelude::*;
+use rules::gear::ToolPick;
+use rules::ids::ToolKind;
 use rules::settings::SettingCmd;
 use rules::state::{Rarity, StackKey, Until};
-use rules::{ActionId, Command, InstanceId, ItemId, Ql, TagId};
+use rules::{ActionId, Command, InstanceId, ItemId, Ql, SkillId, TagId};
 use shuyi_core::TurnRules;
 
 use super::working;
@@ -41,7 +43,22 @@ fn command() -> impl Strategy<Value = Command> {
                 stack,
             })
         }),
+        (0u16..4, proptest::option::of(0u16..4), tool_pick()).prop_map(|(kind, skill, pick)| {
+            Command::Setting(SettingCmd::Tool {
+                kind: ToolKind(kind),
+                skill: skill.map(SkillId),
+                pick,
+            })
+        }),
         cheat(),
+    ]
+}
+
+fn tool_pick() -> impl Strategy<Value = Option<ToolPick>> {
+    prop_oneof![
+        Just(None),
+        Just(Some(ToolPick::Best)),
+        (0u16..12).prop_map(|i| Some(ToolPick::Item(ItemId(i)))),
     ]
 }
 

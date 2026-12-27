@@ -8,6 +8,7 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 
 use super::kit::purse;
+use super::laid::{self, What};
 use super::letters::{Face, Type};
 use super::space::{S1, S2, S3};
 
@@ -116,6 +117,10 @@ impl<'a> Measure<'a> {
             if self.width(face, &short) <= width {
                 return short;
             }
+        }
+        if !text.is_empty() {
+            let none = PxRect::new(0, 0, 0, 0);
+            laid::note(|| What::Gone(text.to_owned()), none, false);
         }
         String::new()
     }

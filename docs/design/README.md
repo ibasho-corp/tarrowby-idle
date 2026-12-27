@@ -46,7 +46,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | Economy: bank, coins, the Trader, contracts, sale value by QL | [`economy.md`](economy.md) | 0214, 0217, 0224 + to file (00xx) | Three coins (0224), the pantry (0217) and the free crude tools (0214) **decided** 2026-12-22; the rest proposed |
 | Combat: idle auto-combat, fight modes, stances, wounds, areas, creatures, loot, death | [`combat.md`](combat.md) | 0005 (D04), 0219 + to file | The sword and shield a new player starts with **decided** 2026-12-22 (0219); the rest proposed |
 | Food and cooking (only ever a bonus): Nourishment, the four food values, meals, Talents, recipe discovery | [`food-and-cooking.md`](food-and-cooking.md) | 0212, 0215 + to file (00xx) | Food only adds, the four food values (0212) and finding recipes (0215) **decided**; the numbers proposed |
-| The smiths' trades: metals, weapons, armour in slots, jewelry, locks and strongboxes | [`smithing.md`](smithing.md) | 0320 to 0324 | Proposed, Nick to confirm |
+| The smiths' trades: metals, weapons, armour in slots, jewelry | [`smithing.md`](smithing.md) | 0320 to 0324 | Proposed, Nick to confirm |
 | Wood: twelve woods, the grove, furniture, projects and boats, bows and hunting | [`wood.md`](wood.md) | 0325, 0326, 0328, 0329 | Built with the agent's defaults 2026-12-23; Nick to confirm |
 | Farming: fields, the garden, seed, soil, seasons, crop rotation, the rounds | [`farming.md`](farming.md) | 0350, 0351, 0352 | Built with the agent's defaults 2026-12-23; seasons and rotation asked for by Nick 2026-12-24; Nick to confirm |
 | The ranch: pens, breeding, the rounds, taming, a beast beside you | [`ranch.md`](ranch.md) | 0355, 0356 | Built with the agent's defaults 2026-12-23; Nick to confirm |

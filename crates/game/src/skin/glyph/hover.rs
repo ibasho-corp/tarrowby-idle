@@ -11,7 +11,7 @@ use crate::pages::combat::CONDITION;
 use crate::shell::modal::hit;
 use crate::skin::{Ink, Kit, Look, Skin, motion, widget};
 use crate::view::HoverRef;
-use crate::view::header::{COINS, LINK, MEAL, PRICE};
+use crate::view::header::{COINS, LINK, MEAL, PRICE, SKILL};
 
 /// How strong the wash is.
 const WASH: u8 = 44;
@@ -83,7 +83,7 @@ pub fn paint(skin: &dyn Skin, look: &Look, buf: &mut GlyphBuffer) {
             kit.sheen(found.rect, FAINT);
             kit.outline(found.rect);
         }
-        widget::HEADER if matches!(found.item, 0 | COINS | MEAL | PRICE..) => {}
+        widget::HEADER if matches!(found.item, 0 | COINS | MEAL | SKILL | PRICE..) => {}
         // It only tells of itself.
         widget::BUTTON if found.item == CONDITION => {}
         // Its own painter lights it, by its shape.

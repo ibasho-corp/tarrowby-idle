@@ -5,6 +5,7 @@
 //! the character works, and the properties that hold whatever is done.
 
 use proptest::prelude::*;
+use rules::allow::{Allow, Taker};
 use rules::combat::FightCmd;
 use rules::content::Content;
 use rules::content::ContentFile;
@@ -601,6 +602,34 @@ fn its_best_never_goes_past_it_with_nothing_to_bring_it_back_with() {
     assert_eq!(held(&sim, SAW).pass, Pass::default());
 }
 
+/// What it is brought back with is switched off as it is used: that is said too, and
+/// the work it was taken from goes on.
+#[test]
+fn a_repair_whose_material_is_switched_off_says_so_and_the_work_goes_on() {
+    let mut sim = carpenter(1, 40, 90, 9);
+    let fell = action(&sim, "fell_birch");
+    done(sim.apply(&Command::Start {
+        action: fell,
+        target: None,
+        until: Until::Forever,
+    }));
+    worn(&mut sim, SAW, Ql(145_000));
+    done(sim.apply(&restore(&sim, SAW)));
+    let tag = there(sim.content.tags.get("plank"));
+    done(sim.apply(&Command::Setting(SettingCmd::Allow {
+        taker: Taker::Action(action(&sim, "improve_wood")),
+        tag,
+        what: Allow::Nothing,
+    })));
+    let events = attempt(&mut sim);
+    let cant = Event::CantRestore {
+        item: item(&sim, "saw"),
+        tag,
+    };
+    assert!(events.contains(&cant), "{events:?}");
+    assert_eq!(sim.world.activity.action(), Some(fell));
+}
+
 #[test]
 fn a_scratch_teaches_less_than_a_whole_unit() {
     let mut sim = carpenter(1, 1, 0, 9);
@@ -714,7 +743,8 @@ fn wearing_and_restoring_makes_no_coins_and_trains_no_one() {
     assert_eq!(value(&sim), before.0);
     let taught = sim.world.skill(carpentry).0 - before.1.0;
     assert!(taught < Pts::ONE.0 / 5, "{taught} for 80 hours of wear");
-    // Worn, it is still no worse than a spare that was never as good.
+    // Worn, it is still no worse than a spare that was never as good; and that is
+    // the one in use until it is back at its best.
     let content = sim.content.clone();
     let spare = InstanceId(sim.world.next_instance);
     sim.world.grant(&content, item(&sim, "saw"), 1, ql(15));
@@ -722,6 +752,8 @@ fn wearing_and_restoring_makes_no_coins_and_trains_no_one() {
     let what = Some(item(&sim, "saw"));
     let below = ql(20);
     let bulk = Command::Bank(rules::bank_cmd::BankCmd::SellBelow { item: what, below });
+    assert!(sim.apply(&bulk).is_err(), "one worn, one in use");
+    worn(&mut sim, SAW, ql(16));
     done(sim.apply(&bulk));
     assert!(sim.world.bank.instances.contains_key(&SAW));
     assert!(!sim.world.bank.instances.contains_key(&spare));

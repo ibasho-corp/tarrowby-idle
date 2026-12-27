@@ -123,8 +123,12 @@ impl Fmt {
     }
 
     /// A skill gain from raw points, signed, its decimals cut to two
-    /// (`+0.14`): for a list, where the page's head has all six.
+    /// (`+0.14`): for a list, where the page's head has all six. One too small
+    /// for them is `<0.01`, not none.
     pub fn gain_short(&self, raw: i64) -> String {
+        if (1..SKILL_SCALE / 100).contains(&raw) {
+            return format!("<0{}01", self.decimal);
+        }
         let whole = self.gain(raw);
         whole[..whole.len() - 4].to_owned()
     }
@@ -159,6 +163,40 @@ impl Fmt {
         } else {
             format!("{}{pct}", tenths / 10)
         }
+    }
+
+    /// [`chance`](Self::chance) with a second decimal under 10% where there is one
+    /// (`0.35%`): for what grows by less than a tenth of a percent.
+    pub fn chance_fine(&self, ppb: u32) -> String {
+        let hundredths = ppb / (CHANCE_SCALE / 10_000);
+        if hundredths.is_multiple_of(10) || hundredths >= 1_000 {
+            return self.chance(ppb);
+        }
+        let (mark, pct) = (&self.decimal, &self.percent);
+        format!("{}{mark}{:02}{pct}", hundredths / 100, hundredths % 100)
+    }
+
+    /// What is made in an hour, from thousandths: whole numbers, and two decimals
+    /// under one (`0.42`), `<0.01` for less than that but some.
+    pub fn an_hour(&self, milli: u64) -> String {
+        match milli {
+            0 | 1_000.. => self.count(i64::try_from(milli / 1_000).unwrap_or(i64::MAX)),
+            1..10 => format!("<0{}01", self.decimal),
+            _ => format!("0{}{:02}", self.decimal, milli / 10),
+        }
+    }
+
+    /// Shares from hundredths of a percent, each whole and all with as many decimals
+    /// as the one that needs most (`10.00%`, `0.35%`): parts to be put together.
+    pub fn shares(&self, hundredths: &[u64]) -> Vec<String> {
+        let all = |by: u64| hundredths.iter().all(|n| n.is_multiple_of(by));
+        let (mark, pct) = (&self.decimal, &self.percent);
+        let say = |&n: &u64| match (all(100), all(10)) {
+            (true, _) => format!("{}{pct}", n / 100),
+            (_, true) => format!("{}{mark}{}{pct}", n / 100, n % 100 / 10),
+            _ => format!("{}{mark}{:02}{pct}", n / 100, n % 100),
+        };
+        hundredths.iter().map(say).collect()
     }
 
     /// Coins from copper coins: each kind that isn't zero, largest first
@@ -264,6 +302,14 @@ mod tests {
         assert_eq!(f.gain(-22_230), "-0.022230");
         assert_eq!(f.gain_short(13_748_498), "+13.74");
         assert_eq!(f.gain_short(-22_230), "-0.02");
+        assert_eq!(
+            (&*f.gain_short(9_999), &*f.gain_short(1)),
+            ("<0.01", "<0.01")
+        );
+        assert_eq!(
+            (&*f.gain_short(10_000), &*f.gain_short(0)),
+            ("+0.01", "+0.00")
+        );
         assert_eq!(f.gain_small(22_230), "+0.0222");
         assert_eq!(f.skill(i64::MAX), "9223372036854.775807");
     }
@@ -300,6 +346,26 @@ mod tests {
         for (ppb, want) in cases {
             assert_eq!(f.chance(ppb), want, "{ppb}");
         }
+        // A second decimal only where there is one.
+        let fine: [(u32, &str); 6] = [
+            (0, "0%"),
+            (500_000, "0.05%"),
+            (3_500_000, "0.35%"),
+            (3_000_000, "0.3%"),
+            (45_000_000, "4.5%"),
+            (123_400_000, "12%"),
+        ];
+        for (ppb, want) in fine {
+            assert_eq!(f.chance_fine(ppb), want, "{ppb}");
+        }
+        // Less than one an hour is some.
+        let hours = [(0, "0"), (9, "<0.01"), (10, "0.01"), (999, "0.99")];
+        for (milli, want) in hours.into_iter().chain([(1_000, "1"), (12_900, "12")]) {
+            assert_eq!(f.an_hour(milli), want, "{milli}");
+        }
+        assert_eq!(f.shares(&[1_000, 200]), ["10%", "2%"]);
+        assert_eq!(f.shares(&[1_050, 200]), ["10.5%", "2.0%"]);
+        assert_eq!(f.shares(&[1_000, 35]), ["10.00%", "0.35%"]);
     }
 
     #[test]

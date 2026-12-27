@@ -63,6 +63,81 @@ fn coins(kit: &mut Kit<'_>, copper: i64, (x, y): (i32, i32), ink: Ink) {
 /// How far a long toast comes out of its column, over the page's band.
 const OUT: i32 = 96;
 
+/// A toast's place at rest, and its words in the room there is for them.
+struct Placed<'a> {
+    toast: &'a ToastView,
+    at: PxRect,
+    face: Face,
+    words: String,
+    /// The room its lines have.
+    long: i32,
+}
+
+/// Where the newest of `toasts` that fit lie at rest, as [`paint`] says.
+pub fn places(
+    kit: &Kit<'_>,
+    toasts: &[ToastView],
+    card: Option<PxRect>,
+    region: &Region,
+) -> Vec<PxRect> {
+    placed(kit, toasts, card, region)
+        .iter()
+        .map(|one| one.at)
+        .collect()
+}
+
+/// Lays out the newest of `toasts` that fit.
+fn placed<'a>(
+    kit: &Kit<'_>,
+    toasts: &'a [ToastView],
+    card: Option<PxRect>,
+    region: &Region,
+) -> Vec<Placed<'a>> {
+    let r = region.px();
+    // The newest that fit, a toast with more lines being taller.
+    let mut room = r.h;
+    let fit = toasts.iter().rev().take_while(|toast| {
+        room -= tall(toast);
+        room >= 0
+    });
+    let first = toasts.len() - fit.count();
+    let before = ICON + S2;
+    let mut y = r.y + S1;
+    let lay = |toast: &'a ToastView| {
+        // Its name gives way, never the number after it.
+        let tail = match toast.tail.as_str() {
+            "" => 0,
+            tail => S1 + kit.width(Face::Body, tail),
+        };
+        let faces = [Face::Body, Face::Note];
+        // A long one comes out of its column.
+        let room = r.w + OUT - before - 2 * S3 - tail;
+        let (face, words) = kit.fitted_in(&faces, &toast.text, room);
+        let long = match toast.copper {
+            Some(copper) => coins_width(kit, copper),
+            None => kit.width(face, &words) + tail,
+        };
+        let most = r.w - before - 2 * S3;
+        let under = toast.lines.iter().map(|l| kit.link_width(Face::Note, l));
+        let long = long.max(under.max().unwrap_or(0).min(most));
+        let w = (long + before + 2 * S3) / 2 * 2;
+        let from = r.x + r.w - w;
+        if let Some(card) = card.filter(|c| c.x + c.w + S1 > from && c.y + c.h + S2 > y) {
+            y = card.y + card.h + S2;
+        }
+        let at = Rect::new(from, y, w, tall(toast) - S1);
+        y += tall(toast);
+        Placed {
+            toast,
+            at,
+            face,
+            words,
+            long,
+        }
+    };
+    toasts.iter().skip(first).map(lay).collect()
+}
+
 /// Paints `toasts` down from the top of `region`, the newest lowest: each
 /// as wide as its words against the region's right edge, its picture before
 /// them, a copper line round it so it stands off what it lies on. None lies on
@@ -76,46 +151,25 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let r = region.px();
-    // The newest that fit, a toast with more lines being taller.
-    let mut room = r.h;
-    let fit = toasts.iter().rev().take_while(|toast| {
-        room -= tall(toast);
-        room >= 0
-    });
-    let first = toasts.len() - fit.count();
     let mut kit = Kit::new(skin, look, buf);
-    let mut y = r.y + S1;
-    for (i, toast) in toasts.iter().enumerate().skip(first) {
-        let before = ICON + S2;
-        // Its name gives way, never the number after it.
-        let tail = match toast.tail.as_str() {
-            "" => 0,
-            tail => S1 + kit.width(Face::Body, tail),
-        };
-        let faces = [Face::Body, Face::Note];
-        // A long one comes out of its column.
-        let room = r.w + OUT - before - 2 * S3 - tail;
-        let (face, words) = kit.fitted_in(&faces, &toast.text, room);
-        let long = match toast.copper {
-            Some(copper) => coins_width(&kit, copper),
-            None => kit.width(face, &words) + tail,
-        };
-        let most = r.w - before - 2 * S3;
-        let under = toast.lines.iter().map(|l| kit.link_width(Face::Note, l));
-        let long = long.max(under.max().unwrap_or(0).min(most));
-        let w = (long + before + 2 * S3) / 2 * 2;
+    let all = placed(&kit, toasts, card, region);
+    let first = toasts.len() - all.len();
+    let before = ICON + S2;
+    for (i, one) in (first..).zip(all) {
+        let Placed {
+            toast,
+            at: rest,
+            face,
+            words,
+            long,
+        } = one;
         // It comes in from the right, and goes quiet as it ends.
         let slid = if look.is_still() {
             0
         } else {
             SLIDE - motion::ease_out(toast.age, SLIDE_TICKS, SLIDE)
         };
-        let from = r.x + r.w - w;
-        if let Some(card) = card.filter(|c| c.x + c.w + S1 > from && c.y + c.h + S2 > y) {
-            y = card.y + card.h + S2;
-        }
-        let at = Rect::new(from + slid, y, w, tall(toast) - S1);
+        let at = Rect::new(rest.x + slid, rest.y, rest.w, rest.h);
         let ending = toast.age.saturating_add(FADE_TICKS) >= toast.life;
         kit.plate(at, if ending { Ink::Edge } else { Ink::Copper });
         let picture = Rect::new(at.x + S2, at.y + (at.h - ICON) / 2, ICON, ICON);
@@ -148,7 +202,6 @@ pub fn paint(
         }
         let item = u32::try_from(i).unwrap_or(u32::MAX);
         kit.buf.hit(at, widget::TOAST, item);
-        y += tall(toast);
     }
 }
 

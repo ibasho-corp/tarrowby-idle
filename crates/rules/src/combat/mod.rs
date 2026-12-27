@@ -58,6 +58,7 @@ use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, TimerDto};
 use crate::sim::Sim;
+use crate::state::activity::is_zero;
 use crate::state::{Activity, World};
 use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Steps, Wounds, apply_mults};
 use crate::work;
@@ -161,6 +162,9 @@ pub struct Fight {
     /// The foes are a camp's defenders (`hunt::camps`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
+    /// The corpses cut between its foes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cut: u32,
 }
 
 /// For what a fight is saved without while it is 0.
@@ -183,6 +187,7 @@ impl Fight {
             beaten: 0,
             volley: None,
             camp: false,
+            cut: 0,
         }
     }
 
@@ -766,6 +771,10 @@ pub(crate) fn begin(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
+    // From fight to fight the count goes on.
+    if let Activity::Fighting(last) = &sim.world.activity {
+        fight.cut = last.cut;
+    }
     leave(&content, &mut sim.world, sink);
     let wait = Steps(sim.world.next_foe.0.saturating_sub(sim.world.now.0));
     if sim.world.body.wounds >= content.tuning.combat.flee_at {
@@ -1002,7 +1011,7 @@ pub fn struck(sim: &mut Sim, wounds: Ql, sink: &mut dyn Sink) {
 
 /// The foe died: the kill is counted, its loot rolled into the bank, and the
 /// next one comes after its creature's `respawn`, or once the character has
-/// cut a corpse if that takes longer, and kept up what it fights with. A drop
+/// cut its corpses if that takes longer, and kept up what it fights with. A drop
 /// with no room is left behind.
 fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     let Some(foe) = fight.foe.take() else {
@@ -1059,7 +1068,7 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
         // It is gone now: any of the area's from here on.
         fight.pick = None;
     }
-    let cut = butchery::cut(sim, sink);
+    let cut = butchery::after_kill(sim, fight, sink);
     let mut gear = gear::fights_with(&content, &sim.world);
     gear.extend(volley::kept_up(&content, &sim.world));
     let upkeep = improve::upkeep(sim, gear, sink);
@@ -1170,6 +1179,9 @@ pub struct FightDto {
     /// The foes are a camp's defenders.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
+    /// The corpses cut between its foes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cut: u32,
 }
 
 impl Fight {
@@ -1194,6 +1206,7 @@ impl Fight {
             beaten: f.beaten,
             volley: f.volley.as_ref().map(volley::VolleyDto::of),
             camp: f.camp,
+            cut: f.cut,
         }
     }
 
@@ -1238,6 +1251,7 @@ impl Fight {
             resting: dto.resting,
             beaten: dto.beaten,
             camp: dto.camp,
+            cut: dto.cut,
         })
     }
 }

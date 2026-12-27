@@ -72,6 +72,8 @@ pub enum PageLayout {
     Roads,
     /// The goblin camp and its chests (a tab of the combat page).
     Camps,
+    /// The kinds of tool, and which one is used (a tab of the Tools page).
+    Kit,
 }
 
 /// A page's tab as a content file writes it.

@@ -27,15 +27,17 @@
 
 use std::collections::BTreeSet;
 
-use rules::bank_cmd::{self, BankCmd, in_use, sale_of, sale_one};
+use rules::bank_cmd::{self, BankCmd, sale_of_at, sale_one_at};
 use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::draughts::DraughtCmd;
-use rules::gear::GearCmd;
+use rules::gear::{GearCmd, Work};
 use rules::improve;
+use rules::in_use::InUse;
+use rules::mods;
 use rules::rarity::RareCmd;
 use rules::state::{Pick, Rarity, StackKey};
-use rules::units::{Band, Ql};
+use rules::units::{Band, Mult, Ql};
 use rules::{Command, Holding, ItemId, Sim, wardrobe};
 use serde::Serialize;
 use shuyi::prelude::Rect;
@@ -43,7 +45,9 @@ use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 
 use super::draughts::{self, Sure};
+use super::in_use::{self, UseView};
 use super::search::{CLEAR_SEARCH, SearchBox};
+use super::{gear_facts, tool_pick};
 use crate::fmt::Fmt;
 use crate::shell::asks::{self, Loss};
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -107,6 +111,8 @@ pub enum Do {
     Drink,
     /// Uses a wishbone on it, for a single thing one can make rarer.
     Raise,
+    /// Uses this tool for all work, where another is used.
+    Pick,
 }
 
 impl Do {
@@ -141,6 +147,10 @@ impl Do {
             // A single thing: all of it is one. The sheet has room for six.
             all.retain(|what| *what != Do::SellAll);
             all.push(Do::Raise);
+        }
+        if tool_pick::other(sim, h.holding).is_some() {
+            all.retain(|what| *what != Do::SellAll);
+            all.push(Do::Pick);
         }
         all
     }
@@ -214,6 +224,9 @@ pub struct SlotView {
     /// wishbone is used on it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sure: Option<Sure>,
+    /// What "Use for all work" does, for a tool another is used in place of.
+    #[serde(skip)]
+    pub pick: Option<Intent>,
     /// What its buttons and its menu's rows do, in order.
     pub does: Vec<Do>,
 }
@@ -235,6 +248,8 @@ pub enum SlotMark {
     New,
     /// The slot picked.
     Selected,
+    /// What the game uses now.
+    InUse,
 }
 
 /// A line of a sheet: what it says and its value.
@@ -286,6 +301,8 @@ pub struct LedgerView {
     pub marks_name: String,
     /// The least quality of each mark, lowest first.
     pub marks: Vec<String>,
+    /// What the sign of what is in use says.
+    pub used_name: String,
     /// What the rarity rims' key is called.
     pub rims_name: String,
     /// The name of each rarity, commonest first.
@@ -308,6 +325,9 @@ pub struct BandView {
 
 /// The `BUTTON` hits of a stack's quality bands: this and the band.
 pub const BAND: u32 = 200;
+
+/// The `BUTTON` hit of the line that names what is used in the place of a spare.
+pub const OTHER: u32 = 300;
 
 /// The picked slot's detail.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -335,6 +355,9 @@ pub struct ItemDetailView {
     /// Its units by quality band, the worst first; none when they are all in
     /// one.
     pub bands: Vec<BandView>,
+    /// What it is used for, or what is used in its place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub used: Option<UseView>,
     /// Why it can't be sold, if it can't.
     pub kept: Option<String>,
     /// Sell one, Sell all, Sell lower quality, Lock or Unlock.
@@ -413,6 +436,9 @@ pub struct BankView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct SaleAsk {
+    /// Whether it is asked before one, and before all of it.
+    #[serde(skip)]
+    pub asks: [bool; 2],
     /// The question's title, for one and for all of it.
     pub titles: [String; 2],
     /// The question.
@@ -560,9 +586,14 @@ struct Held {
 impl Held {
     /// What `n` of it sell for, those that go first.
     fn sells(&self, sim: &Sim, n: u64) -> u64 {
+        self.sells_at(sim, n, mods::prices(&sim.content, &sim.world))
+    }
+
+    /// [`sells`](Self::sells) at `better` times the price.
+    fn sells_at(&self, sim: &Sim, n: u64, better: Mult) -> u64 {
         match self.holding {
-            Holding::Stack(key) => sale_of(sim, key, self.pick, n).1.0,
-            Holding::Instance(id) => sale_one(&sim.content, &sim.world, id).0,
+            Holding::Stack(key) => sale_of_at(sim, key, (self.pick, n), better).1.0,
+            Holding::Instance(id) => sale_one_at(&sim.content, &sim.world, id, better).0,
         }
     }
 
@@ -581,6 +612,18 @@ impl Held {
             count: lot.count,
             ..self
         })
+    }
+
+    /// The quality of the best unit shown.
+    fn best_unit(&self, sim: &Sim) -> Ql {
+        let held = &sim.world.bank;
+        match (self.holding, self.pick) {
+            (Holding::Stack(key), Pick::Only(band)) => {
+                held.stack(key).map_or(self.ql, |s| s.best_of(band))
+            }
+            (Holding::Stack(key), _) => held.peek(key, 1, Pick::Best),
+            (Holding::Instance(_), _) => self.ql,
+        }
     }
 
     /// It, or of the slot picked the band the player picked.
@@ -633,7 +676,7 @@ fn sellable(sim: &Sim, h: &Held) -> bool {
     !h.locked
         && bank_cmd::sold(&sim.content, h.item)
         && match h.holding {
-            Holding::Instance(id) => !in_use(&sim.world, id),
+            Holding::Instance(id) => !bank_cmd::in_use(&sim.world, id),
             Holding::Stack(_) => true,
         }
 }
@@ -723,6 +766,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Use => "find.use",
         Do::Drink => "bank.drink",
         Do::Raise => "bank.raise",
+        Do::Pick => "bank.use_tool",
     }
 }
 
@@ -758,7 +802,7 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
                 on: slot.auto_eat == Some(false),
             }));
         }
-        Do::Upgrade | Do::Use => return None,
+        Do::Upgrade | Do::Use | Do::Pick => return None,
         Do::Drink => {
             let Holding::Stack(key) = holding else {
                 return None;
@@ -804,10 +848,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let query = bank_ui.search.query.to_lowercase();
     let name_of = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
     let all = held(sim, pantry);
+    let better = mods::prices(content, &sim.world);
     let total: u64 = all
         .iter()
         .filter(|h| sellable(sim, h))
-        .map(|h| h.sells(sim, h.count))
+        .map(|h| h.sells_at(sim, h.count, better))
         .fold(0, u64::saturating_add);
     let kept: Vec<&Held> = all
         .iter()
@@ -820,8 +865,12 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let seen = bank_ui.seen.as_ref();
     let new = all.iter().filter(|h| is_new(seen, h.holding)).count();
     let marks_new = new * 2 <= all.len();
+    let in_use = InUse::of(sim);
     let whole_slot = |h: &Held| {
         let mut slot = full_slot(sim, ui, h, text, fmt);
+        if in_use.uses(h.holding) {
+            slot.marks.push(SlotMark::InUse);
+        }
         slot.marks
             .retain(|&mark| marks_new || mark != SlotMark::New);
         slot
@@ -838,7 +887,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         find(bank_ui.picked).map(whole_slot),
         find(bank_ui.menu).map(whole_slot),
     );
-    let (detail, menu) = detail_and_menu(sim, ui, &all, &kept, text, fmt);
+    let (detail, menu) = detail_and_menu((sim, &in_use), ui, &all, &kept, text, fmt);
     let ctx = text.ctx();
     let used = (!pantry).then(|| (sim.world.bank.used(content), sim.world.bank.room(content)));
     let used_text = match used {
@@ -942,6 +991,7 @@ fn ledger(
         facts,
         marks_name: text.get("bank.key.quality"),
         marks: BANDS_FROM.iter().map(ToString::to_string).collect(),
+        used_name: text.get("bank.key.used"),
         rims_name: text.get("bank.key.rarity"),
         rims: rarity_names(text).to_vec(),
     }
@@ -966,6 +1016,8 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         auto_eat: auto_eat(sim, h.item),
         eat_ask: eat_ask(sim, h, text, fmt),
         sure: draughts::sure(sim, (h.item, h.holding), text, fmt),
+        pick: tool_pick::other(sim, h.holding)
+            .map(|(kind, item)| tool_pick::for_all(sim, kind, item)),
         does: Do::of(sim, h),
         ..slot_view(sim, ui, h, fmt)
     }
@@ -980,6 +1032,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         holding: h.holding,
         item: def.id.clone(),
         item_id: h.item,
+        pick: None,
         icon: IconRef::new(def.icon.clone()),
         count: match h.holding {
             Holding::Stack(_) => fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX)),
@@ -1034,11 +1087,16 @@ fn eat_ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
 fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     let content = &sim.content;
     let def = content.items.get(h.item);
-    let sell = BankCmd::Sell {
-        what: h.holding,
-        count: 1,
-    };
-    let loss = asks::loss(sim, &Command::Bank(sell))?;
+    // The commands of "Sell one" and "Sell all", as [`command`] has them.
+    let losses = [1, u64::MAX].map(|count| {
+        let sell = match (h.holding, h.pick) {
+            (Holding::Stack(key), pick @ Pick::Only(_)) => BankCmd::SellOf { key, pick, count },
+            (what, _) => BankCmd::Sell { what, count },
+        };
+        asks::loss(sim, &Command::Bank(sell))
+    });
+    let asks = losses.map(|loss| loss.is_some());
+    let loss = losses.into_iter().flatten().next()?;
     let copper = [1, h.count].map(|n| h.sells(sim, n));
     let ctx = text.ctx();
     let titles = if h.count > 1 {
@@ -1049,13 +1107,15 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
         ["bank.sell_title"; 2].map(|key| text.get(key))
     };
     let sale = |question| SaleAsk {
+        asks,
         titles,
         question,
         copper,
     };
     if loss != Loss::Rare {
         let item = super::item_in_line(content, h.item, text);
-        let ql = fmt.ql(h.ql.0);
+        // Of a stack at home its best unit is in use.
+        let ql = fmt.ql(h.best_unit(sim).0);
         // check-text: not player text, text keys
         let key = if loss == Loss::LastTool {
             "bank.sell_last"
@@ -1076,7 +1136,7 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
 
 /// The picked slot's detail and the open item menu.
 fn detail_and_menu(
-    sim: &Sim,
+    (sim, in_use): (&Sim, &InUse<'_>),
     ui: &UiState,
     all: &[Held],
     kept: &[&Held],
@@ -1088,7 +1148,7 @@ fn detail_and_menu(
         .picked
         .and_then(|p| all.iter().find(|h| h.holding == p))
         .filter(|h| !sold_out(sim, h, bank_ui.band))
-        .map(|h| detail(sim, h, all, bank_ui, text, fmt));
+        .map(|h| detail((sim, in_use), h, all, bank_ui, text, fmt));
     let menu = bank_ui.menu.and_then(|holding| {
         let at = kept.iter().position(|h| h.holding == holding)?;
         let h = kept.get(at)?;
@@ -1096,7 +1156,7 @@ fn detail_and_menu(
             slot: u16::try_from(at).unwrap_or(u16::MAX),
             name: text.get(&format!("item.{}", sim.content.items.get(h.item).id)),
             close: text.get("modal.close"),
-            rows: buttons(sim, &h.shown(sim, bank_ui), all, text),
+            rows: buttons((sim, in_use), &h.shown(sim, bank_ui), all, text),
         })
     });
     (detail, menu)
@@ -1120,7 +1180,12 @@ fn worthless_alone(sim: &Sim, h: &Held) -> bool {
 
 /// The buttons of `h`: Sell one, Sell all, Sell lower quality, Lock; for
 /// food Eat and Auto-eat.
-fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView> {
+fn buttons(
+    (sim, used): (&Sim, &InUse<'_>),
+    h: &Held,
+    all: &[Held],
+    text: &Text<'_>,
+) -> Vec<ButtonView> {
     let can_sell = sellable(sim, h);
     let below = |o: &Held| match o.holding {
         Holding::Stack(key) => {
@@ -1131,7 +1196,9 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
     };
     let lower = all.iter().any(|o| {
         let plain = o.rarity == Rarity::Common;
-        plain && o.item == h.item && below(o) && sellable(sim, o)
+        // As the rules do: what is in use stays.
+        let kept = matches!(o.holding, Holding::Instance(_)) && used.uses(o.holding);
+        plain && o.item == h.item && below(o) && sellable(sim, o) && !kept
     });
     let food = auto_eat(sim, h.item);
     Do::of(sim, h)
@@ -1142,11 +1209,13 @@ fn buttons(sim: &Sim, h: &Held, all: &[Held], text: &Text<'_>) -> Vec<ButtonView
                 Do::SellOne => can_sell && !worthless_alone(sim, h),
                 Do::SellAll | Do::Use => can_sell,
                 Do::SellBelow => lower,
-                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade => true,
+                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade | Do::Pick => true,
                 Do::Drink | Do::Raise => !h.locked,
                 // Work clothes put themselves on.
                 Do::Wear if wardrobe::is_for_work(&sim.content, h.item) => false,
-                Do::Wear => !matches!(h.holding, Holding::Instance(id) if in_use(&sim.world, id)),
+                Do::Wear => {
+                    !matches!(h.holding, Holding::Instance(id) if bank_cmd::in_use(&sim.world, id))
+                }
             },
             // No sale is the one to press: it can't be undone.
             lit: matches!(what, Do::Eat | Do::Upgrade | Do::Use | Do::Drink),
@@ -1174,7 +1243,7 @@ fn bands(sim: &Sim, h: &Held, picked: Option<Band>, fmt: &Fmt) -> Vec<BandView> 
 
 /// The detail of `whole`, or of the band of it the player picked.
 fn detail(
-    sim: &Sim,
+    (sim, in_use): (&Sim, &InUse<'_>),
     whole: &Held,
     all: &[Held],
     ui: &BankUi,
@@ -1196,7 +1265,7 @@ fn detail(
     };
     ItemDetailView {
         name: text.get(&format!("item.{}", def.id)),
-        about: super::rares::does(content, h.item, h.rarity, text, fmt)
+        about: super::rares::does(sim, h.item, h.rarity, text, fmt)
             .unwrap_or_else(|| text.get(&format!("item.{}.about", def.id))),
         icon: IconRef::new(def.icon.clone()),
         rarity: rarity_rank(h.rarity),
@@ -1212,8 +1281,9 @@ fn detail(
         ql_band: ql_band(h.ql.0),
         facts: facts(sim, h, text, fmt),
         bands: bands(sim, whole, ui.band, fmt),
+        used: in_use::said(sim, in_use, h.holding, text, fmt),
         kept,
-        buttons: buttons(sim, h, all, text),
+        buttons: buttons((sim, in_use), h, all, text),
     }
 }
 
@@ -1249,12 +1319,31 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         let id = &content.materials.get(material).id;
         say("bank.fact.material", text.get(&format!("material.{id}")));
     }
+    if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt) {
+        // Two of them fill the row, and say what they are without its label.
+        let two = line.contains(text.get("combat.drop_sep").as_str());
+        if two {
+            out.push(Fact::new(String::new(), line));
+        } else {
+            out.push(Fact::new(text.get("bank.fact.metal"), line));
+        }
+    }
+    let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     let tool = def.tool.as_ref().and_then(|t| t.skill);
     if let Some(trains) = tool.or(def.fights_with()) {
         say("bank.fact.trains", skill(trains));
     }
     out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
-    out.extend(super::goods::facts(content, def, h.ql, text, fmt));
+    // At home a stack counts by its best unit.
+    let best = h.best_unit(sim);
+    let stacks = matches!(h.holding, Holding::Stack(_));
+    let helps = def.home.is_some() && stacks;
+    if helps && fmt.ql(best.0) != fmt.ql(h.ql.0) {
+        let label = text.get("bank.fact.best");
+        out.push(Fact::new(label, fmt.ql(best.0)));
+    }
+    let best = (best, h.rarity);
+    out.extend(super::goods::facts(content, def, h.ql, best, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some((_, by)) = &def.improve {
         say("bank.fact.improve", skill(*by));
@@ -1262,7 +1351,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if let Some(food) = &def.food {
         say(
             "food.lasts",
-            super::food::lasts(content, food, h.rarity, text),
+            super::food::lasts(sim, h.item, h.rarity, text, fmt),
         );
         out.extend(super::food::facts(
             content,
@@ -1334,6 +1423,9 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
     if what == Do::Use {
         return vec![Intent::Modal(ModalOpen::Uses(slot.holding))];
     }
+    if what == Do::Pick {
+        return slot.pick.clone().into_iter().collect();
+    }
     let Some(command) = command(what, slot) else {
         return Vec::new();
     };
@@ -1350,10 +1442,11 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
     if let (Do::Drink | Do::Raise, Some(sure)) = (what, &slot.sure) {
         return vec![sure.clone().ask(command)];
     }
-    let asked = slot
-        .ask
-        .as_ref()
-        .filter(|_| matches!(what, Do::SellOne | Do::SellAll));
+    let asked = slot.ask.as_ref().filter(|ask| match what {
+        Do::SellOne => ask.asks[0],
+        Do::SellAll => ask.asks[1],
+        _ => false,
+    });
     vec![match asked {
         Some(ask) => Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: ask.titles[usize::from(what == Do::SellAll)].clone(),
@@ -1415,6 +1508,10 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         .map(|h| h.item)
     {
         Some(SEARCH_BOX | CLEAR_SEARCH) | None => {}
+        Some(OTHER) => {
+            let used = view.detail.as_ref().and_then(|d| d.used.as_ref());
+            intents.extend(used.and_then(|u| u.other).map(Intent::See));
+        }
         Some(n) if n >= BAND => {
             let band = u8::try_from(n - BAND).ok().map(Band);
             let room = ui.room_mut();
