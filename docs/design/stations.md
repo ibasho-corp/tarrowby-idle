@@ -9,9 +9,9 @@ Where the numbers live: `projects.ron`, `tuning/fires.ron` and the private
 ## 1. Nobody is blocked
 
 The campfire, the forge, the anvil and the charcoal yard stand from the start.
-Smithing and cooking need nothing else. A better station or a lit fire only
-adds. The one thing that needs a building is firing pottery, and the pit kiln
-takes minutes.
+Cooking needs nothing else, and smithing needs only a log for its fire (§3). A
+better station or a better fuel only adds. The one thing that needs a building
+is firing pottery, and the pit kiln takes minutes.
 
 ## 2. Building
 
@@ -65,7 +65,17 @@ brings the most an hour as it stands, its fire counted. Building one only adds.
 ## 3. Fires
 
 - The campfire, the forge, the oven and the smelter have a hearth. The player
-  picks a fuel for each, or none. **None at first.**
+  picks a fuel for each. At the campfire, the oven and the smelter also none,
+  which is how they start.
+- **Work at the forge needs its fire** (decided, ticket 0730). By itself it burns
+  any log. A better fuel burns only when picked, and any log takes over when it
+  runs out. With no log either the work stops, "out of fuel". A log switched off
+  as "any fuel" or as "any log" doesn't burn, unless it is picked for the forge.
+- The fuel is a line of the recipe's needs: what burns, how much of it there is
+  and how long one lasts. A click opens the choice. When it runs out is counted
+  in "Runs out in".
+- Smelting and upgrading at the forge take fuel in their recipe and steps, and
+  need no second one. A fuel picked for the forge still makes them faster.
 - A fire burns only while the character works at it, live or away, a piece at a
   time, the plainest first. It is never wasted, and never takes what the work
   itself needs.
@@ -74,8 +84,8 @@ brings the most an hour as it stands, its fire counted. Building one only adds.
 - Better quality and a higher Firemaking make a piece last longer: from half
   the time at quality 0 to one and a half at 100, and up to twice at
   Firemaking 100.
-- With none left the fire goes out, says so once, and the work goes on. It
-  lights again when there is more of that fuel.
+- With none left the fire goes out and says so once. The work goes on, but at the
+  forge as above. It lights again when there is more of that fuel.
 - Work by a fire teaches Firemaking a tenth of what it teaches.
 
 | Fuel | Heat | A piece of quality 50 lasts |

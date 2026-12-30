@@ -191,10 +191,10 @@ pub struct AllowView {
     pub rows: Vec<AllowRow>,
     /// What a click on each row does.
     #[serde(skip)]
-    pub acts: Vec<rules::settings::SettingCmd>,
+    pub acts: Vec<rules::Command>,
     /// What each row's "Only this" does.
     #[serde(skip)]
-    pub onlys: Vec<rules::settings::SettingCmd>,
+    pub onlys: Vec<rules::Command>,
     /// What each button does; the last only closes.
     #[serde(skip)]
     pub presses: Vec<Vec<crate::shell::intent::Intent>>,

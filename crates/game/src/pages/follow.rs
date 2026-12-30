@@ -7,6 +7,8 @@ use rules::state::singles::{FIRST_COPY, address};
 use rules::state::{Rarity, StackKey};
 use rules::{Holding, InstanceId, ItemId, Ql, Sim};
 
+use super::alike;
+
 /// Whether `id` stands for plain copies, any one of those alike.
 pub fn counted(id: InstanceId) -> bool {
     id.0 >= FIRST_COPY
@@ -50,8 +52,11 @@ pub enum Now {
 /// The plain copies of `item` in `sim`'s bank, by rarity.
 fn counts(sim: &Sim, item: ItemId) -> [u64; 4] {
     RARITIES.map(|rarity| {
-        let held = sim.world.bank.instances.copies_of(item, rarity);
-        held.map_or(0, |held| held.values().map(|copies| copies.count).sum())
+        let key = StackKey {
+            rarity,
+            ..StackKey::common(item)
+        };
+        alike::of(sim, key, false).map_or(0, |alike| alike.all().count)
     })
 }
 

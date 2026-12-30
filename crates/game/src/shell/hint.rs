@@ -487,7 +487,11 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
         AGAIN => "hint.home_again",
         CHOOSE => "hint.home_choose",
         MORE => "hint.home_more",
-        FUEL => "hint.home_no_fire",
+        // Any log, which is counted, or no fire.
+        FUEL => match detail.fire.as_ref().and_then(|fire| fire.fuels.first()) {
+            Some(any) if !any.held.is_empty() => "hint.home_fuel",
+            _ => "hint.home_no_fire",
+        },
         ROOM.. => {
             let rooms = detail.loads.as_ref().map(|l| &l.rooms);
             let room = rooms.and_then(|rooms| rooms.get(at(ROOM)?));

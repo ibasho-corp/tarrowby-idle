@@ -75,6 +75,10 @@ pub struct RawStation {
     /// The most a fire in it makes work there faster by; none has no hearth.
     #[serde(default)]
     pub heat: Option<Dec<Mult>>,
+    /// Whether no work is done there without a fire. Said by the station
+    /// itself, for all its grades.
+    #[serde(default)]
+    pub needs_fire: bool,
 }
 
 /// What a project is as a station.
@@ -100,6 +104,8 @@ pub struct StationDef {
     pub helps: Vec<Modifier>,
     /// The most a fire in it makes work there faster by; 0 has no hearth.
     pub heat: Mult,
+    /// Whether no work is done there without a fire (`fires::needs`).
+    pub needs_fire: bool,
 }
 
 /// A project as a content file writes it.
@@ -208,6 +214,7 @@ pub fn resolve(raw: &RawProject, at: &Origin, cx: &mut Cx) -> ProjectDef {
         serves_tab: s.serves_tab.clone(),
         helps: cx.mods(at, &s.helps),
         heat: Cx::or(s.heat.as_ref(), Mult::ZERO),
+        needs_fire: s.needs_fire,
     });
     if let Some(s) = &raw.station
         && (s.grade == 0 || (s.rooms > 0) != (s.room > 0))

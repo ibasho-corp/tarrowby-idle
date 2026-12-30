@@ -222,6 +222,10 @@ pub struct RecipeDetail {
     pub plan: PlanView,
     /// Each input, in order.
     pub inputs: Vec<InputLine>,
+    /// What the station it is done at burns meanwhile, where no work goes on
+    /// without a fire.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fuel: Option<InputLine>,
     /// What it is better with, which it keeps.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ware: Option<WareView>,
@@ -1056,6 +1060,7 @@ fn detail(
         icon: action_icon(content, def),
         bounds: bounds(sim, def, plan, text, fmt),
         inputs: inputs(sim, def, plan, text, fmt),
+        fuel: super::fuel::line(sim, def, plan, text, fmt),
         ware: ware::of(sim, def, plan, text, fmt),
         plan: plan_view,
         toward: plan.missing.first().and_then(|r| toward(sim, r)),

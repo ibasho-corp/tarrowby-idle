@@ -275,6 +275,9 @@ pub enum StopReason {
     /// What may be used of an input that takes any of a kind ran out: the
     /// player switched the rest off.
     NoneAllowed(Taker, TagId, Off),
+    /// The fire the work needs ran out of fuel; any of this feeds it, and
+    /// what of it the player switched off, if that is why.
+    OutOfFuel(TagId, Option<Off>),
     /// No tool of the kind is owned.
     NoTool(ToolKind),
     /// Its `Until` was met.

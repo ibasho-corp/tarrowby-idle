@@ -356,28 +356,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 body: ModalBody::Away(view),
             }
         }
-        ModalOpen::Confirm(open) => ModalView {
-            title: open.title.clone(),
-            close,
-            // What can't be undone is never the button to press.
-            buttons: vec![
-                ButtonView {
-                    label: open.yes.clone(),
-                    enabled: true,
-                    lit: false,
-                },
-                ButtonView {
-                    label: open.no.clone(),
-                    enabled: true,
-                    lit: true,
-                },
-            ],
-            scroll: ScrollView::default(),
-            body: ModalBody::Confirm(ConfirmView {
-                question: open.question.clone(),
-                copper: open.copper,
-            }),
-        },
+        ModalOpen::Confirm(open) => confirm(open, close),
         ModalOpen::Quantity(open) => quantity((open, sim), close, text, fmt),
         ModalOpen::Notice(words) => note(
             text.get("notice.title"),
@@ -419,6 +398,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             body: ModalBody::Uses(uses_view(sim, *holding, text, fmt)),
         },
         ModalOpen::Allow(by, tag) => pages::allow::view(sim, (*by, *tag), close, text, fmt),
+        ModalOpen::Fuel(p) => pages::fuel::view(sim, *p, close, text, fmt),
         ModalOpen::Tool(open) => pages::tool_pick::view(sim, *open, close, text, fmt),
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
@@ -431,6 +411,32 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             scroll: ScrollView::default(),
             body: ModalBody::StorageFull(vec![text.get("storage_full.body")]),
         },
+    }
+}
+
+/// The question of `open`.
+fn confirm(open: &ConfirmOpen, close: Option<String>) -> ModalView {
+    ModalView {
+        title: open.title.clone(),
+        close,
+        // What can't be undone is never the button to press.
+        buttons: vec![
+            ButtonView {
+                label: open.yes.clone(),
+                enabled: true,
+                lit: false,
+            },
+            ButtonView {
+                label: open.no.clone(),
+                enabled: true,
+                lit: true,
+            },
+        ],
+        scroll: ScrollView::default(),
+        body: ModalBody::Confirm(ConfirmView {
+            question: open.question.clone(),
+            copper: open.copper,
+        }),
     }
 }
 
@@ -1266,7 +1272,18 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
     };
     let dry = dry.map(|&p| lacking(p, "away.ran_dry"));
     let out = report.went_out.iter();
-    let out = out.map(|&p| lacking(p, "away.fire_out"));
+    // Where no work goes on without a fire, logs burnt once its fuel was gone.
+    let logs = |p| rules::fires::needs(&sim.content, p);
+    let out = out.map(|&p| {
+        if logs(p) {
+            AwayRow {
+                lack: Some(need::plain(sim, Want::Station(p), false, text)),
+                ..row(p, "away.fire_logs", None)
+            }
+        } else {
+            lacking(p, "away.fire_out")
+        }
+    });
     let loads = built.chain(loads).chain(waits);
     loads.chain(dry).chain(out).collect()
 }
@@ -1412,7 +1429,7 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
             }
             None => allow.acts.get(nth(row)),
         };
-        return act.map_or_default(|act| vec![Intent::Run(Command::Setting(act.clone()))]);
+        return act.map_or_default(|act| vec![Intent::Run(act.clone())]);
     }
     if let (ModalBody::Allow(allow), Some(n)) = (&view.body, hit.item.checked_sub(hit::SCOPE)) {
         let nth = usize::try_from(n).unwrap_or(usize::MAX);

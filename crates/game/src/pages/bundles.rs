@@ -9,6 +9,7 @@ use rules::bank_cmd::{self, BankCmd};
 use rules::state::{Bank, Pick, StackKey};
 use rules::{Command, Holding, Sim, bundle};
 
+use super::alike;
 use super::bank::Fact;
 use crate::fmt::Fmt;
 use crate::text::Text;
@@ -50,9 +51,7 @@ impl Deal {
     /// The most there can be now.
     pub fn most(self, sim: &Sim) -> u32 {
         let most = match self {
-            Deal::Make(what, pick) => {
-                bundle::offer_of(sim, what, pick).map_or(0, |offer| offer.most())
-            }
+            Deal::Make(what, pick) => alike::offer(sim, what, pick).map_or(0, |offer| offer.most()),
             Deal::Sell(key) | Deal::BreakUp(key) => sim.world.bank.bundled(key).0,
         };
         u32::try_from(most).unwrap_or(u32::MAX)
@@ -68,7 +67,7 @@ impl Deal {
         };
         match self {
             Deal::Make(what, pick) => {
-                let Some(offer) = bundle::offer_of(sim, what, pick) else {
+                let Some(offer) = alike::offer(sim, what, pick) else {
                     return Vec::new();
                 };
                 let used = count.min(offer.most()) * offer.size;

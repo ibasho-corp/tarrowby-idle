@@ -95,6 +95,7 @@
     "hint.need": "{what}. Click to go to {page}",
     "hint.bundle": "{what} is in a bundle. Click to see it",
     "hint.choose": "{what}. Click to choose what may be used",
+    "hint.fuel": "Fuel. Click to choose what burns here",
     "hint.chosen": "{what}. Only what you chose is used. Click to change it",
     "hint.only": "{item}. Click to use only this and switch all others off",
     "hint.only_on": "{item}. Only this is used now",
@@ -256,6 +257,7 @@
     // It is there, but the player locked it: work leaves it alone.
     "pages.locked_away": "{item} is locked",
     // What the player switched off is not used (`pages/allow.rs`).
+    "pages.no_fuel": "Out of fuel",
     "pages.none_allowed": "No allowed {what} left",
     "pages.none_on": "You switched off all {what}",
     "pages.none_in": "Needs {what} of quality {band}",
@@ -314,6 +316,7 @@
     "pages.one_back": "{does}, then back to {what}",
     "pages.one_fight": "{does}, then back to fighting",
     "pages.one_stops": "{does}, then stops",
+    "ends.fuel": "fuel",
     "ends.runs_out": "Runs out in {time}: {what}",
     "ends.bank_full": "Bank full in {time}",
     "ends.done": "Done in {time}",
@@ -393,6 +396,9 @@
     // `room`: where it is kept, the bank or the pantry.
     "bench.held": "{held} in {room}",
     "bench.held_any": "{held} in {room} · uses {item}",
+    "bench.fuel": "Fuel: {fuel}",
+    "bench.fuel_held": "{held} in {room} · {lasts} each",
+    "bench.fuel_other": "Missing · pick another fuel",
     "bench.held_in": "{held} of quality {band}",
     // What a recipe is better with: a bowl, a jar, a jug or a crucible
     // (`pages/ware.rs`). It is never used up.
@@ -465,6 +471,8 @@
     "home.out_of": "No {fuel} left",
     "home.ready": "Fuel: {fuel}",
     "home.no_fire": "No fire",
+    // At the forge, where no work goes on without one.
+    "home.no_fuel": "No fuel",
     "home.empty": "Empty",
     "home.stands": "Built",
     "home.fuel": "{share} · {lasts}",
@@ -501,7 +509,7 @@
     "tools.page": "Go to Tools",
     "tools.works": "Click to pick a tool",
     "tools.rule": "The highest quality is used. Rare tools, and metals that help the work, count as more.",
-    "allow.fuel": "What is off is not used. Fires at the homestead choose their own fuel.",
+    "allow.fuel": "What is off is not used, unless you pick it for a fire.",
     "allow.for": "What is off is not used for: {what}",
     "allow.for_all": "What is off is not used for anything.",
     "allow.for.plot": "new fields and beds",
@@ -509,6 +517,7 @@
     "allow.for.compost": "the soil",
     "allow.for.trough": "the troughs",
     "allow.for.bow": "your bow",
+    "allow.for.hearth": "the forge's fire",
     "allow.none_on": "You switched off all {what}",
     "allow.is_off": "{item} is switched off",
     "allow.none_held": "None held",
@@ -523,6 +532,10 @@
     "need.in_bundle": "{count} · in a bundle",
     "need.see_bundle": "See the bundle",
     "need.food": "Food",
+    "need.fuel": "Fuel",
+    // The window that chooses what a forge burns (`pages/fuel.rs`).
+    "fuel.about": "The fuel you pick burns first. When it runs out, any log burns.",
+    "fuel.row": "{held} · {share} faster · {lasts} each",
     "need.weapon": "Weapon",
     "need.better_armor": "Better armor",
     "need.better_weapon": "Better weapon",
@@ -693,7 +706,7 @@
     "guide.lump": "Smelt an iron lump",
     "guide.lump.how": "Go to Smithing and smelt the ore.",
     "guide.nails": "Make nails",
-    "guide.nails.how": "Go to Smithing and forge nails.",
+    "guide.nails.how": "Go to Smithing and forge nails. The forge burns logs.",
     "guide.planks": "Saw some planks",
     "guide.planks.how": "Go to Carpentry and saw birch logs.",
     "guide.crate": "Make a small crate",
@@ -883,11 +896,14 @@
     "toast.ran_dry": "{station}: nothing left to load",
     "toast.waits": "{station}: a load is done, but the bank is full",
     "toast.fire_out": "{station}: no {fuel} left for the fire",
+    // At the forge, which burns any log once the fuel picked is gone.
+    "toast.fire_logs": "{station}: no {fuel} left, burning logs instead",
     // Why the work stopped by itself.
     "stop.out_of": "no {item} left",
     "stop.out_of_in": "no {item} of quality {band} left",
     "stop.needs_in": "needs {item} of quality {band}",
     "stop.locked_away": "{item} is locked in your bank",
+    "stop.no_fuel": "out of fuel",
     "stop.none_allowed": "no allowed {what} left",
     "stop.none_on": "you switched off all {what}",
     "stop.no_tool": "no {tool} to work with",
@@ -1165,6 +1181,7 @@
     "away.load_waits": "done, but the bank is full",
     "away.ran_dry": "nothing left to load",
     "away.fire_out": "ran out of fuel",
+    "away.fire_logs": "switched to logs",
 
     // The bank (ticket 0406): its search box, tabs, slots and the picked
     // slot's detail and item menu.

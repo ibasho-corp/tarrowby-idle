@@ -308,6 +308,9 @@ fn wants(content: &Content) -> BTreeMap<String, Want> {
     let cures = ids(3).filter_map(|n| Want::from_hit((5 << 16) + u32::from(n)));
     let all = items.chain(tags).chain(tools).chain(stations);
     let all = all.chain(skills).chain(cures);
+    let fires = content.projects.iter().map(|(id, _)| id);
+    let fires = fires.filter(|&p| rules::fires::needs(content, p));
+    let all = all.chain(fires.map(Want::Fuel));
     let better = [Gear::Armor, Gear::Weapon, Gear::Shield].map(Want::Better);
     let all = all.chain([Want::Food, Want::Weapon]).chain(better);
     all.map(|want| (want.id(content), want)).collect()
@@ -331,10 +334,15 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
             | Want::Thing(_)
             | Want::Bundle(_)
             | Want::Kit(_)
-            | Want::Pick(..) => {
+            | Want::Pick(..)
+            | Want::Fuel(_) => {
                 continue;
             }
         };
+        out.insert(pages::refusal_text(sim, &why, text), want);
+    }
+    if let Some(log) = rules::fires::basic(content) {
+        let (why, want) = (Refusal::NoFuel(log, None), Want::Tag(log, Taker::Any));
         out.insert(pages::refusal_text(sim, &why, text), want);
     }
     // Each level something of the game asks for.
@@ -1009,9 +1017,14 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
             | Want::Thing(_)
             | Want::Bundle(_)
             | Want::Kit(_)
-            | Want::Pick(..) => continue,
+            | Want::Pick(..)
+            | Want::Fuel(_) => continue,
         };
         all.push((want, event));
+    }
+    if let Some(log) = rules::fires::basic(&content) {
+        let out = stopped(StopReason::OutOfFuel(log, None));
+        all.push((Want::Tag(log, Taker::Any), out));
     }
     for (item, def) in content.items.iter() {
         if let Some(cure) = &def.cure {

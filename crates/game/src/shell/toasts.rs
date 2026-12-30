@@ -40,7 +40,7 @@ use rules::{Holding, ProjectId, Refusal, RoadId, Sim, SpeciesId};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, STEPS_PER_SECOND};
-use crate::pages::allow::{none_to_restore, none_words};
+use crate::pages::allow::{fuel_words, none_to_restore, none_words};
 use crate::pages::bank::Fact;
 use crate::pages::camps;
 use crate::pages::coats;
@@ -202,8 +202,9 @@ pub enum Part {
     Built(String),
     /// What a station made has no room in the bank: the station's name.
     Waits(String),
-    /// A fire went out: the station's name, and what it burnt.
-    Out(String, String),
+    /// The fuel picked for a fire is gone: the station's name, what it burnt, and
+    /// whether logs burn in its place.
+    Out(String, String, bool),
     /// A stretch of road was finished: its road's name, and the news in words.
     Road(String, String),
     /// A pet came: a line of the log alone, as its card tells of it.
@@ -1619,8 +1620,10 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
             ..
         } => Some(Part::Waits(stands(station))),
         ProjectEvent::Out { station, fuel } => {
-            let fuel = text.get(&format!("item.{}", content.items.get(fuel).id));
-            Some(Part::Out(stands(station), fuel))
+            // Where no work goes on without a fire, logs burn in its place.
+            let logs = rules::fires::needs(content, station);
+            let fuel = crate::pages::item_in_line(content, fuel, text);
+            Some(Part::Out(stands(station), fuel, logs))
         }
         ProjectEvent::Dry { station, .. } => {
             let station = stands(station);
@@ -1742,6 +1745,7 @@ pub fn stop_words(why: &StopReason, sim: &Sim, text: &Text<'_>) -> String {
             ["stop.none_allowed", "stop.none_on"],
             text,
         ),
+        StopReason::OutOfFuel(tag, off) => fuel_words(content, (*tag, *off), "stop.no_fuel", text),
         StopReason::NoTool(kind) => {
             let tool = tool_name(content, *kind, text).to_lowercase();
             ctx.text_with("stop.no_tool", &[("tool", &tool)])
@@ -1789,6 +1793,7 @@ pub fn refusal_words(refusal: &Refusal, sim: &Sim, text: &Text<'_>) -> String {
             ["pages.none_allowed", "pages.none_on"],
             text,
         ),
+        Refusal::NoFuel(tag, off) => fuel_words(content, (*tag, *off), "pages.no_fuel", text),
         Refusal::Unknown => text.get("refused.unknown"),
         Refusal::Locked(_) => text.get("refused.locked"),
         Refusal::NoStation(_) => text.get("refused.no_station"),
@@ -1833,6 +1838,19 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
         _ => String::new(),
     };
     [at, about].into_iter().filter(|l| !l.is_empty()).collect()
+}
+
+/// That the fuel picked for a station's fire is gone, and whether `logs` burn in its
+/// place.
+fn out_words((station, fuel): (&str, &str), logs: bool, text: &Text<'_>) -> String {
+    // check-text: not player text, text keys
+    let key = if logs {
+        "toast.fire_logs"
+    } else {
+        "toast.fire_out"
+    };
+    let words = [("station", &station as _), ("fuel", &fuel as _)];
+    text.ctx().text_with(key, &words)
 }
 
 /// `part` in words.
@@ -1929,9 +1947,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
         Part::Built(what) => ctx.text_with("toast.built", &[("what", what)]),
         Part::Waits(station) => ctx.text_with("toast.waits", &[("station", station)]),
-        Part::Out(station, fuel) => {
-            ctx.text_with("toast.fire_out", &[("station", station), ("fuel", fuel)])
-        }
+        Part::Out(station, fuel, logs) => out_words((station, fuel), *logs, text),
         Part::Away(steps, what) => {
             let time = fmt.duration_steps(*steps);
             match what {

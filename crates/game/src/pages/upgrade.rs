@@ -21,7 +21,7 @@ use rules::ids::{InstanceId, ItemId, TagId};
 use rules::improve::{self, Forecast};
 use rules::in_use::InUse;
 use rules::refusal::Refusal;
-use rules::state::{Activity, ImproveStep, Instance, Pick, Until, Work};
+use rules::state::{Activity, ImproveStep, Instance, Pick, StackKey, Until, Work};
 use rules::units::{Ql, apply_mults};
 use rules::work::check::tool_bonus;
 use rules::work::plan::Plan;
@@ -29,6 +29,7 @@ use rules::{ActionId, Command, Holding, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
+use super::alike;
 use super::cards::item_of;
 use super::follow::{self, Follow, Now};
 use super::need::{self, NeedView, Want};
@@ -353,11 +354,15 @@ fn things(sim: &Sim, ui: &UpgradeUi, trades: &[ActionId]) -> Vec<(InstanceId, u6
     let works = |item: ItemId| trade(sim, trades, item).is_some();
     let own = bank.own().iter().filter(|(_, i)| works(i.item));
     let mut all: Vec<_> = own.map(|(&id, i)| (!used(id), i.item, id, 1)).collect();
-    for ((item, _), copies) in bank.copies().filter(|((item, _), _)| works(*item)) {
+    for ((item, rarity), copies) in bank.copies().filter(|((item, _), _)| works(*item)) {
         let Some((&best, those)) = copies.last_key_value() else {
             continue;
         };
-        let mut left: u64 = copies.values().map(|c| c.count).sum();
+        let key = StackKey {
+            rarity,
+            ..StackKey::common(item)
+        };
+        let mut left = alike::of(sim, key, false).map_or(0, |alike| alike.all().count);
         let apart = used(best);
         if apart {
             all.push((false, item, best, those.count));

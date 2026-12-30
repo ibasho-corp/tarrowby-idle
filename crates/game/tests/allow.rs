@@ -605,7 +605,7 @@ fn every_need_by_a_tag_opens_a_list_of_all_that_fits() {
             for (row, act) in list.rows.iter().zip(&list.acts) {
                 assert!(row.need.leads(), "{at}: {} leads nowhere", row.name);
                 let mut sim = sim.clone();
-                done(sim.apply(&Command::Setting(act.clone())), &at);
+                done(sim.apply(act), &at);
             }
             lists += 1;
             seen.insert(name.to_owned());

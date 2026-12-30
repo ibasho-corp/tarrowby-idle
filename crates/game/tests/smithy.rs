@@ -292,6 +292,9 @@ fn away_equals_live_in_full_dress() {
         }
         let lump = item(&sim, "lump_steel");
         sim.world.bank.put(lump, Rarity::Common, 5_000, ql(50));
+        // The forge burns meanwhile.
+        let log = item(&sim, "log_birch");
+        sim.world.bank.put(log, Rarity::Common, 5_000, ql(50));
         sim
     };
     let (links, _) = there(content.actions.find("make_mail_links_steel"));

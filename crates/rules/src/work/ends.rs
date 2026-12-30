@@ -267,8 +267,9 @@ impl Ahead {
             self.job.0 = action;
         }
         let def = content.actions.get(action);
-        fires::stoke(&mut self.sim, def, &mut Discard);
-        let plan = self.sim.plan_job((action, target, until), &self.rare);
+        let job = (action, target, until);
+        fires::stoke(&mut self.sim, job, &self.rare, &mut Discard);
+        let plan = self.sim.plan_job(job, &self.rare);
         let plan = plan.ok()?;
         if let Some(why) = plan.missing.first() {
             self.out.why = stop_of(why);
@@ -300,7 +301,7 @@ impl Ahead {
         let most = most.min(self.lasts(def, &plan, chance)).max(1);
         let most = most.min(self.fits(def, &plan, chance));
         let enough = !one || most >= takes;
-        let (n, burning) = fires::ahead(&mut self.sim, def, (plan.steps, most));
+        let (n, burning) = fires::ahead(&mut self.sim, def, &plan.takes, (plan.steps, most));
         let mut steps = n.saturating_mul(plan.steps.into());
         if one && enough && most > 1 && n == most {
             // On average, not a whole number of them.

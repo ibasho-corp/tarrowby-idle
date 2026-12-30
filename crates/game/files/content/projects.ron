@@ -4,7 +4,7 @@
 (projects: [
     (id: "anvil"),
     (id: "campfire", icon: "station.campfire", station: (of: "campfire", heat: "8%")),
-    (id: "forge", icon: "station.forge", station: (of: "forge", heat: "8%")),
+    (id: "forge", icon: "station.forge", station: (of: "forge", heat: "8%", needs_fire: true)),
     (id: "charcoal_yard", icon: "station.charcoal_yard", station: (of: "charcoal_yard", rooms: 1, room: 20)),
     // Hides in the pits and herbs in the jars go on by themselves for hours.
     (id: "tanning_pit", icon: "item.leather",

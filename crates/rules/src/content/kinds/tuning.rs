@@ -213,6 +213,9 @@ impl CoreTuning {
 pub struct FireTuning {
     /// The tag of what burns as a log does.
     pub tag: String,
+    /// The tag of what a station that needs a fire burns unasked.
+    #[serde(default)]
+    pub basic: String,
     /// How much faster a log makes work beside it.
     #[serde(deserialize_with = "dec")]
     pub heat: Mult,

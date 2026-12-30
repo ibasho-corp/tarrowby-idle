@@ -11,25 +11,29 @@
 //! the pages a player looks at, updated and drawn into the frame's buffer
 //! (the window's own drawing isn't in it); and a save of a full bank. Each
 //! is the median of a few runs. It fails when one is over its budget, and
-//! only a release build's numbers mean anything.
+//! only a release build's numbers mean anything. With `-- copies` only the bank with
+//! 100,000 tools is measured.
 
 use std::hint::black_box;
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use game::pages::bank::{self, Do};
 use game::session::{Session, pack, saves};
 use game::shell::Shell;
 use game::skin::ground::{Ground, SETTLE, turn_on};
+use game::text::Text;
+use game::view::PageView;
 use rules::bank_cmd::BankCmd;
 use rules::combat::FightCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::event::Discard;
 use rules::kitchen::{Larder, taste};
-use rules::state::{Activity, Until};
+use rules::state::{Activity, StackKey, Until};
 use rules::units::{Pts, Ql};
 use rules::work::ends::{ends, load_ends};
-use rules::{Command, Holding, Refusal, Sim, bundle};
+use rules::{Command, Holding, ItemId, Refusal, Sim, bundle};
 use shuyi::prelude::test::Harness;
 use shuyi::ui::storage::{MemoryStorage, Storage};
 
@@ -45,6 +49,8 @@ const LONG_CAN_MAKE: &str = "click_card_0__sidebar_cooking__tab_0__button_51";
 const LONG_SEARCH: &str = "click_card_0__sidebar_cooking__tab_0__type_onion";
 /// The bank with bundles beside its stacks.
 const BUNDLED: &str = "a frame, a full bank, bundled";
+/// The bank, some work running.
+const BANK: &str = "click_card_0__sidebar_bank";
 /// The Discover tab with everything there is in the bank and one ingredient
 /// in.
 const DISCOVER: &str = "click_card_0__sidebar_cooking__tab_5__type_salt__slot_0";
@@ -141,6 +147,10 @@ fn run() -> Result<bool, String> {
         })
     };
     let gather = busy(felling)?.sim;
+    if std::env::args().any(|arg| arg == "copies") {
+        many_alike(&mut say, &gather, ms(4))?;
+        return Ok(all);
+    }
     say(
         "a day away, gathering",
         median(
@@ -206,6 +216,7 @@ fn run() -> Result<bool, String> {
     forecasts(&mut say, &gather, ms(8));
 
     frames(&mut say, ms(4))?;
+    many_alike(&mut say, &gather, ms(4))?;
 
     saving(&mut say, busy(felling)?)?;
     Ok(all)
@@ -400,6 +411,149 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
     times.sort_unstable();
     say("the worst frame, a page opened", times[2], 4 * most);
     Ok(())
+}
+
+/// A bank with everything in it and 100,000 tools besides, no two of a kind of the same
+/// quality to the hundredth: 10,000 of one, the rest shared by the others.
+fn with_many_alike(sim: &Sim) -> Result<(Sim, ItemId), String> {
+    const MOST: usize = 10_000;
+    let mut session = Session::new_game(sim.content.clone(), 7);
+    session.sim = sim.clone();
+    game::shell::cheats::run(&mut session, "cheat_hoard");
+    let mut sim = session.sim;
+    let content = sim.content.clone();
+    let tools = content.items.iter().filter(|(_, def)| def.tool.is_some());
+    let tools: Vec<ItemId> = tools.map(|(item, _)| item).collect();
+    let most = content.items.names.get("hatchet").ok_or("no hatchet")?;
+    let others: Vec<ItemId> = tools.into_iter().filter(|&item| item != most).collect();
+    for n in 0..100_000 {
+        let (item, nth) = if n < MOST {
+            (most, n)
+        } else {
+            (others[n % others.len()], (n - MOST) / others.len() * 7)
+        };
+        let nth = u32::try_from(nth).unwrap_or(0);
+        sim.world
+            .grant(&content, item, 1, Ql(nth % 10_000 * (Ql::SCALE / 100)));
+    }
+    // The end of a command counts them.
+    let count = Command::Advance { steps: 1 };
+    sim.apply_to(&count, &mut Discard)
+        .map_err(|e| format!("{e:?}"))?;
+    let entries = sim.world.bank.instances.entries().count();
+    if entries < 90_000 {
+        return Err(format!("only {entries} qualities"));
+    }
+    Ok((sim, most))
+}
+
+/// The frames of a bank with 100,000 copies, `most` for each, and the slowest one after
+/// each click on it, which may take four times that: none is missed on the display.
+fn many_alike(
+    say: &mut impl FnMut(&str, Duration, Duration),
+    sim: &Sim,
+    most: Duration,
+) -> Result<(), String> {
+    let (full, item) = with_many_alike(sim)?;
+    let tray = Holding::Stack(StackKey::common(item));
+    let world = |clicks: &str| {
+        let mut h: Harness<game::Data> = game::game().harness();
+        h.keys("Enter");
+        h.steps(1);
+        if let Some(shell) = h.screen_mut::<Shell>() {
+            shell.session_mut().sim = full.clone();
+        }
+        h.show_debug(clicks);
+        h.steps(60);
+        h
+    };
+    let open = |h: &mut Harness<game::Data>| {
+        let ctx = game::game().ctx().map_err(|e| format!("{e:?}"))?;
+        let text = Text::over(&ctx, &full.content.text);
+        let shell = h.screen_mut::<Shell>().ok_or("not in the world")?;
+        let now = shell.session().sim.clone();
+        bank::show(shell.ui_mut(), &now, tray, 8, &text);
+        Ok::<_, String>(())
+    };
+    let steady = |h: &mut Harness<game::Data>| {
+        let start = Instant::now();
+        h.steps(120);
+        start.elapsed() / 120
+    };
+    // The slowest of the frames that follow.
+    let worst = |h: &mut Harness<game::Data>| {
+        let one = |_| {
+            let start = Instant::now();
+            h.steps(1);
+            start.elapsed()
+        };
+        (0..20).map(one).max().unwrap_or_default()
+    };
+    // The button of the sheet that does `what`.
+    let button = |h: &Harness<game::Data>, what: Do| {
+        let shell = h.screen::<Shell>().ok_or("not in the world")?;
+        let PageView::Bank(view) = &shell.view().page else {
+            return Err("not the bank".to_owned());
+        };
+        let slot = view.picked.as_ref().ok_or("nothing picked")?;
+        let at = slot.does.iter().position(|&own| own == what);
+        let at = at.ok_or(format!("no {what:?}"))? + 1;
+        Ok(format!("click_button_{at}"))
+    };
+    for order in ["", "by name", "by quality", "by amount", "by value"] {
+        let nth = ["", "by name", "by quality", "by amount", "by value"];
+        let nth = nth.iter().position(|own| *own == order).unwrap_or(0);
+        let mut h = world(BANK);
+        if nth > 0 {
+            h.show_debug("click_button_60");
+            h.steps(10);
+            h.show_debug(&format!("click_modal_{nth}"));
+            let took = worst(&mut h);
+            say(&format!("100,000 copies, sorting {order}"), took, 4 * most);
+        }
+        let took = steady(&mut h);
+        say(&format!("a frame, 100,000 copies {order}"), took, most);
+    }
+    let mut h = world(BANK);
+    open(&mut h)?;
+    say("100,000 copies, a tray opened", worst(&mut h), 4 * most);
+    say("a frame, a tray's sheet", steady(&mut h), most);
+    let mut upgrade = world("click_card_0__sidebar_smithing__tab_improve");
+    say("a frame, 100,000 to upgrade", steady(&mut upgrade), most);
+
+    for (what, name, clicks) in [
+        (Do::SellAll, "a tray sold", &[0][..]),
+        (
+            Do::Bundle,
+            "a tray bundled",
+            // All there is, then OK.
+            &[4, 5][..],
+        ),
+    ] {
+        let mut h = world(BANK);
+        open(&mut h)?;
+        h.steps(10);
+        let had = copies(&h, item);
+        h.show_debug(&button(&h, what)?);
+        let mut took = worst(&mut h);
+        for click in clicks {
+            h.show_debug(&format!("click_modal_{click}"));
+            took = took.max(worst(&mut h));
+        }
+        let left = copies(&h, item);
+        if left * 2 > had {
+            return Err(format!("{name}: {left} of {had} left"));
+        }
+        say(&format!("100,000 copies, {name}"), took, 4 * most);
+    }
+    Ok(())
+}
+
+/// How many plain copies of `item` the bank of `h` has.
+fn copies(h: &Harness<game::Data>, item: ItemId) -> u64 {
+    let world = h.screen::<Shell>().map(|s| &s.session().sim.world);
+    let all = world.map(|w| w.bank.instances.of_with(item).map(|(.., n)| n).sum());
+    all.unwrap_or_default()
 }
 
 fn main() -> ExitCode {

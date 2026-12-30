@@ -175,7 +175,10 @@ pub fn strap(
     let short = |why: &Refusal| {
         matches!(
             why,
-            Refusal::NoInputs(_) | Refusal::NoneOf(_) | Refusal::NoneAllowed(..)
+            Refusal::NoInputs(_)
+                | Refusal::NoneOf(_)
+                | Refusal::NoneAllowed(..)
+                | Refusal::NoFuel(..)
         )
     };
     if !plan.missing.iter().all(short) {

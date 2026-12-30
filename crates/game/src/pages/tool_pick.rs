@@ -288,11 +288,11 @@ pub fn view(
     let (mut rows, mut acts) = (Vec::new(), Vec::new());
     let mut add = |row: AllowRow, pick: Option<ToolPick>| {
         rows.push(row);
-        acts.push(SettingCmd::Tool {
+        acts.push(Command::Setting(SettingCmd::Tool {
             kind,
             skill: scope,
             pick,
-        });
+        }));
     };
     // The ways back come first.
     let back = |key, id, lit| back(sim, key, id, switch(lit), text, fmt);
