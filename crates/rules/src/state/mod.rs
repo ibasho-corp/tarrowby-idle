@@ -142,6 +142,9 @@ pub struct World {
     /// The shelf.
     #[serde(default, skip_serializing_if = "is_default")]
     pub shelf: shelf::Shelf,
+    /// The recipes whose goods are sold as they are made.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub autosell: crate::autosell::Rules,
     /// The next item instance's number.
     pub next_instance: u32,
     /// An open away run, while away time is being caught up.
@@ -217,6 +220,7 @@ impl World {
             ghosts: ghosts::Ghosts::default(),
             roads: roads::Roads::default(),
             shelf: shelf::Shelf::default(),
+            autosell: crate::autosell::Rules::new(),
             next_instance: 0,
             away: None,
         }

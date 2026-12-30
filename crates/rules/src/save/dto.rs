@@ -29,6 +29,7 @@ use shuyi_core::timer::Countdown;
 use std::borrow::Cow;
 
 use crate::allow::{self, AllowDto};
+use crate::autosell;
 use crate::away::{AwayReport, AwayRun, Butchered, Find};
 use crate::body::{Body, Meal};
 use crate::buffs::Buffs;
@@ -424,6 +425,9 @@ pub struct WorldDto {
     /// The open away run, if any.
     #[serde(default)]
     pub away: Option<AwayDto>,
+    /// The recipes whose goods are sold as they are made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub autosell: Vec<String>,
 }
 
 /// For what is left out of a save while it is 0.
@@ -632,6 +636,9 @@ pub struct ReportDto {
     /// The ores the bank had no room for, by the same ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_room: Vec<String>,
+    /// What work sold as it was made: how many, and what they paid.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sold: BTreeMap<String, (u64, u64)>,
     /// The caskets found, by casket id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub caskets: BTreeMap<String, u32>,
@@ -1556,6 +1563,7 @@ impl SavePart for World {
             shelf: self.shelf.to_dto(content),
             next_instance: self.next_instance,
             away: self.away.as_ref().map(|run| run.to_dto(content)),
+            autosell: autosell::save(&self.autosell, content),
         }
     }
 
@@ -1661,6 +1669,7 @@ impl SavePart for World {
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
         world.next_instance = dto.next_instance.max(past_last);
         world.away = dto.away.map(|run| AwayRun::from_dto(run, load));
+        autosell::load(&dto.autosell, &mut world, load);
         load.pay_out(&mut world);
         world
     }
@@ -2494,6 +2503,7 @@ impl SavePart for AwayReport {
         let project = |p: &ProjectId| content.projects.names.name(*p).to_owned();
         let action = |a: ActionId| content.actions.names.name(a).to_owned();
         let foe = |c: CreatureId| content.creatures.names.name(c).to_owned();
+        let stopped = self.stopped.as_ref();
         ReportDto {
             credited: self.credited.0,
             beyond_cap: self.beyond_cap.0,
@@ -2502,10 +2512,7 @@ impl SavePart for AwayReport {
             fighting_at_start: self.fighting_at_start,
             foe_at_start: self.foe_at_start.map(foe),
             learned: self.learned.map(action),
-            stopped: self
-                .stopped
-                .as_ref()
-                .map(|(why, at)| stop_dto(why, *at, content)),
+            stopped: stopped.map(|(why, at)| stop_dto(why, *at, content)),
             completions: self.completions,
             skills: self
                 .skills
@@ -2556,6 +2563,7 @@ impl SavePart for AwayReport {
             deaths: self.deaths,
             rests: self.rests,
             left_behind: named(&self.left_behind, item),
+            sold: named(&self.sold, item),
             wares_used: self.wares_used.iter().map(|i| item(*i)).collect(),
             rarities: self.rarities.to_vec(),
             pets: pets::came_dto(&self.pets, content),
@@ -2653,6 +2661,7 @@ impl SavePart for AwayReport {
         report.veins = known(dto.veins, |name| load.action(name));
         report.paid = known(dto.paid, |name| load.action(name));
         report.left_behind = known(dto.left_behind, |name| load.item(name));
+        report.sold = known(dto.sold, |name| load.item(name));
         report.wares_used = dto.wares_used.iter().filter_map(|i| load.item(i)).collect();
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
         report.caskets = known(dto.caskets, |name| load.content.caskets.names.get(name));
@@ -2672,8 +2681,7 @@ impl SavePart for AwayReport {
         report.went_out = went_out.collect();
         let waits = dto.waits.iter().filter_map(|p| load.project(p));
         report.waits = waits.collect();
-        let ran_dry = dto.ran_dry.iter().filter_map(|p| load.project(p));
-        report.ran_dry = ran_dry.collect();
+        report.ran_dry = dto.ran_dry.iter().filter_map(|p| load.project(p)).collect();
         let settled = dto.settled;
         report.settled = settled.and_then(|(a, b)| Some((load.creature(&a)?, load.creature(&b)?)));
         let finds = dto.finds.iter();

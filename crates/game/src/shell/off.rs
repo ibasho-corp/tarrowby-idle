@@ -47,6 +47,14 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
             let row = usize::try_from(row).ok().and_then(|n| allow.rows.get(n));
             return row.is_some_and(|row| row.only.as_ref().is_some_and(|b| !b.enabled));
         }
+        if let ModalBody::AutoSell(sells) = &modal.body
+            && let Some(at) = on.item.checked_sub(hit::SCOPE)
+            && on.widget == widget::MODAL
+        {
+            let mut buttons = sells.rows.iter().flat_map(|row| &row.buttons);
+            let at = usize::try_from(at).ok();
+            return at.is_some_and(|at| buttons.nth(at).is_some_and(|b| !b.enabled));
+        }
         return on.widget == widget::MODAL && nth(&modal.buttons, 0);
     }
     if on.widget == widget::MODAL {

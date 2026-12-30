@@ -4,6 +4,7 @@
 //! test-script name, pressed to show that it does nothing.
 
 mod almanac;
+mod auto_sell;
 mod bank;
 mod bench;
 mod bundles;

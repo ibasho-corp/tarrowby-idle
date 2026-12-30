@@ -1543,6 +1543,9 @@ fn show_away_full(ui: &mut UiState, sim: &Sim) {
         report.butchered.insert(action, cut);
     }
     for (n, (item, def)) in (1u64..).zip(content.items.iter()) {
+        if report.sold.len() < 2 {
+            report.sold.insert(item, (n * 1_240, n * 10_203));
+        }
         if def.stack && report.got.len() < 14 {
             let sum = n * 7 * 312_000;
             report.got.insert(StackKey::common(item), (n * 7, sum));
@@ -1564,6 +1567,71 @@ fn show_away_full(ui: &mut UiState, sim: &Sim) {
         report.skills.insert(skill, points);
     }
     ui.open(ModalOpen::Away(Box::new(report)));
+}
+
+/// A visit's worth of log.
+// check-text: not player text, skills' and items' ids
+fn show_log(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
+    let named = |id: &str| sim.content.items.find(id).map(|(_, def)| def);
+    let item = |id: &str| text.get(&format!("item.{id}"));
+    let icon = |id: &str| named(id).map_or_else(String::new, |def| def.icon.clone());
+    let content = &sim.content;
+    let got = |id: &str, count: u64, ql: u64| {
+        let part = Part::Got {
+            item: item(id),
+            count,
+            ql_sum: count * ql,
+        };
+        (part, icon(id))
+    };
+    let level = |id: &str, level| {
+        let skill = content.skills.find(id);
+        let icon = skill.map_or_else(String::new, |(_, def)| def.icon.clone());
+        let skill = text.get(&format!("skill.{id}"));
+        (
+            Part::Level {
+                skill,
+                level,
+                new: Vec::new(),
+            },
+            icon,
+        )
+    };
+    for (part, icon) in [
+        got("log_birch", 38, 61_200),
+        level("woodcutting", 5),
+        got("log_pine", 12, 184_000),
+        (
+            Part::Stopped(text.get("stop.bank_full")),
+            stop_icon(&StopReason::BankFull).to_owned(),
+        ),
+        (Part::Coins(2_050), "coins".to_owned()),
+        got("ore_iron", 21, 226_000),
+        (Part::Rare(1, item("ore_iron")), icon("ore_iron")),
+        level("mining", 6),
+        got("ore_copper", 9, 412_000),
+        got("lump_iron", 7, 238_000),
+        level("smithing", 4),
+        got("nails", 40, 305_000),
+        (
+            Part::Sold {
+                item: item("nails"),
+                count: 300,
+                copper: 10_203,
+            },
+            icon("nails"),
+        ),
+        (Part::Restored(item("pickaxe"), 312_000), icon("pickaxe")),
+        (Part::Coins(-150), "coins".to_owned()),
+        got("plank_oak", 18, 648_000),
+        (Part::Rare(2, item("small_crate")), icon("small_crate")),
+        got("small_crate", 2, 702_000),
+        level("carpentry", 7),
+    ] {
+        ui.toasts.tick(1_500);
+        ui.toasts.add_with(part, icon);
+    }
+    ui.toasts.tick(700);
 }
 
 /// Opens over the page what the channel `id` names, on the first action of
@@ -1620,57 +1688,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         Some("in_use_away") => show_in_use(ui, sim, text, true),
         Some("ware_used") => show_ware_used(ui, sim, text),
         Some("away_full") => show_away_full(ui, sim),
-        Some("log") => {
-            let content = &sim.content;
-            let got = |id: &str, count: u64, ql: u64| {
-                let part = Part::Got {
-                    item: item(id),
-                    count,
-                    ql_sum: count * ql,
-                };
-                (part, icon(id))
-            };
-            let level = |id: &str, level| {
-                let skill = content.skills.find(id);
-                let icon = skill.map_or_else(String::new, |(_, def)| def.icon.clone());
-                let skill = text.get(&format!("skill.{id}"));
-                (
-                    Part::Level {
-                        skill,
-                        level,
-                        new: Vec::new(),
-                    },
-                    icon,
-                )
-            };
-            for (part, icon) in [
-                got("log_birch", 38, 61_200),
-                level("woodcutting", 5),
-                got("log_pine", 12, 184_000),
-                (
-                    Part::Stopped(text.get("stop.bank_full")),
-                    stop_icon(&StopReason::BankFull).to_owned(),
-                ),
-                (Part::Coins(2_050), "coins".to_owned()),
-                got("ore_iron", 21, 226_000),
-                (Part::Rare(1, item("ore_iron")), icon("ore_iron")),
-                level("mining", 6),
-                got("ore_copper", 9, 412_000),
-                got("lump_iron", 7, 238_000),
-                level("smithing", 4),
-                got("nails", 40, 305_000),
-                (Part::Restored(item("pickaxe"), 312_000), icon("pickaxe")),
-                (Part::Coins(-150), "coins".to_owned()),
-                got("plank_oak", 18, 648_000),
-                (Part::Rare(2, item("small_crate")), icon("small_crate")),
-                got("small_crate", 2, 702_000),
-                level("carpentry", 7),
-            ] {
-                ui.toasts.tick(1_500);
-                ui.toasts.add_with(part, icon);
-            }
-            ui.toasts.tick(700);
-        }
+        Some("log") => show_log(ui, sim, text),
         _ => {}
     }
 }

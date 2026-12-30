@@ -49,7 +49,7 @@ use crate::fmt::Fmt;
 use crate::pages::almanac::links;
 use crate::shell::Shell;
 use crate::shell::finds;
-use crate::shell::intent::{Intent, PageRef};
+use crate::shell::intent::{Intent, ModalOpen, PageRef};
 use crate::shell::layout::Head;
 use crate::shell::state::UiState;
 use crate::skin::glyph::cards::TAB_ROWS;
@@ -262,6 +262,10 @@ pub struct RecipeDetail {
     pub one: Option<ButtonView>,
     /// Whether the one is being made.
     pub one_runs: bool,
+    /// Opens what it sells as it is made, lit while it does; none where nothing it
+    /// makes can be sold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_sell: Option<ButtonView>,
     /// When it stops by itself, and why.
     pub ends: Option<EndsView>,
     /// What comes after the one being made.
@@ -987,13 +991,13 @@ fn pay_words(
     let (least, most) = pay::range(&sim.content, &sim.world, def, plan)?;
     if let Some(n) = pay::for_a_copper(&sim.content, &sim.world, def, plan) {
         let count = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-        let words = [("coins", &fmt.coins(1) as _), ("count", &count as _)];
+        let words = [("coins", &Fmt::purse(1) as _), ("count", &count as _)];
         return Some(ctx.text_with("bench.pays_every", &words));
     }
     let coins = if least == most {
-        fmt.coins(least.0)
+        Fmt::purse(least.0)
     } else {
-        format!("{}-{}", fmt.coins(least.0), fmt.coins(most.0))
+        format!("{}-{}", Fmt::purse(least.0), Fmt::purse(most.0))
     };
     Some(ctx.text_with("bench.pays", &[("coins", &coins)]))
 }
@@ -1089,6 +1093,7 @@ fn detail(
         one,
         after: one_runs.then(|| after(sim, def, text)),
         one_runs,
+        auto_sell: super::auto_sell::button(sim, id, text),
         ends: None,
         load,
         builds: def.project.is_some(),
@@ -1343,6 +1348,8 @@ pub mod item {
     pub const METAL: u32 = 60;
     /// One of the recipe, then back to the work before.
     pub const MAKE_ONE: u32 = 61;
+    /// What the recipe sells as it is made.
+    pub const AUTO_SELL: u32 = 62;
 }
 
 /// Does what row `n` of the open `menu` says.
@@ -1483,6 +1490,11 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
         Some(n) if u32::try_from(n) == Ok(item::MAKE_ONE) => {
             intents.extend(press_one(view));
             ui.bench.rare = None;
+        }
+        Some(n) if u32::try_from(n) == Ok(item::AUTO_SELL) => {
+            let sheet = view.detail.as_ref().filter(|d| d.auto_sell.is_some());
+            let of = sheet.map(|d| ModalOpen::AutoSell(ActionId(d.id)));
+            intents.extend(of.map(Intent::Modal));
         }
         // Its tab is the last.
         Some(n) if u32::try_from(n) == Ok(item::TO_FIND) => {

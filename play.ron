@@ -362,6 +362,34 @@
                 Is("/scene/data/modal/body/Allow/rows/0/name", "Any log"),
             ],
         ),
+        // Ticket 0733: a recipe sells what it makes below a quality, saved up while it is cheap.
+        (
+            name: "a recipe sells nothing until it is told to",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_smithing__tab_1__recipe_0__button_62"), wait(0.1),
+            ],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/auto_sell/lit", "false"),
+                Is("/scene/data/modal/title", "Auto-Sell"),
+                Is("/scene/data/modal/body/AutoSell/rows/0/value", "Off"),
+                Is("/scene/data/modal/body/AutoSell/rows/1/buttons/0/lit", "true"),
+            ],
+        ),
+        (
+            name: "a recipe set to sell saves up what is worth little",
+            steps: [
+                act("Confirm"), debug("cheat_skill_50,cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_smithing__tab_1__recipe_0__button_62__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_0__button_0"),
+                wait(8.0),
+                debug("click_button_0__button_62"), wait(0.1),
+            ],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/auto_sell/lit", "true"),
+                Is("/scene/data/modal/body/AutoSell/rows/0/value", "40"),
+                Is("/scene/data/modal/body/AutoSell/rows/2/buttons/0/enabled", "true"),
+            ],
+        ),
         (
             name: "work that runs out says why in the header",
             steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(30.0), wait(30.0)],

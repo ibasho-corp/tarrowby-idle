@@ -111,12 +111,13 @@ fn a_patient_who_pays_says_so_everywhere() {
     let [pays] = &cough.makes[..] else {
         panic!("{:?}", cough.makes);
     };
-    assert!(pays.starts_with("Pays ") && pays.contains('c'), "{pays}");
+    let copper = game::fmt::COIN_MARKS[2];
+    assert!(pays.starts_with("Pays ") && pays.contains(copper), "{pays}");
     assert_eq!(bench(&h).bounds, "Pay depends on");
     assert!(!cough.bounds.is_empty(), "the cure's quality counts");
     assert_eq!(cough.plan.ql, None, "coins have no quality");
     assert_eq!(bench(&h).labels.made, "Coins / hr");
-    assert!(cough.plan.made.ends_with('c'), "{}", cough.plan.made);
+    assert!(cough.plan.made.ends_with(copper), "{}", cough.plan.made);
     let had = there(h.screen::<Shell>()).session().sim.world.coins;
     click_hit(&mut h, widget::BUTTON, 0);
     // One in several pays a copper.
@@ -131,7 +132,7 @@ fn a_patient_who_pays_says_so_everywhere() {
     let paid = sim.world.coins.0 - had.0;
     let text = game::text::Text::over(h.ctx(), &sim.content.text);
     let fmt = game::fmt::Fmt::of(h.ctx());
-    let says = format!("Earned from healing: {}", fmt.coins(paid));
+    let says = format!("Earned from healing: {}", game::fmt::Fmt::purse(paid));
     let ui = there(h.screen::<Shell>()).ui();
     let kinds = [game::view::overlay::ToastKind::Coins];
     let log = ui.toasts.log_rows(&kinds, &text, &fmt);
@@ -149,7 +150,7 @@ fn a_patient_who_pays_says_so_everywhere() {
     let hour = Command::Advance { steps: 216_000 };
     let done = sim.apply_to(&hour, &mut report);
     done.unwrap_or_else(|why| panic!("{why:?}"));
-    let coins = fmt.coins(sim.world.coins.0 - had.0);
+    let coins = game::fmt::Fmt::purse(sim.world.coins.0 - had.0);
     let away = game::shell::modal::away_view(&report, &sim, &text, &fmt);
     assert!(
         away.summary

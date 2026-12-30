@@ -20,6 +20,7 @@ use shuyi::ui::frame::{Blend, Hit, Layer, Overlay, Paint, PxRect, Sprite, Widget
 
 use super::art::MARKS;
 use super::laid::{self, What};
+use super::letters::{COIN_GAP, pieces};
 use super::measure::{Label, Measure, Way};
 use super::pets::{PAW, Pose, SPOT};
 use super::space::{S1, S2, S3, TAB};
@@ -332,7 +333,7 @@ impl<'a> Kit<'a> {
     }
 
     /// Draws `text` lit as `cast`; says where it ends.
-    fn letters(&mut self, face: Face, text: &str, at: (i32, i32), ink: Ink, cast: Cast) -> i32 {
+    fn letters(&mut self, face: Face, text: &str, mut at: (i32, i32), ink: Ink, cast: Cast) -> i32 {
         if laid::is_watched() && !text.trim().is_empty() {
             let ink = self.look.letters().ink(face, text, self.cell());
             let r = Rect::new(at.0 + ink.x, at.1 + ink.y, ink.w, ink.h);
@@ -356,13 +357,33 @@ impl<'a> Kit<'a> {
                     style.shadow = Some(Shadow::new(self.look.ink(Ink::Glint), 0, 1));
                 }
             }
-            self.buf.add_text(font, text, at, &style);
+            for (words, metal) in pieces(text) {
+                self.buf.add_text(font, words, at, &style);
+                at.0 += self.width(face, words);
+                at.0 = self.coin_after(face, metal, at);
+            }
         } else {
             let (cw, ch) = self.cell();
-            let (x, y) = ((at.0 + cw / 2) / cw, (at.1 + ch / 2) / ch);
-            self.buf.print_fg(x, y, text, color);
+            for (words, metal) in pieces(text) {
+                let (x, y) = ((at.0 + cw / 2) / cw, (at.1 + ch / 2) / ch);
+                self.buf.print_fg(x, y, words, color);
+                at.0 += self.width(face, words);
+                at.0 = self.coin_after(face, metal, at);
+            }
         }
         end
+    }
+
+    /// The coin of `metal`, if there is one, after a count that ends at `at` in a line of
+    /// `face`; says where it ends.
+    fn coin_after(&mut self, face: Face, metal: Option<Metal>, (x, y): (i32, i32)) -> i32 {
+        let Some(metal) = metal else {
+            return x;
+        };
+        let side = metal.side();
+        let top = y + (self.line_height(face) - side) / 2 + 1;
+        self.paint_coin(x + COIN_GAP, top, metal);
+        x + COIN_GAP + side
     }
 
     /// `text` in `face` from `(x, y)`, its line's top left; says where it
@@ -864,7 +885,7 @@ impl<'a> Kit<'a> {
             if n > 0 {
                 at += gap;
             }
-            at = self.text(face, &count.to_string(), at, y, of(metal)) + 3;
+            at = self.text(face, &count.to_string(), at, y, of(metal)) + COIN_GAP;
             let side = metal.side();
             self.coin(at, y + (line - side) / 2 + 1, metal);
             at += side;
@@ -892,6 +913,11 @@ impl<'a> Kit<'a> {
     pub fn coin(&mut self, x: i32, y: i32, metal: Metal) {
         let side = metal.side();
         self.laid(What::Mark, Rect::new(x, y, side, side));
+        self.paint_coin(x, y, metal);
+    }
+
+    /// Its pixels.
+    fn paint_coin(&mut self, x: i32, y: i32, metal: Metal) {
         let [light, face, dark] = metal.inks();
         for (row, line) in (0..).zip(metal.shape()) {
             let mut from = 0;
@@ -1653,6 +1679,9 @@ pub enum Metal {
 }
 
 impl Metal {
+    /// Each, the dearest first, as [`crate::fmt::COIN_MARKS`] has them.
+    pub(super) const ALL: [Metal; 3] = [Metal::Gold, Metal::Silver, Metal::Copper];
+
     /// How far across its coin is.
     pub(super) fn side(self) -> i32 {
         2 * i32::try_from(self.shape().len()).unwrap_or(0)

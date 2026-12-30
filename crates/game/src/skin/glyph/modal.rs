@@ -19,8 +19,8 @@ use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
 use crate::view::overlay::{
-    AllowView, AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView,
-    QuantityView, UsesView, WonView,
+    AllowView, AutoSellRow, AutoSellView, AwayLine, AwayRow, AwayView, FindView, ModalBody,
+    ModalView, PetCardView, QuantityView, UsesView, WonView,
 };
 use crate::view::{ButtonView, ScrollView};
 
@@ -136,6 +136,7 @@ pub fn paint(
             allow_words(&mut kit, allow, body);
             allow_list(skin, allow, view.scroll, body, look, buf);
         }
+        ModalBody::AutoSell(sells) => auto_sell(&mut kit, sells, body),
         ModalBody::Confirm(confirm) => {
             let mut y = body.y;
             for line in kit.lines(Face::Body, &confirm.question, body.w) {
@@ -174,6 +175,43 @@ fn quantity_body(kit: &mut Kit<'_>, quantity: &QuantityView, body: PxRect) {
             None => kit.fact(&fact.label, &fact.value, at, Ink::Parchment),
         }
         y += LINE;
+    }
+}
+
+/// A line of what a recipe sells, its buttons in it.
+const SETTING: i32 = BUTTON + S2;
+
+/// What a recipe sells as it is made, a line for each thing said of it: what it is, how
+/// it stands, and at its end its buttons, each a `MODAL` hit from [`hit::SCOPE`] on.
+fn auto_sell(kit: &mut Kit<'_>, view: &AutoSellView, body: PxRect) {
+    let wide = |row: &AutoSellRow| kit.width(Face::Body, &row.label);
+    let labels = view.rows.iter().map(wide).max().unwrap_or(0);
+    let (mut item, mut y) = (hit::SCOPE, body.y);
+    for row in &view.rows {
+        let line = Rect::new(body.x, y, body.w, BUTTON);
+        let all: i32 = row
+            .buttons
+            .iter()
+            .map(|b| kit.button_width(&b.label) + S1)
+            .sum();
+        let mut x = body.x + body.w - all + S1;
+        let left = x - S2;
+        for button in &row.buttons {
+            let at = Rect::new(x, y, kit.button_width(&button.label), BUTTON);
+            kit.button(&button.label, at, press(button), (widget::MODAL, item));
+            x += at.w + S1;
+            item += 1;
+        }
+        let middle = kit.middle(Face::Body, line);
+        kit.text(Face::Body, &row.label, body.x, middle, Ink::Tan);
+        let x = body.x + labels + S3;
+        let x = kit.text(Face::Body, &row.value, x, middle, Ink::Parchment) + S3;
+        if let Some(why) = &row.why {
+            let why = kit.fitted(Face::Note, why, left - x);
+            let middle = kit.middle(Face::Note, line);
+            kit.text(Face::Note, &why, x, middle, Ink::Danger);
+        }
+        y += SETTING;
     }
 }
 
@@ -458,6 +496,7 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
             let facts = i32::try_from(quantity.facts.len()).unwrap_or(0);
             kit.line_height(Face::Display) + facts * LINE + facts.min(1) * S2
         }
+        ModalBody::AutoSell(sells) => nth(sells.rows.len()) * SETTING - S2,
         ModalBody::StorageFull(_) => PICTURE,
         ModalBody::Won(won) => PORTRAIT.max(WON.0 + nth(won.goods.len()) * WON.1),
         ModalBody::Pet(card) => {
@@ -804,8 +843,7 @@ fn haul(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     kit.text(Face::Display, &row.note, x, top - S2, Ink::Script);
     let name = kit.fitted(Face::Body, &row.name, room);
     kit.text(Face::Body, &name, x, top + 42, Ink::Script);
-    let ink = (Face::Note, Ink::ScriptDim);
-    kit.need_line(row.lack.as_ref(), &row.value, ink, (x, top + 62), room);
+    told(kit, row, (x, top + 62), room);
 }
 
 /// A row of the report over `r`: its icon in a tray, its name and what of
@@ -831,8 +869,19 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
     let name = kit.fitted(Face::Body, &row.name, room);
     kit.text(Face::Body, &name, x, r.y, ink);
     let y = r.y + kit.line_height(Face::Body) - 2;
-    let ink = (Face::Note, Ink::ScriptDim);
-    kit.need_line(row.lack.as_ref(), &row.value, ink, (x, y), room + S1);
+    told(kit, row, (x, y), room + S1);
+}
+
+/// What of `row`, small from `(x, y)` in `room`, and the coins it was sold for after it.
+fn told(kit: &mut Kit<'_>, row: &AwayRow, (x, y): (i32, i32), room: i32) {
+    let (face, ink) = (Face::Note, Ink::ScriptDim);
+    let Some(paid) = row.paid else {
+        kit.need_line(row.lack.as_ref(), &row.value, (face, ink), (x, y), room);
+        return;
+    };
+    let words = kit.fitted(face, &row.value, room - S2 - kit.coins_width(face, paid));
+    let end = kit.text(face, &words, x, y, ink);
+    kit.coins(face, paid, (end + S2, y), Ink::ScriptCoin);
 }
 
 #[cfg(test)]

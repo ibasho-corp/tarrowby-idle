@@ -123,6 +123,7 @@ fn full(c: &Content) -> AwayReport {
         coats: BTreeMap::from([(there(c.species.names.get("sheep")), 0b1010)]),
         rests: 22,
         left_behind: BTreeMap::from([(log, 23)]),
+        sold: BTreeMap::from([(saw, (39, 40))]),
         wares_used: BTreeSet::from([log]),
         rarities: [24, 25, 26],
         pets: vec![(skill, Steps(27))],

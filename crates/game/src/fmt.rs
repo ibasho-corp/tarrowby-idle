@@ -14,6 +14,10 @@ use shuyi::prelude::Ctx;
 
 use crate::Data;
 
+/// What stands for a gold, a silver and a copper coin in a text: characters no font has
+/// and nobody types. The letters' painter puts the coin there.
+pub const COIN_MARKS: [char; 3] = ['\u{E0C1}', '\u{E0C2}', '\u{E0C3}'];
+
 /// Engine steps in a second: the rules' clock (architecture §4.1).
 pub const STEPS_PER_SECOND: u64 = 60;
 /// Raw skill points in one point (`Pts`: millionths).
@@ -200,12 +204,26 @@ impl Fmt {
     }
 
     /// Coins from copper coins: each kind that isn't zero, largest first
-    /// (`1g 20s 5c`); none is `0c`.
+    /// (`1g 20s 5c`); none is `0c`. For a view that has the number beside it, which its
+    /// painter shows as coins; what goes into other words is a [`purse`](Self::purse).
     pub fn coins(&self, copper: u64) -> String {
+        Self::kinds(copper, [&self.gold, &self.silver, &self.copper])
+    }
+
+    /// The same for the middle of a text: after each count the mark of its coin
+    /// ([`COIN_MARKS`]), which the painter draws as its picture. The player never reads a
+    /// coin as a letter.
+    pub fn purse(copper: u64) -> String {
+        let marks = COIN_MARKS.map(String::from);
+        Self::kinds(copper, marks.each_ref())
+    }
+
+    /// Each kind of coin that isn't zero with its sign after it.
+    fn kinds(copper: u64, [gold, silver, small]: [&String; 3]) -> String {
         let parts = [
-            (copper / (COIN_STEP * COIN_STEP), &self.gold),
-            (copper / COIN_STEP % COIN_STEP, &self.silver),
-            (copper % COIN_STEP, &self.copper),
+            (copper / (COIN_STEP * COIN_STEP), gold),
+            (copper / COIN_STEP % COIN_STEP, silver),
+            (copper % COIN_STEP, small),
         ];
         let shown: Vec<String> = parts
             .iter()
@@ -213,7 +231,7 @@ impl Fmt {
             .map(|(n, suffix)| format!("{n}{suffix}"))
             .collect();
         if shown.is_empty() {
-            format!("0{}", self.copper)
+            format!("0{small}")
         } else {
             shown.join(" ")
         }
@@ -407,6 +425,15 @@ mod tests {
         assert_eq!(f.duration_secs(86_400 * 2 + 3 * 3_600 + 59), "2d 03h");
         assert_eq!(f.duration_secs(u64::MAX), "21350398233460d 03h");
         assert_eq!(f.duration_steps(u64::MAX), "355839970557d 16h");
+    }
+
+    #[test]
+    fn coins_in_a_text_are_marks_and_no_letters() {
+        let [gold, silver, copper] = COIN_MARKS;
+        assert_eq!(Fmt::purse(0), format!("0{copper}"));
+        let all = format!("1{gold} 20{silver} 5{copper}");
+        assert_eq!(Fmt::purse(12_005), all);
+        assert!(!all.contains(char::is_alphabetic));
     }
 
     #[test]

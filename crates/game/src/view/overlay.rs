@@ -205,6 +205,32 @@ pub struct AllowView {
     pub presses: Vec<Vec<crate::shell::intent::Intent>>,
 }
 
+/// What a recipe sells as it is made: a line for each thing the player says of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AutoSellView {
+    /// The lines.
+    pub rows: Vec<AutoSellRow>,
+    /// What each of their buttons does, one line's after the other's.
+    #[serde(skip)]
+    pub acts: Vec<rules::Command>,
+}
+
+/// A line of [`AutoSellView`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AutoSellRow {
+    /// What it is; empty for more of the line over it.
+    pub label: String,
+    /// How it stands, where no button says it.
+    pub value: String,
+    /// Why its buttons can't be pressed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Its buttons.
+    pub buttons: Vec<ButtonView>,
+}
+
 /// The guide's note: one small goal, or the one just met.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -352,6 +378,8 @@ pub enum ModalBody {
     Uses(UsesView),
     /// What may be used where any of a kind will do.
     Allow(AllowView),
+    /// What a recipe sells as it is made.
+    AutoSell(AutoSellView),
     /// A great beast that was beaten.
     Won(WonView),
     /// A pet that came.
@@ -478,6 +506,9 @@ pub struct AwayRow {
     /// The raw numbers: a skill's points before and after; a stack's
     /// count and average quality (raw); a count and 0.
     pub raw: (i64, i64),
+    /// What it was sold for, in copper, after what of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paid: Option<u64>,
     /// Whether it is gone: used up or eaten.
     pub spent: bool,
     /// What wants something now: a station out of fuel, or with nothing to load.
@@ -523,6 +554,9 @@ pub struct LogRow {
     pub text: String,
     /// The copper coins gained or spent, if that is what it is about.
     pub copper: Option<i64>,
+    /// What its words are paid for with, in copper, after them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paid: Option<u64>,
     /// The quality of what was gained, and its band.
     pub ql: Option<(String, u8)>,
     /// How long ago, in words.

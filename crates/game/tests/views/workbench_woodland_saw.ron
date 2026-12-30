@@ -220,6 +220,11 @@
             lit: false,
         )),
         one_runs: false,
+        auto_sell: Some((
+            label: "Auto-Sell",
+            enabled: true,
+            lit: false,
+        )),
         ends: None,
         after: None,
         progress: None,

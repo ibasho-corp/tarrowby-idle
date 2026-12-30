@@ -129,6 +129,8 @@ pub enum ModalOpen {
     Allow(Taker, TagId),
     /// What a station that needs a fire burns.
     Fuel(ProjectId),
+    /// What a recipe sells as it is made.
+    AutoSell(ActionId),
     /// A great beast that was beaten.
     Won(hunt::Won),
     /// Which tool is used.

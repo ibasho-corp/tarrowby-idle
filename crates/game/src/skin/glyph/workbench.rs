@@ -610,8 +610,17 @@ fn paint_sheet(
     kit.book(d.icon.book, tray);
     let x = tray.x + tray.w + S3 + 2;
     let right = r.x + r.w - PAD;
-    let name = kit.fitted(Face::Head, &d.name, right - x);
-    kit.text(Face::Head, &name, x, r.y + 12, Ink::Script);
+    let mut room = right - x;
+    if let Some(sells) = &d.auto_sell {
+        let w = kit.width(Face::Note, &sells.label) + 2 * S2;
+        let at = Rect::new(right - w, r.y + 14, w, SELLS);
+        let press = if sells.lit { Press::Main } else { Press::Quiet };
+        kit.button(&sells.label, at, press, (widget::BUTTON, item::AUTO_SELL));
+        room -= w + S2;
+    }
+    let (face, name) = kit.fitted_in(&[Face::Head, Face::Name], &d.name, room);
+    let y = r.y + 12 + (kit.line_height(Face::Head) - kit.line_height(face)) / 2;
+    kit.text(face, &name, x, y, Ink::Script);
     let makes: Vec<&str> = d.makes.iter().map(String::as_str).collect();
     let makes = makes.into_iter().chain(d.station.as_deref());
     let makes = makes.collect::<Vec<_>>().join(" · ");
@@ -672,6 +681,9 @@ fn paint_sheet(
         None => paint_bounds(&mut kit, view, d, r),
     }
 }
+
+/// How tall the button of what it sells is, beside its name.
+const SELLS: i32 = 26;
 
 /// How wide the recipe's time, count and gain are, at the sheet's right.
 const FACTS: i32 = 196;

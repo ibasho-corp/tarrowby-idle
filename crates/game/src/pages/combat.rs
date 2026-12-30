@@ -19,7 +19,6 @@
 //! [`threat_view`] turns what a kill costs (`combat::cost`) into a word on
 //! each creature.
 
-use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
 use rules::combat::pace::Met;
@@ -432,6 +431,8 @@ pub struct FoeView {
     /// How often it hits the character and how hard, its swing's
     /// length, and what it hits with, is weak to and resists.
     pub facts: Vec<FactView>,
+    /// What the weapon held does to it, if its kind is one it is weak to or resists.
+    pub yours: Option<FactView>,
     /// What it leaves, for one that isn't there.
     pub drops: Option<String>,
 }
@@ -1074,9 +1075,10 @@ const DEALT: [DmgKind; 3] = [DmgKind::Crush, DmgKind::Slash, DmgKind::Pierce];
 
 /// The kind of damage `def` deals, how much more or less it takes of each kind a
 /// weapon deals, and under the kind of the weapon held what that one does.
-/// `short` is for a fighter's narrow column: the kinds stand under a heading. Else
-/// each line says whose damage it is of and against what. The shares are the same
-/// in both.
+/// `short` is for a fighter's narrow column: its own kind is left to the caller, the
+/// kinds stand under a heading each sort, and the weapon held comes last. Else each line
+/// says whose damage it is of and against what. The words and the shares are the same in
+/// both.
 // check-text: not a data name, text keys
 pub fn kind_facts(
     sim: &Sim,
@@ -1086,12 +1088,10 @@ pub fn kind_facts(
     fmt: &Fmt,
 ) -> Vec<FactView> {
     let kind = text.get(gear_facts::kind_key(def.kind));
-    let own = if short {
-        "combat.fact.kind"
-    } else {
-        "combat.fact.its_kind"
-    };
-    let mut facts = vec![fact(own, kind, text)];
+    let mut facts = Vec::new();
+    if !short {
+        facts.push(fact("combat.fact.its_kind", kind, text));
+    }
     let changed = |by: i64| {
         let share = gear_facts::share(by, fmt);
         let share = format!("{}{share}", if by < 0 { '-' } else { '+' });
@@ -1105,13 +1105,8 @@ pub fn kind_facts(
         let word = text.get(gear_facts::kind_key(kind));
         text.ctx().text_with(key, &[("kind", &word)])
     };
-    let any = |shares: &BTreeMap<DmgKind, Mult>| {
-        DEALT
-            .iter()
-            .any(|kind| shares.get(kind).is_some_and(|by| by.0 > 0))
-    };
     let held = held_kind(sim);
-    let mut under = short;
+    let (mut under, mut yours) = (0, None);
     // What it is weak to comes first.
     let weak = DEALT.iter().map(|&kind| (kind, &def.more, 1));
     let resists = DEALT.iter().map(|&kind| (kind, &def.armour, -1));
@@ -1119,12 +1114,11 @@ pub fn kind_facts(
         let Some(by) = shares.get(&kind).filter(|by| by.0 > 0) else {
             continue;
         };
-        if std::mem::take(&mut under) {
-            let heading = match (any(&def.more), any(&def.armour)) {
-                (true, false) => "combat.fact.weakness",
-                (false, true) => "combat.fact.resistance",
-                // Two headings are a line more than the column has room for.
-                _ => "combat.fact.takes",
+        if short && std::mem::replace(&mut under, sign) != sign {
+            let heading = if sign > 0 {
+                "combat.fact.weakness"
+            } else {
+                "combat.fact.resistance"
             };
             facts.push(fact(heading, String::new(), text));
         }
@@ -1151,17 +1145,19 @@ pub fn kind_facts(
         if by == 0 {
             continue;
         }
-        facts.push(FactView {
-            label: if short {
-                text.get("combat.fact.you_deal")
-            } else {
-                of_kind("combat.fact.your_weapon", kind)
-            },
+        let own = |label| FactView {
+            label,
             value: changed(by),
             helps: Some(by > 0),
             ..FactView::default()
-        });
+        };
+        if short {
+            yours = Some(own(text.get("combat.fact.yours")));
+        } else {
+            facts.push(own(of_kind("combat.fact.your_weapon", kind)));
+        }
     }
+    facts.extend(yours);
     facts
 }
 
@@ -1269,14 +1265,19 @@ fn preview(
 fn foe_facts(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
     let content = &sim.content;
     let def = content.creatures.get(foe.creature);
-    let mut facts = swing_facts(&swing::foe(content, &sim.world, foe), text, fmt);
+    let own = swing::foe(content, &sim.world, foe);
     // Its bar says how long a swing takes.
-    // cut: its bar says the third, how long a swing takes.
-    facts.truncate(2);
+    let mut facts = vec![fact("combat.fact.hits", fmt.chance(own.hit.0), text)];
     if def.block > rules::Chance::ZERO {
         let blocks = fmt.chance(def.block.0);
         facts.push(fact("combat.fact.blocks", blocks, text));
     }
+    facts.push(fact("combat.fact.its_damage", String::new(), text));
+    facts.push(FactView {
+        label: text.get(gear_facts::kind_key(def.kind)),
+        value: range(damage(&own), text, fmt),
+        ..FactView::default()
+    });
     facts.extend(kind_facts(sim, def, true, text, fmt));
     facts
 }
@@ -1316,7 +1317,8 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
     let content = &sim.content;
     let def = content.creatures.get(foe.creature);
     let health = combat::health(content, foe);
-    let facts = foe_facts(sim, foe, text, fmt);
+    let mut facts = foe_facts(sim, foe, text, fmt);
+    let yours = facts.pop_if(|fact| fact.helps.is_some());
     FoeView {
         id: def.id.clone(),
         prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
@@ -1336,6 +1338,7 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         .flatten(),
         hour: hour_view(sim, &[(foe.creature, foe.prefix, 1)], text, fmt),
         facts,
+        yours,
         drops: None,
     }
 }

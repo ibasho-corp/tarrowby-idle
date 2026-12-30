@@ -333,7 +333,7 @@ impl Shell {
         for (item, count, paid) in &notes.gone {
             let item = text.get(&format!("gone.{item}"));
             let count = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
-            let coins = fmt.coins(paid.0);
+            let coins = Fmt::purse(paid.0);
             let words = [
                 ("item", &item as _),
                 ("count", &count as _),
@@ -343,11 +343,11 @@ impl Shell {
             all = all.saturating_add(paid.0);
         }
         if notes.lessons.0 > 0 {
-            let coins = fmt.coins(notes.lessons.0);
+            let coins = Fmt::purse(notes.lessons.0);
             note(ctx.text_with("load.lessons", &[("coins", &coins)]));
         }
         if !notes.gone.is_empty() {
-            let coins = fmt.coins(all);
+            let coins = Fmt::purse(all);
             let words = ctx.text_with("load.gone_all", &[("coins", &coins)]);
             ui.toasts.show(toasts::Part::Told(words, true));
         } else if !(notes.joined.is_empty() && notes.cut.is_empty()) {

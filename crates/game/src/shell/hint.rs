@@ -735,8 +735,8 @@ fn loops(detail: &workbench::RecipeDetail, text: &Text<'_>) -> Option<String> {
 // check-text: not a data name, the view's words in the player's language
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
     use workbench::item::{
-        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, MAKE_ONE, METAL, ORDER, SEARCH, TO_FIND,
-        USES,
+        AUTO_SELL, BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, MAKE_ONE, METAL, ORDER, SEARCH,
+        TO_FIND, USES,
     };
     if over.widget == widget::BUTTON.0 && workbench::off(bench, over.item) && over.item != 0 {
         return Some(String::new());
@@ -751,6 +751,9 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
     }
     if (over.widget, over.item) == (widget::BUTTON.0, LOAD_ONE) {
         return Some(text.get("hint.load_one"));
+    }
+    if (over.widget, over.item) == (widget::BUTTON.0, AUTO_SELL) {
+        return Some(text.get("hint.auto_sell"));
     }
     if (over.widget, over.item) == (widget::BUTTON.0, MAKE_ONE) {
         let runs = bench.detail.as_ref().is_some_and(|d| d.one_runs);

@@ -25,14 +25,15 @@ use rules::Command;
 use rules::allow::{self, Taker};
 use rules::body::Meal;
 use rules::cheat::CheatCmd;
+use rules::combat::Foe;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::shop::Offer;
 use rules::gear::ToolPick;
 use rules::ids::Table;
 use rules::mods::{Modifier, Target};
 use rules::settings::SettingCmd;
-use rules::state::{Instance, Rarity};
-use rules::units::{Band, Coins, Pts, Ql, Worth};
+use rules::state::{Activity, Instance, Rarity};
+use rules::units::{Band, Coins, Pts, Ql, Worth, Wounds};
 use shuyi::core::TurnRules;
 use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
@@ -82,6 +83,24 @@ fn words(one: &Laid) -> String {
     format!("{what} at {},{} ({} by {})", r.x, r.y, r.w, r.h)
 }
 
+/// Whether `text` has a sum of coins as `3c`, `20s` or `1g`, which are pictures wherever
+/// the player sees them. Seconds alone, after minutes or before `ago` are a time; a dear
+/// price ([`lengthen`]) has gold and copper too.
+fn coins_in_letters(text: &str) -> bool {
+    let part = |c: char| c.is_whitespace() || "+-()/,:·~?!".contains(c);
+    let words: Vec<&str> = text.split(part).filter(|word| !word.is_empty()).collect();
+    let count = |word: &str, unit| {
+        let n = word.strip_suffix(unit);
+        n.is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+    };
+    (0..words.len()).any(|at| {
+        let after = at > 0 && count(words[at - 1], 'm');
+        let time = words.len() == 1 || after || words.get(at + 1) == Some(&"ago");
+        let word = words[at];
+        count(word, 'c') || count(word, 'g') || count(word, 's') && !time
+    })
+}
+
 /// What is wrong in the frame `all`, a line each, `lists` being the rows of its
 /// recipe list. With `names` that long, what
 /// is cut short with an ellipsis is as it should be.
@@ -109,6 +128,9 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
             What::Gone(text) if !long => {
                 out.push(format!("{text:?} has no room and is left out"));
                 continue;
+            }
+            What::Words(text) if coins_in_letters(text) => {
+                out.push(format!("{text:?} says coins in letters"));
             }
             What::Words(_) | What::Mark => {}
             What::Button => {
@@ -360,6 +382,7 @@ const fn picture_of(body: &ModalBody) -> &'static str {
         ModalBody::Find(_) => "find-masterwork",
         ModalBody::Uses(_) => "rare-uses",
         ModalBody::Allow(_) => "need-list",
+        ModalBody::AutoSell(_) => "auto-sell",
         ModalBody::Won(_) => "beasts-won",
         ModalBody::Pet(_) => "pet-card",
     }
@@ -421,6 +444,21 @@ fn a_covered_line_and_a_word_left_out_are_faults() {
     let gone = laid(What::Gone("Oak log".to_owned()), (0, 0, 0, 0));
     assert_eq!(wrong(&[around(), gone.clone()], &[], false).len(), 1);
     assert_eq!(wrong(&[around(), gone], &[], true).len(), 0);
+    for bad in ["Coins: +3c", "Pays 2s-5s", "1g 20s 5c", "Sell it for 12s?"] {
+        let bad = laid(What::Words(bad.to_owned()), (100, 100, 60, 16));
+        assert_eq!(wrong(&[around(), bad], &[], true).len(), 1);
+    }
+    for good in [
+        "59.0s",
+        "3m 20s",
+        "12s ago",
+        "0s",
+        "Coins: +3\u{E0C3}",
+        "4kg",
+        "Oak logs",
+    ] {
+        assert!(!coins_in_letters(good), "{good}");
+    }
 }
 
 /// A tab with recipes to find says so under its list, however many of them are
@@ -1241,4 +1279,52 @@ fn whose_work_a_tool_is_picked_for_is_said_in_whole() {
     }
     assert!(seen > content.tool_work.len(), "{seen}");
     assert!(cut.is_empty(), "{cut:#?}");
+}
+
+/// Each creature's column in a fight, whatever is in hand: what it is weak to, what it
+/// resists, its damage and what the weapon does have room, at the longest names too.
+#[test]
+fn the_facts_of_every_creature_have_room_in_a_fight() {
+    let mut found = Found::default();
+    for weapon in ["longsword_iron", "sharpened_spear", "club"] {
+        let mut h = crate::gpu::on_page("cheat_hunter,click_sidebar_combat__place_1__creature_257");
+        h.wait(3.0);
+        let own = sim(&mut h).unwrap_or_else(|| panic!("no world"));
+        let content = std::sync::Arc::clone(&own.content);
+        let Some(item) = content.items.names.get(weapon) else {
+            return;
+        };
+        let id = own.world.new_instance();
+        let thing = Instance::new(item, Ql(50 * Ql::SCALE));
+        own.world.bank.instances.insert(id, thing);
+        let slot = content
+            .items
+            .get(item)
+            .equip
+            .as_ref()
+            .map(|equip| equip.slot);
+        own.world
+            .equipped
+            .insert(slot.unwrap_or_else(|| panic!("no slot")), id);
+        for long in [false, true] {
+            if long {
+                lengthen(&mut h);
+            }
+            for (creature, def) in content.creatures.iter() {
+                let own = sim(&mut h).unwrap_or_else(|| panic!("no world"));
+                let Activity::Fighting(fight) = &mut own.world.activity else {
+                    panic!("no fight")
+                };
+                fight.foe = Some(Foe {
+                    creature,
+                    prefix: None,
+                    wounds: Wounds::ZERO,
+                    swing: Countdown::new(600),
+                });
+                h.steps(1);
+                found.look(&mut h, &format!("{}, {weapon}", def.id), long);
+            }
+        }
+    }
+    found.none();
 }

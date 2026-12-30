@@ -80,6 +80,30 @@ fn maxed_stacks(n: usize) -> HeldDto {
     held
 }
 
+/// Every recipe whose goods sell (there are 1,404 in 0.6.3) with a mark, and fourteen of
+/// each that wait, more than it takes for a sale of most: of half of them units of
+/// fourteen qualities, of the others things.
+fn many_marks() -> Vec<String> {
+    let mark = |i: usize| {
+        let mut seed = u32::try_from(i).unwrap_or(0) + 1;
+        let mut any = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            Ql((100 + (seed >> 8) % 9_900) * Ql::HUNDREDTH)
+        };
+        let head = format!("action_{i:04}_forge_large_maul_head:1000000!");
+        let item = format!("item_{i:04}_lump_of_seryll");
+        if i.is_multiple_of(2) {
+            let mut stack = Stack::default();
+            (0..14).for_each(|_| stack.put(1, any()));
+            return format!("{head} {item}={}", lots(&stack));
+        }
+        let mut all: BTreeMap<Ql, u64> = BTreeMap::new();
+        (0..14).for_each(|_| *all.entry(any()).or_default() += 1);
+        format!("{head} {item}/{}", qualities(all.into_iter()))
+    };
+    (0..1_500).map(mark).collect()
+}
+
 /// Every item found in every tier, many times.
 fn many_finds() -> BTreeMap<String, Vec<u32>> {
     (0..1_800)
@@ -168,6 +192,7 @@ pub fn save(made: Made) -> SaveFile {
         },
         body: rules::save::dto::BodyDto::default(),
         away: Some(rules::save::dto::AwayDto::default()),
+        autosell: many_marks(),
         ..World::new(0).to_dto(&fixtures::tiny())
     };
     SaveFile {

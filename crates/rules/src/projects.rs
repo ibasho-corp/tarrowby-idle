@@ -38,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use shuyi_core::timer::Countdown;
 
 use crate::allow::{self, Taker};
+use crate::autosell;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
@@ -53,7 +54,7 @@ use crate::state::{Bank, Instance, Lot, Pick, Rarity, Stack, StackKey, Way, Worl
 use crate::time::Hooks;
 use crate::units::{Fine, Mult, Pts, Ql, Worth, mul_div};
 use crate::work::gain::{self, Gains, Lesson};
-use crate::work::plan::{Pace, attempt, lacking_in};
+use crate::work::plan::{Pace, Plan, attempt, lacking_in};
 use crate::work::{quality, ware};
 
 /// The share of its quality a unit that misses comes out with.
@@ -752,6 +753,7 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
     let mut out: Vec<Units> = Vec::new();
     // Where in `out` the stacked units of an item are, by quality.
     let mut at: BTreeMap<(ItemId, Ql), usize> = BTreeMap::new();
+    let mut sale: BTreeMap<ItemId, Vec<Lot>> = BTreeMap::new();
     for _ in 0..load.units {
         let d = draws::<BURN_DRAWS>(&mut sim.world.rng.world).0;
         let good = def.never_fails || ppb_hit(d[0], plan.chance);
@@ -770,6 +772,11 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
         for row in &def.outputs {
             let n = span(d[1], u64::from(row.count.0), u64::from(row.count.1));
             let stacks = content.items.get(row.item).stack;
+            let kind = (row.item, Rarity::Common);
+            if stacks && n > 0 && autosell::sells(&content, &sim.world, action, kind, ql) {
+                sale.entry(row.item).or_default().push(Lot::of(n, ql));
+                continue;
+            }
             // Each fine band by itself, as the bank keeps them; each quality of
             // what helps at home, whose stacks know their best unit.
             let known = sim.world.bank.best_known.contains(&row.item);
@@ -798,22 +805,12 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
             }
         }
     }
-    let size = self::station(&content, &sim.world, station).map_or(load.units, |s| s.room);
-    let size = u64::from(size.max(load.units).max(1));
-    let share = |p: Pts| {
-        let part = mul_div(u64::from(p.0), u64::from(load.units), size);
-        Pts(u32::try_from(part).unwrap_or(u32::MAX))
-    };
-    let gains = Gains {
-        skill: share(plan.gain),
-        pre_tool: share(plan.pre_tool.0),
-        lesson: Lesson::Work(plan.difficulty),
-    };
+    teach(sim, (station, &load), &plan, sink);
     let world = &mut sim.world;
-    gain::award(&content, world, def.skill, None, gains, sink);
-    let fam = world.familiarity.entry(action).or_insert(0);
-    *fam = fam.saturating_add(load.units);
+    let first = world.next_instance;
     let out = put_away(&content, world, out, true, sink);
+    sell_made(sim, action, (first, sale), sink);
+    let world = &mut sim.world;
     let waits = !out.is_empty();
     sink.push(Event::Project(ProjectEvent::Burnt {
         station,
@@ -835,6 +832,52 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
         reload(sim, station, action, sink);
     }
     tidy(&mut sim.world, station);
+}
+
+/// What a load that is done teaches: as much of a full one's as it had units.
+fn teach(sim: &mut Sim, (station, load): (ProjectId, &Load), plan: &Plan, sink: &mut dyn Sink) {
+    let content = Arc::clone(&sim.content);
+    let action = load.action;
+    let def = content.actions.get(action);
+    let size = self::station(&content, &sim.world, station).map_or(load.units, |s| s.room);
+    let size = u64::from(size.max(load.units).max(1));
+    let share = |p: Pts| {
+        let part = mul_div(u64::from(p.0), u64::from(load.units), size);
+        Pts(u32::try_from(part).unwrap_or(u32::MAX))
+    };
+    let gains = Gains {
+        skill: share(plan.gain),
+        pre_tool: share(plan.pre_tool.0),
+        lesson: Lesson::Work(plan.difficulty),
+    };
+    let world = &mut sim.world;
+    gain::award(&content, world, def.skill, None, gains, sink);
+    let fam = world.familiarity.entry(action).or_insert(0);
+    *fam = fam.saturating_add(load.units);
+}
+
+/// Sells, or saves up, what a load of `action` made below the player's mark: the single
+/// things with the numbers from `first` on, and the units of `sale`, which the bank doesn't
+/// have.
+fn sell_made(
+    sim: &mut Sim,
+    action: ActionId,
+    (first, sale): (u32, BTreeMap<ItemId, Vec<Lot>>),
+    sink: &mut dyn Sink,
+) {
+    autosell::things(sim, action, first, sink);
+    for (item, lots) in sale {
+        let mut all = Lot::default();
+        for lot in &lots {
+            all.put(*lot);
+        }
+        let (key, count, ql) = (StackKey::common(item), all.count, all.ql());
+        let world = &mut sim.world;
+        world.stats.got = world.stats.got.saturating_add(count);
+        records::got(world, item, count, ql);
+        sink.push(Event::Got { key, count, ql });
+        autosell::units(sim, action, (item, Rarity::Common), lots, sink);
+    }
 }
 
 /// Whether `action` is loaded again by itself: what it makes stacks. Of a

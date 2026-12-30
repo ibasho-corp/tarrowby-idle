@@ -1109,7 +1109,7 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
     };
     let beast = def.beast.is_some();
     if parting {
-        let price = at.fmt.coins(ranch::sale(content, world, a).0);
+        let price = Fmt::purse(ranch::sale(content, world, a).0);
         let name = at.name(a);
         let (ask, label) = if beast {
             ("ranch.free_ask", text.get("ranch.free_sure"))

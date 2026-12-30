@@ -193,6 +193,15 @@ pub enum Event {
         /// Their quality.
         ql: Ql,
     },
+    /// Work sold what it made ([`crate::autosell`]), and was paid.
+    AutoSold {
+        /// The item.
+        item: ItemId,
+        /// How many.
+        count: u64,
+        /// What they paid.
+        coins: Coins,
+    },
     /// Units or instances were bought (ticket 0406).
     Bought {
         /// The item.

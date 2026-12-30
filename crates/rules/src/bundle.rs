@@ -203,7 +203,7 @@ pub(crate) fn one_stays(used: &InUse, key: StackKey) -> bool {
 }
 
 /// What `bundles` of `units` of `kind` pay at `better` times the price.
-fn worth(
+pub(crate) fn worth(
     content: &Content,
     kind: (ItemId, Rarity),
     units: Vec<Lot>,
