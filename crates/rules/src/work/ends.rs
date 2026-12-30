@@ -33,6 +33,7 @@ use crate::improve;
 use crate::projects::{self, ProjectCmd};
 use crate::roads;
 use crate::sim::Sim;
+use crate::state::bundles::first;
 use crate::state::{Activity, Instance, Rarity, Until, Work};
 use crate::time;
 use crate::units::{Chance, Ql, Steps, mul_div};
@@ -363,12 +364,12 @@ impl Ahead {
     }
 
     /// The things `take` may be of, the first first.
-    fn free(&self, plan: &Plan, take: &super::Take) -> Vec<InstanceId> {
+    fn free(&self, plan: &Plan, take: &super::Take) -> Vec<(InstanceId, u64)> {
         let kept: Vec<InstanceId> = plan.tool.into_iter().chain(self.job.1).collect();
         let from = (&self.sim.world.bank, &kept[..]);
         let least = self.least(take.item);
         let free = free_instances(&self.sim, from, take.item, least, take.pick);
-        free.into_iter().map(|(_, id)| id).collect()
+        free.into_iter().map(|(_, id, n)| (id, n)).collect()
     }
 
     /// The least quality the work asks of `item`.
@@ -447,9 +448,8 @@ impl Ahead {
                 }
                 Source::Stack(_) => {}
                 Source::Instances(_) => {
-                    let gone = usize::try_from(used / ONE).unwrap_or(usize::MAX);
-                    for id in self.free(plan, take).into_iter().take(gone) {
-                        self.sim.world.bank.instances.remove(&id);
+                    for (id, n) in first(self.free(plan, take), used / ONE) {
+                        self.sim.world.bank.instances.remove_many(id, n);
                     }
                 }
             }
@@ -474,10 +474,10 @@ impl Ahead {
         let known = world.familiarity.entry(plan.action).or_insert(0);
         *known = known.saturating_add(u32::try_from(n).unwrap_or(u32::MAX));
         let clothes = wardrobe::worn(&content, world, def);
-        let used: Vec<InstanceId> = plan.tool.into_iter().chain(clothes).collect();
-        for &id in &used {
-            gear::wear(&content, world, id, length(n), &mut Discard);
-        }
+        let used = plan.tool.into_iter().chain(clothes);
+        let used: Vec<InstanceId> = used
+            .map(|id| gear::wear(&content, world, id, length(n), &mut Discard))
+            .collect();
         for _ in 0..MOST {
             let steps = improve::upkeep(&mut self.sim, used.iter().copied(), &mut Discard);
             if steps == 0 {
@@ -520,11 +520,8 @@ impl Ahead {
             if count > 0 && stack {
                 world.bank.put(out.item, Rarity::Common, count, ql);
             } else {
-                for _ in 0..count.min(world.bank.free(content).into()) {
-                    let id = world.new_instance();
-                    let thing = Instance::new(out.item, ql);
-                    world.bank.instances.insert(id, thing);
-                }
+                let thing = Instance::new(out.item, ql);
+                world.bank.instances.add(&thing, count);
             }
         }
         self.out.made = (self.milli + 500) / 1_000;

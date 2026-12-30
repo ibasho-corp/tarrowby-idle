@@ -127,12 +127,6 @@ pub fn facts(sim: &Sim, key: StackKey, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> 
         line("bundle.each", each(bank, key, text, fmt)),
         line("bundle.items", many(fmt, units)),
     ];
-    // Things that don't stack keep the slot each of them had.
-    let piles = bank.bundles.get(&key).into_iter().flatten();
-    let slots: usize = piles.map(|pile| pile.singles.len()).sum();
-    if slots > 0 && !sim.content.in_pantry(key.item) {
-        out.push(line("bundle.slots", slots.to_string()));
-    }
     let price = |label: String, n: u64| {
         let copper = bundle::sale(sim, key, n).pays.0;
         Fact::price(label, fmt.coins(copper), copper)

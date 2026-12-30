@@ -123,6 +123,7 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
             }
         }
         sink.end(sim);
+        sim.world.gather();
         // Invariant 4: after the firings, every clock is at least a step
         // away.
         debug_assert!(

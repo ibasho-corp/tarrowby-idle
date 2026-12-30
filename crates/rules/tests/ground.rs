@@ -378,38 +378,47 @@ fn a_station_with_an_empty_room_comes_back_from_a_save_as_it_was() {
 fn a_full_bank_keeps_a_load_waiting_and_loses_nothing() {
     let mut sim = with_kiln();
     let kiln = project(&sim, "kiln");
-    give(&mut sim, "clay", 3, 40);
-    let action = action(&sim, "fire_urn");
+    // Bricks need a slot, and there is none.
+    give(&mut sim, "clay", 2, 40);
+    give(&mut sim, "log_birch", 2, 40);
+    let action = action(&sim, "fire_brick");
     run(
         &mut sim,
-        &Command::Project(ProjectCmd::Load { action, units: 3 }),
+        &Command::Project(ProjectCmd::Load { action, units: 1 }),
     );
-    sim.world.bank.slots = sim.world.bank.used(&sim.content) + 1;
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
     let events = pass(&mut sim, 7_200);
     assert!(
         events
             .iter()
             .any(|e| matches!(e, Event::Project(ProjectEvent::Burnt { waits: true, .. })))
     );
-    assert_eq!(held(&sim, "urn"), 1);
+    assert_eq!(held(&sim, "brick"), 0);
     let take = Command::Project(ProjectCmd::Take { station: kiln });
     assert_eq!(sim.check(&take), Err(Refusal::BankFull));
-    sim.world.bank.slots += 2;
+    sim.world.bank.slots += 1;
     run(&mut sim, &take);
-    assert_eq!(held(&sim, "urn"), 3);
-    // Urns don't stack: more clay makes no more of them by itself.
-    sim.world.bank.slots += 2;
-    give(&mut sim, "clay", 5, 40);
-    run(
-        &mut sim,
-        &Command::Project(ProjectCmd::Load { action, units: 1 }),
-    );
-    pass(&mut sim, 7_200);
-    assert_eq!((held(&sim, "urn"), held(&sim, "clay")), (4, 4));
+    assert_eq!(held(&sim, "brick"), 3);
     assert_eq!(
         sim.check(&take),
         Err(Refusal::Rule(projects::REFUSED_NOTHING_THERE))
     );
+}
+
+/// Urns are single things: they come in, whatever else there is no room for.
+#[test]
+fn a_full_bank_never_keeps_single_things_at_the_kiln() {
+    let mut sim = with_kiln();
+    give(&mut sim, "clay", 8, 40);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let action = action(&sim, "fire_urn");
+    let load = Command::Project(ProjectCmd::Load { action, units: 3 });
+    run(&mut sim, &load);
+    let events = pass(&mut sim, 7_200);
+    let waits = |e: &Event| matches!(e, Event::Project(ProjectEvent::Burnt { waits: true, .. }));
+    assert!(!events.iter().any(waits), "{events:?}");
+    // Nor does more clay make more of them by itself.
+    assert_eq!((held(&sim, "urn"), held(&sim, "clay")), (3, 5));
 }
 
 #[test]
@@ -417,6 +426,8 @@ fn a_load_taken_out_early_gives_all_of_it_back() {
     let mut sim = with_kiln();
     give(&mut sim, "clay", 5, 40);
     give(&mut sim, "log_birch", 2, 40);
+    // The first command counts the tools that are alike.
+    pass(&mut sim, 1);
     let before = sim.world.bank.clone();
     let load = ProjectCmd::Load {
         action: action(&sim, "fire_brick"),
@@ -438,6 +449,8 @@ fn a_load_takes_the_quality_picked_and_gives_each_band_back() {
     for ql in [10, 50, 90] {
         give(&mut sim, "clay", 3, ql);
     }
+    // The first command counts the tools that are alike.
+    pass(&mut sim, 1);
     let before = sim.world.bank.clone();
     let action = action(&sim, "fire_urn");
     let station = project(&sim, "kiln");
@@ -577,7 +590,7 @@ fn worn_armour_takes_its_part_of_a_blow() {
     );
     for (ql, taken) in [(100, 900), (50, 600), (1, 306)] {
         give(&mut sim, "helm", 1, ql);
-        let helm = *sim.world.bank.instances.keys().last().unwrap();
+        let helm = rules::InstanceId(sim.world.next_instance - 1);
         run(&mut sim, &Command::Gear(GearCmd::Wear(helm)));
         // 15% of the body x 40% x (0.5 + quality / 100).
         assert_eq!(
@@ -613,9 +626,22 @@ fn chests_add_room_up_to_eight_and_selling_one_loses_nothing() {
     assert_eq!(room(&sim), slots + 5, "of a box, the best one");
     give(&mut sim, "chest", 9, 50);
     assert_eq!(room(&sim), slots + 5 + 8 * 3);
+    // Counted, being alike, they give as much, and those that count are not sold.
+    run(&mut sim, &Command::Advance { steps: 1 });
+    assert_eq!(room(&sim), slots + 5 + 8 * 3, "nine alike");
+    let mut sold = sim.clone();
+    let key = StackKey::common(item(&sim, "chest"));
+    let all = rules::bank_cmd::BankCmd::SellOf {
+        key,
+        pick: rules::state::Pick::Worst,
+        count: u64::MAX,
+    };
+    let _ = sold.apply(&Command::Bank(all));
+    assert_eq!(room(&sold), slots + 5 + 8 * 3, "what is in use stays");
     let before = sim.world.bank.instances.len();
     sim.world.bank.slots = 0;
-    let chest = *sim.world.bank.instances.keys().last().unwrap();
+    let chest = item(&sim, "chest");
+    let (chest, _) = sim.world.bank.instances.of(chest).last().unwrap();
     let what = rules::command::Holding::Instance(chest);
     run(
         &mut sim,
@@ -742,7 +768,8 @@ proptest! {
 #[test]
 fn an_upgrade_is_no_errand_unless_it_only_restores() {
     let mut sim = sim();
-    let (&hatchet, held) = sim.world.bank.instances.iter_mut().next().unwrap();
+    let hatchet = *sim.world.bank.instances.keys().next().unwrap();
+    let held = sim.world.bank.instances.get_mut(&hatchet).unwrap();
     (held.ql, held.best) = (Ql(150_000), Ql(200_000));
     let errand = |until| {
         let work = Work {

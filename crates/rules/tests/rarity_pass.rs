@@ -325,7 +325,9 @@ fn running_out_leaves_the_rare_material_and_says_so() {
             Event::RareLeft { item, tier, why } => Some((*item, *tier, why.clone())),
             _ => None,
         })?;
-        assert_eq!(count(&sim, what), 1);
+        let blades = sim.world.bank.instances.of_with(item(&sim, "saw_blade"));
+        let blades: Vec<_> = blades.map(|(_, i, n)| (i.rarity, n)).collect();
+        assert_eq!(blades, [(Rarity::Supreme, 1)]);
         assert!(sim.world.activity.is_idle());
         Some((sim, left))
     });

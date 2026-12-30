@@ -104,6 +104,7 @@ fn full(c: &Content) -> AwayReport {
         made: 9,
         upgraded: BTreeMap::from([(InstanceId(4), (Ql(10), Ql(11)))]),
         restored: BTreeMap::from([(InstanceId(5), Ql(12))]),
+        things: BTreeMap::from([(InstanceId(4), saw), (InstanceId(5), log)]),
         cant_restore: BTreeMap::from([(saw, there(c.tags.get("log")))]),
         eaten: BTreeMap::from([(log, 13)]),
         meal_over: Some(Steps(14)),

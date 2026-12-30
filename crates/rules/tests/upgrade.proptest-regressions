@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a8a8f71dde81e26af180301515bc0791ccdc5beb4af4fcb844ad1f585655455a # shrinks to seed = 0, skill = 1, (logs, planks) = (0, 2), from = 100000, (off, forever, by_hand) = (false, false, true), slices = [720]

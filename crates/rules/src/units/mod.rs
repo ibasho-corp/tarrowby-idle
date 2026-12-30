@@ -131,12 +131,21 @@ impl Pts {
 impl Ql {
     /// Raw units in one quality point.
     pub const SCALE: u32 = 10_000;
+    /// Raw units in a hundredth of a point, which a new single thing's quality is
+    /// rounded down to.
+    pub const HUNDREDTH: u32 = Self::SCALE / 100;
     /// Quality 0.
     pub const ZERO: Ql = Ql(0);
     /// The most: quality 100.
     pub const MAX: Ql = Ql(100 * Self::SCALE);
     /// The least an item is made at: quality 1.
     pub const MIN_MADE: Ql = Ql(Self::SCALE);
+
+    /// It rounded down to a hundredth.
+    #[must_use]
+    pub const fn to_hundredth(self) -> Ql {
+        Ql(self.0 - self.0 % Self::HUNDREDTH)
+    }
 
     /// `self + by`, never above `MAX`.
     #[must_use]

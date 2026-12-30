@@ -52,8 +52,8 @@ use crate::ranch::{self, Ranch, RanchDto};
 use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
 use crate::state::{
-    Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, Pile, PlaySettings, Rarity, Stack,
-    StackKey, Stats, Until, Work, World, is_default,
+    Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, Pile, PlaySettings, Rarity, Singles,
+    Stack, StackKey, Stats, Until, Work, World, is_default,
 };
 use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps, Worth, apply_mults};
 use crate::{
@@ -563,6 +563,9 @@ pub struct ReportDto {
     /// The quality each worn instance got back, by its number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<u32, u32>,
+    /// What each of those was, by its number. None in a save from before.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub things: BTreeMap<u32, String>,
     /// The worn things nothing was there to bring back, by item id: the tag
     /// of what that takes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -743,8 +746,11 @@ pub struct CountDto {
 pub struct BankDto {
     /// The stacks.
     pub stacks: Vec<StackDto>,
-    /// The instances.
+    /// The single things with something to remember.
     pub instances: Vec<InstanceDto>,
+    /// The plain copies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<CopiesDto>,
     /// Each item's split quality, in ten-thousandths, by item id.
     pub splits: BTreeMap<String, u32>,
     /// Slots.
@@ -765,6 +771,9 @@ pub struct PileDto {
     /// The things, of an item that doesn't.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub singles: Vec<InstanceDto>,
+    /// The plain copies in them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<CopiesDto>,
 }
 
 /// A stack, saved.
@@ -796,6 +805,139 @@ impl StackDto {
     /// Its orphan key.
     fn key(&self) -> String {
         format!("stack:{}:{}:{}", self.item, self.rarity, self.tier)
+    }
+}
+
+/// Plain copies of one item and rarity, saved.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopiesDto {
+    /// The item's id.
+    pub item: String,
+    /// Its rarity.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rarity: String,
+    /// Their qualities and how many each is ([`qualities`]).
+    pub of: String,
+}
+
+/// The digits of a number in [`CopiesDto::of`]: 5 bits each, the lowest first, and
+/// 32 more on each but the last.
+const DIGITS: &[u8; 64] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-";
+
+/// Says each quality in hundredths, the lowest first, as its step from the one before;
+/// `*` and a number after it are that many more of it.
+#[must_use]
+pub fn qualities(copies: impl Iterator<Item = (Ql, u64)>) -> String {
+    fn digit(n: u64) -> char {
+        let n = usize::try_from(n).unwrap_or(0);
+        char::from(DIGITS.get(n).copied().unwrap_or(b'0'))
+    }
+    fn number(out: &mut String, mut n: u64) {
+        while n >= 32 {
+            out.push(digit(n % 32 + 32));
+            n /= 32;
+        }
+        out.push(digit(n));
+    }
+    let (mut out, mut last) = (String::new(), 0);
+    for (ql, count) in copies {
+        let at = ql.0 / Ql::HUNDREDTH;
+        number(&mut out, u64::from(at - last));
+        last = at;
+        if count > 1 {
+            out.push('*');
+            number(&mut out, count - 1);
+        }
+    }
+    out
+}
+
+/// Reads [`qualities`]; `None` for what it never says.
+fn read_qualities(text: &str) -> Option<Vec<(Ql, u64)>> {
+    let read = steps_of(text)?;
+    // Said otherwise (a quality twice, a number with more digits than it needs or
+    // more than there is room for) it is none of ours.
+    let rising = read.is_sorted_by(|a, b| a.0 < b.0);
+    (rising && qualities(read.iter().copied()) == text).then_some(read)
+}
+
+/// The qualities of a text such as [`qualities`] says, or much like it, and how many
+/// each is.
+fn steps_of(text: &str) -> Option<Vec<(Ql, u64)>> {
+    let mut out: Vec<(Ql, u64)> = Vec::new();
+    let mut at = 0_u64;
+    let mut signs = text.bytes().peekable();
+    while let Some(&sign) = signs.peek() {
+        let more = sign == b'*';
+        if more {
+            signs.next();
+        }
+        let (mut n, mut shift) = (0_u64, 0_u32);
+        loop {
+            let sign = signs.next()?;
+            let digit = DIGITS.iter().position(|&own| own == sign)? as u64;
+            n = n.checked_add((digit % 32).checked_shl(shift)?)?;
+            shift += 5;
+            if digit < 32 {
+                break;
+            }
+        }
+        if more {
+            let last = out.last_mut()?;
+            last.1 = last.1.checked_add(n)?;
+        } else {
+            at = at.checked_add(n)?;
+            let ql = u32::try_from(at).ok()?.checked_mul(Ql::HUNDREDTH)?;
+            out.push((Some(Ql(ql)).filter(|&ql| ql <= Ql::MAX)?, 1));
+        }
+    }
+    Some(out)
+}
+
+/// The plain copies of `singles`, saved.
+fn copies_of(singles: &Singles, content: &Content) -> Vec<CopiesDto> {
+    let kinds = singles.copies().map(|((item, rarity), all)| CopiesDto {
+        item: content.items.names.name(item).to_owned(),
+        rarity: match rarity {
+            Rarity::Common => String::new(),
+            _ => rarity_name(rarity).to_owned(),
+        },
+        of: qualities(all.values().map(|copies| (copies.thing.ql, copies.count))),
+    });
+    kinds.collect()
+}
+
+/// Reads plain copies into `into`. Those of an item that is no more are paid for,
+/// of one that stacks by now go to its stack.
+fn read_copies(saved: Vec<CopiesDto>, into: &mut Singles, bank: &mut Bank, load: &mut Loader<'_>) {
+    for own in saved {
+        let rarity = match &*own.rarity {
+            "" => Some(Rarity::Common),
+            name => rarity_of(name),
+        };
+        let all = read_qualities(&own.of);
+        let (Some(rarity), Some(all)) = (rarity, all) else {
+            load.orphan(format!("copies:{}:{}", own.item, own.rarity), &own);
+            continue;
+        };
+        let Some(item) = load.item(&own.item) else {
+            let mut left = own.clone();
+            let gone = |&(ql, n): &(Ql, u64)| !load.pay_gone(&own.item, rarity, ql, n);
+            let kept: Vec<_> = all.into_iter().filter(gone).collect();
+            if !kept.is_empty() {
+                left.of = qualities(kept.into_iter());
+                load.orphan(format!("copies:{}:{}", own.item, own.rarity), &left);
+            }
+            continue;
+        };
+        for (ql, n) in all {
+            if load.content.items.get(item).stack {
+                bank.put(item, rarity, n, ql);
+            } else {
+                let new = Instance::new(item, ql);
+                into.add(&Instance { rarity, ..new }, n);
+            }
+        }
     }
 }
 
@@ -1046,6 +1188,10 @@ impl WorldDto {
             "equipped" => into(&mut self.equipped),
             "stack" => ron::from_str::<StackDto>(text).is_ok_and(|s| {
                 self.bank.stacks.push(s);
+                true
+            }),
+            "copies" => ron::from_str::<CopiesDto>(text).is_ok_and(|own| {
+                self.bank.copies.push(own);
                 true
             }),
             "instance" => ron::from_str::<InstanceDto>(text).is_ok_and(|i| {
@@ -1398,14 +1544,16 @@ impl SavePart for Bank {
         let piles = piles.flat_map(|(key, piles)| piles.iter().map(move |pile| (key, pile)));
         BankDto {
             stacks: self.stacks.iter().map(stack).collect(),
-            instances: self.instances.iter().map(single).collect(),
+            instances: self.instances.own().iter().map(single).collect(),
+            copies: copies_of(&self.instances, content),
             splits: self.splits.iter().map(|(i, q)| (item(*i), q.0)).collect(),
             slots: self.slots,
             bundles: piles
                 .map(|(key, pile)| PileDto {
                     size: pile.size,
                     units: (pile.units.count > 0).then(|| stack((key, &pile.units))),
-                    singles: pile.singles.iter().map(single).collect(),
+                    singles: pile.singles.own().iter().map(single).collect(),
+                    copies: copies_of(&pile.singles, content),
                 })
                 .collect(),
         }
@@ -1449,6 +1597,9 @@ impl SavePart for Bank {
             stack.locked = s.locked;
             bank.join(key, &stack);
         }
+        let mut copies = Singles::default();
+        read_copies(dto.copies, &mut copies, &mut bank, load);
+        bank.instances.append(copies);
         for mut i in dto.instances {
             let (Some(item), Some(rarity)) = (load.item(&i.item), rarity_of(&i.rarity)) else {
                 let tier = rarity_of(&i.rarity).unwrap_or_default();
@@ -1514,28 +1665,29 @@ impl SavePart for Bank {
 }
 
 /// Sets the single things of the bundles [`read_piles`] told of aside.
-fn tie(bank: &mut Bank, bundled: Vec<(StackKey, u64, Vec<InstanceId>)>) {
-    for (key, size, ids) in bundled {
+fn tie(bank: &mut Bank, bundled: Vec<Tied>) {
+    for (key, size, ids, copies) in bundled {
         let mut pile = Pile {
             size,
+            singles: copies,
             ..Pile::default()
         };
         for id in ids {
-            pile.singles
-                .extend(bank.instances.remove(&id).map(|i| (id, i)));
+            if let Some(single) = bank.instances.remove(&id) {
+                pile.singles.insert(id, single);
+            }
         }
         bank.set_aside(key, pile);
     }
 }
 
+/// Bundles of single things: their stack key, size, numbers and plain copies.
+type Tied = (StackKey, u64, Vec<InstanceId>, Singles);
+
 /// Reads the bundles of `dto`: those of stacked units into `bank`, and of single things
 /// their stack key, size and numbers, for when the things themselves are read. What is in a
 /// bundle of what is no more, or stacks now, goes to the loose ones of `dto`.
-fn read_piles(
-    dto: &mut BankDto,
-    bank: &mut Bank,
-    load: &mut Loader<'_>,
-) -> Vec<(StackKey, u64, Vec<InstanceId>)> {
+fn read_piles(dto: &mut BankDto, bank: &mut Bank, load: &mut Loader<'_>) -> Vec<Tied> {
     let mut tied = Vec::new();
     for pile in std::mem::take(&mut dto.bundles) {
         let mut whole = |item: &str, rarity: &str, stacks: bool| {
@@ -1564,9 +1716,24 @@ fn read_piles(
             bank.set_aside(key, pile);
             continue;
         }
-        let first = pile.singles.first();
-        let kind = first.and_then(|i| whole(&i.item, &i.rarity, false));
-        let count = pile.singles.len() as u64;
+        let first = pile.singles.first().map(|i| (&i.item, &i.rarity));
+        let first = first.or_else(|| pile.copies.first().map(|c| (&c.item, &c.rarity)));
+        let common = rarity_name(Rarity::Common);
+        let name = |rarity: &str| {
+            if rarity.is_empty() {
+                common.to_owned()
+            } else {
+                rarity.to_owned()
+            }
+        };
+        let kind = first.and_then(|(item, rarity)| whole(item, &name(rarity), false));
+        let mut copies = Singles::default();
+        if kind.is_some() {
+            read_copies(pile.copies, &mut copies, bank, load);
+        } else {
+            dto.copies.extend(pile.copies);
+        }
+        let count = pile.singles.len() as u64 + copies.len() as u64;
         if let Some((item, rarity)) = kind
             && count.checked_rem(pile.size) == Some(0)
         {
@@ -1576,7 +1743,9 @@ fn read_piles(
                 rarity,
                 tier: 0,
             };
-            tied.push((key, pile.size, ids));
+            tied.push((key, pile.size, ids, copies));
+        } else {
+            bank.instances.append(copies);
         }
         dto.instances.extend(pile.singles);
     }
@@ -2143,6 +2312,7 @@ impl SavePart for AwayReport {
                 })
                 .collect(),
             restored: self.restored.iter().map(|(id, ql)| (id.0, ql.0)).collect(),
+            things: self.things.iter().map(|(id, i)| (id.0, item(*i))).collect(),
             cant_restore: self
                 .cant_restore
                 .iter()
@@ -2231,15 +2401,16 @@ impl SavePart for AwayReport {
                 *have = have.saturating_add(c.count);
             }
         }
-        report.upgraded = dto
-            .upgraded
-            .into_iter()
-            .map(|(id, m)| (InstanceId(id), (Ql(m.before), Ql(m.after))))
-            .collect();
+        let upgraded = dto.upgraded.into_iter();
+        let upgraded = upgraded.map(|(id, m)| (InstanceId(id), (Ql(m.before), Ql(m.after))));
+        report.upgraded = upgraded.collect();
         let ran_out = dto.ran_out.into_iter().map(|(name, at)| (name, Steps(at)));
         report.ran_out = known(ran_out, |name| load.item(name));
         let restored = dto.restored.into_iter();
         report.restored = restored.map(|(id, ql)| (InstanceId(id), Ql(ql))).collect();
+        let things = dto.things.into_iter();
+        let things = things.filter_map(|(id, name)| Some((InstanceId(id), load.item(&name)?)));
+        report.things = things.collect();
         for (name, tag) in dto.cant_restore {
             if let (Some(i), Some(tag)) = (load.item(&name), load.tag(&tag)) {
                 report.cant_restore.insert(i, tag);
@@ -2319,6 +2490,45 @@ impl SavePart for Stats {
 mod tests {
     use super::*;
     use crate::content::fixtures;
+
+    #[test]
+    fn qualities_come_back_and_nonsense_is_refused() {
+        let ql = |at: u32| Ql(at * Ql::HUNDREDTH);
+        let all: [&[(Ql, u64)]; 6] = [
+            &[],
+            &[(Ql(0), 1)],
+            &[(ql(1), 1), (ql(2), 2), (ql(33), 33), (ql(34), 1)],
+            &[(ql(2_000), 53)],
+            &[(ql(10_000), u64::MAX)],
+            &[(ql(31), 32), (ql(32), 34), (ql(9_999), 1_025)],
+        ];
+        for some in all {
+            let text = qualities(some.iter().copied());
+            assert_eq!(read_qualities(&text).as_deref(), Some(some), "{text}");
+        }
+        let every: Vec<_> = (0..=10_000).map(|at| (ql(at), at.into())).collect();
+        let text = qualities(every[1..].iter().copied());
+        assert_eq!(read_qualities(&text).as_deref(), Some(&every[1..]));
+        // No such sign; a count of nothing, none, or said twice; a number cut short;
+        // a quality twice, or past 100; more digits than it needs, or than there is
+        // room for.
+        for text in [
+            "5 5",
+            "é",
+            "*3",
+            "5*",
+            "5*0",
+            "5*1*1",
+            "A",
+            "50",
+            "++++1",
+            "W0",
+            "5*----------------",
+            "5*------------v",
+        ] {
+            assert_eq!(read_qualities(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn rarities_round_trip_by_name() {

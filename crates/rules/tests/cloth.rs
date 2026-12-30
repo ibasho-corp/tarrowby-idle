@@ -182,7 +182,7 @@ fn work_clothes_are_never_put_on_by_hand_and_no_fight_wears_them() {
 fn a_pack_finds_double_and_wears_with_the_work_it_helps() {
     let mut sim = sim();
     let pack = give(&mut sim, "pack", 1, 80);
-    let apron = give(&mut sim, "field_apron", 1, 80);
+    give(&mut sim, "field_apron", 1, 80);
     let def = sim.content.actions.get(action(&sim, "fell_birch"));
     let double = mods::again(&sim.content, &sim.world, def, |t| {
         matches!(t, mods::Target::Double(_))
@@ -203,8 +203,11 @@ fn a_pack_finds_double_and_wears_with_the_work_it_helps() {
     };
     let (with, without) = (got(&mut sim), got(&mut without));
     assert!(with * 10 > without * 13, "{with} and {without}");
-    for id in [pack, apron] {
-        assert!(sim.world.bank.instances[&id].ql < ql(80), "it wears");
+    for name in ["pack", "field_apron"] {
+        let mut owned = sim.world.bank.instances.of_with(item(&sim, name));
+        let (_, held, n) = owned.next().unwrap();
+        assert!(n == 1 && held.ql < ql(80), "it wears");
+        assert!(owned.next().is_none());
     }
 }
 

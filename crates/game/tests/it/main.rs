@@ -41,6 +41,7 @@ mod scale;
 mod sheets;
 mod shell;
 mod sound;
+mod trays;
 mod upgrade;
 mod veins;
 mod wares;

@@ -8,6 +8,7 @@ use rules::body::{self, BodyCmd};
 use rules::combat::{Foe, swing};
 use rules::content::{Content, ContentFile, fixtures};
 use rules::rarity::worth;
+use rules::state::singles::address;
 use rules::state::{Instance, Rarity, StackKey, Until};
 use rules::units::Worth;
 use rules::{
@@ -257,7 +258,10 @@ fn a_sale_pays_what_the_tier_is_worth() {
     let mut sim = Sim::new(fixtures::dear(&[]), 7);
     let log = item(&sim, "log_birch");
     let key = sim.world.bank.put(log, Rarity::Rare, 1, Ql(500_000));
-    let id = hold(&mut sim, "hatchet", Rarity::Supreme, 500_000);
+    hold(&mut sim, "hatchet", Rarity::Supreme, 500_000);
+    // As it is counted, after a command.
+    let hatchet = item(&sim, "hatchet");
+    let id = address(hatchet, Rarity::Supreme, Ql(500_000)).unwrap();
     for (what, paid) in [(Holding::Stack(key), 180), (Holding::Instance(id), 48)] {
         let sell = Command::Bank(BankCmd::Sell { what, count: 1 });
         let events = sim.apply(&sell).unwrap();

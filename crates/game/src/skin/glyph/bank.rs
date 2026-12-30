@@ -233,10 +233,67 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     }
 }
 
-/// Where the cord goes on a sheet `r` whose tray is `side` wide, `top` from its top.
-fn corded(r: PxRect, (side, top): (i32, i32)) -> PxRect {
-    let wide = side - 2 * S2;
-    Rect::new(r.x + (r.w - wide) / 2, r.y + top + S2, wide, wide)
+/// How the tray at the head of a sheet lies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Head {
+    /// How wide the tray is.
+    side: i32,
+    /// How far it is from the sheet's top.
+    top: i32,
+    /// The name and the line under it are beside it, not under it.
+    beside: bool,
+    /// The words about the thing are left out: all its facts are there.
+    brief: bool,
+}
+
+impl Head {
+    /// A tray `side` wide in the middle of the sheet, `top` from its top.
+    const fn over(side: i32, top: i32) -> Head {
+        Head {
+            side,
+            top,
+            beside: false,
+            brief: false,
+        }
+    }
+
+    /// The tray on the sheet `r`.
+    fn tray(self, r: PxRect) -> PxRect {
+        let x = if self.beside {
+            r.x + PAD
+        } else {
+            r.x + (r.w - self.side) / 2
+        };
+        Rect::new(x, r.y + self.top, self.side, self.side)
+    }
+}
+
+/// The heads of a sheet, the first that leaves its facts room is taken: the tray under
+/// its ring, smaller and smaller, then without the ring, then beside the name, and last
+/// without the words about the thing, which say nothing to go by.
+const HEADS: [Head; 6] = [
+    Head::over(LARGE, HUNG),
+    Head::over(SMALL, HUNG),
+    Head::over(TINY, HUNG),
+    Head::over(TINY, S3),
+    Head {
+        side: TINY,
+        top: S3,
+        beside: true,
+        brief: false,
+    },
+    Head {
+        side: TINY,
+        top: S3,
+        beside: true,
+        brief: true,
+    },
+];
+
+/// Where the cord goes round what lies in `tray`.
+fn corded(tray: PxRect) -> PxRect {
+    let wide = tray.w - 2 * S2;
+    Rect::new(tray.x + S2, tray.y + S2, wide, wide)
 }
 
 /// The cord round a bundle, over its picture `r`: across and down, with a knot where
@@ -263,13 +320,23 @@ fn cord(kit: &mut Kit<'_>, r: PxRect) {
 /// How far from a sheet's top its tray is, under the ring it hangs by.
 const HUNG: i32 = 38;
 
+/// The name `name` of a sheet's thing beside its tray, `w` wide: in the face that has
+/// room for it, or in two lines.
+fn name_beside(kit: &Kit<'_>, name: &str, w: i32) -> (Face, Vec<String>) {
+    let faces = [Face::Head, Face::Name, Face::Body];
+    let fits = faces.into_iter().find(|&face| kit.width(face, name) <= w);
+    let face = fits.unwrap_or(Face::Body);
+    (face, kit.some_lines(face, name, w, 2))
+}
+
 /// How tall [`sheet_head`] is for these words on a sheet `r`.
 fn head_height(
     kit: &Kit<'_>,
-    (line, about): (&str, &str),
+    (name, line, about): (&str, &str, &str),
     r: PxRect,
-    (side, top): (i32, i32),
+    head: Head,
 ) -> i32 {
+    let about = if head.brief { "" } else { about };
     let said = kit.lines(Face::Note, about, r.w - 2 * PAD).len().min(3);
     let said = i32::try_from(said).unwrap_or(0) * kit.line_height(Face::Note);
     let line = if line.is_empty() {
@@ -277,37 +344,56 @@ fn head_height(
     } else {
         kit.line_height(Face::Action) + S1
     };
-    top + side + S1 + kit.line_height(Face::Head) + line + said + 2 * S2
+    let named = if head.beside {
+        let (face, names) = name_beside(kit, name, r.w - 2 * PAD - head.side - S2);
+        let names = i32::try_from(names.len()).unwrap_or(1);
+        (names * kit.line_height(face) + line).max(head.side + S1)
+    } else {
+        head.side + S1 + kit.line_height(Face::Head) + line
+    };
+    head.top + named + said + 2 * S2
 }
 
-/// The top of a sheet over `r`: a tray with `icon` in it, a name in the
-/// middle under it, a line and a paragraph; says where the next goes.
+/// The top of a sheet over `r`: a tray with `icon` in it, a name and a line under it or
+/// beside it, and a paragraph; says where the next goes.
 fn sheet_head(
     kit: &mut Kit<'_>,
     icon: (&str, Rim),
     (name, line, about): (&str, &str, &str),
     r: PxRect,
-    (side, top): (i32, i32),
+    head: Head,
 ) -> i32 {
     // Hung by its ring, but where the words need the room of it.
-    kit.vellum(r, top == HUNG);
-    let tray = Rect::new(r.x + (r.w - side) / 2, r.y + top, side, side);
+    kit.vellum(r, head.top == HUNG);
+    let tray = head.tray(r);
     kit.item(icon.0, false, tray, icon.1);
     let w = r.w - 2 * PAD;
-    let mut y = tray.y + side + S1;
-    // A long name takes the smaller face before it is cut.
-    let face = if kit.width(Face::Head, name) <= w {
-        Face::Head
+    let mut y;
+    if head.beside {
+        y = tray.y;
+        let x = tray.x + tray.w + S2;
+        let (face, names) = name_beside(kit, name, r.x + r.w - PAD - x);
+        for name in &names {
+            kit.text(face, name, x, y, Ink::Script);
+            y += kit.line_height(face);
+        }
+        if !line.is_empty() {
+            kit.text(Face::Action, line, x, y, Ink::ScriptCoin);
+            y += kit.line_height(Face::Action) + S1;
+        }
+        y = y.max(tray.y + tray.h + S1);
     } else {
-        Face::Name
-    };
-    let name = kit.fitted(face, name, w);
-    kit.text_center(face, &name, r, y, Ink::Script);
-    y += kit.line_height(face);
-    if !line.is_empty() {
-        kit.text_center(Face::Action, line, r, y, Ink::ScriptCoin);
-        y += kit.line_height(Face::Action) + S1;
+        y = tray.y + tray.h + S1;
+        // A long name takes the smaller face before it is cut.
+        let (face, name) = kit.fitted_in(&[Face::Head, Face::Name, Face::Body], name, w);
+        kit.text_center(face, &name, r, y, Ink::Script);
+        y += kit.line_height(face);
+        if !line.is_empty() {
+            kit.text_center(Face::Action, line, r, y, Ink::ScriptCoin);
+            y += kit.line_height(Face::Action) + S1;
+        }
     }
+    let about = if head.brief { "" } else { about };
     for line in kit.some_lines(Face::Note, about, w, 3) {
         kit.text_center(Face::Note, &line, r, y, Ink::ScriptDim);
         y += kit.line_height(Face::Note);
@@ -330,18 +416,39 @@ fn told(kit: &mut Kit<'_>, copper: u64, r: PxRect) {
     }
 }
 
+/// `facts` by the lines they take `w` wide: a value longer than its row goes on under it.
+fn fact_lines<'a>(kit: &Kit<'_>, facts: &'a [Fact], w: i32) -> Vec<(&'a Fact, Vec<String>)> {
+    let said = facts.iter().map(|fact| {
+        let room = w - kit.width(Face::Note, &fact.label) - S1;
+        let room = room.max(w * 3 / 5);
+        let long = fact.coins.is_none() && kit.width(Face::Note, &fact.value) > room;
+        let lines = if long {
+            kit.lines(Face::Note, &fact.value, room)
+        } else {
+            vec![fact.value.clone()]
+        };
+        (fact, lines)
+    });
+    said.collect()
+}
+
 /// `facts` a line each from `y`, no further than `foot`.
 pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) -> i32 {
-    let count = i32::try_from(facts.len()).unwrap_or(1).max(1);
+    let facts = fact_lines(kit, facts, r.w - 2 * PAD);
+    let count: usize = facts.iter().map(|(_, lines)| lines.len()).sum();
+    let count = i32::try_from(count).unwrap_or(1).max(1);
     let step = ((foot - y) / count).min(LINE);
     let mut y = y;
-    for fact in facts {
-        let at = Rect::new(r.x + PAD, y, r.w - 2 * PAD, step);
-        match fact.coins {
-            Some(copper) => price(kit, &fact.label, copper, at, Ink::ScriptCoin),
-            None => kit.fact(&fact.label, &fact.value, at, Ink::Script),
+    for (fact, lines) in facts {
+        for (n, line) in lines.iter().enumerate() {
+            let at = Rect::new(r.x + PAD, y, r.w - 2 * PAD, step);
+            let label = if n == 0 { fact.label.as_str() } else { "" };
+            match fact.coins {
+                Some(copper) => price(kit, label, copper, at, Ink::ScriptCoin),
+                None => kit.fact(label, line, at, Ink::Script),
+            }
+            y += step;
         }
-        y += step;
     }
     y
 }
@@ -364,27 +471,30 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 } - said_tall;
     // Food says more, and has more buttons: its picture gives way as far as its
     // facts need the room.
-    let sides = [(LARGE, HUNG), (SMALL, HUNG), (TINY, HUNG), (TINY, S3)];
-    let facts_tall = i32::try_from(picked.facts.len()).unwrap_or(0) * CLOSE;
+    let said = fact_lines(kit, &picked.facts, r.w - 2 * PAD);
+    let said: usize = said.iter().map(|(_, lines)| lines.len()).sum();
+    let facts_tall = i32::try_from(said).unwrap_or(0) * CLOSE;
     let bands_tall = if picked.bands.is_empty() {
         0
     } else {
         2 * kit.line_height(Face::Note) + S2
     };
     let room = foot - r.y - LINE - bands_tall - facts_tall;
-    let said = (picked.kind.as_str(), picked.about.as_str());
-    let from = usize::from(picked.buttons.len() > 4);
-    let fits = |side: &&(i32, i32)| head_height(kit, said, r, **side) <= room;
-    let side = sides[from..].iter().find(fits).or(sides.last());
-    let side = side.copied().unwrap_or((TINY, S3));
     let words = (
         picked.name.as_str(),
         picked.kind.as_str(),
         picked.about.as_str(),
     );
-    let y = sheet_head(kit, icon, words, r, side);
+    let from = usize::from(picked.buttons.len() > 4);
+    let fits = |head: &&Head| head_height(kit, words, r, **head) <= room;
+    // What a rare one's words say is found nowhere else.
+    let last = HEADS.len() - usize::from(picked.rarity > 0);
+    let heads = &HEADS[from..last];
+    let head = heads.iter().find(fits).or(heads.last());
+    let head = head.copied().unwrap_or(HEADS[0]);
+    let y = sheet_head(kit, icon, words, r, head);
     if picked.packed {
-        cord(kit, corded(r, side));
+        cord(kit, corded(head.tray(r)));
     }
     // The quality first, struck beside its number.
     let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
@@ -486,7 +596,7 @@ fn bands(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect, y: i32) -> i32 {
 fn ledger(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect) {
     let words = (view.name.as_str(), "", view.about.as_str());
     let icon = (view.icon.id.as_str(), Rim::Common);
-    let y = sheet_head(kit, icon, words, r, (LARGE, HUNG));
+    let y = sheet_head(kit, icon, words, r, HEADS[0]);
     let y = facts(kit, &view.facts, r, y, r.y + r.h - KEY_H) + S2;
     key(kit, view, r, y);
 }

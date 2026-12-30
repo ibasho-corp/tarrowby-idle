@@ -975,6 +975,11 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
+        for (id, &(_, ql)) in &report.upgraded {
+            if let Some(&item) = report.things.get(id) {
+                bank::worked(ui, sim, (*id, item), ql);
+            }
+        }
         let text = Text::over(ctx, &sim.content.text);
         let what = modal::ran(&report).then(|| modal::headline(&report, sim, &text));
         ui.toasts.away(&report, what, sim, &text);
@@ -1021,6 +1026,12 @@ impl Shell {
         let once = |e: &Event| matches!(e, Event::Learned { .. } | Event::Restored { .. });
         let learned = events.iter().any(once);
         for event in events {
+            if let &Event::Improved {
+                instance, item, ql, ..
+            } = event
+            {
+                bank::worked(ui, sim, (instance, item), ql);
+            }
             // One dish cooked to learn it, or a thing back at its best: nothing went wrong.
             if let Event::Stopped { why } = event
                 && !(learned && *why == StopReason::UntilMet)

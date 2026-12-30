@@ -23,10 +23,11 @@ const HOUR: u32 = 60 * 60 * 60;
 
 /// The wood's goblins: a camp of 4 to 6 of them and its chests.
 const CAMP: &str = r#"(
-    items: [(id: "banner", weight: "1kg", value: "0.09c", icon: "banner"),
+    items: [(id: "banner", stack: true, weight: "1kg", value: "0.09c", icon: "banner"),
             (id: "nut", stack: true, weight: "1kg", value: "0.01c", icon: "nut")],
     loot: [(id: "goblin", nothing: 80, entries: [(item: "nut", weight: 20)]),
-           (id: "chest", rolls: 2, entries: [(item: "nut", weight: 1), (item: "banner", weight: 1)])],
+           (id: "chest", rolls: 2, entries: [(item: "nut", weight: 1), (item: "banner", weight: 1),
+                                              (item: "plank_birch", weight: 1)])],
     caskets: [
         (id: "chest_small", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest"),
         (id: "chest_middle", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest"),
@@ -655,7 +656,7 @@ fn chests_are_opened_one_or_all_and_a_full_bank_loses_nothing() {
         Err(Refusal::BankFull)
     );
     assert_eq!(sim.world, full.world);
-    // Room for a few: those are opened, the rest wait.
+    // Room for a few kinds: those are opened, the rest wait.
     sim.world.bank.slots += 2;
     run(&mut sim, &Command::Camp(CampCmd::OpenAll));
     let left: u32 = camps::chests(&sim).iter().map(|(_, n)| n).sum();

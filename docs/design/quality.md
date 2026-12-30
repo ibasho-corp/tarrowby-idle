@@ -110,7 +110,8 @@ result = 60%-100% of target, the low end rising with Familiarity
   never explodes into one slot per QL.
 - Rare, supreme and fantastic materials keep their **own stacks**.
 - Tools, weapons, armour, jewelry and other gear are **single items**, each
-  with its own QL, best QL, rarity, enchants and maker's mark.
+  with its own QL, best QL, rarity, enchants and maker's mark. They take no bank slot, and
+  plain copies of one lie in one tray with their count (`economy.md` §3).
 
 ### What may be used of a kind
 

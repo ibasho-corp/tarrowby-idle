@@ -432,7 +432,7 @@ fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
 /// raises, in use or not.
 fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
     let mut best: BTreeMap<SkillId, (Ql, Reverse<InstanceId>)> = BTreeMap::new();
-    for (&id, inst) in &sim.world.bank.instances {
+    for (id, inst, _) in sim.world.bank.instances.entries() {
         let def = sim.content.items.get(inst.item);
         let tool = def.tool.as_ref().and_then(|t| t.skill);
         let raises = tool.into_iter().chain(def.fights_with());

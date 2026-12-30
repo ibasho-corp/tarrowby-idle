@@ -137,6 +137,8 @@ fn thing(h: &mut H, id: &str) -> InstanceId {
 /// Wears the first `id` down to quality `to`.
 fn wear(h: &mut H, id: &str, to: u32) -> InstanceId {
     let thing = thing(h, id);
+    // Out of those alike, if it is counted among them.
+    let thing = sim(h).world.own(thing);
     let held = there(sim(h).world.bank.instances.get_mut(&thing));
     held.ql = Ql(to * Ql::SCALE);
     thing
@@ -342,8 +344,10 @@ fn a_pass_under_way_asks_only_for_what_its_steps_still_take() {
     stocked(&mut h);
     only(&mut h, "animal_fat", 0);
     only(&mut h, "log_birch", 1);
-    let hatchet = thing(&mut h, "hatchet");
     let at = |h: &mut H, at: u8| {
+        // It is counted among those alike whenever it stands at the first step.
+        let hatchet = thing(h, "hatchet");
+        let hatchet = sim(h).world.own(hatchet);
         let held = there(sim(h).world.bank.instances.get_mut(&hatchet));
         held.pass.at = at;
         h.steps(1);
@@ -474,6 +478,16 @@ fn a_worn_tool_goes_back_to_its_best_with_no_skill_and_the_work_goes_on() {
     assert_eq!(detail(&h).motion, Some(Motion::Fit));
     assert_eq!(detail(&h).foot.first, "Repairing to quality 10.00");
     h.wait(12.5);
+    // As good as new it has nothing to remember: it is counted, and found by its item.
+    assert!(
+        !sim(&mut h)
+            .world
+            .bank
+            .instances
+            .own()
+            .contains_key(&pickaxe)
+    );
+    let pickaxe = thing(&mut h, "pickaxe");
     let whole = sim(&mut h).world.bank.instances[&pickaxe].clone();
     assert_eq!((whole.ql, whole.best), (Ql(100_000), Ql(100_000)));
     assert_eq!(count(&mut h, "lump_iron"), 398);

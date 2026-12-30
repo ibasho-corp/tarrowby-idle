@@ -157,7 +157,7 @@ fn bed(sim: &Sim) -> Option<ItemId> {
     let beds = content.items_with_tag.get(&content.tags.get(BED)?)?;
     let held = |item: &&ItemId| {
         let bank = &sim.world.bank;
-        bank.instances.values().any(|i| i.item == **item)
+        bank.instances.of(**item).next().is_some()
             || bank.stacks.keys().any(|key| key.item == **item)
     };
     beds.iter().find(held).copied()

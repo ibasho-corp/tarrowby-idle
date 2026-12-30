@@ -88,11 +88,13 @@ fn the_wheel_and_the_bar_scroll_the_banks_grid() {
     let sim = &mut shell.session_mut().sim;
     let content = sim.content.clone();
     sim.world.bank.slots = u16::MAX;
-    // Tools don't stack: a slot each, more than the grid shows.
+    // Locked, each has a tray of its own: more than the grid shows.
     let mut tools = content.items.iter().filter(|(_, d)| d.tool.is_some());
     let (tool, _) = tools.next().unwrap_or_else(|| panic!("no tool"));
     for _ in 0..240 {
+        let id = rules::InstanceId(sim.world.next_instance);
         sim.world.grant(&content, tool, 1, Ql(10 * Ql::SCALE));
+        sim.world.bank.instances.get_mut(&id).unwrap().locked = true;
     }
     shell.ui_mut().page = PageRef::Bank;
     h.steps(1);

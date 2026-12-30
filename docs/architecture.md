@@ -1012,7 +1012,8 @@ impl Bank { pub fn used(&self, content: &Content) -> u16; pub fn has_room_for(&s
 ```
 
 `Singles` is a map of the instances by their ids that also knows which are of an item (`of`,
-`of_items`); a save holds the map alone. `Content.uses` lists the items that are a tool of a kind, a
+`of_items`). Plain copies are counted, not kept one by one: item and rarity -> quality -> how many (ADR-0019);
+the pages ask `pages/alike.rs` what a tray of them comes to, which is worked out once and kept until they change. `Content.uses` lists the items that are a tool of a kind, a
 weapon, a shield, a home thing and so on. So a plan or a blow asks for the few things it needs and
 never goes over all that is held: with metal tools and their parts that is over a thousand (0703).
 

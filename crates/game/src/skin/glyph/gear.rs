@@ -191,9 +191,8 @@ fn thing(kit: &mut Kit<'_>, option: &OptionRow, r: PxRect) {
     let (x, right) = (tray.x + tray.w + S3, r.x + r.w - S3);
     let y = r.y + S2;
     // A long name in the smaller letters.
-    let wide = kit.width(Face::Name, &option.name) > right - x;
-    let face = if wide { Face::Body } else { Face::Name };
-    let name = kit.fitted(face, &option.name, right - x);
+    let faces = [Face::Name, Face::Body, Face::Note];
+    let (face, name) = kit.fitted_in(&faces, &option.name, right - x);
     kit.text(face, &name, x, y, Ink::Parchment);
     let line = kit.line_height(Face::Name);
     let does = kit.fitted(Face::Note, &option.does, right - x);

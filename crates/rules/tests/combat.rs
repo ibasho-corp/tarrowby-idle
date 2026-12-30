@@ -447,7 +447,7 @@ fn what_is_worn_is_used_and_kept() {
     assert_eq!(sim.hash(), hash);
     sim.apply(&wear(board)).expect("worn");
     assert_eq!(in_use(&sim), Some(board));
-    assert_eq!(sim.check(&sell(buckler)), Ok(()));
+    assert_eq!(sim.check(&sell(owned(&sim, "buckler"))), Ok(()));
     // The weapon in the other hand is the hatchet still.
     let (weapon, _) = combat::weapon(&sim.content, &sim.world).expect("a weapon");
     assert_eq!(weapon, owned(&sim, "hatchet"));
@@ -521,20 +521,23 @@ fn death_wears_gear_and_keeps_coins_and_items() {
     assert_eq!(sim.world.stats.deaths, 1);
     let tuning = &sim.content.tuning.combat;
     assert_eq!(sim.world.body.wounds, tuning.wounds_after_death);
-    let hatchet = &sim.world.bank.instances[&weapon];
+    let item = before[&weapon].item;
+    let held = sim.world.bank.instances.of(item);
+    let held: Vec<_> = held.map(|(_, i)| i.clone()).collect();
+    let [hatchet] = &held[..] else {
+        panic!("{held:?}");
+    };
     // Ten minutes' worth, each a hundredth of what is left, and the fight's.
     let left = (0..10).fold(before[&weapon].ql, |ql, _| Ql(ql.0 - ql.0 / 100));
     assert!(hatchet.ql <= left && hatchet.ql.0 > left.0 * 9 / 10);
     assert_eq!(hatchet.best, before[&weapon].best);
     // The saw isn't a weapon: untouched.
-    assert!(
-        sim.world
-            .bank
-            .instances
-            .iter()
-            .filter(|(id, _)| **id != weapon)
-            .all(|(id, i)| *i == before[id])
-    );
+    let others = |all: &rules::state::Singles| {
+        let others = all.values().filter(|i| i.item != item).cloned();
+        others.collect::<Vec<_>>()
+    };
+    assert_eq!(others(&sim.world.bank.instances), others(&before));
+    assert_ne!(others(&before).len(), 0);
     assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));
     assert!(
         events

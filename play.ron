@@ -148,7 +148,7 @@
             steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__tab_1__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "1581"),
+                Is("/scene/data/page/Bank/used/0", "228"),
                 Is("/scene/data/page/Bank/menu/slot", "0"),
                 Is("/scene/data/page/Bank/menu/rows/0/enabled", "true"),
             ],
@@ -163,8 +163,8 @@
                 debug("click_right_slot_0__modal_1"), wait(0.2),
             ],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "1580"),
-                Is("/scene/data/header/bank/0", "1580"),
+                Is("/scene/data/page/Bank/used/0", "227"),
+                Is("/scene/data/header/bank/0", "227"),
                 Is("/scene/data/header/coins", "55c"),
             ],
         ),
@@ -201,7 +201,20 @@
             ],
             expect: [
                 Is("/scene/data/header/page", "shop"),
-                Is("/scene/data/header/bank/0", "4"),
+                // A tool takes no slot (ticket 0722): the logs do.
+                Is("/scene/data/header/bank/0", "1"),
+            ],
+        ),
+        (
+            name: "the tool taken for nothing is the only one in the bank",
+            steps: [
+                act("Confirm"), debug("cheat_sell_tools"), wait(0.2),
+                debug("click_sidebar_shop__offer_0"), wait(0.2),
+                debug("click_sidebar_bank__tab_2"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/header/page", "bank"),
+                Is("/scene/data/page/Bank/count", "1"),
             ],
         ),
         // Tickets 0667 and 0668: the best tool is used until the player picks
@@ -291,7 +304,7 @@
             steps: [act("Confirm"), debug("click_sidebar_mining__card_0"), wait(30.0), wait(30.0), debug("click_sidebar_bank"), wait(0.1)],
             expect: [
                 Is("/scene/data/header/active/action", "mine_iron"),
-                Is("/scene/data/header/bank/0", "18"),
+                Is("/scene/data/header/bank/0", "3"),
             ],
         ),
         (
@@ -300,7 +313,7 @@
             expect: [
                 Is("/scene/data/page/Workbench/detail/action", "saw_plank_birch"),
                 Is("/scene/data/page/Workbench/detail/active", "true"),
-                Is("/scene/data/header/bank/0", "17"),
+                Is("/scene/data/header/bank/0", "2"),
             ],
         ),
         (

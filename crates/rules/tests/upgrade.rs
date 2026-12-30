@@ -62,12 +62,37 @@ fn carpenter(seed: u64, skill: u32, logs: u64, planks: u64) -> Sim {
     sim
 }
 
+/// The number the thing `id` of the start has now: with nothing to remember it is
+/// counted, and taken out again under a new one. There is one saw and one hatchet.
+fn now(sim: &Sim, id: InstanceId) -> InstanceId {
+    let singles = &sim.world.bank.instances;
+    let name = match id {
+        HATCHET => "hatchet",
+        SAW => "saw",
+        _ => return id,
+    };
+    if singles.contains_key(&id) {
+        return id;
+    }
+    the(sim, name)
+}
+
+/// The number of the only `name`.
+fn the(sim: &Sim, name: &str) -> InstanceId {
+    let mut all = sim.world.bank.instances.of_with(item(sim, name));
+    let (now, _, n) = there(all.next());
+    assert!(n == 1 && all.next().is_none(), "one {name}");
+    now
+}
+
 fn held(sim: &Sim, id: InstanceId) -> &Instance {
-    there(sim.world.bank.instances.get(&id))
+    there(sim.world.bank.instances.get(&now(sim, id)))
 }
 
 /// Wears `id` down to `to`: its best stays.
 fn worn(sim: &mut Sim, id: InstanceId, to: Ql) {
+    let id = now(sim, id);
+    let id = sim.world.own(id);
     there(sim.world.bank.instances.get_mut(&id)).ql = to;
 }
 
@@ -78,7 +103,7 @@ fn count(sim: &Sim, name: &str) -> u64 {
 fn upgrade(sim: &Sim, id: InstanceId, until: Until) -> Command {
     Command::Start {
         action: action(sim, "improve_wood"),
-        target: Some(id),
+        target: Some(now(sim, id)),
         until,
     }
 }
@@ -159,7 +184,7 @@ fn a_part_and_a_pass_by_hand() {
 fn the_plan_says_the_step_the_limit_and_the_part() {
     let mut sim = carpenter(1, 10, 1, 0);
     let improve = action(&sim, "improve_wood");
-    let plan = sim.plan(improve, Some(SAW)).expect("a plan");
+    let plan = sim.plan(improve, Some(now(&sim, SAW))).expect("a plan");
     assert_eq!(plan.missing, []);
     let up = plan.upgrade.expect("an upgrade");
     // Skill 10, its parent 1 / 10 and nothing of the saw's: 20 + 0.8 x 10.1.
@@ -173,7 +198,11 @@ fn the_plan_says_the_step_the_limit_and_the_part() {
     let better = item(&sim, "crude_saw");
     let content = sim.content.clone();
     sim.world.grant(&content, better, 1, ql(80));
-    let with = sim.plan(improve, Some(SAW)).unwrap().upgrade.unwrap();
+    let with = sim
+        .plan(improve, Some(now(&sim, SAW)))
+        .unwrap()
+        .upgrade
+        .unwrap();
     assert_eq!(with.limit, up.limit);
     assert!(with.part > up.part);
 }
@@ -188,7 +217,7 @@ fn a_pass_goes_step_by_step_and_the_quality_rises_once() {
         let mut good = true;
         for step in 0..2u8 {
             let plan = sim
-                .plan(action(&sim, "improve_wood"), Some(SAW))
+                .plan(action(&sim, "improve_wood"), Some(now(&sim, SAW)))
                 .expect("a plan");
             let up = plan.upgrade.expect("an upgrade");
             assert_eq!((up.at, held(&sim, SAW).ql), (step, ql(20)));
@@ -236,7 +265,9 @@ fn a_pass_waits_on_the_thing_also_in_a_save() {
     let text = saved(&sim);
     let back = loaded(&text, &sim);
     assert_eq!(back.hash(), sim.hash());
-    let up = back.plan(action(&back, "improve_wood"), Some(SAW)).unwrap();
+    let up = back
+        .plan(action(&back, "improve_wood"), Some(now(&back, SAW)))
+        .unwrap();
     assert_eq!(up.upgrade.unwrap().at, 1);
     // One of a profile that lost its steps since starts over.
     let moved = text.replace("at: 1,", "at: 2,").replace("at:1,", "at:2,");
@@ -286,9 +317,14 @@ fn an_upgrade_and_its_forecast_use_the_quality_picked() {
     }
     let action = action(&sim, "improve_wood");
     let of = |sim: &Sim| {
-        let steps = improve::steps(sim, action, SAW);
+        let steps = improve::steps(sim, action, now(sim, SAW));
         let taken: Vec<Ql> = steps.iter().flat_map(|p| &p.takes).map(|t| t.ql).collect();
-        let forecast = there(improve::forecast(sim, action, SAW, Until::Forever));
+        let forecast = there(improve::forecast(
+            sim,
+            action,
+            now(sim, SAW),
+            Until::Forever,
+        ));
         (taken, forecast)
     };
     let (best, all) = of(&sim);
@@ -354,7 +390,7 @@ fn a_worn_thing_gets_back_to_its_best_with_no_skill_and_never_past_it() {
     sim.world.bank.put(birch, Rarity::Common, 9, ql(20));
     sim.world.bank.put(oak, Rarity::Common, 9, ql(80));
     worn(&mut sim, SAW, ql(8));
-    let plan = done(sim.plan(action(&sim, "improve_wood"), Some(SAW)));
+    let plan = done(sim.plan(action(&sim, "improve_wood"), Some(now(&sim, SAW))));
     assert_eq!((plan.chance, plan.steps), (rules::units::Chance::ONE, 360));
     done(sim.apply(&restore(&sim, SAW)));
     // Five, five and two: a plank and six seconds each, the plainest first.
@@ -371,6 +407,7 @@ fn a_worn_thing_gets_back_to_its_best_with_no_skill_and_never_past_it() {
     let more = upgrade(&sim, SAW, Until::QlAtLeast(ql(25)));
     assert!(matches!(sim.apply(&more), Err(Refusal::Locked(_))));
     worn(&mut sim, SAW, ql(19));
+    let more = upgrade(&sim, SAW, Until::QlAtLeast(ql(25)));
     done(sim.apply(&more));
     let events = attempt(&mut sim);
     assert_eq!(held(&sim, SAW).ql, ql(20));
@@ -382,7 +419,7 @@ fn a_worn_thing_gets_back_to_its_best_with_no_skill_and_never_past_it() {
 #[test]
 fn a_worn_thing_is_caught_up_first_then_upgraded_in_one_go() {
     let mut sim = carpenter(2, 40, 90, 90);
-    let there_is = |sim: &Sim| there(sim.world.bank.instances.get(&SAW)).clone();
+    let there_is = |sim: &Sim| held(sim, SAW).clone();
     worn(&mut sim, SAW, ql(11));
     let until = Until::QlAtLeast(ql(24));
     let said = there(improve::forecast(
@@ -433,6 +470,7 @@ fn a_crude_thing_gets_back_to_its_best_and_stops_there() {
     done(sim.apply(&upgrade(&sim, crude, Until::Forever)));
     let events = attempt(&mut sim);
     assert_eq!(stopped(&events), Some(StopReason::UntilMet));
+    let crude = the(&sim, "crude_saw");
     assert_eq!(held(&sim, crude).ql, ql(5));
     let improve = action(&sim, "improve_wood");
     let said = there(improve::forecast(&sim, improve, crude, Until::Forever));
@@ -478,7 +516,13 @@ fn catching_up_goes_back_to_the_work_also_away_and_in_a_save() {
     assert!(matches!(report.stopped, Some((StopReason::UntilMet, _))));
     // It says the wood was what ran, and what the saw got back.
     assert_eq!(report.activity_at_start, Some(fell));
-    assert_eq!(report.restored.get(&SAW), Some(&ql(9)));
+    let restored: Vec<_> = report.restored.iter().collect();
+    let [(&id, &back)] = restored[..] else {
+        panic!("{restored:?}");
+    };
+    // The saw is as new, so counted: the report knows what it was.
+    assert_eq!(back, ql(9));
+    assert_eq!(report.thing(&sim.world, id), Some(item(&sim, "saw")));
     assert!(sim.world.activity.is_idle() && sim.world.back.is_idle());
 }
 
@@ -543,11 +587,12 @@ fn catching_up_short_of_material_says_so_and_goes_back() {
     worn(&mut sim, SAW, ql(20));
     done(sim.apply(&upgrade(&sim, SAW, Until::Forever)));
     let content = sim.content.clone();
+    let saw = now(&sim, SAW);
     let spare = InstanceId(sim.world.next_instance);
     sim.world.grant(&content, item(&sim, "saw"), 1, ql(10));
     worn(&mut sim, spare, ql(4));
     done(sim.apply(&restore(&sim, spare)));
-    assert!(rules::bank_cmd::in_use(&sim.world, SAW));
+    assert!(rules::bank_cmd::in_use(&sim.world, saw));
 }
 
 #[test]
@@ -562,7 +607,7 @@ fn its_best_never_goes_past_it_with_nothing_to_bring_it_back_with() {
         assert_eq!(sim.check(&its_best), Err(Refusal::NoneOf(plank(&sim))));
         let improve = action(&sim, "improve_wood");
         let until = Until::QlAtLeast(ql(20));
-        let said = there(improve::forecast(&sim, improve, SAW, until));
+        let said = there(improve::forecast(&sim, improve, now(&sim, SAW), until));
         assert_eq!((said.passes, said.runs_out), (0, Some(plank(&sim))));
         assert!(!improve::skips_restoring(&sim, held(&sim, SAW), until));
     }
@@ -633,7 +678,7 @@ fn a_repair_whose_material_is_switched_off_says_so_and_the_work_goes_on() {
 #[test]
 fn a_scratch_teaches_less_than_a_whole_unit() {
     let mut sim = carpenter(1, 1, 0, 9);
-    let gain = |sim: &Sim| done(sim.plan(action(sim, "improve_wood"), Some(SAW))).gain;
+    let gain = |sim: &Sim| done(sim.plan(action(sim, "improve_wood"), Some(now(sim, SAW)))).gain;
     worn(&mut sim, SAW, ql(10));
     let whole = gain(&sim);
     worn(&mut sim, SAW, Ql(175_000));
@@ -694,7 +739,8 @@ fn keeping_up_takes_its_time_at_the_front_of_the_next_attempt() {
     done(sim.apply(&start));
     worn(&mut sim, SAW, ql(18));
     let events = attempt(&mut sim);
-    let restored = |e: &Event| matches!(e, Event::Restored { instance: SAW, from, ql: now, .. } if *from <= ql(18) && *now == ql(20));
+    let saw = item(&sim, "saw");
+    let restored = |e: &Event| matches!(e, Event::Restored { item: i, from, ql: now, .. } if *i == saw && *from <= ql(18) && *now == ql(20));
     assert!(events.iter().any(restored), "{events:?}");
     let Activity::Working(work) = &sim.world.activity else {
         panic!("{events:?}");
@@ -709,7 +755,6 @@ fn with_nothing_to_keep_it_up_with_it_says_so_once_and_the_work_goes_on() {
     let mut sim = carpenter(1, 40, 9_000, 0);
     // Felling makes no planks; the saw's own work would.
     let content = with_upgrade();
-    let crude = InstanceId(sim.world.next_instance);
     sim.world
         .grant(&content, item(&sim, "crude_saw"), 1, ql(60));
     done(sim.apply(&upgrade(&sim, SAW, Until::Forever)));
@@ -720,7 +765,7 @@ fn with_nothing_to_keep_it_up_with_it_says_so_once_and_the_work_goes_on() {
     };
     assert_eq!(events.iter().filter(|e| **e == cant).count(), 1);
     assert_eq!(stopped(&events), None);
-    assert!(held(&sim, crude).lost() > ql(1));
+    assert!(held(&sim, the(&sim, "crude_saw")).lost() > ql(1));
 }
 
 #[test]
@@ -748,17 +793,17 @@ fn wearing_and_restoring_makes_no_coins_and_trains_no_one() {
     // Worn, it is still no worse than a spare that was never as good; and that is
     // the one in use until it is back at its best.
     let content = sim.content.clone();
-    let spare = InstanceId(sim.world.next_instance);
+    let saw = now(&sim, SAW);
+    let saw = sim.world.own(saw);
     sim.world.grant(&content, item(&sim, "saw"), 1, ql(15));
-    worn(&mut sim, SAW, ql(12));
+    worn(&mut sim, saw, ql(12));
     let what = Some(item(&sim, "saw"));
     let below = ql(20);
     let bulk = Command::Bank(rules::bank_cmd::BankCmd::SellBelow { item: what, below });
     assert!(sim.apply(&bulk).is_err(), "one worn, one in use");
-    worn(&mut sim, SAW, ql(16));
+    worn(&mut sim, saw, ql(16));
     done(sim.apply(&bulk));
-    assert!(sim.world.bank.instances.contains_key(&SAW));
-    assert!(!sim.world.bank.instances.contains_key(&spare));
+    assert_eq!(the(&sim, "saw"), saw, "the spare is sold");
 }
 
 #[test]
@@ -780,8 +825,8 @@ fn a_weapon_and_a_shield_wear_and_are_kept_up_between_foes() {
     let files = files.map(|(path, text)| ContentFile { path, text });
     let content = std::sync::Arc::new(Content::build(&files).expect("builds"));
     let mut sim = Sim::new(content.clone(), 7);
-    let shield = InstanceId(sim.world.next_instance);
-    sim.world.grant(&content, item(&sim, "shield"), 1, ql(20));
+    let (hatchet, shield) = (item(&sim, "hatchet"), item(&sim, "shield"));
+    sim.world.grant(&content, shield, 1, ql(20));
     let plank = item(&sim, "plank_birch");
     sim.world.bank.put(plank, Rarity::Common, 500, ql(20));
     sim.apply(&Command::Fight(FightCmd::Engage {
@@ -792,9 +837,9 @@ fn a_weapon_and_a_shield_wear_and_are_kept_up_between_foes() {
     let mut kept = [false; 2];
     let events = advance(&mut sim, AN_HOUR);
     for event in &events {
-        if let Event::Restored { instance, .. } = event {
-            kept[usize::from(*instance == shield)] = true;
-            assert!([HATCHET, shield].contains(instance));
+        if let Event::Restored { item, .. } = event {
+            kept[usize::from(*item == shield)] = true;
+            assert!([hatchet, shield].contains(item));
         }
     }
     assert_eq!(kept, [true; 2]);
@@ -812,7 +857,7 @@ fn the_forecast_is_what_comes_of_it() {
     let sim = carpenter(0, 30, 400, 40);
     let improve = action(&sim, "improve_wood");
     let until = Until::QlAtLeast(ql(35));
-    let said = improve::forecast(&sim, improve, SAW, until).unwrap();
+    let said = improve::forecast(&sim, improve, now(&sim, SAW), until).unwrap();
     assert!(said.reaches >= ql(35) && said.runs_out.is_none());
     let (mut steps, mut passes, mut logs) = (0, 0, 0);
     for seed in 0..200 {
@@ -837,7 +882,7 @@ fn the_forecast_is_what_comes_of_it() {
     near(said.uses[0].1, logs);
     // Short of logs it says which runs out, and how far they go.
     let sim = carpenter(0, 30, 2, 0);
-    let short = improve::forecast(&sim, improve, SAW, until).unwrap();
+    let short = improve::forecast(&sim, improve, now(&sim, SAW), until).unwrap();
     assert_eq!(short.runs_out, sim.content.tags.get("log"));
     assert_eq!((short.passes, short.uses[0].1), (2, 2));
     assert!(short.reaches > ql(20) && short.reaches < ql(35));

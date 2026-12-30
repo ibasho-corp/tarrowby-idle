@@ -96,9 +96,8 @@ fn wins(creature: &str, with: With) -> (u32, u32) {
                 .instances
                 .retain(|id, _| !worn.values().any(|w| w == id));
             let item = content.items.names.get(tool);
-            let mut all = sim.world.bank.instances.iter();
-            let owned = all.find(|(_, i)| Some(i.item) == item);
-            let (&id, _) = owned.unwrap_or_else(|| panic!("no {tool}"));
+            let owned = item.and_then(|item| sim.world.bank.instances.of(item).next());
+            let (id, _) = owned.unwrap_or_else(|| panic!("no {tool}"));
             let wear = Command::Gear(GearCmd::Wear(id));
             run(&mut sim, wear, &mut rules::event::Discard);
         }
@@ -192,8 +191,8 @@ fn a_beast_beside_you_is_a_help_and_not_the_fighter() {
         let sword = content.items.names.get(sword).unwrap();
         let ql = Ql(u32::from(level) * Ql::SCALE);
         sim.world.grant(&content, sword, 1, ql);
-        let mut held = sim.world.bank.instances.iter();
-        let (&id, _) = held.rfind(|(_, i)| i.item == sword).unwrap();
+        let held = sim.world.bank.instances.of(sword);
+        let (id, _) = held.max_by_key(|(_, i)| i.ql).unwrap();
         let wear = Command::Gear(GearCmd::Wear(id));
         sim.apply_to(&wear, &mut rules::event::Discard).unwrap();
         // The creature nearest its level, of those hunted: a camp's defenders

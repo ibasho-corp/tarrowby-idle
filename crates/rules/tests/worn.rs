@@ -11,6 +11,8 @@ use rules::content::kinds::creature::DmgKind;
 use rules::content::{Content, ContentFile};
 use rules::event::Discard;
 use rules::gear::{self, GearCmd};
+use rules::state::Rarity;
+use rules::state::singles::address;
 use rules::units::{Chance, Mult, Ql, Wounds};
 use rules::{AreaId, Command, InstanceId, ItemId, Sim, SlotId, body, mods, save};
 use shuyi_core::TurnRules;
@@ -137,6 +139,18 @@ fn gear_cmd(sim: &mut Sim, cmd: GearCmd) {
     assert!(done.is_ok(), "{done:?}");
 }
 
+/// The number of an `id` of quality `ql` that isn't worn: a plain copy.
+fn off(sim: &Sim, id: &str, ql: u32) -> InstanceId {
+    let number = address(item(sim, id), Rarity::Common, Ql(ql * Ql::SCALE));
+    number.unwrap_or_else(|| panic!("no {id} of {ql}"))
+}
+
+/// What `id` is, and its quality in whole points.
+fn what(sim: &Sim, id: InstanceId) -> (ItemId, u32) {
+    let held = &sim.world.bank.instances[&id];
+    (held.item, held.ql.0 / Ql::SCALE)
+}
+
 /// A new `id` of quality `ql`, worn.
 fn wear(sim: &mut Sim, id: &str, ql: u32) -> InstanceId {
     let thing = give(sim, id, ql);
@@ -256,32 +270,36 @@ fn rings_fill_both_hands_then_take_the_place_of_the_worse() {
     });
     assert_eq!(share, -200 * (7 + 2));
     // On the hand that is picked, whatever the ring there is worth.
+    let tin = off(&sim, "tin_ring", 50);
     gear_cmd(&mut sim, GearCmd::WearIn(tin, one));
-    assert_eq!(
-        (sim.world.equipped[&one], sim.world.equipped[&two]),
-        (tin, gold)
-    );
+    let tin = sim.world.equipped[&one];
+    assert_eq!(what(&sim, tin), (item(&sim, "tin_ring"), 50));
+    assert_eq!(sim.world.equipped[&two], gold);
     // In a slot it doesn't go in, it goes where it would by itself.
     let neck = slot(&sim, "neck");
+    let better = off(&sim, "gold_ring", 60);
     gear_cmd(&mut sim, GearCmd::WearIn(better, neck));
     assert_eq!(sim.world.equipped.get(&neck), None);
-    assert_eq!(sim.world.equipped[&one], better);
+    let better = sim.world.equipped[&one];
+    assert_eq!(what(&sim, better), (item(&sim, "gold_ring"), 60));
     // Rings don't fight, so they never wear.
     assert!(!gear::fights_with(&sim.content, &sim.world).contains(&gold));
     gear_cmd(&mut sim, GearCmd::TakeOff(two));
     assert_eq!(sim.world.equipped.get(&two), None);
+    let gold = off(&sim, "gold_ring", 10);
     assert!(sim.world.bank.instances.contains_key(&gold));
     // A bare hand comes first; of two bare ones, the one picked.
     gear_cmd(&mut sim, GearCmd::WearIn(gold, one));
-    assert_eq!(
-        (sim.world.equipped[&one], sim.world.equipped[&two]),
-        (better, gold)
-    );
+    assert_eq!(sim.world.equipped[&one], better);
+    let gold = sim.world.equipped[&two];
+    assert_eq!(what(&sim, gold), (item(&sim, "gold_ring"), 10));
     gear_cmd(&mut sim, GearCmd::TakeOff(one));
     gear_cmd(&mut sim, GearCmd::TakeOff(two));
+    let tin = off(&sim, "tin_ring", 50);
     gear_cmd(&mut sim, GearCmd::WearIn(tin, two));
     assert_eq!(sim.world.equipped.get(&one), None);
-    assert_eq!(sim.world.equipped[&two], tin);
+    let tin = sim.world.equipped[&two];
+    assert_eq!(what(&sim, tin), (item(&sim, "tin_ring"), 50));
 }
 
 #[test]

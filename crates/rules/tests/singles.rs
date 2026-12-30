@@ -75,11 +75,12 @@ proptest! {
                 Do::Collect => own = own.iter().map(|(id, held)| (*id, held.clone())).collect(),
                 Do::Save => {
                     let text = ron::to_string(&own).unwrap();
-                    prop_assert_eq!(&text, &ron::to_string(&plain).unwrap());
-                    own = ron::from_str(&text).unwrap();
+                    let back: Singles = ron::from_str(&text).unwrap();
+                    prop_assert_eq!(&back, &own);
+                    own = back;
                 }
             }
-            prop_assert_eq!(&*own, &plain);
+            prop_assert_eq!(own.own(), &plain);
             let walk = |is: &dyn Fn(ItemId) -> bool| {
                 let held = plain.iter().filter(|(_, held)| is(held.item));
                 held.map(|(id, held)| (*id, held)).collect::<Vec<_>>()

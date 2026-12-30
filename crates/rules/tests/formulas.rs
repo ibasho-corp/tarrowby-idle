@@ -573,14 +573,14 @@ fn time_speed_and_wear_by_their_curves() {
 fn a_tool_loses_a_share_of_its_quality_by_the_time_it_is_used() {
     let mut sim = sim();
     let fell = action(&sim, "fell_birch");
-    let hatchet = tool(&sim, "hatchet");
-    let held = |sim: &Sim| sim.world.bank.instances[&hatchet].clone();
+    let held = |sim: &Sim| sim.world.bank.instances[&tool(sim, "hatchet")].clone();
     let steps = sim.plan(fell, None).unwrap().steps;
     sim.apply(&start(fell, Until::Count(1))).unwrap();
     sim.apply(&Command::Advance { steps }).unwrap();
     // Under a minute: counted, and nothing lost yet.
     assert_eq!((held(&sim).ql, held(&sim).used), (Ql(200_000), steps));
-    // The minute is full: a hundredth of what it has goes.
+    // In use it is a thing of its own. The minute is full: a hundredth of what it has goes.
+    let hatchet = tool(&sim, "hatchet");
     sim.world.bank.instances.get_mut(&hatchet).unwrap().used = 3_600 - steps;
     let steps = sim.plan(fell, None).unwrap().steps;
     sim.apply(&start(fell, Until::Forever)).unwrap();

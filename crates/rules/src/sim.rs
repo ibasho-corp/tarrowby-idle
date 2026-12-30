@@ -104,6 +104,7 @@ impl Sim {
         let mut trial = self.clone();
         trial.run(command, sink)?;
         self.tell_uses(command, &mut trial, sink);
+        trial.world.gather();
         self.world = trial.world;
         Ok(())
     }
@@ -191,6 +192,7 @@ impl TurnRules for Sim {
         let mut sink = VecSink::new(VecSink::LIVE_CAP);
         trial.run(command, &mut sink)?;
         self.tell_uses(command, &mut trial, &mut sink);
+        trial.world.gather();
         self.world = trial.world;
         Ok(sink.events)
     }
@@ -230,7 +232,7 @@ impl TurnRules for Sim {
             if def.kind != ActionKind::Improve || working == Some(action) {
                 continue;
             }
-            for &id in self.world.bank.instances.keys() {
+            for (id, ..) in self.world.bank.instances.entries() {
                 if work::startable(self, action, Some(id), Until::Forever).is_ok() {
                     legal.push(Command::Start {
                         action,

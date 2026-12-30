@@ -248,10 +248,13 @@ fn so_far(kit: &mut Kit<'_>, view: &ProfileView, r: PxRect) {
         let right = inside.x + inside.w;
         kit.text(Face::Note, title, x, tray.y - 1, Ink::ScriptDim);
         let from = right - kit.width(Face::Body, &held.ql) - 22;
-        let at = (from, tray.y + 17);
+        // Beside the title, so that the name has the whole line.
+        let at = (from, tray.y - 2);
         kit.quality_in(Face::Body, held.band, &held.ql, at, Ink::Script);
-        let name = kit.fitted(Face::Body, &held.name, from - S1 - x);
-        kit.text(Face::Body, &name, x, tray.y + 17, Ink::Script);
+        // A long name in the smaller letters.
+        let faces = [Face::Body, Face::Note];
+        let (face, name) = kit.fitted_in(&faces, &held.name, right - x);
+        kit.text(face, &name, x, tray.y + 17, Ink::Script);
     }
 }
 

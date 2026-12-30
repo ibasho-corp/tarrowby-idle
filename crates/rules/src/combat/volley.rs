@@ -71,26 +71,23 @@ pub fn bow<'a>(content: &'a Content, world: &World) -> Option<Bow<'a>> {
     let bows = owned.into_iter().filter_map(|(id, i)| {
         let shoots = content.items.get(i.item).shoots.as_ref()?;
         shoots.draw?;
-        Some(Bow {
+        let bow = Bow {
             id,
             ql: i.ql,
             rarity: i.rarity,
             shoots,
-        })
+        };
+        Some((does(content, &bow, gear::picked_at(content, i)), bow))
     });
-    bows.reduce(|best, next| {
-        if does(content, &next) > does(content, &best) {
-            next
-        } else {
-            best
-        }
-    })
+    let best = bows.reduce(|best, next| if next.0 > best.0 { next } else { best });
+    best.map(|(_, bow)| bow)
 }
 
-/// What `bow` does in the time, with what its tier adds, to tell the best.
-fn does(content: &Content, bow: &Bow<'_>) -> u64 {
+/// What `bow` does in the time at quality `ql`, with what its tier adds, to tell the
+/// best.
+fn does(content: &Content, bow: &Bow<'_>, ql: Ql) -> u64 {
     let (low, high) = bow.shoots.damage;
-    let by_ql = content.tuning.combat.ql_damage.at(i64::from(bow.ql.0));
+    let by_ql = content.tuning.combat.ql_damage.at(i64::from(ql.0));
     let both = u64::from(low.0) + u64::from(high.0);
     let rare = body::more(rarity::gives::weapon(content, bow.rarity));
     let does = rare.apply(by_ql.apply(both) * 1_000);

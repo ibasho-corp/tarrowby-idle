@@ -12,6 +12,7 @@ use rules::gear::{self, ToolPick};
 use rules::in_use::{self, InUse, Role, Than, Thing};
 use rules::settings::SettingCmd;
 use rules::shop::ShopCmd;
+use rules::state::singles::address;
 use rules::state::{Instance, Rarity, Until};
 use rules::units::{Chance, Ql};
 use rules::{
@@ -158,10 +159,19 @@ fn skill(sim: &Sim, id: &str) -> SkillId {
 }
 
 /// Puts one `id` at quality `ql` in the bank.
+/// A plain copy of `id`, under the number it has while nothing happens to it.
 fn hold(sim: &mut Sim, id: &str, ql: u32) -> InstanceId {
     let held = Instance::new(item(sim, id), Ql(ql * Ql::SCALE));
-    let id = sim.world.new_instance();
-    sim.world.bank.instances.insert(id, held);
+    sim.world.bank.instances.add(&held, 1);
+    let number = address(held.item, held.rarity, held.ql);
+    number.unwrap_or_else(|| panic!("no plain copy: {held:?}"))
+}
+
+/// The number the only `id` has now.
+fn one(sim: &Sim, id: &str) -> InstanceId {
+    let mut all = sim.world.bank.instances.of_with(item(sim, id));
+    let (id, _, n) = all.next().unwrap_or_else(|| panic!("no {id}"));
+    assert!(n == 1 && all.next().is_none());
     id
 }
 
@@ -307,13 +317,13 @@ fn some_metals_wear_half_as_fast_whatever_they_are_used_for() {
     let worn = |tool: &str, id: &str, minutes: u32| {
         let mut sim = world(1);
         sim.world.settings.no_upkeep = true;
-        let thing = hold(&mut sim, tool, 50);
+        hold(&mut sim, tool, 50);
         give(&mut sim, "log_birch", 5_000);
         let begin = start(&sim, id, Until::Forever);
         run(&mut sim, &begin);
         let steps = minutes * 3_600;
         run(&mut sim, &Command::Advance { steps });
-        500_000 - sim.world.bank.instances[&thing].ql.0
+        500_000 - sim.world.bank.instances[&one(&sim, tool)].ql.0
     };
     let minute = worn("hatchet_iron", "split_log", 2);
     assert!(minute > 0);
@@ -456,9 +466,10 @@ fn a_harvest_has_what_the_scythes_rarity_gives() {
     for (tool, seed) in [("scythe_iron", 3), ("scythe_silver", 4)] {
         let mut plain = ripe(tool, 60, seed);
         let mut rare = plain.clone();
-        let scythe = item(&rare, tool);
-        let mut held = rare.world.bank.instances.values_mut();
-        held.find(|i| i.item == scythe).unwrap().rarity = Rarity::Rare;
+        let scythe = one(&rare, tool);
+        let scythe = rare.world.own(scythe);
+        let held = rare.world.bank.instances.get_mut(&scythe);
+        held.unwrap().rarity = Rarity::Rare;
         // Three, as docs/design/quality.md §2 has it.
         let more = Ql(3 * Ql::SCALE);
         let told = |sim: &Sim| {
@@ -546,12 +557,13 @@ fn the_game_picks_by_quality_and_what_the_metal_counts_for() {
     let mut sim = world(20);
     let iron = hold(&mut sim, "hatchet_iron", 50);
     let bronze = hold(&mut sim, "hatchet_bronze", 47);
-    assert_eq!(
-        used(&sim),
-        [Some(iron); 2],
-        "a tie goes to the one had first"
-    );
-    sim.world.bank.instances.remove(&iron);
+    // A tie goes to the one in use, a thing of its own; of plain copies the bank
+    // doesn't know which was had first: to the first by item.
+    assert!(bronze < iron);
+    assert_eq!(used(&sim), [Some(bronze); 2]);
+    let own = sim.world.own(iron);
+    assert_eq!(used(&sim), [Some(own); 2]);
+    sim.world.bank.instances.remove(&own);
     let steel = hold(&mut sim, "hatchet_steel", 45);
     assert_eq!(used(&sim), [Some(steel); 2], "51 beats 50");
     let sky = hold(&mut sim, "hatchet_sky", 40);
@@ -608,6 +620,7 @@ fn a_pick_waits_for_a_thing_that_is_gone() {
     sim.world.bank.instances.remove(&better);
     assert_eq!(used(&sim), [Some(steel); 2]);
     // Worn down to nothing, or locked, it is still the one picked.
+    let steel = sim.world.own(steel);
     let held = sim.world.bank.instances.get_mut(&steel).unwrap();
     (held.ql, held.locked) = (Ql::MIN_MADE, true);
     assert_eq!(used(&sim), [Some(steel); 2]);
@@ -661,10 +674,8 @@ fn a_pick_that_makes_no_sense_is_refused() {
 fn an_upgrade_and_a_harvest_use_what_their_skill_picked() {
     let mut sim = ripe("scythe_iron", 60, 1);
     hold(&mut sim, "saw_iron", 60);
-    let (saw, scythe) = (
-        hold(&mut sim, "saw_steel", 30),
-        hold(&mut sim, "scythe_silver", 30),
-    );
+    let saw = hold(&mut sim, "saw_steel", 30);
+    hold(&mut sim, "scythe_silver", 30);
     let worked = hold(&mut sim, "saw", 20);
     let own = pick(&sim, "saw", Some("carpentry"), Some("saw_steel"));
     run(&mut sim, &own);
@@ -674,9 +685,10 @@ fn an_upgrade_and_a_harvest_use_what_their_skill_picked() {
     assert_eq!(plan.tool, Some(saw));
     let own = pick(&sim, "scythe", Some("farming"), Some("scythe_silver"));
     run(&mut sim, &own);
-    let was = sim.world.bank.instances[&scythe].used;
+    let used = |sim: &Sim| sim.world.bank.instances[&one(sim, "scythe_silver")].used;
+    let was = used(&sim);
     assert_eq!(harvested(&mut sim).len(), 3);
-    assert!(sim.world.bank.instances[&scythe].used > was);
+    assert!(used(&sim) > was);
 }
 
 #[test]
@@ -738,9 +750,10 @@ fn what_is_in_use_the_plan_and_the_work_name_the_same_tool() {
     let begin = start(&sim, "fell_birch", Until::Forever);
     run(&mut sim, &begin);
     run(&mut sim, &Command::Advance { steps: 30_000 });
-    let wear = |id| sim.world.bank.instances[&id].ql.0;
-    assert!(wear(black) < 200_000);
-    assert_eq!((wear(iron), wear(steel)), (600_000, 300_000));
+    let wear = |id| sim.world.bank.instances[&one(&sim, id)].ql.0;
+    assert!(wear("hatchet_black") < 200_000);
+    let others = (wear("hatchet_iron"), wear("hatchet_steel"));
+    assert_eq!(others, (600_000, 300_000));
     // When every skill has its own, there is no work for all.
     let own = pick(&sim, "felling", Some("carpentry"), Some("hatchet_steel"));
     run(&mut sim, &own);
@@ -773,7 +786,11 @@ fn a_better_one_of_the_item_picked_takes_over_with_one_notice() {
         });
         let events = run(&mut sim, &cmd);
         let told = events.into_iter().filter_map(|e| match e {
-            Event::TookOver { role, from, .. } => Some((role, from.what)),
+            Event::TookOver { role, from, to } => {
+                // The notice names it by the number it has from here on.
+                assert_eq!(Thing::of(&sim.world, to.what), Some(to));
+                Some((role, from.what))
+            }
             _ => None,
         });
         told.collect::<Vec<(Role, Holding)>>()
@@ -782,6 +799,44 @@ fn a_better_one_of_the_item_picked_takes_over_with_one_notice() {
     let told = buy(better);
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].1, Holding::Instance(steel));
+    assert_eq!(buy(better), [], "one more like it is no better");
+}
+
+/// Ticket 0722: a plain copy that is taken into use, locked or counted again changes
+/// its number and no more: nothing took the place of anything.
+#[test]
+fn a_tool_that_changes_its_number_takes_over_from_nothing() {
+    for copies in [1, 2, 5] {
+        let mut sim = world(40);
+        hold(&mut sim, "hatchet_iron", 50);
+        for _ in 0..copies {
+            hold(&mut sim, "hatchet_steel", 60);
+        }
+        let mut events = run(&mut sim, &Command::Advance { steps: 1 });
+        let begin = start(&sim, "fell_birch", Until::Forever);
+        events.extend(run(&mut sim, &begin));
+        events.extend(run(&mut sim, &Command::Advance { steps: 30_000 }));
+        let steel = item(&sim, "hatchet_steel");
+        let singles = &sim.world.bank.instances;
+        assert!(
+            singles
+                .own()
+                .values()
+                .any(|i| i.item == steel && i.used > 0)
+        );
+        let mut sim = world(40);
+        hold(&mut sim, "hatchet_iron", 50);
+        let what = Holding::Instance(hold(&mut sim, "hatchet_steel", 60));
+        for on in [true, false] {
+            // Unlocked it is counted again.
+            let what = Holding::Instance(one(&sim, "hatchet_steel"));
+            let lock = Command::Bank(rules::bank_cmd::BankCmd::Lock { what, on });
+            events.extend(run(&mut sim, &lock));
+        }
+        assert_eq!(Holding::Instance(one(&sim, "hatchet_steel")), what);
+        let took = |e: &Event| matches!(e, Event::TookOver { .. });
+        assert!(!events.iter().any(took), "{copies}: {events:?}");
+    }
 }
 
 #[test]

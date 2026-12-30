@@ -90,7 +90,8 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
                 let at = item.checked_sub(upgrade::item::AIM);
                 let at = at.and_then(|at| usize::try_from(at).ok());
                 let aim = at.and_then(|at| d.aims.get(at));
-                aim.is_some_and(|(_, button)| !button.enabled)
+                // The one chosen is chosen already.
+                aim.is_some_and(|(_, button)| !button.enabled || button.lit)
             }
         }),
         PageView::Plots(page) => {

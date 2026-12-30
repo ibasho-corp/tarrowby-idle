@@ -29,6 +29,7 @@ use crate::mods;
 use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
+use crate::state::bundles::first;
 use crate::state::{Activity, Instance, Lot, Pick, Rarity, StackKey, World};
 use crate::trade::{self, Goods, Sale};
 use crate::units::{Coins, Ql, Worth};
@@ -44,10 +45,11 @@ pub enum BankCmd {
         /// How many units.
         count: u64,
     },
-    /// Sells `count` units of a stack (at most what `pick` may take): of one
-    /// quality band, or the best or the worst first.
+    /// Sells `count` units of a stack, or of the plain copies of one item and rarity
+    /// (at most what `pick` may take): of one quality band, or the best or the worst
+    /// first.
     SellOf {
-        /// The stack.
+        /// The stack; of plain copies, their item and rarity.
         key: StackKey,
         /// Which of its units.
         pick: Pick,
@@ -71,10 +73,11 @@ pub enum BankCmd {
         /// How many bundles.
         count: u64,
     },
-    /// Turns units of a stack into `count` bundles (at most all that can be made), only
-    /// those `pick` may take: of one quality band, or the best or the worst first.
+    /// Turns units of a stack, or plain copies of one item and rarity, into `count`
+    /// bundles (at most all that can be made), only those `pick` may take: of one
+    /// quality band, or the best or the worst first.
     BundleOf {
-        /// The stack.
+        /// The stack; of plain copies, their item and rarity.
         key: StackKey,
         /// Which of its units.
         pick: Pick,
@@ -133,51 +136,95 @@ pub fn sale_one(content: &Content, world: &World, id: InstanceId) -> Worth {
     })
 }
 
+/// How many of the `count` things `id` stands for are free: not worn, worked on nor
+/// used for anything. Of plain copies in use it is one that is.
+pub(crate) fn free(world: &World, used: &InUse, (id, count): (InstanceId, u64)) -> u64 {
+    let taken = used.taken(Holding::Instance(id));
+    count - taken.max(in_use(world, id).into()).min(count)
+}
+
 /// The single things that sell together with `id`, itself first, then the worst
-/// first: of its item and rarity, worth a copper each, and not locked nor used for
-/// anything. None when it sells only in a bundle.
+/// first, each with how many it is: of its item and rarity, worth a copper each, and
+/// not locked nor used for anything. None when it sells only in a bundle.
 #[must_use]
-pub fn like(sim: &Sim, id: InstanceId) -> Vec<InstanceId> {
+pub fn like(sim: &Sim, id: InstanceId) -> Vec<(InstanceId, u64)> {
     let world = &sim.world;
     let loose = |i: &Instance| trade::cheap(&sim.content, (i.item, i.rarity), i.ql);
     let Some(own) = world.bank.instances.get(&id).filter(|own| !loose(own)) else {
         return Vec::new();
     };
-    let others = world.bank.instances.of(own.item);
+    let others = world.bank.instances.of_with(own.item);
     let mut others: Vec<_> = others
-        .filter(|(other, i)| *other != id && i.rarity == own.rarity && !i.locked && !loose(i))
-        .map(|(id, i)| (i.ql, id))
+        .filter(|(_, i, _)| i.rarity == own.rarity && !i.locked && !loose(i))
+        .map(|(id, i, n)| (i.ql, id, n))
         .collect();
-    if !others.is_empty() {
-        let used = InUse::of(sim);
-        others.retain(|&(_, id)| !in_use(world, id) && !used.uses(Holding::Instance(id)));
-        others.sort_unstable();
+    others.sort_unstable();
+    let used = InUse::of(sim);
+    let others = others.into_iter().map(|(_, other, n)| {
+        let free = free(world, &used, (other, n));
+        // One of it goes first.
+        (other, free.saturating_sub(u64::from(other == id)))
+    });
+    let others = others.filter(|&(_, n)| n > 0);
+    std::iter::once((id, 1)).chain(others).collect()
+}
+
+/// The plain copies of the item and rarity of `key` that `pick` may take, in its order,
+/// each with its quality and how many are free: not the one that is used for anything.
+#[must_use]
+pub fn copies(sim: &Sim, key: StackKey, pick: Pick) -> Vec<(InstanceId, Ql, u64)> {
+    let used = InUse::of(sim);
+    let held = sim.world.bank.instances.copies_of(key.item, key.rarity);
+    let held = held.into_iter().flatten();
+    let may = |ql: Ql| !matches!(pick, Pick::Only(band) if ql.band() != band);
+    let held = held.filter(|(_, copies)| may(copies.thing.ql));
+    let held = held.map(|(&id, copies)| {
+        let free = free(&sim.world, &used, (id, copies.count));
+        (id, copies.thing.ql, free)
+    });
+    let mut held: Vec<_> = held.filter(|&(_, _, n)| n > 0).collect();
+    if pick == Pick::Best {
+        held.reverse();
     }
-    let others = others.into_iter().map(|(_, id)| id);
-    std::iter::once(id).chain(others).collect()
+    held
+}
+
+/// Up to `count` of the [`copies`] that sell one by one.
+fn dear_copies(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Vec<(InstanceId, u64)> {
+    let dear = |ql| !trade::cheap(&sim.content, (key.item, key.rarity), ql);
+    let held = copies(sim, key, pick).into_iter();
+    let held = held
+        .filter(|&(_, ql, _)| dear(ql))
+        .map(|(id, _, n)| (id, n));
+    first(held.collect(), count)
 }
 
 /// What selling the single things `ids`, of one item and rarity, pays.
 #[must_use]
-pub fn sale_of_singles(sim: &Sim, ids: &[InstanceId]) -> Coins {
-    let held = |id| sim.world.bank.instances.get(id);
-    let Some(first) = ids.first().and_then(held) else {
+pub fn sale_of_singles(sim: &Sim, ids: &[(InstanceId, u64)]) -> Coins {
+    let held = |&(id, n): &(InstanceId, u64)| Some((sim.world.bank.instances.get(&id)?, n));
+    let Some((one, _)) = ids.first().and_then(held) else {
         return Coins(0);
     };
-    let lots = ids.iter().filter_map(held).map(|i| Lot {
-        count: 1,
-        ql_sum: i.ql.0.into(),
-    });
+    let lots = ids.iter().filter_map(held).map(|(i, n)| Lot::of(n, i.ql));
     let better = mods::prices(&sim.content, &sim.world);
-    Goods::new(&sim.content, (first.item, first.rarity), better, lots).pays()
+    Goods::new(&sim.content, (one.item, one.rarity), better, lots).pays()
 }
 
-/// The sale of up to `count` units of the stack of `key` as `pick` takes them, of those
-/// that sell by themselves: how many go and what they pay.
+/// The sale of up to `count` units of the stack of `key`, or of the plain copies of its
+/// item and rarity, as `pick` takes them, of those that sell by themselves: how many go
+/// and what they pay.
 #[must_use]
 pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Sale {
     let kind = (key.item, key.rarity);
     let stack = sim.world.bank.stack(key).copied();
+    if stack.is_none() {
+        let ids = dear_copies(sim, key, pick, count);
+        return Sale {
+            count: ids.iter().map(|&(_, n)| n).sum(),
+            pays: sale_of_singles(sim, &ids),
+        };
+    }
     let may = |ql| !trade::cheap(&sim.content, kind, ql);
     let lots = stack.map(|mut s| s.take_lots_of(count, pick, may));
     let better = mods::prices(&sim.content, &sim.world);
@@ -198,8 +245,13 @@ pub fn loose(sim: &Sim, key: StackKey) -> u64 {
 #[must_use]
 pub fn loose_of(sim: &Sim, key: StackKey, pick: Pick) -> u64 {
     let cheap = |ql| trade::cheap(&sim.content, (key.item, key.rarity), ql);
-    let stack = sim.world.bank.stack(key);
-    stack.map_or(0, |s| s.count_where(pick, cheap))
+    if let Some(stack) = sim.world.bank.stack(key) {
+        return stack.count_where(pick, cheap);
+    }
+    let held = copies(sim, key, pick).into_iter();
+    held.filter(|&(_, ql, _)| cheap(ql))
+        .map(|(_, _, n)| n)
+        .sum()
 }
 
 /// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
@@ -233,12 +285,17 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
         }
         BankCmd::SellBelow { item, below } => sell_below(sim, item, below, sink),
         BankCmd::Lock { what, on } => {
-            let bank = &mut sim.world.bank;
             let locked = match what {
-                Holding::Stack(key) => bank.stacks.get_mut(&key).map(|s| &mut s.locked),
-                Holding::Instance(id) => bank.instances.get_mut(&id).map(|i| &mut i.locked),
+                Holding::Stack(key) => sim.world.bank.stacks.get_mut(&key).map(|s| &mut s.locked),
+                Holding::Instance(id) => {
+                    let id = sim.world.own(id);
+                    let held = sim.world.bank.instances.get_mut(&id);
+                    held.ok_or(Refusal::Unknown)?.locked = on;
+                    return Ok(());
+                }
             };
             *locked.ok_or(Refusal::Unknown)? = on;
+            let bank = &mut sim.world.bank;
             // An empty stack was kept only for its lock.
             if let Holding::Stack(key) = what
                 && !on
@@ -303,6 +360,32 @@ pub fn sold(content: &Content, item: ItemId) -> bool {
     !crate::rarity::pass::is_wishbone(content, item)
 }
 
+/// Sells `count` of the plain copies of the item and rarity of `key` as `pick` says, says
+/// what they paid.
+fn sell_copies(
+    sim: &mut Sim,
+    key: StackKey,
+    pick: Pick,
+    count: u64,
+    sink: &mut dyn Sink,
+) -> Result<Coins, Refusal> {
+    let held = sim.world.bank.instances.copies_of(key.item, key.rarity);
+    held.ok_or(Refusal::Unknown)?;
+    if !sold(&sim.content, key.item) {
+        return Err(Refusal::Rule(REFUSED_NOT_SOLD));
+    }
+    let ids = dear_copies(sim, key, pick, count);
+    if ids.is_empty() {
+        let only = count > 0 && !copies(sim, key, pick).is_empty();
+        return Err(Refusal::Rule(if only {
+            REFUSED_LOOSE
+        } else {
+            "refused.nothing_to_sell"
+        }));
+    }
+    Ok(sell_singles(sim, &ids, sink))
+}
+
 /// Sells `count` units of the stack of `key` as `pick` says, says what they
 /// paid.
 fn sell_of(
@@ -312,7 +395,9 @@ fn sell_of(
     count: u64,
     sink: &mut dyn Sink,
 ) -> Result<Coins, Refusal> {
-    let stack = sim.world.bank.stack(key).ok_or(Refusal::Unknown)?;
+    let Some(stack) = sim.world.bank.stack(key) else {
+        return sell_copies(sim, key, pick, count, sink);
+    };
     if stack.locked {
         return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
     }
@@ -357,8 +442,7 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
             if in_use(world, id) {
                 return Err(Refusal::Rule("refused.in_use"));
             }
-            let mut ids = like(sim, id);
-            ids.truncate(usize::try_from(count).unwrap_or(usize::MAX));
+            let ids = first(like(sim, id), count);
             if ids.is_empty() {
                 return Err(Refusal::Rule(REFUSED_LOOSE));
             }
@@ -368,12 +452,12 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 }
 
 /// Sells the single things `ids`, of one item and rarity; says what they paid.
-fn sell_singles(sim: &mut Sim, ids: &[InstanceId], sink: &mut dyn Sink) -> Coins {
+fn sell_singles(sim: &mut Sim, ids: &[(InstanceId, u64)], sink: &mut dyn Sink) -> Coins {
     let paid = sale_of_singles(sim, ids);
-    for id in ids {
-        if let Some(i) = sim.world.bank.instances.remove(id) {
-            let (item, ql) = (i.item, i.ql);
-            sink.push(Event::Sold { item, count: 1, ql });
+    for &(id, n) in ids {
+        if let Some(sold) = sim.world.bank.instances.remove_many(id, n) {
+            let (item, ql, count) = (sold.thing.item, sold.thing.ql, sold.count);
+            sink.push(Event::Sold { item, count, ql });
         }
     }
     paid
@@ -408,17 +492,16 @@ fn sell_below(
         })
         .filter(|(_, n)| *n > 0)
         .collect();
-    let what = bank.instances.iter();
-    let what = what.filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common);
-    let what = what.filter(|(id, i)| {
-        let free = !i.locked && !in_use(&sim.world, **id);
-        let poor = i.best < below && !cheap((i.item, i.rarity), i.ql);
-        free && poor && !used.uses(Holding::Instance(**id))
-    });
+    let what = bank.instances.entries();
+    let what = what.filter(|(_, i, _)| of_item(i.item) && i.rarity == Rarity::Common);
+    let what = what
+        .filter(|(_, i, _)| !i.locked && i.best < below && !cheap((i.item, i.rarity), i.ql))
+        .map(|(id, i, n)| (id, i, free(&sim.world, &used, (id, n))))
+        .filter(|&(_, _, n)| n > 0);
     // Those of one item together.
-    let mut singles: BTreeMap<ItemId, Vec<InstanceId>> = BTreeMap::new();
-    for (id, i) in what {
-        singles.entry(i.item).or_default().push(*id);
+    let mut singles: BTreeMap<ItemId, Vec<(InstanceId, u64)>> = BTreeMap::new();
+    for (id, i, n) in what {
+        singles.entry(i.item).or_default().push((id, n));
     }
     drop(used);
     if poor.is_empty() && singles.is_empty() {
@@ -675,7 +758,7 @@ mod tests {
         )
         .unwrap();
         sim.world.bank.take(key, 1);
-        assert_eq!(sim.world.bank.used(&sim.content), 3, "kept for its lock");
+        assert_eq!(sim.world.bank.used(&sim.content), 1, "kept for its lock");
         run(
             &mut sim,
             BankCmd::Lock {
@@ -684,7 +767,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(sim.world.bank.used(&sim.content), 2);
+        assert_eq!(sim.world.bank.used(&sim.content), 0);
         run(
             &mut sim,
             BankCmd::Split {

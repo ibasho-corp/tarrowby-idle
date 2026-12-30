@@ -273,23 +273,25 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
     }
     if let Some(held) = &view.held {
         let line = Rect::new(inside.x, y, inside.w, LINE);
-        let at = kit.middle(Face::Body, line);
         let from = line.x + line.w - kit.width(Face::Body, &held.ql) - 22;
         let mut x = line.x;
         if held.used {
             kit.in_use(Rect::new(x, line.y + (LINE - 16) / 2, 16, 16));
             x += 16 + S1;
         }
-        let name = kit.fitted(Face::Body, &held.name, from - S2 - x);
-        kit.text(Face::Body, &name, x, at, Ink::Script);
-        kit.quality_in(Face::Body, held.band, &held.ql, (from, at), Ink::Script);
-        y += LINE;
+        y = name_line(
+            kit,
+            (&held.name, &held.ql, held.band),
+            (x, from - S2 - x),
+            line,
+        );
         if let Some(best) = &held.best {
             let right = inside.x + inside.w;
             kit.text_right(Face::Note, best, right, y, Ink::ScriptDim);
             y += LINE;
         }
-        if held.upgrades {
+        // With a better one to put on there is no call, and no room, to upgrade this one.
+        if held.upgrades && view.better.is_none() {
             y += S1;
             let at = Rect::new(inside.x, y, inside.w, BUTTON);
             let hit = (widget::BUTTON, UPGRADE);
@@ -314,12 +316,9 @@ pub fn skill_sheet(kit: &mut Kit<'_>, view: &SkillDetail, r: PxRect) {
     if let Some((title, better)) = &view.better {
         y = rule(kit, title, y);
         let line = Rect::new(inside.x, y, inside.w, LINE);
-        let at = kit.middle(Face::Body, line);
         let from = line.x + line.w - kit.width(Face::Body, &better.ql) - 22;
-        let name = kit.fitted(Face::Body, &better.name, from - S2 - line.x);
-        kit.text(Face::Body, &name, line.x, at, Ink::Script);
-        kit.quality_in(Face::Body, better.band, &better.ql, (from, at), Ink::Script);
-        y += LINE;
+        let room = (line.x, from - S2 - line.x);
+        y = name_line(kit, (&better.name, &better.ql, better.band), room, line);
         let at = Rect::new(inside.x, y, inside.w, BUTTON);
         let hit = (widget::BUTTON, crate::pages::sheet::WEAR);
         kit.button(&view.wear[0], at, Press::Main, hit);
@@ -568,6 +567,27 @@ pub fn skill_line(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
     let done = u64::from(skill.level.micro);
     let line = r.y + r.h / 2 + 11;
     kit.line(from, line, right - from, done, u64::from(Level::SCALE));
+}
+
+/// The name of a thing at `x` with `room` before its quality at the end of `line`; a name
+/// too long for that has the line for itself, over the quality. Says where the next goes.
+// check-text: not a data name, the view's words in the player's language
+fn name_line(
+    kit: &mut Kit<'_>,
+    (name, ql, band): (&str, &str, u8),
+    (x, room): (i32, i32),
+    line: PxRect,
+) -> i32 {
+    let long = kit.width(Face::Note, name) > room;
+    let end = line.x + line.w;
+    let room = if long { end - x } else { room };
+    let (face, name) = kit.fitted_in(&[Face::Body, Face::Note], name, room);
+    let at = kit.middle(Face::Body, line);
+    kit.text(face, &name, x, at, Ink::Script);
+    let at = if long { at + LINE - S1 } else { at };
+    let from = end - kit.width(Face::Body, ql) - 22;
+    kit.quality_in(Face::Body, band, ql, (from, at), Ink::Script);
+    line.y + if long { 2 * LINE - S1 } else { LINE }
 }
 
 #[cfg(test)]

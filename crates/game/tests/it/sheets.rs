@@ -884,7 +884,7 @@ fn go_to_tools_goes_to_the_tools_page_with_the_hatchet_in_hand() {
         let (item, _) = content.items.find(id).unwrap();
         sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
     }
-    let held = *sim.world.bank.instances.keys().next_back().unwrap();
+    let held = *sim.world.bank.instances.own().keys().next_back().unwrap();
     sim.apply(&Command::Gear(GearCmd::Wear(held))).unwrap();
     open(&mut h, "woodcutting");
     let need = the_shell(&h).view().header.tool.clone().unwrap().need;

@@ -2068,14 +2068,17 @@ mod tests {
         bot.sim
             .apply_to(&Command::Advance { steps: 9_000 }, &mut bot.log)
             .unwrap();
-        let best = bot.best_tool(kind);
-        assert_eq!(best, Some((saw, Ql(200_000))));
+        // As new again, so it is counted: its number is another.
+        let (saw, ql) = bot.best_tool(kind).unwrap();
+        assert_eq!(ql, Ql(200_000));
+        assert_eq!(bot.sim.world.bank.instances.len(), 2, "the saw, a hatchet");
         assert_eq!(bot.upkeep(job), None);
         // A little worn, with nothing to bring it back with: that first.
         let whole = bot.sim.clone();
         let plank = content.items.names.get("plank_birch").unwrap();
         bot.sim.world.bank.stacks.retain(|key, _| key.item != plank);
-        bot.sim.world.bank.instances.get_mut(&saw).unwrap().ql = Ql(180_000);
+        let own = bot.sim.world.own(saw);
+        bot.sim.world.bank.instances.get_mut(&own).unwrap().ql = Ql(180_000);
         let first = bot.upgrade(job).unwrap();
         assert_eq!(bot.sim.check(&first), Ok(()));
         bot.sim = whole;
@@ -2085,7 +2088,7 @@ mod tests {
             .apply_to(&Command::Advance { steps: 36_000 }, &mut bot.log)
             .unwrap();
         assert!(bot.log.report.firsts.contains_key("upgraded"));
-        assert!(bot.sim.world.bank.instances[&saw].ql > Ql(180_000));
+        assert!(bot.best_tool(kind).unwrap().1 > Ql(180_000));
     }
 
     #[test]

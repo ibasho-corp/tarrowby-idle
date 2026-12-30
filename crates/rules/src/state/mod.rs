@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 pub mod activity;
+#[cfg(test)]
+mod alike;
 pub mod bank;
 pub mod bundles;
 pub mod singles;
@@ -283,8 +285,49 @@ impl World {
     /// The next instance's id, deterministic.
     pub fn new_instance(&mut self) -> InstanceId {
         let id = InstanceId(self.next_instance);
-        self.next_instance = self.next_instance.saturating_add(1);
+        self.next_instance = self
+            .next_instance
+            .saturating_add(1)
+            .min(singles::FIRST_COPY - 1);
         id
+    }
+
+    /// The thing `id` as one of its own, to have something happen to it: a plain
+    /// copy is taken out of the count under a new number, which it says.
+    pub fn own(&mut self, id: InstanceId) -> InstanceId {
+        if id.0 < singles::FIRST_COPY || !self.bank.instances.contains_key(&id) {
+            return id;
+        }
+        let new = self.new_instance();
+        self.bank.instances.take_out(id, new);
+        new
+    }
+
+    /// Counts the single things that have nothing to remember, but for those in
+    /// use: at the end of each command and each pass of the time loop.
+    pub(crate) fn gather(&mut self) {
+        let mut singles = std::mem::take(&mut self.bank.instances);
+        singles.gather(|id| self.stays_own(id));
+        self.bank.instances = singles;
+    }
+
+    /// Whether the single thing `id` stays one of its own, whatever it is like: it
+    /// is worn, worked on or picked for a work.
+    fn stays_own(&self, id: InstanceId) -> bool {
+        let what = crate::command::Holding::Instance(id);
+        let picked = |activity: &Activity| match activity {
+            Activity::Working(work) => work.rare.iter().any(|&(picked, _)| picked == what),
+            _ => false,
+        };
+        let mut all = std::iter::once(&self.activity).chain(self.waiting());
+        crate::bank_cmd::in_use(self, id) || all.any(picked)
+    }
+
+    /// The number the single thing `id` has once the plain copies are counted, at the
+    /// end of the command or of the pass of the time loop.
+    pub(crate) fn counted_as(&self, id: InstanceId) -> InstanceId {
+        let counted = self.bank.instances.counts_as(id);
+        counted.filter(|_| !self.stays_own(id)).unwrap_or(id)
     }
 
     /// A skill's points (0 for an id this world doesn't have).

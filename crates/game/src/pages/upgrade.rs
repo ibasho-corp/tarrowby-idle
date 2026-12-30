@@ -30,6 +30,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::follow::{self, Follow, Now};
 use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
 use super::rough::{self, BetterView};
@@ -125,6 +126,8 @@ struct Basis {
 pub struct UpgradeUi {
     /// The thing picked.
     pub picked: Option<InstanceId>,
+    /// Where it goes as its number changes.
+    pub follow: Follow,
     /// How far to go.
     pub aim: Aim,
     /// The thing the pointer went down on: the list may move before it
@@ -144,9 +147,12 @@ pub struct ThingRow {
     pub name: String,
     /// Its icon.
     pub icon: IconRef,
+    /// How many plain copies it stands for; empty for one.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub count: String,
     /// Its rarity: 0 common to 3 fabled.
     pub rarity: u8,
-    /// Its quality.
+    /// Its quality: of several the best.
     pub ql: String,
     /// Its quality's band.
     pub band: u8,
@@ -317,7 +323,7 @@ fn trades(sim: &Sim, ui: &UiState) -> Vec<ActionId> {
 /// one that works on the thing told of.
 pub fn shown(sim: &Sim, ui: &UiState) -> Option<ActionId> {
     let trades = trades(sim, ui);
-    let thing = subject(sim, &ui.upgrade, &things(sim, &trades));
+    let thing = subject(sim, &ui.upgrade, &things(sim, &ui.upgrade, &trades));
     let held = thing.and_then(|id| sim.world.bank.instances.get(&id));
     let own = held.and_then(|i| trade(sim, &trades, i.item));
     own.or_else(|| trades.first().copied())
@@ -326,7 +332,7 @@ pub fn shown(sim: &Sim, ui: &UiState) -> Option<ActionId> {
 /// The thing the Upgrade tab `ui` shows tells of, and the action that works on it.
 pub fn told(sim: &Sim, ui: &UiState) -> Option<(ActionId, InstanceId)> {
     let trades = trades(sim, ui);
-    let thing = subject(sim, &ui.upgrade, &things(sim, &trades))?;
+    let thing = subject(sim, &ui.upgrade, &things(sim, &ui.upgrade, &trades))?;
     Some((shown(sim, ui)?, thing))
 }
 
@@ -338,15 +344,33 @@ fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
 }
 
 /// What `trades` work on: what is in use, then the rest; each in the content's order, so nothing moves as it gets better.
-fn things(sim: &Sim, trades: &[ActionId]) -> Vec<InstanceId> {
-    let held = sim.world.bank.instances.iter();
+/// The plain copies of one item and rarity are a row or two, each with how many they are:
+/// the one in use with those just like it, and the others, by the one picked or the best.
+fn things(sim: &Sim, ui: &UpgradeUi, trades: &[ActionId]) -> Vec<(InstanceId, u64)> {
+    let bank = &sim.world.bank.instances;
     let in_use = InUse::of(sim);
-    let mut all: Vec<_> = held
-        .filter(|(_, i)| trade(sim, trades, i.item).is_some())
-        .map(|(&id, i)| (!in_use.uses(Holding::Instance(id)), i.item, id))
-        .collect();
+    let used = |id: InstanceId| in_use.uses(Holding::Instance(id));
+    let works = |item: ItemId| trade(sim, trades, item).is_some();
+    let own = bank.own().iter().filter(|(_, i)| works(i.item));
+    let mut all: Vec<_> = own.map(|(&id, i)| (!used(id), i.item, id, 1)).collect();
+    for ((item, _), copies) in bank.copies().filter(|((item, _), _)| works(*item)) {
+        let Some((&best, those)) = copies.last_key_value() else {
+            continue;
+        };
+        let mut left: u64 = copies.values().map(|c| c.count).sum();
+        let apart = used(best);
+        if apart {
+            all.push((false, item, best, those.count));
+            left -= those.count;
+        }
+        let mut others = copies.keys().rev().skip(usize::from(apart)).copied();
+        let first = others.next();
+        let picked = ui.picked.filter(|id| copies.contains_key(id));
+        let shown = picked.filter(|&id| !(apart && id == best)).or(first);
+        all.extend(shown.map(|id| (true, item, id, left)));
+    }
     all.sort_unstable();
-    all.into_iter().map(|(.., id)| id).collect()
+    all.into_iter().map(|(_, _, id, n)| (id, n)).collect()
 }
 
 /// The work done on a thing now, if any is.
@@ -359,11 +383,11 @@ fn work_on(sim: &Sim) -> Option<(&Work, InstanceId)> {
 
 /// The one of `things` that is told of: the one picked, else the one worked
 /// on, else the first.
-fn subject(sim: &Sim, ui: &UpgradeUi, things: &[InstanceId]) -> Option<InstanceId> {
-    let there = |id: &InstanceId| things.contains(id);
+fn subject(sim: &Sim, ui: &UpgradeUi, things: &[(InstanceId, u64)]) -> Option<InstanceId> {
+    let there = |id: &InstanceId| things.iter().any(|(own, _)| own == id);
     let worked = work_on(sim).map(|(_, id)| id);
     let named = ui.picked.filter(there).or(worked.filter(there));
-    named.or_else(|| things.first().copied())
+    named.or_else(|| things.first().map(|&(id, _)| id))
 }
 
 /// How the work on `thing` by `action` goes, if it runs.
@@ -418,11 +442,22 @@ fn units(sim: &Sim, by: (ActionId, TagId), pick: Pick) -> u64 {
 /// Before the tab is built: works out what the thing told of would take, if
 /// anything that rests on has changed.
 pub fn settle(sim: &Sim, ui: &mut UiState) {
+    // What was picked may have another number now.
+    if let Some(id) = ui.upgrade.picked {
+        let now = ui.upgrade.follow.look(sim, Holding::Instance(id), false);
+        if let Some(Now::One(id) | Now::Copies(_, id)) = now {
+            ui.upgrade.picked = Some(id);
+        }
+    }
     let Some(action) = shown(sim, ui) else {
         ui.upgrade.forecast = None;
         return;
     };
-    let thing = subject(sim, &ui.upgrade, &things(sim, &trades(sim, ui)));
+    let thing = subject(
+        sim,
+        &ui.upgrade,
+        &things(sim, &ui.upgrade, &trades(sim, ui)),
+    );
     let held = thing.and_then(|id| Some((id, sim.world.bank.instances.get(&id)?)));
     let Some((thing, held)) = held else {
         ui.upgrade.forecast = None;
@@ -495,11 +530,11 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
     let trades = trades(sim, ui);
-    let things = things(sim, &trades);
+    let things = things(sim, &ui.upgrade, &trades);
     let picked = subject(sim, &ui.upgrade, &things);
     let limit = improve::limit(&sim.content, &sim.world, action);
     let in_use = InUse::of(sim);
-    let row = |&id: &InstanceId| {
+    let row = |&(id, count): &(InstanceId, u64)| {
         let held = sim.world.bank.instances.get(&id)?;
         let own = trade(sim, &trades, held.item)?;
         let def = sim.content.actions.get(own);
@@ -517,6 +552,10 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
             instance: Some(id),
             name: item_name(&sim.content, held.item, text),
             icon: IconRef::new(sim.content.items.get(held.item).icon.clone()),
+            count: match i64::try_from(count) {
+                Ok(..=1) => String::new(),
+                n => fmt.count(n.unwrap_or(i64::MAX)),
+            },
             ql: fmt.ql(held.ql.0),
             band: ql_band(held.ql.0),
             rarity: crate::shell::toasts::tier_of(held.rarity),
@@ -1093,10 +1132,21 @@ pub fn input(view: &UpgradeView, ui: &mut UiState, pointer: &PointerInput) -> Ve
         return intents;
     };
     let nth = |first: u32| usize::try_from(hit.item.checked_sub(first)?).ok();
+    ui.upgrade.follow.rest();
     if hit.item == 0 {
+        if let Some(Command::Start {
+            target: Some(id), ..
+        }) = &detail.start
+        {
+            // One of the plain copies gets a number of its own once it is worked on.
+            ui.upgrade.picked = Some(*id);
+            if follow::counted(*id) {
+                ui.upgrade.follow.take();
+            }
+        }
         intents.extend(press(detail));
     } else if let Some(n) = nth(item::AIM)
-        && let Some((aim, _)) = detail.aims.get(n).filter(|(_, b)| b.enabled)
+        && let Some((aim, _)) = detail.aims.get(n).filter(|(_, b)| b.enabled && !b.lit)
     {
         let aim = *aim;
         ui.upgrade.aim = aim;

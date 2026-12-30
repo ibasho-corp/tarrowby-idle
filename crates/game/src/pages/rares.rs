@@ -183,9 +183,9 @@ pub fn strap(
     }
     let stacks = bank.stacks.iter().filter(|(key, _)| !key.is_plain());
     let stacks = stacks.map(|(key, _)| Holding::Stack(*key));
-    let singles = bank.instances.iter();
-    let singles = singles.filter(|(_, i)| i.rarity != Rarity::Common);
-    let singles = singles.map(|(id, _)| Holding::Instance(*id));
+    let singles = bank.instances.rows();
+    let singles = singles.filter(|(_, i, _)| i.rarity != Rarity::Common);
+    let singles = singles.map(|(id, ..)| Holding::Instance(id));
     let chosen = |what| {
         let mut all = picked.iter();
         all.find(|(own, _)| *own == what).map_or(0, |(_, n)| *n)

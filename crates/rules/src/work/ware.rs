@@ -86,8 +86,7 @@ pub(crate) fn fits(
             .filter(|key| bank.stack(**key).is_none())
             .count() as u64;
     }
-    bank.has_room_for_instances(content, new)
-        || bank.has_room_for_instances(content, new.saturating_sub(freed()))
+    bank.has_slots(content, new) || bank.has_slots(content, new.saturating_sub(freed()))
 }
 
 /// A try used `ware`, which is kept: the first of its item is told of.
