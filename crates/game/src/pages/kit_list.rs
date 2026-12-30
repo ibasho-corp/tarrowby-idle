@@ -122,7 +122,7 @@ struct KindWork {
     maker: Option<ActionId>,
 }
 
-/// The kinds' work, and the content it is of.
+/// Every kind's, and the content they are of.
 type Works = (Weak<Content>, Rc<Vec<KindWork>>);
 
 thread_local! {

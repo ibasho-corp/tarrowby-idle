@@ -354,6 +354,16 @@ bank-hoard-tool|cheat_hoard,click_sidebar_bank__slot_19|0.2
 bank-fresh|click_sidebar_bank__slot_1__button_4|0.2
 bank-new|click_sidebar_mining__card_0__sidebar_bank|12
 bank-empty-tab|cheat_sell_tools,click_sidebar_bank__tab_2|0.2
+bank-select|cheat_hoard,click_sidebar_bank__button_70|0.2
+bank-select-few|cheat_hoard,click_sidebar_bank__button_70__slot_0__slot_3__slot_9__slot_17|0.2
+bank-select-all|cheat_hoard,click_sidebar_bank__button_70__button_71|0.2
+bank-select-below|cheat_spares,click_sidebar_bank__button_70__tab_2__button_74__button_79__button_71|0.2
+bank-select-partly|cheat_spares,click_sidebar_bank__button_70__tab_2__button_74__button_79__button_71__button_73|0.2
+bank-select-rarity|cheat_hoard,click_sidebar_bank__button_70__button_80|0.2
+bank-select-none|cheat_hoard,click_sidebar_bank__button_70__button_74__button_76__button_76__button_77|0.2
+bank-select-sell|cheat_hoard,click_sidebar_bank__button_70__button_71__button_81|0.2
+bank-select-bundles|cheat_hoard,click_sidebar_bank__button_70__button_71__button_82|0.2
+bank-select-pantry|cheat_mixed,click_sidebar_pantry__button_70__button_71|0.2
 bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
 bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
 ranch-fresh|cheat_ranch_new,click_sidebar_ranch|0.2

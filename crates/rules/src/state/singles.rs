@@ -76,6 +76,9 @@ impl PartialEq for Look {
 /// All are below twice it: the screens use the two bits above for what a click is on.
 pub const FIRST_COPY: u32 = 1 << 29;
 
+/// So many plain copies are taken out in one pass over their kind.
+const MANY: usize = 100;
+
 /// Items with a lower number have room in the numbers of plain copies.
 const MOST_ITEMS: u32 = 1 << 13;
 
@@ -276,21 +279,104 @@ impl Singles {
     /// Takes so many of each of `ids` out, and says them.
     #[must_use]
     pub fn split(&mut self, ids: &[(InstanceId, u64)]) -> Singles {
-        let mut out = Singles::default();
-        for &(id, n) in ids {
-            if id.0 < FIRST_COPY {
-                out.extend_one(id, self.remove(&id));
-            } else if let Some(copies) = self.remove_many(id, n) {
-                out.add(&copies.thing, copies.count);
+        let (mut out, mut taken) = (Singles::default(), Vec::new());
+        let once = self.pass_over(ids, |id, copies| match copies {
+            Ok(copies) => taken.push((id, copies)),
+            Err(thing) => {
+                out.insert(id, thing);
+            }
+        });
+        if let Some(of) = taken.first().and_then(|&(id, _)| kind(id)) {
+            let taken = taken.into_iter().collect();
+            out.copies.insert(of, Arc::new(taken));
+        }
+        if !once {
+            for &(id, n) in ids {
+                if id.0 < FIRST_COPY {
+                    if let Some(thing) = self.remove(&id) {
+                        out.insert(id, thing);
+                    }
+                } else if let Some(copies) = self.remove_many(id, n) {
+                    out.add(&copies.thing, copies.count);
+                }
             }
         }
         out
     }
 
-    fn extend_one(&mut self, id: InstanceId, thing: Option<Instance>) {
-        if let Some(thing) = thing {
-            self.insert(id, thing);
+    /// Takes so many of each of `ids` out for good.
+    pub fn drop_all(&mut self, ids: &[(InstanceId, u64)]) {
+        if !self.pass_over(ids, |_, _| ()) {
+            for &(id, n) in ids {
+                if id.0 < FIRST_COPY {
+                    self.remove(&id);
+                } else {
+                    self.remove_many(id, n);
+                }
+            }
         }
+    }
+
+    /// Takes `ids` out in one pass over their kind, if they are hundreds of one kind, as
+    /// of a whole tray; with them go the few of it that are things of their own. Gives
+    /// each to `gone`, the worst first. Else it takes nothing and says so.
+    fn pass_over(
+        &mut self,
+        ids: &[(InstanceId, u64)],
+        mut gone: impl FnMut(InstanceId, Result<Copies, Instance>),
+    ) -> bool {
+        let one = ids.iter().find_map(|&(id, _)| kind(id));
+        let Some(of) = one.filter(|_| ids.len() >= MANY) else {
+            return false;
+        };
+        if ids
+            .iter()
+            .any(|&(id, _)| kind(id).is_some_and(|own| own != of))
+        {
+            return false;
+        }
+        let Some(all) = self.copies.remove(&of) else {
+            return false;
+        };
+        for &(id, _) in ids.iter().filter(|(id, _)| id.0 < FIRST_COPY) {
+            if let Some(thing) = self.remove(&id) {
+                gone(id, Err(thing));
+            }
+        }
+        let copies = ids.iter().filter(|(id, _)| id.0 >= FIRST_COPY);
+        let mut wanted: Vec<(InstanceId, u64)> = copies.copied().collect();
+        // Most often in this order already.
+        wanted.sort_by_key(|&(id, _)| id);
+        let mut wanted = wanted.into_iter().peekable();
+        let mut left = Vec::new();
+        let mut each = |id: InstanceId, own: Copies| {
+            let mut n = 0_u64;
+            while let Some((other, more)) = wanted.next_if(|&(other, _)| other <= id) {
+                if other == id {
+                    n = n.saturating_add(more);
+                }
+            }
+            let n = n.min(own.count);
+            if n == 0 {
+                left.push((id, own));
+            } else if n == own.count {
+                gone(id, Ok(own));
+            } else {
+                let count = own.count - n;
+                let thing = own.thing.clone();
+                left.push((id, Copies { thing, count }));
+                gone(id, Ok(Copies { count: n, ..own }));
+            }
+        };
+        match Arc::try_unwrap(all) {
+            Ok(all) => all.into_iter().for_each(|(id, own)| each(id, own)),
+            // Another look at the same bank holds them, too.
+            Err(all) => all.iter().for_each(|(&id, own)| each(id, own.clone())),
+        }
+        if !left.is_empty() {
+            self.copies.insert(of, Arc::new(left.into_iter().collect()));
+        }
+        true
     }
 
     /// Takes all out.

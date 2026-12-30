@@ -168,6 +168,21 @@
                 Is("/scene/data/header/coins", "55c"),
             ],
         ),
+        // Ticket 0735: all that the tab shows is chosen and turned into bundles, after
+        // one question.
+        (
+            name: "all that is shown is chosen and turned into bundles",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_bank__tab_1__button_70__button_71"), wait(0.2),
+                debug("click_button_82__modal_0"), wait(0.3),
+            ],
+            expect: [
+                Is("/scene/data/page/Bank/select/does/0/enabled", "true"),
+                Is("/scene/data/page/Bank/select/does/1/enabled", "false"),
+                Is("/scene/data/header/coins", "50c"),
+            ],
+        ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
         // fifth button) buys one lot of bank slots.
         (

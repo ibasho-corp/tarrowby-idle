@@ -10,7 +10,8 @@
 //! A slot is a tray: its rim is the item's rarity, and the pick a line of
 //! light round it, so one never hides the other; in it the icon, the count
 //! at its top right and the quality at its foot; its top left corner turned down for what is new, a padlock for a
-//! lock.
+//! lock. While the player selects, a box to tick there, and the sheet is that of what
+//! is chosen ([`super::bank_select`]).
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
@@ -21,6 +22,7 @@ use crate::pages::bank::{
     BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, OTHER, SEARCH_BOX,
     SlotMark, SlotView,
 };
+use crate::pages::bank_select::SELECT;
 use crate::pages::bank_sort::{SORT, WAY};
 use crate::pages::in_use::UseView;
 use crate::pages::search::CLEAR_SEARCH;
@@ -90,6 +92,13 @@ pub fn paint(
     );
     kit.drawer(layout.drawer);
     foot(&mut kit, view, layout);
+    let select = &view.select_button;
+    kit.button(
+        &select.label,
+        layout.select,
+        press(select),
+        (widget::BUTTON, SELECT),
+    );
     let first = usize::from(scroll.first) * usize::from(view.cols);
     let shown = usize::from(view.rows) * usize::from(view.cols);
     for n in first..first + shown {
@@ -117,9 +126,10 @@ pub fn paint(
     }
     super::scroll::paint(skin, Bar::Page, scroll, &layout.grid, look, buf);
     let mut kit = Kit::new(skin, look, buf);
-    match &view.detail {
-        Some(item) => detail(&mut kit, item, layout.sheet),
-        None => ledger(&mut kit, &view.ledger, layout.sheet),
+    match (&view.select, &view.detail) {
+        (Some(select), _) => super::bank_select::paint(&mut kit, select, layout.sheet),
+        (None, Some(item)) => detail(&mut kit, item, layout.sheet),
+        (None, None) => ledger(&mut kit, &view.ledger, layout.sheet),
     }
     if let Some(menu) = &view.menu
         && let Some(r) = menu_rect(menu, first, layout)
@@ -128,6 +138,9 @@ pub fn paint(
     }
     if let Some(menu) = &view.sort.menu {
         paint_menu(&mut kit, menu, layout.drawer);
+    }
+    if let Some(menu) = view.select.as_ref().and_then(|select| select.menu.as_ref()) {
+        paint_menu(&mut kit, menu, layout.sheet);
     }
 }
 
@@ -227,6 +240,15 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     }
     if slot.has(SlotMark::Locked) {
         kit.padlock(at.x + 6, at.y + 28, 1);
+    }
+    for (mark, tick) in [
+        (SlotMark::Open, None),
+        (SlotMark::Ticked, Some(true)),
+        (SlotMark::Partly, Some(false)),
+    ] {
+        if slot.has(mark) {
+            super::bank_select::tick(kit, tick, (at.x + 4, at.y + 4));
+        }
     }
     if slot.has(SlotMark::New) {
         kit.fold(at.x + 4, at.y + 4);

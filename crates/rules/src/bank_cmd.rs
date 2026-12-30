@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bundle::{self, REFUSED_LOOSE};
 use crate::caskets;
+use crate::choice::{self, Chosen};
 use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
@@ -30,9 +31,9 @@ use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::bundles::first;
-use crate::state::{Activity, Instance, Lot, Pick, Rarity, StackKey, World};
+use crate::state::{Activity, Instance, Lot, Pick, Rarity, StackKey, Way, World};
 use crate::trade::{self, Goods, Sale};
-use crate::units::{Coins, Ql, Worth};
+use crate::units::{Coins, Mult, Ql, Worth};
 
 /// What the player asks of the bank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,6 +119,12 @@ pub enum BankCmd {
     },
     /// Opens one treasure casket (`crate::caskets`).
     Open(CasketId),
+    /// Sells all that was chosen and sells by itself, bundles too: never what is locked
+    /// or in use by now, nor more of a thing than was chosen of it ([`crate::choice`]).
+    SellMany(Vec<Chosen>),
+    /// Turns all that was chosen and sells only in bundles into as many as it makes, each
+    /// thing into its own, as `SellMany` takes them.
+    BundleMany(Vec<Chosen>),
 }
 
 /// What `count` common units of `item` at quality `ql` are worth to the Trader: the
@@ -188,19 +195,27 @@ pub fn like(sim: &Sim, id: InstanceId) -> Vec<(InstanceId, u64)> {
     std::iter::once((id, 1)).chain(others).collect()
 }
 
-/// The plain copies of the item and rarity of `key` that `pick` may take, in its order,
+/// The plain copies of the item and rarity of `key` that `way` may take, in its order,
 /// each with its quality and how many are free: not the one that is used for anything.
 #[must_use]
-pub fn copies(sim: &Sim, key: StackKey, pick: Pick) -> Vec<(InstanceId, Ql, u64)> {
-    let used = InUse::of(sim);
+pub fn copies(sim: &Sim, key: StackKey, way: impl Into<Way>) -> Vec<(InstanceId, Ql, u64)> {
+    copies_in(sim, &InUse::of(sim), key, way.into())
+}
+
+/// [`copies`] with what is in use at hand, for many trays.
+pub(crate) fn copies_in(
+    sim: &Sim,
+    used: &InUse<'_>,
+    key: StackKey,
+    way: Way,
+) -> Vec<(InstanceId, Ql, u64)> {
     let held = sim.world.bank.instances.copies_of(key.item, key.rarity);
     let held = held.into_iter().flatten();
-    let may = |ql: Ql| !matches!(pick, Pick::Only(band) if ql.band() != band);
-    let held = held.filter(|(_, copies)| may(copies.thing.ql));
-    let free = free_of(&sim.world, &used, key.item);
+    let held = held.filter(|(_, copies)| way.holds(copies.thing.ql));
+    let free = free_of(&sim.world, used, key.item);
     let held = held.map(|(&id, copies)| (id, copies.thing.ql, free((id, copies.count))));
     let mut held: Vec<_> = held.filter(|&(_, _, n)| n > 0).collect();
-    if pick == Pick::Best {
+    if way.best_first {
         held.reverse();
     }
     held
@@ -218,13 +233,23 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Those of `key` that `pick` may take, in its order.
+    /// Those of `key` that `way` may take, in its order.
     #[must_use]
-    pub fn of(sim: &Sim, key: StackKey, pick: Pick) -> Tray {
-        let cheap = |ql| trade::cheap(&sim.content, (key.item, key.rarity), ql);
-        let held = copies(sim, key, pick).into_iter();
-        let (cheap, dear) = held.partition(|&(_, ql, _)| cheap(ql));
+    pub fn of(sim: &Sim, key: StackKey, way: impl Into<Way>) -> Tray {
+        Tray::with(sim, key, copies(sim, key, way))
+    }
+
+    /// `held`, things of the item and rarity of `key`, in their order.
+    pub(crate) fn with(sim: &Sim, key: StackKey, held: Vec<(InstanceId, Ql, u64)>) -> Tray {
+        let cheap = trade::cheap_ones(&sim.content, (key.item, key.rarity));
+        let (cheap, dear) = held.into_iter().partition(|&(_, ql, _)| cheap(ql));
         Tray { key, dear, cheap }
+    }
+
+    /// How many there are in all.
+    #[must_use]
+    pub fn count(&self) -> u64 {
+        self.dear.iter().map(|&(_, _, n)| n).sum::<u64>() + self.loose()
     }
 
     /// How many sell only in bundles.
@@ -236,24 +261,22 @@ impl Tray {
     /// The sale of up to `count` of those that sell one by one.
     #[must_use]
     pub fn sale(&self, sim: &Sim, count: u64) -> Sale {
+        self.sale_at(&sim.content, count, mods::prices(&sim.content, &sim.world))
+    }
+
+    /// [`Tray::sale`] at `better` times the price.
+    pub(crate) fn sale_at(&self, content: &Content, count: u64, better: Mult) -> Sale {
         let mut left = count;
         let lots = self.dear.iter().map_while(|&(_, ql, n)| {
             let n = n.min(left);
             left -= n;
             (n > 0).then(|| Lot::of(n, ql))
         });
-        let better = mods::prices(&sim.content, &sim.world);
-        let goods = Goods::new(&sim.content, (self.key.item, self.key.rarity), better, lots);
+        let goods = Goods::new(content, (self.key.item, self.key.rarity), better, lots);
         Sale {
             count: goods.count(),
             pays: goods.pays(),
         }
-    }
-
-    /// Which `count` of them that takes.
-    fn sold(&self, count: u64) -> Vec<(InstanceId, u64)> {
-        let dear = self.dear.iter().map(|&(id, _, n)| (id, n));
-        first(dear.collect(), count)
     }
 }
 
@@ -270,19 +293,24 @@ pub fn sale_of_singles(sim: &Sim, ids: &[(InstanceId, u64)]) -> Coins {
 }
 
 /// The sale of up to `count` units of the stack of `key`, or of the plain copies of its
-/// item and rarity, as `pick` takes them, of those that sell by themselves: how many go
+/// item and rarity, as `way` takes them, of those that sell by themselves: how many go
 /// and what they pay.
 #[must_use]
-pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Sale {
+pub fn sale_of(sim: &Sim, key: StackKey, way: impl Into<Way>, count: u64) -> Sale {
+    let better = mods::prices(&sim.content, &sim.world);
+    sale_at(sim, key, way.into(), count, better)
+}
+
+/// [`sale_of`] at `better` times the price.
+pub(crate) fn sale_at(sim: &Sim, key: StackKey, way: Way, count: u64, better: Mult) -> Sale {
     let kind = (key.item, key.rarity);
     let stack = sim.world.bank.stack(key);
     if stack.is_none() {
-        return Tray::of(sim, key, pick).sale(sim, count);
+        return Tray::of(sim, key, way).sale_at(&sim.content, count, better);
     }
     let cheap = trade::cheap_ones(&sim.content, kind);
     let may = |ql| !cheap(ql);
-    let lots = stack.map(|s| s.first(count, pick, may));
-    let better = mods::prices(&sim.content, &sim.world);
+    let lots = stack.map(|s| s.first(count, way, may));
     let goods = Goods::new(&sim.content, kind, better, lots.unwrap_or_default());
     Sale {
         count: goods.count(),
@@ -296,14 +324,15 @@ pub fn loose(sim: &Sim, key: StackKey) -> u64 {
     loose_of(sim, key, Pick::Worst)
 }
 
-/// [`loose`] of the units `pick` may take.
+/// [`loose`] of the units `way` may take.
 #[must_use]
-pub fn loose_of(sim: &Sim, key: StackKey, pick: Pick) -> u64 {
+pub fn loose_of(sim: &Sim, key: StackKey, way: impl Into<Way>) -> u64 {
+    let way = way.into();
     let cheap = trade::cheap_ones(&sim.content, (key.item, key.rarity));
     if let Some(stack) = sim.world.bank.stack(key) {
-        return stack.count_where(pick, cheap);
+        return stack.count_where(way, cheap);
     }
-    Tray::of(sim, key, pick).loose()
+    Tray::of(sim, key, way).loose()
 }
 
 /// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
@@ -337,7 +366,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
             Ok(())
         }
         BankCmd::SellOf { key, pick, count } => {
-            let paid = sell_of(sim, key, pick, count, sink)?;
+            let paid = sell_of(sim, key, pick.into(), count, sink)?;
             pay(sim, paid, sink);
             Ok(())
         }
@@ -369,6 +398,8 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
         }
         BankCmd::SellBundles { key, count } => bundle::sell(sim, key, count, sink),
         BankCmd::BreakUp { key, count } => bundle::break_up(sim, key, count),
+        BankCmd::SellMany(ref chosen) => choice::sell(sim, chosen, sink),
+        BankCmd::BundleMany(ref chosen) => choice::bundle(sim, chosen),
         BankCmd::Open(casket) => caskets::open(sim, casket, sink),
         BankCmd::Split { item, below } => {
             if item.0 >= sim.content.items.len() || !sim.content.items.get(item).stack {
@@ -418,12 +449,12 @@ pub fn sold(content: &Content, item: ItemId) -> bool {
     !crate::rarity::pass::is_wishbone(content, item)
 }
 
-/// Sells `count` of the plain copies of the item and rarity of `key` as `pick` says, says
+/// Sells `count` of the plain copies of the item and rarity of `key` as `way` says, says
 /// what they paid.
 fn sell_copies(
     sim: &mut Sim,
     key: StackKey,
-    pick: Pick,
+    way: Way,
     count: u64,
     sink: &mut dyn Sink,
 ) -> Result<Coins, Refusal> {
@@ -432,9 +463,8 @@ fn sell_copies(
     if !sold(&sim.content, key.item) {
         return Err(Refusal::Rule(REFUSED_NOT_SOLD));
     }
-    let tray = Tray::of(sim, key, pick);
-    let ids = tray.sold(count);
-    if ids.is_empty() {
+    let tray = Tray::of(sim, key, way);
+    if count == 0 || tray.dear.is_empty() {
         let only = count > 0 && !(tray.dear.is_empty() && tray.cheap.is_empty());
         return Err(Refusal::Rule(if only {
             REFUSED_LOOSE
@@ -442,20 +472,50 @@ fn sell_copies(
             "refused.nothing_to_sell"
         }));
     }
-    Ok(sell_singles(sim, &ids, sink))
+    let better = mods::prices(&sim.content, &sim.world);
+    Ok(sell_tray(sim, &tray, count, better, sink))
 }
 
-/// Sells `count` units of the stack of `key` as `pick` says, says what they
+/// Sells up to `count` of the things in `tray` that sell one by one, at `better` times the
+/// price, says what they paid.
+pub(crate) fn sell_tray(
+    sim: &mut Sim,
+    tray: &Tray,
+    count: u64,
+    better: Mult,
+    sink: &mut dyn Sink,
+) -> Coins {
+    let sale = tray.sale_at(&sim.content, count, better);
+    let (mut left, mut all) = (count, Lot::default());
+    let mut ids = Vec::with_capacity(tray.dear.len());
+    for &(id, ql, n) in &tray.dear {
+        let n = n.min(left);
+        left -= n;
+        if n > 0 {
+            all.put(Lot::of(n, ql));
+            ids.push((id, n));
+        }
+    }
+    sim.world.bank.instances.drop_all(&ids);
+    if all.count > 0 {
+        // One event for all: a tray may hold thousands of qualities.
+        let (item, count, ql) = (tray.key.item, all.count, all.ql());
+        sink.push(Event::Sold { item, count, ql });
+    }
+    sale.pays
+}
+
+/// Sells `count` units of the stack of `key` as `way` says, says what they
 /// paid.
 fn sell_of(
     sim: &mut Sim,
     key: StackKey,
-    pick: Pick,
+    way: Way,
     count: u64,
     sink: &mut dyn Sink,
 ) -> Result<Coins, Refusal> {
     let Some(stack) = sim.world.bank.stack(key) else {
-        return sell_copies(sim, key, pick, count, sink);
+        return sell_copies(sim, key, way, count, sink);
     };
     if stack.locked {
         return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
@@ -463,20 +523,33 @@ fn sell_of(
     if !sold(&sim.content, key.item) {
         return Err(Refusal::Rule(REFUSED_NOT_SOLD));
     }
-    let sale = sale_of(sim, key, pick, count);
+    let better = mods::prices(&sim.content, &sim.world);
+    let sale = sale_at(sim, key, way, count, better);
     if sale.count == 0 {
         // A band may have none, too.
-        let only = count > 0 && stack.count_of(pick) > 0;
+        let only = count > 0 && stack.count_of(way) > 0;
         return Err(Refusal::Rule(if only {
             REFUSED_LOOSE
         } else {
             "refused.nothing_to_sell"
         }));
     }
-    let content = sim.content.clone();
-    let may = |ql| !trade::cheap(&content, (key.item, key.rarity), ql);
+    Ok(sell_units(sim, key, way, sale, sink))
+}
+
+/// Takes the units of `sale` out of the stack of `key`, those `way` takes first of what
+/// sells one by one, says what they pay.
+pub(crate) fn sell_units(
+    sim: &mut Sim,
+    key: StackKey,
+    way: Way,
+    sale: Sale,
+    sink: &mut dyn Sink,
+) -> Coins {
+    let cheap = trade::cheap_ones(&sim.content, (key.item, key.rarity));
+    let may = |ql| !cheap(ql);
     let mut units = Lot::default();
-    for lot in sim.world.bank.take_lots_of(key, count, pick, may) {
+    for lot in sim.world.bank.take_lots_of(key, sale.count, way, may) {
         units.put(lot);
     }
     let ql = units.ql();
@@ -485,13 +558,13 @@ fn sell_of(
         count: sale.count,
         ql,
     });
-    Ok(sale.pays)
+    sale.pays
 }
 
 /// Sells `count` units of `what`, says what they paid.
 fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result<Coins, Refusal> {
     match what {
-        Holding::Stack(key) => sell_of(sim, key, Pick::Worst, count, sink),
+        Holding::Stack(key) => sell_of(sim, key, Pick::Worst.into(), count, sink),
         Holding::Instance(id) => {
             let world = &sim.world;
             let instance = world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
@@ -513,11 +586,16 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 /// Sells the single things `ids`, of one item and rarity; says what they paid.
 fn sell_singles(sim: &mut Sim, ids: &[(InstanceId, u64)], sink: &mut dyn Sink) -> Coins {
     let paid = sale_of_singles(sim, ids);
-    for &(id, n) in ids {
-        if let Some(sold) = sim.world.bank.instances.remove_many(id, n) {
-            let (item, ql, count) = (sold.thing.item, sold.thing.ql, sold.count);
-            sink.push(Event::Sold { item, count, ql });
-        }
+    let gone = sim.world.bank.instances.split(ids);
+    // One event for all: a tray may hold thousands of qualities.
+    let (mut item, mut all) = (None, Lot::default());
+    for (_, sold, n) in gone.entries() {
+        item = Some(sold.item);
+        all.put(Lot::of(n, sold.ql));
+    }
+    if let Some(item) = item {
+        let (count, ql) = (all.count, all.ql());
+        sink.push(Event::Sold { item, count, ql });
     }
     paid
 }
@@ -569,7 +647,7 @@ fn sell_below(
     }
     let mut paid = 0_u64;
     for (key, n) in poor {
-        paid = paid.saturating_add(sell_of(sim, key, Pick::Worst, n, sink)?.0);
+        paid = paid.saturating_add(sell_of(sim, key, Pick::Worst.into(), n, sink)?.0);
     }
     for ids in singles.into_values() {
         paid = paid.saturating_add(sell_singles(sim, &ids, sink).0);

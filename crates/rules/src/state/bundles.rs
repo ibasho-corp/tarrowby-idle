@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::InstanceId;
+use crate::units::Ql;
 
 use super::bank::{Bank, Lot, Pick, Stack, StackKey};
 use super::{Singles, is_default};
@@ -45,17 +46,29 @@ impl Pile {
     /// Its things in the order they go, with how many each is: the worst first.
     #[must_use]
     pub fn in_order(&self) -> Vec<(InstanceId, u64)> {
-        let mut all: Vec<_> = self.singles.entries().collect();
-        all.sort_unstable_by_key(|(id, i, _)| (i.ql, *id));
-        all.into_iter().map(|(id, _, n)| (id, n)).collect()
+        let all = self.ordered().into_iter();
+        all.map(|(_, id, n)| (id, n)).collect()
+    }
+
+    /// [`Pile::in_order`], each with its quality.
+    fn ordered(&self) -> Vec<(Ql, InstanceId, u64)> {
+        let all = self.singles.entries();
+        let mut all: Vec<_> = all.map(|(id, i, n)| (i.ql, id, n)).collect();
+        all.sort_unstable_by_key(|&(ql, id, _)| (ql, id));
+        all
     }
 
     /// Its first `n` units as lots, the worst first.
     #[must_use]
     pub fn first(&self, n: u64) -> Vec<Lot> {
         let mut lots = self.units.first(n, Pick::Worst, |_| true);
-        let singles = first(self.in_order(), n).into_iter();
-        lots.extend(singles.filter_map(|(id, n)| Some(Lot::of(n, self.singles.get(&id)?.ql))));
+        let mut left = n;
+        let singles = self.ordered().into_iter().map(|(ql, _, n)| {
+            let n = n.min(left);
+            left -= n;
+            Lot::of(n, ql)
+        });
+        lots.extend(singles.take_while(|lot| lot.count > 0));
         lots
     }
 

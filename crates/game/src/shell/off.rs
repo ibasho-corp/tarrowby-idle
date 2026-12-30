@@ -64,6 +64,11 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
             _ => false,
         };
     }
+    if let (widget::SLOT, PageView::Bank(page)) = (on.widget, &view.page) {
+        // While the player selects, only what can be chosen takes a click.
+        let slot = u16::try_from(on.item).ok().and_then(|n| page.slot(n));
+        return page.select.is_some() && slot.is_some_and(|slot| !slot.can_be_chosen());
+    }
     if on.widget == widget::CARD {
         let PageView::Cards(page) = &view.page else {
             return false;
@@ -113,6 +118,9 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
         }
         PageView::Almanac(page) => book::off(page, on.item),
         PageView::Bank(page) => {
+            if let Some(select) = &page.select {
+                return select.off(on.item);
+            }
             let button = !matches!(on.item, bank::SEARCH_BOX | CLEAR_SEARCH);
             let detail = page.detail.as_ref().filter(|_| button);
             detail.is_some_and(|d| nth(&d.buttons, 1))

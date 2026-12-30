@@ -21,6 +21,7 @@ pub mod almanac;
 pub mod auto_sell;
 pub mod bag;
 pub mod bank;
+pub mod bank_select;
 pub mod bank_sort;
 pub mod bench_list;
 pub mod bundles;

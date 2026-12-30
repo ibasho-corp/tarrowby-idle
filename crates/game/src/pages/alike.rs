@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
+use rules::choice::{Share, Takes};
 use rules::content::Content;
 use rules::in_use::InUse;
 use rules::state::singles::{FIRST_COPY, Look};
-use rules::state::{Instance, Lot, Pick, Rarity, Stack, StackKey};
+use rules::state::{Instance, Lot, Pick, Rarity, Stack, StackKey, Way};
 use rules::trade::{Goods, Sale};
 use rules::units::{Band, Mult, Ql, Worth};
 use rules::{Coins, Holding, InstanceId, ItemId, Sim, bank_cmd, bundle, mods};
@@ -33,7 +34,7 @@ pub struct Group {
     pub best: InstanceId,
 }
 
-/// What some of a tray bring, as a [`Pick`] takes them.
+/// What some of a tray bring, as a [`Way`] takes them.
 pub struct Sums {
     /// How many sell only in bundles.
     pub loose: u64,
@@ -47,8 +48,11 @@ pub struct Sums {
     pub bundle: Coins,
 }
 
-/// What each pick that was asked about brings.
-type Taken = Vec<(Pick, Rc<Sums>)>;
+/// What each way that was asked about brings.
+type Taken = Vec<(Way, Rc<Sums>)>;
+
+/// So many ways are remembered: a player who moves a mark along asks for one each time.
+const WAYS: usize = 12;
 
 /// What a tray comes to.
 pub struct Alike {
@@ -58,6 +62,8 @@ pub struct Alike {
     worth: Cell<Option<(Mult, Worth)>>,
     /// At how many times the price, and what those that a pick takes bring.
     sums: RefCell<(Mult, Taken)>,
+    /// How many of them each way that was asked about takes.
+    lots: RefCell<Vec<(Way, Lot)>>,
 }
 
 impl Alike {
@@ -82,8 +88,26 @@ impl Alike {
         worth
     }
 
-    /// What those that `pick` takes of the tray `key` of `sim`, which it is of, bring.
-    pub fn sums(&self, sim: &Sim, key: StackKey, pick: Pick) -> Rc<Sums> {
+    /// How many of the tray `key`, which it is of, `way` takes, and their qualities.
+    pub fn lot(&self, sim: &Sim, (key, apart): (StackKey, bool), way: Way) -> Lot {
+        let mut known = self.lots.borrow_mut();
+        if let Some(&(_, lot)) = known.iter().find(|(own, _)| *own == way) {
+            return lot;
+        }
+        let mut lot = Lot::default();
+        for (_, ql, n) in copies(sim, key, apart).filter(|&(_, ql, _)| way.holds(ql)) {
+            lot.put(Lot::of(n, ql));
+        }
+        if known.len() >= WAYS {
+            known.remove(0);
+        }
+        known.push((way, lot));
+        lot
+    }
+
+    /// What those that `way` takes of the tray `key` of `sim`, which it is of, bring.
+    pub fn sums(&self, sim: &Sim, key: StackKey, way: impl Into<Way>) -> Rc<Sums> {
+        let way = way.into();
         let better = mods::prices(&sim.content, &sim.world);
         let mut known = self.sums.borrow_mut();
         if known.0 != better {
@@ -91,11 +115,11 @@ impl Alike {
         }
         // How many chests are in use rests on the other chests too.
         let home = sim.content.items.get(key.item).home.is_some();
-        known.1.retain(|(own, _)| !home || *own != pick);
-        if let Some((_, sums)) = known.1.iter().find(|(own, _)| *own == pick) {
+        known.1.retain(|(own, _)| !home || *own != way);
+        if let Some((_, sums)) = known.1.iter().find(|(own, _)| *own == way) {
             return sums.clone();
         }
-        let tray = bank_cmd::Tray::of(sim, key, pick);
+        let tray = bank_cmd::Tray::of(sim, key, way);
         let offer = bundle::offer_in(sim, &tray);
         let whole = offer.as_ref().filter(|offer| offer.most() > 0);
         let sums = Rc::new(Sums {
@@ -105,7 +129,10 @@ impl Alike {
             bundle: whole.map_or(Coins(0), |offer| offer.pays(sim, 1)),
             offer: offer.map(Rc::new),
         });
-        known.1.push((pick, sums.clone()));
+        if known.1.len() >= WAYS {
+            known.1.remove(0);
+        }
+        known.1.push((way, sums.clone()));
         sums
     }
 }
@@ -117,13 +144,16 @@ pub struct Packed {
     pub bundles: u64,
     /// All their units.
     pub units: Lot,
-    /// The sale of the first.
-    pub one: Sale,
-    /// The sale of all.
-    pub all: Sale,
+    /// The sale of the first and that of all, at so many times the price.
+    sales: (Mult, [Sale; 2]),
 }
 
 impl Packed {
+    fn sales(sim: &Sim, key: StackKey) -> (Mult, [Sale; 2]) {
+        let better = mods::prices(&sim.content, &sim.world);
+        (better, [1, u64::MAX].map(|n| bundle::sale(sim, key, n)))
+    }
+
     fn work_out(sim: &Sim, key: StackKey) -> Packed {
         let mut units = Lot::default();
         let piles = sim.world.bank.bundles.get(&key).into_iter().flatten();
@@ -136,8 +166,7 @@ impl Packed {
         Packed {
             bundles: sim.world.bank.bundled(key).0,
             units,
-            one: bundle::sale(sim, key, 1),
-            all: bundle::sale(sim, key, u64::MAX),
+            sales: Packed::sales(sim, key),
         }
     }
 }
@@ -146,17 +175,31 @@ impl Packed {
 struct Piles {
     each: Vec<(u64, Stack, Option<Look>)>,
     content: Weak<Content>,
-    better: Mult,
 }
 
-/// What the bundles of `key` come to, kept until they or what the game pays change.
+/// The sale of the first bundle of `key` and that of all, at `better` times the price,
+/// which is what the game pays now: the pages ask for hundreds with one look at it.
+pub fn packed_sales(sim: &Sim, key: StackKey, better: Mult) -> [Sale; 2] {
+    let (own, sales) = packed(sim, key).sales;
+    if own == better {
+        return sales;
+    }
+    let anew = Packed::sales(sim, key);
+    PACKED.with_borrow_mut(|known| {
+        if let Some((_, packed)) = known.get_mut(&key) {
+            packed.sales = anew;
+        }
+    });
+    anew.1
+}
+
+/// What the bundles of `key` come to, kept until they change.
 pub fn packed(sim: &Sim, key: StackKey) -> Packed {
     let piles = sim.world.bank.bundles.get(&key).map_or(&[][..], |all| all);
     // Things of their own have no look: those few are gone through each time.
     if piles.iter().any(|pile| !pile.singles.own().is_empty()) {
         return Packed::work_out(sim, key);
     }
-    let better = mods::prices(&sim.content, &sim.world);
     let now = piles.iter();
     let now = now.map(|p| {
         (
@@ -168,7 +211,6 @@ pub fn packed(sim: &Sim, key: StackKey) -> Packed {
     PACKED.with_borrow_mut(|known| {
         if let Some((own, packed)) = known.get(&key)
             && own.each.iter().cloned().eq(now.clone())
-            && own.better == better
             && std::ptr::eq(own.content.as_ptr(), Arc::as_ptr(&sim.content))
         {
             return *packed;
@@ -176,11 +218,75 @@ pub fn packed(sim: &Sim, key: StackKey) -> Packed {
         let own = Piles {
             each: now.collect(),
             content: Arc::downgrade(&sim.content),
-            better,
         };
         let packed = Packed::work_out(sim, key);
         known.insert(key, (own, packed));
         packed
+    })
+}
+
+/// What a share of a choice comes to at so many times the price, as long as what it is of
+/// stays as it was.
+struct Shared {
+    share: Share,
+    content: Weak<Content>,
+    better: Mult,
+    now: Now,
+    takes: Takes,
+}
+
+/// What a share goes by.
+#[derive(PartialEq)]
+enum Now {
+    /// The stack.
+    Units(Stack),
+    /// The plain copies, whether the best of them is in use, and the quality of each
+    /// thing of its own.
+    Things(Option<Look>, bool, Vec<Ql>),
+}
+
+/// What `share` of a choice comes to at `better` times the price, kept until what it is of changes.
+pub fn takes(sim: &Sim, used: &InUse<'_>, share: &Share, better: Mult) -> Takes {
+    let (key, bank) = (share.key, &sim.world.bank);
+    let now = if let Some(stack) = bank.stack(key) {
+        Now::Units(stack.clone())
+    } else {
+        let all = bank.instances.copies_of(key.item, key.rarity);
+        let best = all.and_then(|all| all.last_key_value());
+        let apart = best.is_some_and(|(&id, _)| used.uses(Holding::Instance(id)));
+        let own = share.own().iter();
+        let own = own.filter_map(|id| Some(bank.instances.get(id)?.ql));
+        Now::Things(
+            bank.instances.look(key.item, key.rarity),
+            apart,
+            own.collect(),
+        )
+    };
+    let home = sim.content.items.get(key.item).home.is_some();
+    // Bundles have an answer of their own that is kept ([`packed`]), and how many
+    // chests are in use rests on the other chests too.
+    if home || share.is_packed() {
+        return share.takes(sim, used, better);
+    }
+    SHARED.with_borrow_mut(|known| {
+        if let Some(own) = known.get(&key)
+            && own.share == *share
+            && own.better == better
+            && own.now == now
+            && std::ptr::eq(own.content.as_ptr(), Arc::as_ptr(&sim.content))
+        {
+            return own.takes;
+        }
+        let takes = share.takes(sim, used, better);
+        let own = Shared {
+            share: share.clone(),
+            content: Arc::downgrade(&sim.content),
+            better,
+            now,
+            takes,
+        };
+        known.insert(key, own);
+        takes
     })
 }
 
@@ -194,6 +300,8 @@ struct Known {
 type Kind = (ItemId, Rarity, bool);
 
 thread_local! {
+    /// What the shares of a choice come to.
+    static SHARED: RefCell<BTreeMap<StackKey, Shared>> = const { RefCell::new(BTreeMap::new()) };
     /// What was worked out, for each kind the last.
     static KNOWN: RefCell<BTreeMap<Kind, Known>> = const { RefCell::new(BTreeMap::new()) };
     /// The bundles of each kind.
@@ -340,6 +448,7 @@ fn work_out(sim: &Sim, key: StackKey, apart: bool) -> Alike {
         groups,
         worth: Cell::new(None),
         sums: RefCell::new((Mult::ONE, Vec::new())),
+        lots: RefCell::new(Vec::new()),
     }
 }
 

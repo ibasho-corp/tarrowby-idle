@@ -8,6 +8,7 @@
 //! line, so the lines merge in ticket order.
 
 use rules::allow::Taker;
+use rules::choice::Chosen;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::PetId;
 use rules::state::StackKey;
@@ -142,6 +143,9 @@ pub enum ModalOpen {
 pub enum Intent {
     /// A command for the world.
     Run(Command),
+    /// Commands for the world that belong together, one in each frame from the next one on:
+    /// a whole bank is too much for one.
+    RunAll(Vec<Command>),
     /// Show a page.
     Open(PageRef),
     /// Show where the guide's goal is done.
@@ -178,6 +182,8 @@ pub enum Intent {
     Select(SelectRef),
     /// Open a modal.
     Modal(ModalOpen),
+    /// Ask before all that was chosen in the bank is sold, or else turned into bundles.
+    AskMany(Vec<Chosen>, bool),
     /// Close the modal.
     Close,
     /// Save, and open the game's menu ([`super::pause`]).

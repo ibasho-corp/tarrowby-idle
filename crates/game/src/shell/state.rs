@@ -303,7 +303,7 @@ impl UiState {
             window: window.then_some(over),
             menus: (
                 self.room().menu,
-                self.room().sorting,
+                self.room().sorting || self.room().choosing.as_ref().is_some_and(|c| c.menu),
                 self.shop.pick.map(|(offer, _)| offer),
                 self.bench.menu,
             ),

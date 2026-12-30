@@ -111,9 +111,8 @@ such as antlers and amber.
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 
-Built: search, sorting, tabs by kind, lock, sell one or all, sell worse, bundles (below). Planned:
-tabs of the player's own, placeholders, filters by quality and
-rarity, splitting a stack, links to the Almanac.
+Built: search, sorting, tabs by kind, lock, sell one or all, sell worse, bundles, choosing many (below). Planned:
+tabs of the player's own, placeholders, splitting a stack, links to the Almanac.
 
 **Tools and gear** (ticket 0722) take no slot, so a full bank never refuses one and never stops the work that
 makes it. Plain copies of one item and rarity (not in use, not locked, never worn down or changed) lie in
@@ -188,6 +187,23 @@ quality, off at first, and "Keep Rare", on at first.
 - Skill, luck and records are as if the goods were kept. A full bank doesn't stop work whose goods are all sold.
 - Time away does the same, and its report and the log say how many were sold and for how much. No notice comes for a sale.
 - Gathering, building and upgrading have no Auto-Sell.
+
+### Choosing many
+
+Ticket 0735. In the bank and in the pantry.
+
+- **Select** in the bar begins it, **Done** ends it. A click on a tray then ticks it. **Select All Shown** ticks
+  all that the tab, the search and the filters show, also what is out of sight; **Clear** lets go of it.
+- Filters, only while selecting: quality, below a whole number or from it on, and rarity. The quality looks
+  inside a tray: it shows, and a tick means, only the copies of that quality. A tray keeps the last qualities
+  ticked of it. Bundles and a thing by itself go whole, by the quality they show.
+- The sheet says how many stacks and items are ticked, what they sell for, how many bundles they make and what those
+  sell for, and what is left out: locked, in use, never sold, only in bundles.
+- What is locked or in use can't be ticked, and is let go of when it becomes so. It isn't ticked again by itself.
+- **Sell** and **Turn into Bundles** ask once, with the count and the sum, and say when the work that runs would
+  stop. The rules of a sale and of bundles are those above: each thing is sold and bundled with its own kind.
+- What is ticked isn't saved, and goes when the player leaves the page.
+- Sorted by quality, a tray lies by its best copy with the best first, and by its worst with the worst first.
 
 ### The pantry
 

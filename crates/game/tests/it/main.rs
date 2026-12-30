@@ -41,6 +41,7 @@ mod recovery;
 mod roads;
 mod saving;
 mod scale;
+mod select;
 mod sheets;
 mod shell;
 mod sound;
