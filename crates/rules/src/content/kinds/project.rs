@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-use super::action::{Input, RawInput, RawReq, Req, resolve_inputs};
+use super::action::{ActionDef, Input, RawInput, RawReq, Req, resolve_inputs};
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ProjectId, SkillId};
 use crate::mods::{Modifier, RawModifier};
@@ -66,6 +66,9 @@ pub struct RawStation {
     /// The skills whose work it takes over from the station they name.
     #[serde(default)]
     pub serves: Vec<String>,
+    /// The one tab whose work of theirs it takes over; none for all of it.
+    #[serde(default)]
+    pub serves_tab: Option<String>,
     /// What it gives the work done at it alone, `5 + quality / 20` times.
     #[serde(default)]
     pub helps: Vec<RawModifier>,
@@ -91,6 +94,8 @@ pub struct StationDef {
     pub again: bool,
     /// The skills whose work it takes over.
     pub serves: Vec<SkillId>,
+    /// The one tab whose work of theirs it takes over; none for all of it.
+    pub serves_tab: Option<String>,
     /// What it gives the work done at it (`crate::fires`).
     pub helps: Vec<Modifier>,
     /// The most a fire in it makes work there faster by; 0 has no hearth.
@@ -136,6 +141,15 @@ pub struct ProjectDef {
     pub mods: Vec<Modifier>,
     /// What it is as a station.
     pub station: Option<StationDef>,
+}
+
+impl StationDef {
+    /// Whether it takes `def` over from the station that names.
+    #[must_use]
+    pub fn serves(&self, def: &ActionDef) -> bool {
+        self.serves.contains(&def.skill)
+            && (self.serves_tab.is_none() || self.serves_tab == def.tab)
+    }
 }
 
 impl ProjectDef {
@@ -191,6 +205,7 @@ pub fn resolve(raw: &RawProject, at: &Origin, cx: &mut Cx) -> ProjectDef {
         opens: cx.reqs(at, &s.opens),
         again: s.again,
         serves: s.serves.iter().map(|k| cx.skill(at, k)).collect(),
+        serves_tab: s.serves_tab.clone(),
         helps: cx.mods(at, &s.helps),
         heat: Cx::or(s.heat.as_ref(), Mult::ZERO),
     });

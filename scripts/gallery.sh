@@ -368,7 +368,7 @@ shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_0|7
 combat-blocked|cheat_skill_50,click_sidebar_combat__place_0__creature_0|3.2
-combat-king|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__place_5__creature_1286|30
+combat-king|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__tab_1__creature_0|30
 combat-hatchet|click_sidebar_arms__recipe_1__button_1000__sidebar_combat|0.2
 combat-next-foe|cheat_skill_50,click_sidebar_combat__place_0__creature_1|32
 combat-hit|cheat_skill_50,click_sidebar_combat__place_0__creature_3|3.2
@@ -389,15 +389,15 @@ foe-newt|cheat_hunter,click_sidebar_combat__place_4__creature_1027|3
 foe-glass|cheat_hunter,click_sidebar_combat__place_4__creature_1028|3
 foe-stag|cheat_hunter,click_sidebar_combat__place_5__creature_1281|3
 foe-husk|cheat_hunter,click_sidebar_combat__place_5__creature_1284|3
-foe-king|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__place_5__creature_1286|3
+foe-king|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__tab_1__creature_0|3
 foe-hit|cheat_hunter,click_sidebar_combat__place_1__creature_257|2.45
 foe-lunge|cheat_hunter,click_sidebar_combat__place_3__creature_771|2.23
-foe-whelp|cheat_hunter,cheat_beast_hollow_whelp,click_sidebar_combat__place_3__creature_774|3
-foe-dragon|cheat_hunter,cheat_beast_cinder_dragon,click_sidebar_combat__place_3__creature_774|3
-foe-dragon-hollow|cheat_hunter,cheat_beast_hollow_dragon,click_sidebar_combat__place_4__creature_1030|3
-foe-dragon-rime|cheat_hunter,cheat_beast_rime_dragon,click_sidebar_combat__place_5__creature_1286|3
+foe-whelp|cheat_hunter,cheat_beast_hollow_whelp,click_sidebar_combat__tab_1__creature_0|3
+foe-dragon|cheat_hunter,cheat_beast_cinder_dragon,click_sidebar_combat__tab_1__creature_0|3
+foe-dragon-hollow|cheat_hunter,cheat_beast_hollow_dragon,click_sidebar_combat__tab_1__creature_0|3
+foe-dragon-rime|cheat_hunter,cheat_beast_rime_dragon,click_sidebar_combat__tab_1__creature_0|3
 beasts-dragon|cheat_hunter,cheat_beast_cinder_dragon,click_sidebar_combat__tab_1|0.2
-combat-beast|cheat_hunter,click_sidebar_combat__place_2__creature_518|7
+combat-beast|cheat_hunter,click_sidebar_combat__tab_1__creature_0|7
 combat-fen|cheat_hunter,click_sidebar_combat__place_2|0.2
 combat-crags|cheat_hunter,click_sidebar_combat__place_3|0.2
 combat-caves|cheat_hunter,click_sidebar_combat__place_4|0.2
@@ -410,6 +410,7 @@ camp-waits|cheat_skill_50,cheat_camp,click_sidebar_combat__place_3|0.4
 camp-tab|cheat_skill_50,cheat_camp,click_sidebar_combat__tab_2|0.4
 camp-tab-none|cheat_skill_50,click_sidebar_combat__tab_2|0.4
 camp-tab-fighting|cheat_camp_strong,click_sidebar_combat__place_5__button_40__tab_2|33 33 33 33
+camp-clear|cheat_camp_strong,click_card_0__sidebar_combat__tab_2__button_40|33
 camp-late|cheat_camp_strong,click_sidebar_combat__place_5__button_40|33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33 33
 camp-chests|cheat_skill_50,cheat_camp_chests,click_sidebar_combat__place_1|0.4
 camp-chests-tab|cheat_skill_50,cheat_camp_chests,click_sidebar_combat__tab_2|0.4
@@ -426,7 +427,11 @@ bank-raised|cheat_draughts,click_sidebar_bank__tab_2__slot_0__button_6__modal_0|
 beasts-came|cheat_skill_50,cheat_beast,show_beast|1
 beasts-won|show_won|0.4
 beasts|cheat_hunter,click_sidebar_combat__creature_1280__tab_1|3
-beasts-fighting|cheat_hunter,click_sidebar_combat__place_2__creature_518__tab_1|3
+beasts-fighting|cheat_hunter,cheat_beast_cinder_dragon,click_card_0__sidebar_combat__tab_1__creature_0|7
+beasts-resting|cheat_hunter,cheat_beast_sunder_king,click_card_0__sidebar_combat__tab_1__creature_0|33 33 33 33 33 20
+beasts-resting-hunt|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__place_4__creature_1024__tab_1__creature_0|33 33 33 33 33 20
+beasts-elsewhere|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__tab_1__creature_0__tab_0|7
+beasts-elsewhere-over|cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__tab_1__creature_0__tab_0,look_over_creature_1281|7
 butchery|cheat_hunter,click_sidebar_butchery|0.2
 butchery-running|cheat_hunter,click_sidebar_butchery__button_59|3
 arms|click_sidebar_arms|0.2
@@ -484,8 +489,6 @@ ware-tonic-none|cheat_cloth,click_sidebar_alchemy__tab_jars|0.2
 ware-report|cheat_wares,cheat_skill_50,click_sidebar_cooking__type_soup__recipe_0__button_0,cheat_away_1h|1
 ware-bank|cheat_wares,click_sidebar_bank__slot_3|0.2
 ware-first|cheat_wares,show_ware_used|0.4
-ware-last|show_ware_broke|0.4
-ware-last-kept|show_ware_kept|0.4
 ware-discover|cheat_ingredients,cheat_wares,cheat_skill_50,click_sidebar_cooking__tab_5__type_trout__slot_0__button_11__button_12__button_13|0.2
 jars|cheat_cloth,click_sidebar_alchemy__tab_1__cloth_1__cloth_3|5
 callers|cheat_cloth,click_sidebar_alchemy__tab_healing__recipe_1__button_0|4

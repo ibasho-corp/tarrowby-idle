@@ -154,7 +154,7 @@ pub fn profile_view(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ProfileView {
     let fact = |key: &str, value: String| FactView {
         label: text.get(key),
         value,
-        need: None,
+        ..FactView::default()
     };
     let stats = &world.stats;
     let mut skills: Vec<(SkillId, Pts)> = sim

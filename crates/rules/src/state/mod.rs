@@ -239,7 +239,7 @@ impl World {
             }
         }
         world.bank.slots = start.bank_slots;
-        world.bank.best_known = crate::home::stacks(content);
+        world.bank.best_known = crate::home::best_known(content);
         for &(item, count, ql) in &start.bank {
             world.grant(content, item, count, ql);
         }

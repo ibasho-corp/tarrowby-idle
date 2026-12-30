@@ -290,7 +290,7 @@ pub const DRAGONS: [&str; 4] = [
 // check-text: not player text, a debug channel's id
 pub const CLOTH: &str = "cheat_cloth";
 
-/// Herb picking at 5, which opens the first page a new world lacks.
+/// Foraging at 5, which opens the first page a new world lacks.
 // check-text: not player text, a debug channel's id
 pub const OPENS: &str = "cheat_opens";
 
@@ -708,7 +708,7 @@ fn low(sim: &Sim) -> Vec<Command> {
 // check-text: not player text, skills' and items' ids
 fn cloth(sim: &Sim) -> Vec<Command> {
     const SKILLS: [(&str, u32); 6] = [
-        ("herb_picking", 12),
+        ("foraging", 12),
         ("fighting", 12),
         ("cloth_tailoring", 26),
         ("leatherworking", 32),
@@ -1353,7 +1353,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         CLOTH => cloth(sim),
         OPENS => {
             // check-text: not player text, a skill's id
-            let skill = content.skills.find("herb_picking");
+            let skill = content.skills.find("foraging");
             let to = Pts::points(5);
             let set = skill.map(|(skill, _)| CheatCmd::SetSkill { skill, to });
             set.map(Command::Cheat).into_iter().collect()
@@ -1438,26 +1438,6 @@ fn show_in_use(ui: &mut UiState, sim: &Sim, text: &Text<'_>, away: bool) {
     ui.open(ModalOpen::Away(Box::new(report)));
 }
 
-/// The notice that the last clay jar work may use broke, with a locked one left or not.
-// check-text: not player text, an item's id
-fn show_ware_broke(ui: &mut UiState, sim: &Sim, text: &Text<'_>, kept: bool) {
-    let Some((item, _)) = sim.content.items.find("clay_jar") else {
-        return;
-    };
-    let mut sim = sim.clone();
-    let key = StackKey::common(item);
-    sim.world.bank.stacks.remove(&key);
-    if kept {
-        sim.world.grant(&sim.content, item, 1, KIT_QL);
-        if let Some(jar) = sim.world.bank.stacks.get_mut(&key) {
-            jar.locked = true;
-        }
-    }
-    let fmt = crate::fmt::Fmt::of(text.ctx());
-    let news = Event::WareBroke { item, last: true };
-    ui.toasts.events(&[news], false, &sim, text, &fmt);
-}
-
 /// The notice that work uses a clay jar for the first time.
 // check-text: not player text, an item's id
 fn show_ware_used(ui: &mut UiState, sim: &Sim, text: &Text<'_>) {
@@ -1534,8 +1514,7 @@ fn show_away_full(ui: &mut UiState, sim: &Sim) {
 /// notice), `show_toasts` (one toast of each kind that fits), `show_out` (what
 /// is out, and the page it is had on), `show_won` (the great beast that leaves
 /// the most, beaten), `show_in_use` (a better hatchet that takes over; with
-/// `_away` the report of it), `show_ware_broke` (the last clay jar broke; `show_ware_kept`, with a locked one left;
-/// `show_ware_used`, work uses one for the first time),
+/// `_away` the report of it), `show_ware_used` (work uses a clay jar for the first time),
 /// `show_away_full` (a report with more than fits) or `show_log` (a visit's worth of log).
 // check-text: not player text, debug channels' ids and text keys
 pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
@@ -1582,9 +1561,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         Some("out") => show_out(ui, sim, text),
         Some("in_use") => show_in_use(ui, sim, text, false),
         Some("in_use_away") => show_in_use(ui, sim, text, true),
-        Some("ware_broke") => show_ware_broke(ui, sim, text, false),
         Some("ware_used") => show_ware_used(ui, sim, text),
-        Some("ware_kept") => show_ware_broke(ui, sim, text, true),
         Some("away_full") => show_away_full(ui, sim),
         Some("log") => {
             let content = &sim.content;

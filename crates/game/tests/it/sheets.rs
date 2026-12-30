@@ -175,7 +175,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
         let mut pointer = PointerInput::at(0, 0);
         let place = Rect::new(0, 0, 1, 1);
         pointer.clicked = Some(Hit::new(place, widget::CREATURE, 0));
-        hunt::input(view, &pointer)
+        hunt::input(view, &mut on_tab("combat", 1), &pointer)
     };
     let view = build(&sim);
     let beast = &view.beasts[0];
@@ -283,7 +283,13 @@ fn the_combat_page_follows_the_fight() {
             assert_eq!(swing, Some(foe.swing.elapsed()));
             assert_eq!(shown.name, "Large rat");
             assert_eq!(shown.prefix.is_some(), shown.prefix_word.is_some());
-            assert_eq!(shown.facts.len(), 3, "how often, how hard, with what");
+            // How often, how hard and with what, then what it takes less of.
+            assert_eq!(shown.facts.len(), 5, "{:?}", shown.facts);
+            let takes = shown.facts[3..].iter();
+            let takes: Vec<_> = takes
+                .map(|f| (f.label.as_str(), f.value.as_str()))
+                .collect();
+            assert_eq!(takes, [("Damage it takes", ""), ("Blunt hits", "-5%")]);
             assert_eq!(
                 view.you.swing.as_ref().map(|s| s.done),
                 Some(rules_fight.swing.elapsed())
@@ -522,7 +528,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 68);
+    assert_eq!(content.skills.len(), 66);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);

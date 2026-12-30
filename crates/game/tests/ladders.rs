@@ -115,38 +115,41 @@ fn work_is_as_hard_as_the_level_it_opens_at() {
 /// and never goes long without one.
 #[test]
 fn cooking_opens_something_new_all_the_way_up() {
-    opens_something_new(&[("cooking", 12, 3), ("baking", 12, 6)]);
+    let not_bakes: fn(&ActionDef) -> bool = |def| def.tab.as_deref() != Some("baking");
+    let bakes: fn(&ActionDef) -> bool = |def| def.tab.as_deref() == Some("baking");
+    opens_something_new("cooking", 12, 3, not_bakes);
+    // The Baking tab is a ladder by itself still, beside the other four (ticket 0705).
+    opens_something_new("cooking", 12, 6, bakes);
+    opens_something_new("cooking", 14, 3, |_| true);
 }
 
 /// Two ladders became one in Masonry (ticket 0696), beside its stations.
 #[test]
 fn masonry_opens_something_new_all_the_way_up() {
     if content().actions.find("cut_stone_block").is_some() {
-        opens_something_new(&[("masonry", 3, 6)]);
+        opens_something_new("masonry", 3, 6, |_| true);
     }
 }
 
-/// Each skill, by its name, opens work from the start to 90 or higher: at most `most` at
-/// one level, and never more than `gap` levels apart.
-fn opens_something_new(skills: &[(&str, u32, u32)]) {
+/// The skill called `name` opens work that is `among` those looked at from the start to 90
+/// or higher: at most `most` at one level, and never more than `gap` levels apart.
+fn opens_something_new(name: &str, most: u32, gap: u32, among: fn(&ActionDef) -> bool) {
     let content = content();
-    for &(name, most, gap) in skills {
-        let Some((skill, _)) = content.skills.find(name) else {
-            panic!("no {name}");
-        };
-        let mut at: BTreeMap<u32, u32> = BTreeMap::new();
-        for def in works(&content).filter(|def| def.skill == skill) {
-            *at.entry(opens(def)).or_default() += 1;
-        }
-        let levels: Vec<u32> = at.keys().copied().collect();
-        assert_eq!(levels.first(), Some(&0), "{name}");
-        assert!(levels.last() >= Some(&90), "{name}: {levels:?}");
-        let long = levels.windows(2).find(|w| w[1] - w[0] > gap);
-        assert_eq!(long, None, "{name}: {levels:?}");
-        // What a new cook starts with is the exception.
-        let many = at.iter().find(|&(&l, &n)| l > 1 && n > most);
-        assert_eq!(many, None, "{name}: {at:?}");
+    let Some((skill, _)) = content.skills.find(name) else {
+        panic!("no {name}");
+    };
+    let mut at: BTreeMap<u32, u32> = BTreeMap::new();
+    for def in works(&content).filter(|def| def.skill == skill && among(def)) {
+        *at.entry(opens(def)).or_default() += 1;
     }
+    let levels: Vec<u32> = at.keys().copied().collect();
+    assert_eq!(levels.first(), Some(&0), "{name}");
+    assert!(levels.last() >= Some(&90), "{name}: {levels:?}");
+    let long = levels.windows(2).find(|w| w[1] - w[0] > gap);
+    assert_eq!(long, None, "{name}: {levels:?}");
+    // What a new cook starts with is the exception.
+    let many = at.iter().find(|&(&l, &n)| l > 1 && n > most);
+    assert_eq!(many, None, "{name}: {at:?}");
 }
 
 /// What opens after something made of it, and why it may.
@@ -332,19 +335,25 @@ fn a_stone_cutters_save_goes_on_as_a_masons() {
     assert!(sim.world.skill(masonry) > Pts::points(40));
 }
 
-/// Lessons in both Stone cutting and Masonry (tickets 0696, 0698): the higher count stays,
-/// what the other's cost comes back in coins, once, and the load says so.
+/// Lessons in both Stone cutting and Masonry, or Baking and Cooking (tickets 0696, 0698,
+/// 0705): the higher count stays, what the other's cost comes back in coins, once, and
+/// the load says so.
 #[test]
-fn lessons_in_stone_cutting_too_are_paid_back() {
+fn lessons_in_a_skill_that_became_another_too_are_paid_back() {
+    lessons_paid_back("stone_cutting", "masonry");
+    lessons_paid_back("baking", "cooking");
+}
+
+fn lessons_paid_back(was: &str, is: &str) {
     let content = content();
     let find = |id: &str| content.skills.find(id).map(|(skill, _)| skill);
-    let (Some(masonry), Some(def)) = (find("masonry"), &content.lessons) else {
+    let (Some(now_is), Some(def)) = (find(is), &content.lessons) else {
         return;
     };
-    assert_eq!(find("stone_cutting"), None);
+    assert_eq!(find(was), None);
     let price = |n: u32| {
         let shops = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
-        let mut own = shops.filter(|o| o.give == Give::Lesson(masonry));
+        let mut own = shops.filter(|o| o.give == Give::Lesson(now_is));
         own.next().map(|offer| total_price(offer, 0, n))
     };
     assert_eq!(price(1), Some(def.price));
@@ -352,7 +361,7 @@ fn lessons_in_stone_cutting_too_are_paid_back() {
         let sim = Sim::new(content.clone(), 3);
         let made = Made::new("tests", ContentHash(content.fingerprint));
         let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
-        let own = [("stone_cutting", cut), ("masonry", laid)];
+        let own = [(was, cut), (is, laid)];
         let own = own.into_iter().filter(|(_, n)| *n > 0);
         let own = own.map(|(id, n)| (id.to_owned(), n));
         file.world.lessons.extend(own);
@@ -360,7 +369,7 @@ fn lessons_in_stone_cutting_too_are_paid_back() {
             |text: &str| save::from_text(content.clone(), text).unwrap_or_else(|e| panic!("{e:?}"));
         let (now, meta, notes) = read(&file.to_text());
         assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
-        assert_eq!(now.world.lessons.count(masonry), kept);
+        assert_eq!(now.world.lessons.count(now_is), kept);
         assert_eq!(now.world.lessons.learned.len(), 1);
         assert_eq!(Some(notes.lessons), price(back));
         assert_eq!(now.world.coins.0, sim.world.coins.0 + notes.lessons.0);
@@ -368,6 +377,203 @@ fn lessons_in_stone_cutting_too_are_paid_back() {
         assert_eq!(notes.lessons, Coins(0), "once");
         assert_eq!(again.world, now.world);
     }
+}
+
+/// A save from when Baking was a skill, at these levels of the two, with a full larder and
+/// every tool.
+fn bakers_save(content: &Arc<Content>, baking: u32, cooking: u32) -> SaveFile {
+    let mut sim = Sim::new(content.clone(), 3);
+    sim.world.bank.slots = 5_000;
+    for (item, def) in content.items.iter() {
+        let count = if def.stack { 100_000 } else { 1 };
+        if def.stack || def.tool.is_some() {
+            sim.world.grant(content, item, count, Ql(50 * Ql::SCALE));
+        }
+    }
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+    for (skill, level) in [("baking", baking), ("cooking", cooking)] {
+        let points = Pts::points(level).0;
+        file.world.skills.insert(skill.to_owned(), points);
+    }
+    file
+}
+
+/// Work on `action`, saved a few steps before it is done.
+fn at_work(file: &SaveFile, action: &str) -> save::dto::ActivityDto {
+    save::dto::ActivityDto {
+        kind: "working".to_owned(),
+        work: Some(save::dto::WorkDto {
+            action: action.to_owned(),
+            timer: save::dto::TimerDto {
+                left: 5,
+                length: 100,
+            },
+            ..save::dto::WorkDto::default()
+        }),
+        ..file.world.activity.clone()
+    }
+}
+
+/// Baking is Cooking's (ticket 0705): what was done and found stays, and the pet that came
+/// by it stays, shown, and helps. Of a pan picked for each, Cooking's own holds; one picked
+/// for Baking alone is Cooking's now.
+#[test]
+fn a_bakers_save_goes_on_as_a_cooks() {
+    let content = content();
+    let Some((oatcakes, def)) = content.actions.find("make_oatcakes") else {
+        return;
+    };
+    let Some((cooking, _)) = content.skills.find("cooking") else {
+        panic!("no cooking");
+    };
+    assert_eq!(def.skill, cooking);
+    let Some(kind) = content.tool_kinds.get("frying_pan") else {
+        panic!("no pans");
+    };
+    let pans = ["frying_pan", "frying_pan_bronze"];
+    for (cooks, holds) in [(None, 0), (Some(1), 1)] {
+        let mut file = bakers_save(&content, 40, 12);
+        let world = &mut file.world;
+        world.familiarity.insert("make_oatcakes".to_owned(), 321);
+        world.kitchen.learned.insert("make_feast_pie".to_owned());
+        world.pets.worked.insert("baking".to_owned(), 700);
+        world.pets.worked.insert("cooking".to_owned(), 90);
+        let found = rules::pets::FoundDto { at: 5, after: 7 };
+        world.pets.found.insert("baking".to_owned(), found);
+        world.pets.shown = Some("baking".to_owned());
+        let row = |skill: &str, n: usize| rules::gear::pick::ToolPickDto {
+            kind: "frying_pan".to_owned(),
+            skill: skill.to_owned(),
+            item: pans[n].to_owned(),
+        };
+        // As a save has them: by the skills' order, Cooking's first.
+        let picks = cooks.map(|n| row("cooking", n));
+        let picks = picks.into_iter().chain([row("baking", 0)]);
+        world.settings.tools.extend(picks);
+        let (sim, meta, notes) = match save::from_text(content.clone(), &file.to_text()) {
+            Ok(loaded) => loaded,
+            Err(e) => panic!("{e:?}"),
+        };
+        assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+        let joined = [("baking".to_owned(), "cooking".to_owned())];
+        assert_eq!(notes.joined, joined);
+        assert_eq!(sim.world.skill(cooking), Pts::points(40));
+        assert_eq!(sim.world.pets.worked(cooking).0, 790);
+        assert_eq!(sim.world.familiarity.get(&oatcakes), Some(&321));
+        let pie = content.actions.find("make_feast_pie").map(|(id, _)| id);
+        assert!(pie.is_some_and(|pie| rules::kitchen::knows(&content, &sim.world, pie)));
+        let Some((held, _)) = content.items.find(pans[holds]) else {
+            panic!("no {}", pans[holds]);
+        };
+        let pick = rules::gear::pick::ToolPick::Item(held);
+        assert_eq!(sim.world.settings.tools.own(kind, cooking), Some(pick));
+        let Some(pet) = sim.world.pets.shown_old else {
+            panic!("its pet is not shown");
+        };
+        assert!(rules::pets::old_helps(&content, &sim.world, pet));
+        let made = Made::new("tests", ContentHash(content.fingerprint));
+        let again = save::to_text(&sim, &made, &meta);
+        let Ok((back, _, notes)) = save::from_text(content.clone(), &again) else {
+            panic!("not read again");
+        };
+        assert_eq!(back.world, sim.world);
+        assert_eq!(notes.joined, []);
+    }
+}
+
+/// Far on in one of Baking and Cooking and new to the other (ticket 0705): all that either
+/// opened is open, no tab is closed, and a dish of either goes on under way, waiting behind
+/// an errand, or away.
+#[test]
+fn a_save_far_on_in_baking_or_cooking_alone_locks_and_stops_nothing() {
+    let content = content();
+    let (Some((cooking, _)), Some(_)) = (
+        content.skills.find("cooking"),
+        content.actions.find("make_fish_pie"),
+    ) else {
+        return;
+    };
+    for (baking, cook, doing) in [(70, 5, "make_fish_pie"), (5, 70, "make_stuffed_cabbage")] {
+        for how in ["under way", "waiting", "away"] {
+            let mut file = bakers_save(&content, baking, cook);
+            let work = at_work(&file, doing);
+            if how == "waiting" {
+                file.world.back = Some(work);
+            } else {
+                file.world.activity = work;
+            }
+            let load = |file: &SaveFile| match save::from_text(content.clone(), &file.to_text()) {
+                Ok(loaded) => loaded,
+                Err(e) => panic!("{e:?}"),
+            };
+            let (mut sim, _, notes) = load(&file);
+            assert!(!notes.stopped, "{doing} {how}");
+            for (id, def) in content.actions.iter() {
+                let own = |r: &Req| matches!(r, Req::Skill(skill, _) if *skill == cooking);
+                if def.skill == cooking && def.requires.iter().all(own) && opens(def) <= 70 {
+                    assert!(sim.unlocked(id), "{} is locked", def.id);
+                }
+            }
+            let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+            let text = Text::over(&ctx, &content.text);
+            let ui = UiState {
+                page: PageRef::from_id("cooking"),
+                ..UiState::default()
+            };
+            let view = page_view(&ui.page, &text, &sim, &ui);
+            let mut tabs = view.tabs().iter();
+            assert!(tabs.any(|t| t.id == "baking"), "{doing}");
+            assert!(view.tabs().iter().all(|t| t.closed.is_none()), "{doing}");
+            let Some((action, _)) = content.actions.find(doing) else {
+                panic!("no {doing}");
+            };
+            let done = |sim: &Sim| sim.world.familiarity.get(&action).copied().unwrap_or(0);
+            if how == "away" {
+                assert!(sim.apply(&Command::Away { seconds: 3_600 }).is_ok());
+                assert!(sim.apply(&Command::CatchUp { steps: 400 }).is_ok());
+                // Closed and opened again before the time away was played.
+                let made = Made::new("tests", ContentHash(content.fingerprint));
+                let before = SaveFile::of(&sim, &made, &SaveMeta::default());
+                sim = load(&before).0;
+                assert!(sim.apply(&Command::CatchUp { steps: 40_000 }).is_ok());
+            } else {
+                assert!(sim.apply(&Command::Advance { steps: 3_600 }).is_ok());
+            }
+            assert!(done(&sim) > 1, "{doing} {how}: {}", done(&sim));
+            assert!(!sim.world.activity.is_idle(), "{doing} {how}");
+            assert!(sim.world.skill(cooking) > Pts::points(70), "{doing} {how}");
+        }
+    }
+}
+
+/// The oven takes the bakes from the campfire, as when they were a skill of their own, and
+/// no other work of Cooking (ticket 0705).
+#[test]
+fn an_oven_bakes_and_cooks_nothing_else() {
+    let content = content();
+    let Some((oven, _)) = content.projects.find("oven") else {
+        return;
+    };
+    let Some((grade, _)) = content.projects.find("oven_4") else {
+        panic!("no oven to build");
+    };
+    let mut sim = Sim::new(content.clone(), 3);
+    let ql = Ql(80 * Ql::SCALE);
+    sim.world.projects.built.insert(grade, ql);
+    let (mut bakes, mut others) = (0, 0);
+    let page = content.pages.iter().find(|(_, p)| p.id == "cooking");
+    let hosts = page.map_or(&[][..], |(_, p)| &p.hosts);
+    for (_, def) in content.actions.iter() {
+        if !hosts.contains(&def.skill) || def.station.is_none() {
+            continue;
+        }
+        let bake = def.tab.as_deref() == Some("baking");
+        let at = rules::fires::at(&content, &sim.world, def);
+        assert_eq!(at == Some(oven), bake, "{}: {at:?}", def.id);
+        *(if bake { &mut bakes } else { &mut others }) += 1;
+    }
+    assert!(bakes > 150 && others > 300, "{bakes} {others}");
 }
 
 /// Far on in Stone cutting and new to Masonry (ticket 0696): all that either opened stays

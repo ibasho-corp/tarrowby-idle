@@ -266,7 +266,7 @@ fn a_bow_opens_fights_while_there_are_arrows() {
     assert!(!opens(&sim), "the arrows are locked");
 }
 
-/// Arrows, cures and wares come in stacks: the one that is used first has the mark.
+/// Arrows, cures and wares come in stacks: the one that is used, first or for good, has the mark.
 #[test]
 fn what_is_used_up_first_is_marked() {
     let ctx = game();

@@ -1,15 +1,16 @@
-//! Wares (ticket 0690): the best plain one is used, what is made is better,
-//! now and then one breaks, and without one nothing at all changes.
+//! Wares (tickets 0690 and 0710): the best one is used, what is made is better, it is
+//! never used up, and without one nothing at all changes.
 
 use std::sync::Arc;
 
 use proptest::prelude::*;
+use rules::bank_cmd::BankCmd;
 use rules::content::fixtures::TINY;
 use rules::content::{Content, ContentFile};
 use rules::in_use::{InUse, Role, Than};
 use rules::projects::{ProjectCmd, ProjectEvent};
 use rules::state::{Instance, Rarity, StackKey, Until};
-use rules::units::{Chance, Ql};
+use rules::units::Ql;
 use rules::work::{Plan, ware};
 use rules::{ActionId, Command, Event, Holding, ItemId, Pts, Sim, VecSink, save};
 use shuyi_core::made::{ContentHash, Made};
@@ -137,23 +138,19 @@ fn saved(sim: &Sim) -> String {
     save::to_text(sim, &made, &save::SaveMeta::default())
 }
 
-fn broke(events: &[Event]) -> Vec<bool> {
-    let all = events.iter().filter_map(|e| match e {
-        Event::WareBroke { last, .. } => Some(*last),
-        _ => None,
-    });
-    all.collect()
-}
-
 #[test]
-fn a_better_ware_adds_more_and_breaks_less() {
+fn a_better_ware_adds_more_and_a_rare_one_as_much_more_as_a_rare_tool() {
     let content = content_of(true);
-    let tuning = &content.tuning.core.ware;
-    let percent = Chance::ONE.0 / 100;
-    for (ql, adds, tenths) in [(25, 17_500, 35), (50, 25_000, 30), (100, 40_000, 20)] {
-        let ql = Ql(ql * Ql::SCALE);
-        assert_eq!(ware::adds(tuning, ql), Ql(adds));
-        assert_eq!(ware::breaks(tuning, ql), Chance(percent * tenths / 10));
+    let adds = |rarity, ql| ware::adds(&content, rarity, Ql(ql * Ql::SCALE)).0;
+    for (ql, more) in [(25, 17_500), (50, 25_000), (100, 40_000)] {
+        assert_eq!(adds(Rarity::Common, ql), more);
+        for (tier, rare) in [
+            (Rarity::Rare, 30_000),
+            (Rarity::Supreme, 60_000),
+            (Rarity::Fantastic, 100_000),
+        ] {
+            assert_eq!(adds(tier, ql), more + rare);
+        }
     }
 }
 
@@ -178,7 +175,7 @@ fn what_is_made_is_better_and_nothing_else_changes() {
 }
 
 #[test]
-fn the_best_plain_one_that_is_not_locked_is_used() {
+fn the_one_that_adds_most_is_used_locked_or_not() {
     let mut sim = world();
     let bowl = item(&sim, "bowl");
     give(&mut sim, "bowl", 5, 20);
@@ -191,109 +188,119 @@ fn the_best_plain_one_that_is_not_locked_is_used() {
     give(&mut sim, "bowl", 5, 20);
     give(&mut sim, "bowl", 5, 80);
     assert_eq!(used(&sim), Some(80));
-    let key = |rarity, tier| StackKey {
-        item: bowl,
-        rarity,
-        tier,
-    };
-    let good = key(Rarity::Common, 0);
+    let good = StackKey::common(bowl);
     sim.world.bank.stacks.get_mut(&good).unwrap().locked = true;
-    assert_eq!(used(&sim), Some(20));
-    let poor = key(Rarity::Common, 1);
-    sim.world.bank.stacks.get_mut(&poor).unwrap().locked = true;
-    assert_eq!(used(&sim), None);
-    sim.world
+    assert_eq!(used(&sim), Some(80), "Lock is against selling");
+    // A rare one of 40 adds 2.2 and 3, a plain one of 80 adds 3.4.
+    let rare = sim
+        .world
         .bank
-        .put(bowl, Rarity::Rare, 3, Ql(90 * Ql::SCALE));
-    assert_eq!(used(&sim), None);
+        .put(bowl, Rarity::Rare, 1, Ql(40 * Ql::SCALE));
+    let with = plan(&sim, "soup").ware.unwrap();
+    assert_eq!((with.key, with.adds), (rare, Ql(52_000)));
+    // An empty stack that is locked holds none.
+    for key in [rare, good] {
+        let stack = sim.world.bank.stacks.get_mut(&key).unwrap();
+        stack.locked = true;
+        let all = stack.count;
+        sim.world.bank.take(key, all);
+    }
+    assert_eq!(used(&sim), Some(20));
 }
 
+/// Two of 79 and 61 are in one band of quality: work uses the one of 79, and what is
+/// made later, poorer, takes nothing away.
 #[test]
-fn locked_and_rare_ones_stay_whole_and_work_goes_on() {
+fn a_poorer_one_beside_it_lowers_nothing() {
+    let mut sim = world();
+    give(&mut sim, "bowl", 1, 79);
+    let before = plan(&sim, "soup");
+    give(&mut sim, "bowl", 9, 61);
+    let after = plan(&sim, "soup");
+    assert_eq!(after.ware.map(|w| w.ql), Some(Ql(790_000)));
+    assert_eq!((after.ware, after.ql), (before.ware, before.ql));
+}
+
+/// "Sell lower" leaves the one that is used.
+#[test]
+fn selling_the_poor_ones_leaves_the_best() {
     let mut sim = world();
     let bowl = item(&sim, "bowl");
-    give(&mut sim, "bowl", 5, 50);
-    let plain = StackKey::common(bowl);
-    sim.world.bank.stacks.get_mut(&plain).unwrap().locked = true;
-    sim.world
-        .bank
-        .put(bowl, Rarity::Rare, 3, Ql(90 * Ql::SCALE));
-    let begin = start(&sim, "soup", Until::Forever);
-    run(&mut sim, &begin);
-    let events = run(&mut sim, &Command::Advance { steps: 400_000 });
-    assert_eq!(broke(&events).len(), 0);
-    assert_eq!(held(&sim, "bowl"), 8);
-    assert!(held(&sim, "soup") > 1_000);
+    give(&mut sim, "bowl", 9, 30);
+    give(&mut sim, "bowl", 1, 40);
+    let sell = Command::Bank(BankCmd::SellBelow {
+        item: Some(bowl),
+        below: Ql(90 * Ql::SCALE),
+    });
+    run(&mut sim, &sell);
+    assert_eq!(held(&sim, "bowl"), 1);
+    assert_eq!(plan(&sim, "soup").ware.unwrap().ql, Ql(400_000));
 }
 
+/// One of each does for good: 100,000 tries, a third of them misses, and hundreds of
+/// loads use none up, locked, rare or plain.
 #[test]
-fn the_last_one_breaks_and_work_goes_on() {
-    let mut sim = world();
-    give(&mut sim, "bowl", 3, 50);
-    let begin = start(&sim, "soup", Until::Forever);
-    run(&mut sim, &begin);
-    let events = run(&mut sim, &Command::Advance { steps: 400_000 });
-    assert_eq!(broke(&events), [false, false, true]);
-    assert_eq!(held(&sim, "bowl"), 0);
-    assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));
-    assert!(!sim.world.activity.is_idle());
-}
-
-/// About one in 33 at quality 50, whether the try worked or not.
-#[test]
-fn as_many_break_as_the_plan_says() {
-    let mut sim = world();
-    sim.world.skills.fill(Pts::points(20));
-    give(&mut sim, "bowl", 5_000, 50);
-    let tries = 100_000;
-    let begin = start(&sim, "soup", Until::Count(tries));
-    run(&mut sim, &begin);
-    let mut events = Vec::new();
-    while !sim.world.activity.is_idle() {
+fn none_is_ever_used_up() {
+    for (rarity, locked) in [
+        (Rarity::Common, false),
+        (Rarity::Common, true),
+        (Rarity::Rare, false),
+    ] {
+        let mut sim = world();
         sim.world.skills.fill(Pts::points(20));
-        events.extend(run(&mut sim, &Command::Advance { steps: 1_000_000 }));
+        for id in ["bowl", "jar"] {
+            let item = item(&sim, id);
+            let key = sim.world.bank.put(item, rarity, 1, Ql(500_000));
+            sim.world.bank.stacks.get_mut(&key).unwrap().locked = locked;
+        }
+        let wares = |sim: &Sim| {
+            let of = |id| -> Vec<_> { sim.world.bank.stacks_of(item(sim, id)).collect() };
+            [of("bowl"), of("jar")]
+        };
+        let before = wares(&sim);
+        let steep = load(&sim, 8);
+        run(&mut sim, &steep);
+        let begin = start(&sim, "soup", Until::Count(100_000));
+        run(&mut sim, &begin);
+        let (mut missed, mut loads) = (0, 0);
+        while !sim.world.activity.is_idle() {
+            sim.world.skills.fill(Pts::points(20));
+            for event in run(&mut sim, &Command::Advance { steps: 1_000_000 }) {
+                missed += u32::from(matches!(event, Event::Completed { success: false, .. }));
+                loads += u32::from(matches!(event, Event::Project(ProjectEvent::Burnt { .. })));
+            }
+        }
+        assert!(missed > 15_000 && loads > 100, "{missed}, {loads}");
+        assert_eq!(wares(&sim), before);
     }
-    let missed = |e: &&Event| matches!(e, Event::Completed { success: false, .. });
-    let missed = events.iter().filter(missed).count();
-    assert!(missed > 20_000, "{missed} missed: too few to tell");
-    let broken = broke(&events).len();
-    assert!((2_800..=3_200).contains(&broken), "{broken} of {tries}");
-    assert_eq!(held(&sim, "bowl"), 5_000 - broken as u64);
 }
 
 #[test]
-fn a_load_takes_one_for_each_unit_when_it_is_done() {
-    // The same load with no jar and with three, which do for all eight units
-    // unless they break: those are better by what one adds.
+fn one_jar_does_for_every_unit_of_a_load() {
+    // The same load with no jar, with one and with eight: one makes all of them better.
     let after = |jars: u32, seed: u64| {
         let mut sim = world_of(true, seed);
-        let mut events = Vec::new();
         let begin = load(&sim, 8);
-        events.extend(run(&mut sim, &begin));
-        // They needn't be there before.
+        run(&mut sim, &begin);
+        // It needn't be there before.
         give(&mut sim, "jar", jars, 50);
-        events.extend(run(&mut sim, &Command::Advance { steps: 36_000 }));
+        run(&mut sim, &Command::Advance { steps: 36_000 });
+        assert_eq!(held(&sim, "jar"), u64::from(jars));
         let key = StackKey::common(item(&sim, "tonic"));
         let made = sim.world.bank.stack(key).copied().unwrap();
         assert_eq!(made.count, 8);
-        let ql = u64::from(made.ql().0);
-        (ql, broke(&events).len() as u64, held(&sim, "jar"))
+        made.ql_sum
     };
-    let (mut lost, mut sums) = (0, (0, 0));
-    for seed in 0..400 {
-        let (plain, none, _) = after(0, seed);
-        let (better, broken, left) = after(3, seed);
-        assert_eq!((none, left + broken), (0, 3));
-        sums = (sums.0 + plain, sums.1 + better);
-        lost += broken;
+    for seed in 0..100 {
+        let (none, one) = (after(0, seed), after(1, seed));
+        assert_eq!(one, after(8, seed));
+        // A miss halves what the jar gave too, and what is made is whole.
+        let more = one - none;
+        assert!((8 * 12_500 - 8..=8 * 25_000).contains(&more), "{more}");
     }
-    assert!((60..=135).contains(&lost), "{lost} of 3,200 at 3%");
-    let more = (sums.1 - sums.0) / 400;
-    assert!((18_000..=32_000).contains(&more), "{more} for 25,000");
 }
 
-/// The first unit of a load draws what it draws without a jar: the breaking
-/// comes after.
+/// A load draws what it draws without a jar.
 #[test]
 fn one_unit_with_a_jar_is_the_same_unit_made_better() {
     for seed in 0..40 {
@@ -438,23 +445,18 @@ fn the_first_use_of_each_ware_is_told_once() {
     assert_eq!(told(&run(&mut loaded, &hour)), []);
 }
 
-/// Work without one leaves alone what a ware's breaking is drawn from.
+/// Work with one draws no more than without.
 #[test]
-fn nothing_is_drawn_without_one() {
-    let mut sim = world();
-    let before = sim.world.rng.world.clone();
-    let begin = start(&sim, "soup", Until::Count(50));
-    run(&mut sim, &begin);
-    run(&mut sim, &Command::Advance { steps: 20_000 });
-    assert_eq!(sim.world.rng.world, before);
-    give(&mut sim, "bowl", 9, 50);
-    let mut fifty = before;
-    run(&mut sim, &begin);
-    run(&mut sim, &Command::Advance { steps: 20_000 });
-    for _ in 0..50 {
-        fifty.next_u32();
-    }
-    assert_eq!(sim.world.rng.world, fifty);
+fn nothing_is_drawn_for_one() {
+    let after = |bowls: u32| {
+        let mut sim = world();
+        give(&mut sim, "bowl", bowls, 50);
+        let begin = start(&sim, "soup", Until::Count(50));
+        run(&mut sim, &begin);
+        run(&mut sim, &Command::Advance { steps: 20_000 });
+        sim.world.rng
+    };
+    assert_eq!(after(9), after(0));
 }
 
 #[test]
@@ -471,7 +473,7 @@ fn a_tool_that_doubles_or_gives_back_and_a_ware_give_nothing_for_nothing() {
             give(&mut sim, "bowl", bowls, 50);
             let begin = start(&sim, id, Until::Count(2_000));
             run(&mut sim, &begin);
-            let events = run(&mut sim, &Command::Advance { steps: 2_000_000 });
+            run(&mut sim, &Command::Advance { steps: 2_000_000 });
             let out = item(&sim, out);
             let single = sim.world.bank.instances.values();
             let single = single.filter(|i| i.item == out).count() as u64;
@@ -481,8 +483,7 @@ fn a_tool_that_doubles_or_gives_back_and_a_ware_give_nothing_for_nothing() {
                 .stacks_of(out)
                 .map(|(_, s)| s.count)
                 .sum::<u64>();
-            let left = held(&sim, "bowl") + broke(&events).len() as u64;
-            assert_eq!(left, u64::from(bowls), "{id}");
+            assert_eq!(held(&sim, "bowl"), u64::from(bowls), "{id}");
             (made + single, held(&sim, "log_birch"))
         };
         // As much is made of as much, with bowls and without.
@@ -511,7 +512,7 @@ fn a_ware_in_use_says_so() {
     assert_eq!(used.about(stack(0)).used, std::slice::from_ref(&role));
     let poor = used.about(stack(1));
     let other = poor.instead().unwrap();
-    assert_eq!((other.what, other.than), (stack(0), Than::First));
+    assert_eq!((other.what, other.than), (stack(0), Than::Better));
     let carpentry = sim.content.skills.find("carpentry").unwrap().0;
     assert_eq!(used.works(&role), [carpentry]);
     // Soup is no ware.
@@ -519,20 +520,44 @@ fn a_ware_in_use_says_so() {
     assert_eq!(rules::in_use::roles(&sim.content, soup), []);
 }
 
+/// A save from before ticket 0710, whose report counts what broke, loads whole.
 #[test]
-fn the_report_of_a_time_away_counts_what_broke() {
+fn an_old_save_that_counts_what_broke_loads() {
     let mut sim = world();
     give(&mut sim, "bowl", 5, 50);
     let begin = start(&sim, "soup", Until::Forever);
     run(&mut sim, &begin);
     run(&mut sim, &Command::Away { seconds: 7_200 });
-    let events = run(&mut sim, &Command::CatchUp { steps: u32::MAX });
-    let report = events.iter().find_map(|e| match e {
-        Event::AwayOver(report) => Some(report),
-        _ => None,
-    });
-    let broke = &report.unwrap().wares_broke;
-    assert_eq!(broke.get(&item(&sim, "bowl")), Some(&5));
+    run(&mut sim, &Command::CatchUp { steps: 1_000 });
+    assert!(sim.world.away.is_some(), "still catching up");
+    let now = saved(&sim);
+    let new = r#"wares_used:["bowl"],"#;
+    assert_eq!(now.matches(new).count(), 1, "{now}");
+    let old = now.replace(new, &format!(r#"{new}wares_broke:{{"bowl":3}},"#));
+    let load = |text: &str| {
+        let loaded = save::from_text(Arc::clone(&sim.content), text);
+        let (loaded, _, notes) = loaded.unwrap_or_else(|why| panic!("{why:?}"));
+        assert_eq!(notes, save::LoadNotes::default());
+        loaded
+    };
+    let mut old = load(&old);
+    assert_eq!(old.world, sim.world);
+    run(&mut old, &Command::CatchUp { steps: u32::MAX });
+    assert_eq!(held(&old, "bowl"), 5);
+}
+
+/// A tuning that still says how often one breaks is refused.
+#[test]
+fn the_tuning_knows_no_breaking() {
+    let was = r#"ware: (ql: [("0", "1"), ("100", "4")]"#;
+    assert_eq!(TINY.matches(was).count(), 1);
+    let old = TINY.replace(was, &format!(r#"{was}, breaks: [("0", "4%")]"#));
+    let file = ContentFile {
+        path: "tiny.ron",
+        text: &old,
+    };
+    let refused = Content::build(&[file]).err();
+    assert!(format!("{refused:?}").contains("breaks"), "{refused:?}");
 }
 
 #[test]
@@ -557,21 +582,13 @@ fn the_loader_refuses_a_ware_that_can_not_be_one() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
-    /// With none held, or only ones that may not be used, a world is the same to
-    /// the last draw as one whose work knows no wares.
+    /// With none held a world is the same to the last draw as one whose work knows no wares.
     #[test]
     fn a_world_without_a_ware_is_as_it_always_was(
-        seed in any::<u64>(), parts in proptest::collection::vec(1u32..60_000, 1..6), locked in any::<bool>(),
+        seed in any::<u64>(), parts in proptest::collection::vec(1u32..60_000, 1..6),
     ) {
         let after = |named: bool| {
             let mut sim = world_of(named, seed);
-            if locked {
-                for id in ["bowl", "jar"] {
-                    give(&mut sim, id, 3, 50);
-                    let key = StackKey::common(item(&sim, id));
-                    sim.world.bank.stacks.get_mut(&key).unwrap().locked = true;
-                }
-            }
             let mut events = Vec::new();
             for command in [load(&sim, 8), start(&sim, "soup", Until::Forever)] {
                 events.extend(run(&mut sim, &command));
@@ -579,6 +596,8 @@ proptest! {
             for &steps in &parts {
                 events.extend(run(&mut sim, &Command::Advance { steps }));
             }
+            // Which stacks know their best unit is the content's to say.
+            sim.world.bank.best_known.clear();
             (sim.world, events)
         };
         prop_assert_eq!(after(true), after(false));

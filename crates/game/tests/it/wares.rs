@@ -150,28 +150,22 @@ fn a_new_dish_has_room_for_what_its_ware_adds() {
     fits::check_as_it_is(&mut h, &view.cost);
 }
 
-/// The notice of the last one that broke is read whole, and so are the one with locked ones
-/// left and the one of the first use.
+/// The notice of the first use is read whole.
 #[test]
-fn the_notice_of_the_last_ware_is_not_cut_short() {
-    for (show, says) in [
-        ("show_ware_broke", "Work goes on without one."),
-        ("show_ware_kept", "The ones left are locked or rare."),
-        ("show_ware_used", "It can break. Lock keeps it."),
-    ] {
-        let Some(mut h) = world() else { return };
-        h.show_debug(show);
-        h.wait(0.6);
-        laid::watch();
-        h.steps(1);
-        let all = laid::taken();
-        let words = all.iter().filter_map(|one| match &one.what {
-            What::Words(text) if text.contains("clay jar") => Some(text.as_str()),
-            _ => None,
-        });
-        let words: Vec<_> = words.collect();
-        assert!(words.iter().any(|w| w.ends_with(says)), "{words:?}");
-    }
+fn the_notice_of_the_first_use_is_not_cut_short() {
+    let Some(mut h) = world() else { return };
+    h.show_debug("show_ware_used");
+    h.wait(0.6);
+    laid::watch();
+    h.steps(1);
+    let all = laid::taken();
+    let words = all.iter().filter_map(|one| match &one.what {
+        What::Words(text) if text.contains("clay jar") => Some(text.as_str()),
+        _ => None,
+    });
+    let words: Vec<_> = words.collect();
+    let says = "It is never used up.";
+    assert!(words.iter().any(|w| w.ends_with(says)), "{words:?}");
 }
 
 /// A load's ware stands clear of the line over the buttons, under two ingredients.

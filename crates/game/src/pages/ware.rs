@@ -5,11 +5,9 @@
 
 use rules::content::kinds::action::ActionDef;
 use rules::ids::ItemId;
-use rules::state::Rarity;
-use rules::units::{Chance, Ql};
 use rules::work::plan::Plan;
 use rules::work::ware;
-use rules::{Sim, content::Content};
+use rules::{Holding, Sim, content::Content};
 use serde::Serialize;
 
 use super::need::{self, NeedView, Want};
@@ -34,7 +32,7 @@ pub struct WareView {
     pub band: u8,
     /// Whether it uses one.
     pub used: bool,
-    /// How many are held and how often one breaks, or why none is used.
+    /// What it adds, or why none is used.
     pub words: String,
     /// The same in a few words.
     pub short: String,
@@ -42,17 +40,10 @@ pub struct WareView {
     pub need: NeedView,
 }
 
-/// How many tries it is until a ware that `breaks` this often does, on average.
-fn once_in(breaks: Chance) -> u32 {
-    let half = breaks.0 / 2;
-    Chance::ONE.0.saturating_add(half) / breaks.0.max(1)
-}
-
-/// How many of `item` work may use.
-pub fn ready(sim: &Sim, item: ItemId) -> u64 {
-    let stacks = sim.world.bank.stacks_of(item);
-    let ready = stacks.filter(|(key, s)| key.rarity == Rarity::Common && !s.locked);
-    ready.map(|(_, s)| s.count).sum()
+/// The stack of `item` whose best unit work uses.
+pub fn used(sim: &Sim, item: ItemId) -> Option<Holding> {
+    let used = ware::pick(&sim.content, &sim.world.bank, item);
+    used.map(|ware| Holding::Stack(ware.key))
 }
 
 /// The ware of `def`, which `plan` uses or not.
@@ -61,21 +52,16 @@ pub fn of(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
     let item = def.ware?;
     let content = &sim.content;
     let need = need::plain(sim, Want::Item(item), false, text);
-    let ready = ready(sim, item);
-    let count = fmt.count(i64::try_from(ready).unwrap_or(i64::MAX));
-    let held = [("held", &count as _)];
     let (words, short) = if let Some(used) = plan.ware {
-        let n = once_in(used.breaks);
-        let words = [("held", &count as _), ("n", &n as _)];
+        let adds = fmt.ql(used.adds.0);
+        let adds = [("adds", &adds as _)];
         (
-            text.ctx().text_with("ware.held", &words),
-            text.ctx().text_with("ware.held_short", &held),
+            text.ctx().text_with("ware.held", &adds),
+            text.ctx().text_with("ware.held_short", &adds),
         )
-    } else if ready > 0 {
-        // Better ones would need a stack of their own.
-        (text.get("ware.no_room"), text.get("ware.unused"))
     } else if sim.world.bank.owns(item) {
-        (text.get("ware.kept"), text.get("ware.unused"))
+        // What is better with it would need a stack of its own.
+        (text.get("ware.no_room"), text.get("ware.unused"))
     } else if need.from.is_empty() {
         (text.get("ware.none"), text.get("ware.none_short"))
     } else {
@@ -115,13 +101,9 @@ pub fn hint(sim: &Sim, item: ItemId, text: &Text<'_>) -> Option<String> {
         return None;
     }
     let name = item_in_line(content, item, text);
-    let Some((_, ql)) = ware::pick(&sim.world.bank, item) else {
+    let Some(used) = ware::pick(content, &sim.world.bank, item) else {
         return Some(text.ctx().text_with("ware.hint_none", &[("item", &name)]));
     };
-    let tuning = &content.tuning.core.ware;
-    let adds: Ql = ware::adds(tuning, ql);
-    let adds = Fmt::of(text.ctx()).ql(adds.0);
-    let n = once_in(ware::breaks(tuning, ql));
-    let words = [("adds", &adds as _), ("n", &n as _)];
-    Some(text.ctx().text_with("ware.hint", &words))
+    let adds = Fmt::of(text.ctx()).ql(used.adds.0);
+    Some(text.ctx().text_with("ware.hint", &[("adds", &adds)]))
 }

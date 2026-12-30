@@ -138,7 +138,7 @@ Our name for Wurm's affinities.
 | Required ingredients | specific items or **groups**: any meat, any fish, any vegetable, any berry, any mushroom, any herb, any spice, any flour, any dairy, water, salt, oil |
 | Optional ingredients | each adds about +5 difficulty and raises complexity and the food values (Wurmpedia) |
 
-The dish's QL comes from Cooking, or Baking for a bake, the ingredients' QL and
+The dish's QL comes from Cooking, the ingredients' QL and
 the container's QL. Complexity counts the ingredients and the steps behind
 them (flour that was milled, meat that was minced). Soups and stews are better with a clay
 bowl, preserves with a clay jar and drinks with a clay jug ([`quality.md`](quality.md) §4).
@@ -208,23 +208,28 @@ only.
 | Wolf-hide broth | pot, campfire | bone, water, (any herb) |
 | Campfire skewer | none, campfire | any meat, any vegetable |
 
-## 6. The cooking skills
+## 6. The cooking skill
 
-Two (Nick, 2026-12-25, ticket 0676: "yea this can work sure"), five until then:
+One, **Cooking** (Nick, 2026-12-25, ticket 0705: Baking is part of it, and keeps its own
+tab). It was two for a day (ticket 0676), and five before that. Its page has a
+tab for each kind of work:
 
-| Skill | Tabs of its page | What it is |
-|---|---|---|
-| **Cooking** | Hot food, Beverages, Dairy, Mill | hot food, drinks, butter and cheese, flour and salt: 516 recipes |
-| **Baking** | Baking | bread, pies and cakes: 189 recipes. Goes better in an oven ([`stations.md`](stations.md)), at the campfire without one |
+| Tab | What it is |
+|---|---|
+| **Hot food** | 361 recipes |
+| **Baking** | bread, pies and cakes: 189 recipes. Goes better in an oven ([`stations.md`](stations.md)), at the campfire without one |
+| **Beverages** | 88 recipes |
+| **Dairy** | butter and cheese: 44 recipes |
+| **Mill** | flour and salt: 23 recipes |
 
-- **Cooking is one ladder.** Its four tabs have something new at almost every level
-  from 1 to 95, eleven recipes at most at one. What goes in a dish opens no later than
+- **Cooking is one ladder.** Its five tabs have something new at almost every level
+  from 1 to 95, fourteen recipes at most at one. What goes in a dish opens no later than
   the dish does (a test holds it). The recipes kept their levels, so nobody lost one.
-- **The mill and the drinks teach less** a piece than a dish does (half, and seven
-  tenths), so that grinding flour isn't the quick way to every dish.
-- **Baking stands alone**, no child of Cooking: nothing needs the tie, and a baker
-  isn't asked to cook.
-- An old save's Cooking is the best of Cooking, Hot food, Beverages, Dairy and Milling. Their
+- **The mill, the drinks and the bakes teach less** a piece than a dish does (half, and
+  seven tenths of it), so that flour or bread isn't the quick way to every dish.
+- **The oven takes the Baking tab's work alone.** Hot food, drinks and dairy stay at the
+  campfire.
+- An old save's Cooking is the best of Cooking, Baking, Hot food, Beverages, Dairy and Milling. Their
   pets stay (`pets.md` §3).
 - Of the drinks, later: **alcohol** carries Carbs; **tea and coffee** slow Rested
   drain 10% for 30 min [tune]; wine and spirits in a sealed barrel **gain QL

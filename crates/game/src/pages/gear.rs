@@ -289,7 +289,7 @@ fn sums(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<(String, Vec<FactView>)> {
     let fact = |label: String, value: String| FactView {
         label,
         value,
-        need: None,
+        ..FactView::default()
     };
     let blows = gear_facts::KINDS.iter().filter_map(|&(kind, key)| {
         let taken = i64::from(gear::armour(content, world, kind).0);

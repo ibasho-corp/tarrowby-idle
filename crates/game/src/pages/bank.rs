@@ -1114,7 +1114,7 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     };
     if loss != Loss::Rare {
         let item = super::item_in_line(content, h.item, text);
-        // Of a stack at home its best unit is in use.
+        // Of a stack at home or of a ware its best unit is in use.
         let ql = fmt.ql(h.best_unit(sim).0);
         // check-text: not player text, text keys
         let key = if loss == Loss::LastTool {
@@ -1334,11 +1334,12 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         say("bank.fact.trains", skill(trains));
     }
     out.extend(super::wear_facts::facts(sim, h.item, h.ql, text, fmt));
-    // At home a stack counts by its best unit.
+    // At home and as a ware a stack counts by its best unit.
     let best = h.best_unit(sim);
     let stacks = matches!(h.holding, Holding::Stack(_));
     let helps = def.home.is_some() && stacks;
-    if helps && fmt.ql(best.0) != fmt.ql(h.ql.0) {
+    let one = helps || content.wares.contains(&h.item);
+    if one && fmt.ql(best.0) != fmt.ql(h.ql.0) {
         let label = text.get("bank.fact.best");
         out.push(Fact::new(label, fmt.ql(best.0)));
     }

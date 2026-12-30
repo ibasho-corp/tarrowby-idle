@@ -509,6 +509,9 @@ pub fn running_at(sim: &Sim) -> Option<Place> {
             place.tab = tab;
             place.action.clone_from(&content.actions.get(action).id);
         }
+    } else if hunt::fought(sim) {
+        // It has the fight on its own tab.
+        place.tab = hunt::tab_of(page).unwrap_or(0);
     }
     Some(place)
 }

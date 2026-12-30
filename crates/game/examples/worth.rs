@@ -8,8 +8,9 @@
 //! ```
 //!
 //! An action's minutes are its own time at a skill that suits it, its misses,
-//! and the minutes of everything it uses, with its share of the bowl, jar, jug or
-//! crucible that breaks (one of quality 50); its worth is what comes out at quality 50. The **fair** worth of a minute rises with the level
+//! and the minutes of everything it uses; its worth is what comes out at quality 50.
+//! A bowl, jar, jug or crucible is never used up and costs nothing: a line that is over the
+//! band only with one of quality 100 is marked `OFF with a ware`. The **fair** worth of a minute rises with the level
 //! (`FAIR`), so that no craft beats its neighbours by far: made goods lie
 //! within `MADE` times it, what is taken from the land within `TAKEN`. An
 //! estimate, to find a price that is off; the pacing bots have the last word.
@@ -19,7 +20,8 @@ use std::io::Write;
 use std::process::ExitCode;
 
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::units::{Chance, Mult, Pts};
+use rules::state::Rarity;
+use rules::units::{Mult, Pts};
 use rules::work::ware;
 use rules::{Content, ItemId, Ql};
 
@@ -85,6 +87,15 @@ fn gives(content: &Content, def: &ActionDef) -> Vec<(ItemId, f64)> {
     out
 }
 
+/// How many times as much what `def` makes at quality 50 is worth with the best ware.
+fn bettered(content: &Content, def: &ActionDef) -> f64 {
+    let core = &content.tuning.core;
+    let price = |ql: Ql| f64::from(core.price_by_ql.at(ql.0.into()).0);
+    let (plain, best) = (Ql(50 * Ql::SCALE), Ql(100 * Ql::SCALE));
+    let adds = def.ware.map(|_| ware::adds(content, Rarity::Common, best));
+    adds.map_or(1.0, |adds| price(plain.add_capped(adds)) / price(plain))
+}
+
 /// What a thing is worth that sells for what a success of `def` pays on average.
 fn paid(content: &Content, def: &ActionDef) -> f64 {
     let share = f64::from(content.tuning.core.sell_ratio.0) / f64::from(Mult::SCALE);
@@ -109,16 +120,12 @@ fn minutes(content: &Content, def: &ActionDef, of: &BTreeMap<ItemId, f64>) -> Op
             }
         })
         .sum();
-    // Without a ware it is done as well, so one that nobody makes costs nothing.
-    let breaks = ware::breaks(&content.tuning.core.ware, Ql(50 * Ql::SCALE));
-    let ware = def.ware.and_then(|ware| of.get(&ware)).unwrap_or(&0.0);
-    let ware = ware * f64::from(breaks.0) / f64::from(Chance::ONE.0);
     // What burns by itself takes no one's time.
     let own = match def.kind {
         ActionKind::Burn => 0.0,
         _ => f64::from(def.time) * PACE / 3_600.0,
     };
-    Some(own + used? + ware)
+    Some(own + used?)
 }
 
 /// The least minutes a unit of each item takes; what only a fight gives counts
@@ -187,13 +194,18 @@ fn main() -> ExitCode {
             MADE
         };
         let off = share < band.0 || share > band.1;
+        let best = share * bettered(content, def) > band.1;
         let wanted = match ask.as_deref() {
-            None => off,
+            None => off || best,
             Some("all") => true,
             Some(name) => name == page || name == skill.id,
         };
         if wanted {
-            let mark = if off { "OFF" } else { "" };
+            let mark = match (off, best) {
+                (true, _) => "OFF",
+                (_, true) => "OFF with a ware",
+                _ => "",
+            };
             rows.push(format!(
                 "{:<14} {:>3} {:<32} {:>7.1} min {:>9.0}c {:>6.2}x {mark}",
                 skill.id,

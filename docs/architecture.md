@@ -137,7 +137,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `sim.rs` | `Sim`, `Sim::new`, `TurnRules for Sim` (dispatch to systems), `Sim::hash` | 0204 |
 | `time.rs` | `Hooks`, `ORDER`, `advance_by` (the only loop that moves time) | 0204 |
 | `work/mod.rs` | the activity system: `HOOKS`, `start`, `stop`, `complete` (one completion, fixed order) | 0205 |
-| `work/ware.rs` | the ware an action names (`ActionDef.ware`): which one is used, what it adds, how often it breaks; loads (`projects.rs`) ask it a unit at a time | 0690 |
+| `work/ware.rs` | the ware an action names (`ActionDef.ware`): which one is used and what it adds; loads (`projects.rs`) ask it a unit at a time | 0690, 0710 |
 | `work/plan.rs` | `Plan`, `Sim::plan` (pure; the UI's numbers and the rules' numbers are the same code) | 0205 |
 | `work/check.rs`, `gain.rs`, `quality.rs`, `tools.rs`, `familiarity.rs` | the formulas of §9 | 0205 |
 | `mods.rs` | `Mods`, `Target`, `Sel`, `Op`, `Source`, `Mods::of`, `value`, `mult`, `blocks`, `why` | T18 (stub returns identity in 0201) |
@@ -852,10 +852,8 @@ while the character does something else (a cut between two fights).
 3. Draw `Draws<6>` from `rng.work`.
 4. Success: `never_fails` or `ppb_hit(d[0], plan.chance)`.
 5. Consume inputs (all on success; on failure `fail_consumes` of them, floored; none on a success
-   whose `d[3]`, read from its top, hits the plan's `refund`). Then the ware the plan uses, if it uses
-   one, breaks or not, success or not: one draw of `rng.world`, made only when a ware is used
-   (`ware::used`, `WareBroke`). The first use of each kind is kept in `records.wares` and told once
-   (`WareUsed`).
+   whose `d[3]`, read from its top, hits the plan's `refund`). The ware the plan uses is kept and draws nothing. The first use of
+   each kind is kept in `records.wares` and told once (`ware::used`, `WareUsed`).
 6. Success → outputs with QL (§9.4) into the bank (`Got`/`Made`), twice what stacks when `d[3]` hits
    the plan's `double`; `extra` loot from `rng.loot`. A `Build` of a project sets a piece of it
    instead (§10.6). An upgrade works on its item instead,
@@ -1142,8 +1140,8 @@ takes are as before; a block awards the shield's skill `block_gain`.
   and is done after its own `time`, whatever the character does. A miss is half as good, a full bank
   waits, and the same work is loaded again, as much as fits, unless the player says no.
 - **Where work is done** (`fires.rs`, ticket 0336): `fires::at` is the station that serves an action:
-  a built one whose `serves` has its skill, else the one it names. Its grade's `helps` count for the
-  work at it alone, through `mods::for_work`, as its fire's heat does.
+  a built one whose `serves` has its skill (and `serves_tab`, if any, its tab), else the one it
+  names. Its grade's `helps` count for the work at it alone, through `mods::for_work`, as its fire's heat does.
 - **Fires**: `ProjectCmd::Feed` picks a fuel (an item's `fuel: (heat, burns)`, or the plain numbers of
   `tuning/fires.ron` for the tag of fuels). `fires::stoke` lights the next unit as an attempt starts,
   and `projects`' `elapse` burns it down while the character works there: no event of its own, so no
@@ -1229,7 +1227,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 68 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 66 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1480,7 +1478,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (68 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (66 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1784,7 +1782,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Mining | Gathering | Cards, Rock on Veins | mining (Veins), prospecting (Prospect) | M1 |
 | Digging | Gathering | Cards, Treasure on its tab | digging | M2 |
 | Fishing | Gathering | Cards | fishing (Waters) | M2 |
-| Foraging | Gathering | Cards | foraging, herb_picking | M2 |
+| Foraging | Gathering | Cards | foraging (Forage, Herbs) | M2 |
 | Archaeology | Gathering | Cards | archaeology, restoration | M2 |
 | Wayfaring | Gathering | Cards | climbing, tracking, mapmaking | M2 |
 | Roadbuilding | Gathering | Cards for now | roadbuilding (ticket 0227) | M2 |
@@ -1796,7 +1794,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Improve) | M1 (smelt, blacksmithing) |
 | Tailoring | Crafting | Workbench | tailoring, cloth_tailoring, leatherworking | M2 |
 | Alchemy | Crafting | Workbench | alchemy, healing | M2 |
-| Cooking | Kitchen | Kitchen / Workbench | cooking, baking (Hot food, Baking, Beverages, Dairy, Mill, Discover) | M2 |
+| Cooking | Kitchen | Kitchen / Workbench | cooking (Hot food, Baking, Beverages, Dairy, Mill, Discover) | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
 | Ranch | Husbandry | Cards (its first tab is Pens) | ranching | M2 |

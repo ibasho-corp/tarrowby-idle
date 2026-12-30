@@ -166,15 +166,13 @@ pub struct CoreTuning {
 pub struct WareTuning {
     /// The quality it adds, by its own.
     pub ql: Curve<Ql, Ql>,
-    /// Its chance to break at each try, by its quality.
-    pub breaks: Curve<Ql, Chance>,
 }
 
 impl CoreTuning {
     /// The curves that must never turn back (each rises or falls the whole
     /// way), by name.
     #[must_use]
-    pub fn monotonic(&self) -> [(&'static str, bool); 17] {
+    pub fn monotonic(&self) -> [(&'static str, bool); 16] {
         [
             ("success", self.success.is_monotonic()),
             ("headroom", self.headroom.is_monotonic()),
@@ -192,7 +190,6 @@ impl CoreTuning {
             ("upgrade_help", self.upgrade_help.is_monotonic()),
             ("price_by_ql", self.price_by_ql.is_monotonic()),
             ("ware", self.ware.ql.is_monotonic()),
-            ("ware", self.ware.breaks.is_monotonic()),
         ]
     }
 }

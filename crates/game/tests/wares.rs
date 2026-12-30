@@ -18,13 +18,14 @@ use game::pages::kitchen::{self, Outcome};
 use game::pages::need::{self, Want};
 use game::pages::ware::WareView;
 use game::pages::workbench::RecipeDetail;
-use game::pages::{in_use, item_in_line};
+use game::pages::{in_use, item_in_line, rares};
 use game::shell::intent::{Intent, PageRef, page_view};
 use game::shell::state::UiState;
-use game::shell::{modal, toasts};
+use game::shell::{asks, modal, toasts};
 use game::text::Text;
 use game::view::PageView;
 use rules::away::AwayReport;
+use rules::bank_cmd::BankCmd;
 use rules::cheat::CheatCmd;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::content::kinds::shop::Give;
@@ -244,7 +245,7 @@ fn no_ware_earns_by_itself() {
     }
 }
 
-/// The sheet says how many are held and how often one breaks; with none it says
+/// The sheet says what the one held adds, locked or not; with none it says
 /// where they are had, and that isn't a lack.
 #[test]
 fn a_sheet_shows_its_ware_held_or_not() {
@@ -278,16 +279,24 @@ fn a_sheet_shows_its_ware_held_or_not() {
         give(&mut sim, id, 14, 50);
         let held = sheet(&ctx, &sim, action);
         let row = held.ware.unwrap_or_else(|| panic!("{ware}"));
-        assert_eq!(row.words, "14 in bank · 1 in 33 breaks");
+        assert_eq!(row.words, "+2.50 quality · never used up");
+        assert_eq!(row.short, "+2.50 quality");
         assert_eq!((row.used, row.ql.as_str()), (true, "50.00"));
         let name = &row.name;
         let bound = held.bounds.iter().find(|b| b.label == *name);
         assert_eq!(bound.map(|b| b.ql.as_str()), Some("+2.50"), "{ware}");
         let stack = sim.world.bank.stacks.get_mut(&StackKey::common(id));
         stack.unwrap_or_else(|| panic!("{ware}")).locked = true;
-        let kept = ware_of(&ctx, &sim, action);
-        assert_eq!(kept.words, "Locked and rare ones are not used");
-        assert!(!kept.used);
+        assert_eq!(ware_of(&ctx, &sim, action), row, "a locked one is used too");
+        // A rare one counts by its rarity, as its sheet in the bank says.
+        let ql = Ql(50 * Ql::SCALE);
+        let bank = &mut sim.world.bank;
+        bank.put(id, Rarity::Rare, 1, ql);
+        let rare = ware_of(&ctx, &sim, action);
+        assert_eq!(rare.words, "+5.50 quality · never used up");
+        let text = Text::over(&ctx, &content.text);
+        let does = rares::does(&sim, id, Rarity::Rare, &text, &Fmt::of(&ctx));
+        assert_eq!(does.as_deref(), Some("+3 quality."));
     }
 }
 
@@ -399,17 +408,13 @@ fn the_hint_of_a_ware_says_what_it_does() {
     assert!(none.contains("Works without one"), "{none}");
     give(&mut sim, jar, 1, 50);
     let one = hint(&sim);
-    assert!(
-        one.contains("Adds 2.50 quality. Breaks 1 time in 33. Lock it in the bank to keep it."),
-        "{one}"
-    );
+    assert!(one.contains("Adds 2.50 quality. Never used up."), "{one}");
 }
 
 /// The first use of a kind is told of in the notice, the report and the log, each of which
-/// leads to it, and the bank's sheet of it says the same: that it can break, and that Lock
-/// keeps it.
+/// leads to it, and the bank's sheet of it says the same: that it is never used up.
 #[test]
-fn the_first_use_says_that_it_can_break_and_how_to_keep_it() {
+fn the_first_use_says_that_it_is_never_used_up() {
     let (ctx, content, there) = game();
     if !there {
         return;
@@ -420,7 +425,7 @@ fn the_first_use_says_that_it_can_break_and_how_to_keep_it() {
     give(&mut sim, jar, 4, 50);
     let what = Holding::Stack(StackKey::common(jar));
     let event = Event::WareUsed { item: jar };
-    let says = "Work now uses your best clay jar. It can break. Lock keeps it.";
+    let says = "Work now uses your best clay jar. It is never used up.";
     let parts = toasts::parts(std::slice::from_ref(&event), &sim, &text);
     let parts: Vec<_> = parts.into_iter().map(|(part, _)| part).collect();
     assert_eq!(parts, [toasts::Part::Told(says.to_owned(), true)]);
@@ -434,7 +439,7 @@ fn the_first_use_says_that_it_can_break_and_how_to_keep_it() {
     let row = row.unwrap_or_else(|| panic!("no row"));
     assert_eq!(
         (row.id.as_str(), row.value.as_str()),
-        ("clay_jar", "can break · Lock keeps it")
+        ("clay_jar", "never used up")
     );
     let leads = row.lack.as_ref().map(|need| need.hit);
     assert_eq!(leads, Some(Want::Thing(what).hit()));
@@ -449,63 +454,43 @@ fn the_first_use_says_that_it_can_break_and_how_to_keep_it() {
     let used = in_use::said(&sim, &in_use, what, &text, &Fmt::of(&ctx));
     let used = used.unwrap_or_else(|| panic!("not in use"));
     assert!(used.words.starts_with("Used for "), "{used:?}");
-    assert!(
-        used.words.ends_with(". It can break. Lock keeps it."),
-        "{used:?}"
-    );
+    assert!(used.words.ends_with(". Never used up."), "{used:?}");
 }
 
-/// One that breaks is no news but for the last; the report counts them all.
+/// Work goes on using the best of a stack, so its sheet says that one's quality, and only a
+/// sale that takes it is asked about.
 #[test]
-fn the_last_one_is_told_of_and_the_report_counts_them() {
+fn selling_the_one_in_use_is_asked_first() {
     let (ctx, content, there) = game();
     if !there {
         return;
     }
     let text = Text::over(&ctx, &content.text);
     let jar = item(&content, "clay_jar");
-    let mut sim = world(&content);
-    let toast = |sim: &Sim, last| {
-        let event = Event::WareBroke { item: jar, last };
-        toasts::parts(&[event], sim, &text)
+    let mut sim = Sim::new(content.clone(), 1);
+    give(&mut sim, jar, 5, 41);
+    give(&mut sim, jar, 1, 57);
+    let mut ui = UiState {
+        page: PageRef::from_id("bank"),
+        ..UiState::default()
     };
-    assert_eq!(toast(&sim, false), []);
-    let words = format!("{:?}", toast(&sim, true));
-    assert!(
-        words.contains("The last clay jar broke. Work goes on without one."),
-        "{words}"
-    );
-    let rare = StackKey {
-        rarity: Rarity::Rare,
-        ..StackKey::common(jar)
+    ui.bank.picked = Some(Holding::Stack(StackKey::common(jar)));
+    let PageView::Bank(view) = page_view(&ui.page, &text, &sim, &ui) else {
+        panic!("no bank");
     };
-    give(&mut sim, jar, 1, 50);
-    let stack = sim.world.bank.stacks.remove(&StackKey::common(jar));
-    sim.world
-        .bank
-        .stacks
-        .insert(rare, stack.unwrap_or_else(|| panic!("no jar")));
-    let words = format!("{:?}", toast(&sim, true));
-    assert!(
-        words.contains("The ones left are locked or rare"),
-        "{words}"
-    );
-    // The kiln made more in the same moment: work goes on with those.
-    give(&mut sim, jar, 1, 50);
-    assert_eq!(toast(&sim, true), []);
-
-    let mut report = AwayReport::default();
-    report.wares_broke.insert(jar, 3);
-    let body = modal::away_view(&report, &sim, &text, &Fmt::of(&ctx));
-    let rows = body.sections.iter().flat_map(|s| &s.rows);
-    let row = rows.into_iter().find(|r| r.id == "clay_jar");
-    let row = row.unwrap_or_else(|| panic!("no row"));
-    assert_eq!((row.value.as_str(), row.raw.0), ("broke", 3));
-    assert!(row.lack.is_some(), "a click goes to the pottery");
+    let sheet = view.detail.unwrap_or_else(|| panic!("no sheet"));
+    let best = sheet.facts.iter().find(|f| f.label == "Best quality");
+    assert_eq!(best.map(|f| f.value.as_str()), Some("57.00"));
+    let what = Holding::Stack(StackKey::common(jar));
+    let asked = |count| {
+        let sell = Command::Bank(BankCmd::Sell { what, count });
+        asks::loss(&sim, &sell).is_some()
+    };
+    assert_eq!([1, 5, 6].map(asked), [false, false, true]);
 }
 
-/// What an hour's work makes is worth a little more with wares than without, for
-/// those that break: `--nocapture` shows it.
+/// What an hour's work makes is worth a little more with one ware than without, more with
+/// a better one, and the ware is still there: `--nocapture` shows it.
 #[test]
 fn an_hour_with_wares_is_worth_a_little_more() {
     let (_, content, there) = game();
@@ -517,10 +502,10 @@ fn an_hour_with_wares_is_worth_a_little_more() {
             panic!("no {id}");
         };
         let ware = def.ware.unwrap_or_else(|| panic!("{id}"));
-        let hours = |with: bool| {
+        let hours = |ql: Option<u32>| {
             let mut sim = world(&content);
-            if with {
-                give(&mut sim, ware, 10_000, 50);
+            if let Some(ql) = ql {
+                give(&mut sim, ware, 1, ql);
             }
             let worth = |sim: &Sim| {
                 let stacks = sim.world.bank.stacks.iter();
@@ -543,21 +528,14 @@ fn an_hour_with_wares_is_worth_a_little_more() {
                 let hour = Command::Advance { steps: 3_600 * 60 };
                 assert!(sim.apply(&hour).is_ok());
             }
-            let left = sim
-                .world
-                .bank
-                .stacks_of(ware)
-                .map(|(_, s)| s.count)
-                .sum::<u64>();
-            (
-                (worth(&sim) - before) / 10,
-                if with { 10_000 - left } else { 0 },
-            )
+            assert_eq!(sim.world.bank.owns(ware), ql.is_some(), "{id}");
+            (worth(&sim) - before) / 10
         };
-        let ((none, _), (some, broke)) = (hours(false), hours(true));
-        let each = rules::bank_cmd::sale_value(&content, ware, Ql(50 * Ql::SCALE), 1).0;
-        println!("{id}: {none} an hour, {some} with; {broke} broke in 10 hours at {each}");
-        assert!(some > none && some < none * 13 / 10, "{id}: {none} {some}");
+        let none = hours(None);
+        let with = [25, 50, 100].map(|ql| hours(Some(ql)));
+        println!("{id}: {none} an hour, with one of 25, 50 and 100: {with:?}");
+        assert!(none < with[0] && with.is_sorted(), "{id}: {none} {with:?}");
+        assert!(with[2] < none * 13 / 10, "{id}: {none} {with:?}");
     }
 }
 
@@ -577,7 +555,9 @@ fn a_full_bank_makes_the_pick_no_slower() {
         let round = |_| {
             let began = Instant::now();
             for _ in 0..200 {
-                assert!(rules::work::ware::pick(&sim.world.bank, black_box(ware)).is_some());
+                assert!(
+                    rules::work::ware::pick(&content, &sim.world.bank, black_box(ware)).is_some()
+                );
             }
             began.elapsed()
         };

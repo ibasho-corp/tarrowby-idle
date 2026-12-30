@@ -79,7 +79,8 @@ as a second job of the same level, and about twice that with the rarest coats (`
 animal's price never falls, however many are sold, and buying one to sell again never gains. The
 road to the trader raises the price of goods, not of animals.
 
-The minutes count the bowls, jars, jugs and crucibles that break, about 1 in 33 (`quality.md` §4).
+A bowl, jar, jug or crucible is never used up (`quality.md` §4), so it adds no minutes. `--example worth`
+marks what is over its band only with one of quality 100.
 
 **What a made good is for.** Every good has a use: some work, building, road or boat takes it, it is
 worn, eaten, burned or shot, or it helps at home. What is only sold is on a list by name in

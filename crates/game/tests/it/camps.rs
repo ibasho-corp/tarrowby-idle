@@ -330,3 +330,45 @@ fn every_camp_of_the_games_own_is_whole() {
         assert!(content.text.contains_key(&format!("creature.{}", chief.id)));
     }
 }
+
+/// A camp's fight is whole on the Places tab, wherever it begins (ticket 0706):
+/// Clear on the Camps tab goes there, and that tab then has only the way to it.
+#[test]
+fn a_camps_fight_is_on_the_places_tab_alone() {
+    let mut h = in_the_world();
+    sim(&mut h).world.skills.fill(Pts::points(60));
+    h.show_debug("click_card_0");
+    h.steps(2);
+    h.show_debug("click_sidebar_combat");
+    h.steps(2);
+    run(sim(&mut h), &Command::Cheat(CheatCmd::Camp(0)));
+    click_hit(&mut h, widget::TAB, 2);
+    click_hit(&mut h, widget::BUTTON, item::BY_ITSELF);
+    let PageView::Camps(tab) = view(&mut h) else {
+        panic!("not Camps")
+    };
+    let all = tab.camp.map_or(0, |card| card.defenders.len());
+    assert!(all >= 4);
+    click_hit(&mut h, widget::BUTTON, item::CLEAR);
+    let PageView::Combat(places) = view(&mut h) else {
+        panic!("not Places")
+    };
+    let camp = places
+        .camp
+        .unwrap_or_else(|| panic!("not the camp's place"));
+    assert_eq!(camp.defenders.len(), all);
+    // It came from work, and goes back to it.
+    assert!(
+        camp.after.starts_with("After it you go back to: "),
+        "{camp:?}"
+    );
+    click_hit(&mut h, widget::TAB, 2);
+    let PageView::Camps(tab) = view(&mut h) else {
+        panic!("not Camps")
+    };
+    let card = tab.camp.unwrap_or_else(|| panic!("no card"));
+    assert!(card.defenders.is_empty() && card.clear.enabled);
+    assert_eq!(card.item, item::SHOW);
+    click_hit(&mut h, widget::BUTTON, item::SHOW);
+    assert!(matches!(view(&mut h), PageView::Combat(_)));
+}

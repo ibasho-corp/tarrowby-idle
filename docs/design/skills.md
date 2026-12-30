@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **68 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696) plus **7 characteristics**, all
+- **66 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -106,8 +106,9 @@ the rest.
   that taught a master nearly as much as a late one (daub and stone blocks did). The
   later recipes of Masonry teach a tenth more since (ticket 0647), so it is learned about as fast as before.
 - Work whose goods go into other work of the same skill teaches less, or the skill would
-  rise twice for one thing: furniture (ticket 0673), the mill and drinks (0676), and cut
-  stone, three quarters of what it did as a skill of its own (0696).
+  rise twice for one thing: furniture (ticket 0673), the mill and drinks (0676), cut
+  stone, three quarters of what it did as a skill of its own (0696), and bakes, seven
+  tenths (0705).
 - Every skill goes by **its own** level: a fighter of 60 with his first club
   learns clubs from rats, and no Fighting. A parent gets its share by its own
   level too, and so does the skill of a tool. The time told to the next level counts
@@ -151,7 +152,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-68 of them, most rise passively alongside others, and the steps that
+66 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -224,7 +225,6 @@ branches. Every other skill has work that trains it.
 |---|---|
 | Woodcutting | Forestry |
 | Mining | Prospecting |
-| Foraging | Herb picking |
 | Archaeology | Restoration |
 | Carpentry | Boatbuilding |
 | Smithing | Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making |
@@ -236,9 +236,9 @@ branches. Every other skill has work that trains it.
 | Butchering | Carving knife, Skinning knife |
 | Thievery | Lockpicking, Stealing, Traps |
 
-Stand-alone skills (no parent, no child): Digging, Fishing, Climbing,
-Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
-Cooking, Baking, Meditation, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
+Stand-alone skills (no parent, no child): Digging, Fishing, Foraging,
+Climbing, Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
+Cooking, Meditation, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
 Hunting**, **Storytelling**, Ranching and the tools' skills (Hammer, Pickaxe,
 Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
 
@@ -281,8 +281,10 @@ one a player would name:
 | Gardening | **Farming**, on a tab of its own (ticket 0350, the agent's default) |
 | Livestock, Milking, Taming | **Ranching** (the agent, ticket 0355): one herd, one page, one ladder of work |
 | Joinery | **Carpentry**, with its tab kept (ticket 0673): "make joinery use carpentry skill. can keep its own tab though." |
-| Hot food, Beverages, Dairy, Milling | **Cooking**, each with its tab kept (ticket 0676): "yea this can work sure". Baking stays a skill |
+| Hot food, Beverages, Dairy, Milling | **Cooking**, each with its tab kept (ticket 0676) |
 | Stone cutting | **Masonry**, with its tab kept (ticket 0696), like Joinery in Carpentry |
+| Herb picking | **Foraging**, with its tab kept (ticket 0714) |
+| Baking | **Cooking**, with its tab kept (ticket 0705) |
 
 **Cut later** (ticket 0675): **Locksmithing**, with its tab, its locks and its
 strongboxes: "lets just cut it from 1.0".
@@ -355,7 +357,7 @@ is renamed, see `naming.md`):
 | **Reason** | Craft | +0.2% success chance on making and improving (62% becomes 64% at 10 points); +1 work-order slot at 15, 20, 30 and 40 |
 | **Quickness** | Craft | −0.2% time on every action (−6% at 40); +0.3% swing speed |
 | **Resolve** | Spirit | +0.5% enchant power; +0.3% prayer success; resistance to creature spells |
-| **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging and herb picking |
+| **Attunement** | Spirit | +1% favor pool and favor regeneration; +0.2% rare-find chance when foraging |
 
 - The groups are ours (ticket 0223): Brawn is Might and Endurance, Craft is
   Finesse, Reason and Quickness, Spirit is Resolve and Attunement. A skill's
@@ -388,7 +390,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 68 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 66 skills fit on **30 pages
 in 8 groups**.
 
 **Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,
@@ -423,10 +425,10 @@ menu, on the skill tree, and on a tab ("Opens at Carpentry 8").
 
 | Group | Pages |
 |---|---|
-| Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging (+ Herb picking), Archaeology (+ Restoration), Wayfaring (Climbing, Tracking, Mapmaking), **Roadbuilding** |
+| Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging, Archaeology (+ Restoration), Wayfaring (Climbing, Tracking, Mapmaking), **Roadbuilding** |
 | Refining | Firemaking, Masonry, Pottery |
 | Crafting | Carpentry (+ Boatbuilding), Bowcraft, Smithing (Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making), Tailoring (Cloth, Leather), Alchemy (+ Healing) |
-| Kitchen | Cooking (Cooking, Baking), Butchery |
+| Kitchen | Cooking, Butchery |
 | Husbandry | Farming, Ranch (Ranching) |
 | Combat | Combat (Fighting and its modes), Arms (6 weapon and shield skills), Archery, **Ghost Hunting**, Thievery |
 | Faith | Shrine (Devotion, Prayer, Channeling), Meditation |

@@ -422,7 +422,7 @@ fn to_be_had(sim: &Sim, level: u32) -> BTreeSet<ItemId> {
 fn no_dish_a_cook_knows_lacks_what_it_takes_in_any_season() {
     let Some(sim) = content() else { return };
     let content = Arc::clone(&sim.content);
-    let kitchen = ["cooking", "baking"];
+    let kitchen = ["cooking"];
     for (level, least) in [(5, 1), (12, 3), (20, 6), (35, 8)] {
         let known = content.actions.iter().map(|(_, d)| d).filter(|d| {
             let skill = content.skills.get(d.skill).id.as_str();

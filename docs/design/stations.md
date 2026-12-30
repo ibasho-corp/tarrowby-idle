@@ -58,8 +58,8 @@ takes minutes.
 | Slate store | stone store 2 | 48 | 60 x 25 s | 6 brick, 4 roof slate, 2 lime mortar | 32 bank slots |
 
 "Faster" is more jobs an hour, and never more skill an hour. "One more" is a
-chance that a job makes one more of what stacks. Bread bakes at the campfire or
-the oven, and ore is smelted at the forge or the smelter: at whichever of the two
+chance that a job makes one more of what stacks. The work of Cooking's Baking tab is
+done at the campfire or the oven, and ore is smelted at the forge or the smelter: at whichever of the two
 brings the most an hour as it stands, its fire counted. Building one only adds.
 
 ## 3. Fires
@@ -115,7 +115,7 @@ A hearth's own fuel is a choice apart. Its line says so when the player switched
 | Skill | Opens | What it is for |
 | --- | --- | --- |
 | Firemaking | Woodcutting 6 | kindling, ash, tallow, candles, torches, lanterns; charcoal by hand from Woodcutting 7, tar, pitch, and the piles; fuel lasts longer |
-| Pottery | Digging 3 | bricks, tiles, lamps; bowls, jars, jugs and crucibles, which make other work better; plates, a teapot and vases for home: shaped by hand, then fired |
+| Pottery | Digging 3 | bricks, tiles, lamps; bowls, jars, jugs and crucibles, which make other work better and are never used up; plates, a teapot and vases for home: shaped by hand, then fired |
 | Masonry | Digging 5 | daub and mortar, the stations, and things of stone and brick to sell; its Stone cutting tab, from Mining 7, has blocks, flagstones, slates and carved marble |
 
 Cutting stone and building with it train one skill (ticket 0696).

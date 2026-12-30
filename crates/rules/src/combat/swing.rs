@@ -40,7 +40,7 @@ use super::{Fight, Foe, char_mods, fold, shield, weapon, wounded};
 use crate::body;
 use crate::buffs;
 use crate::content::Content;
-use crate::content::kinds::creature::DmgKind;
+use crate::content::kinds::creature::{CreatureDef, DmgKind};
 use crate::event::{Event, Sink};
 use crate::gear;
 use crate::ids::{CreatureId, InstanceId, PrefixId, SkillId};
@@ -182,13 +182,7 @@ pub fn at_foe(
         |t| matches!(t, Target::Damage),
         i64::from(body::more(body::gives(content, world).damage).0),
     );
-    let share = |of: &std::collections::BTreeMap<_, Mult>| of.get(&kind).map_or(0, |m| m.0);
-    let takes = Mult::SCALE.saturating_add(share(&creature.more));
-    let scale = i64::from(Mult::SCALE);
-    let through = mods::share_by(lasting.iter().copied(), |t| matches!(t, Target::Through));
-    let left = Mult(u32::try_from((scale - through).clamp(0, scale)).unwrap_or(0));
-    let armour = left.apply(u64::from(share(&creature.armour)));
-    let armour = u32::try_from(armour).unwrap_or(u32::MAX);
+    let lands = lands_by(creature, kind, lasting.iter().copied());
     let crit = fold(
         lasting.iter().copied(),
         |t| matches!(t, Target::Crit),
@@ -205,10 +199,34 @@ pub fn at_foe(
         mults: vec![
             tuning.ql_damage.at(i64::from(ql.0)),
             Mult(u32::try_from(might).unwrap_or(u32::MAX)),
-            Mult(takes.saturating_sub(armour)),
+            lands,
         ],
         steps,
     }
+}
+
+/// The share of a blow of `kind` by the character that lands on `creature`: over
+/// one where it is weak to it, under one where it resists it, what goes through
+/// armor (`Target::Through`) in.
+#[must_use]
+pub fn lands(content: &Content, world: &World, creature: &CreatureDef, kind: DmgKind) -> Mult {
+    lands_by(creature, kind, mods::lasting(content, world))
+}
+
+/// [`lands`] with the bonuses `lasting`.
+fn lands_by<'a>(
+    creature: &CreatureDef,
+    kind: DmgKind,
+    lasting: impl Iterator<Item = (&'a Modifier, i64)>,
+) -> Mult {
+    let share = |of: &std::collections::BTreeMap<_, Mult>| of.get(&kind).map_or(0, |m| m.0);
+    let takes = Mult::SCALE.saturating_add(share(&creature.more));
+    let scale = i64::from(Mult::SCALE);
+    let through = mods::share_by(lasting, |t| matches!(t, Target::Through));
+    let left = Mult(u32::try_from((scale - through).clamp(0, scale)).unwrap_or(0));
+    let armour = left.apply(u64::from(share(&creature.armour)));
+    let armour = u32::try_from(armour).unwrap_or(u32::MAX);
+    Mult(takes.saturating_sub(armour))
 }
 
 /// The chance a blow of `eff` hits against `defense`.

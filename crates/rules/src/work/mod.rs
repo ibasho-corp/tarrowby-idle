@@ -634,8 +634,7 @@ pub(crate) struct Once {
 /// 4. Success: never fails (nor does bringing a thing back to its best), or `d[0]` hits the plan's chance.
 /// 5. Consume the inputs (rare units only on success, and then always): all on success, `fail_consumes` of each
 ///    (floored) on failure; none on a success whose `d[3]`, read from its
-///    top, hits the plan's `refund`. The ware used stays or breaks, by a draw of
-///    its own from `rng.world` ([`ware`]).
+///    top, hits the plan's `refund`. The ware used stays ([`ware`]).
 /// 6. On success, the outputs: each when `d[4]` hits its chance, its
 ///    count from `d[5]`, all at the quality `d[1]` rolls in the plan's
 ///    range, twice what stacks when `d[3]` hits the plan's `double`; then its
@@ -806,7 +805,7 @@ fn rare_tier(
 }
 
 /// Step 5: uses up the inputs of `plan`, whose attempt was a `success` or not
-/// and drew `again`; its ware may break.
+/// and drew `again`; its ware stays.
 fn spend(
     content: &Content,
     world: &mut World,

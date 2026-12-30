@@ -3,7 +3,8 @@
 //! and the first rows of the report of a time away.
 
 use game::fmt::Fmt;
-use game::pages::hunt;
+use game::pages::combat::{self, CombatView};
+use game::pages::hunt::{self, BeastsView};
 use game::shell::Shell;
 use game::shell::modal;
 use game::skin::widget;
@@ -17,6 +18,7 @@ use rules::hunt::uniques;
 use rules::state::Activity;
 use rules::units::{Pts, Wounds};
 use rules::{Command, CreatureId, Sim, VecSink};
+use shuyi::core::timer::Countdown;
 
 use crate::{H, click_hit, in_the_world};
 
@@ -253,4 +255,209 @@ fn every_creature_tells_the_skill_an_hour_of_it_brings() {
             low = hour.low.is_some();
         }
     }
+}
+
+/// The game on the Great beasts tab with the king there, its first work running
+/// behind; none on the public files.
+fn before_the_king() -> Option<(H, CreatureId)> {
+    let mut h = in_the_world();
+    let (beast, _) = sim(&mut h).content.creatures.find("sunder_king")?;
+    h.show_debug("cheat_hunter");
+    h.steps(2);
+    run(sim(&mut h), &Command::Cheat(CheatCmd::Beast(beast)));
+    h.show_debug("click_card_0");
+    h.steps(2);
+    h.show_debug("click_sidebar_combat__tab_1");
+    h.steps(3);
+    Some((h, beast))
+}
+
+fn page(h: &H) -> &PageView {
+    let shell = h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"));
+    &shell.view().page
+}
+
+fn beasts(h: &H) -> &BeastsView {
+    match page(h) {
+        PageView::Beasts(view) => view,
+        other => panic!("not the Great beasts tab: {other:?}"),
+    }
+}
+
+fn bout(h: &H) -> &CombatView {
+    let fight = beasts(h).fight.as_ref();
+    fight.unwrap_or_else(|| panic!("no fight on the tab"))
+}
+
+fn rounds_left(h: &H) -> &str {
+    let here = beasts(h).here.as_ref();
+    let facts = here.map_or(&[][..], |here| &here.facts);
+    let left = facts.iter().find(|f| f.label == "Rounds left");
+    left.map_or("", |f| f.value.as_str())
+}
+
+/// Plays until `done`, a second at a time.
+fn until(h: &mut H, done: impl Fn(&Sim) -> bool) {
+    for _ in 0..2_000 {
+        if done(sim(h)) {
+            h.steps(1);
+            return;
+        }
+        run(sim(h), &Command::Advance { steps: 60 });
+    }
+    panic!("it never came to that")
+}
+
+fn fights(sim: &Sim, what: impl Fn(&rules::combat::Fight) -> bool) -> bool {
+    matches!(&sim.world.activity, Activity::Fighting(fight) if what(fight))
+}
+
+/// The fight with a great beast is whole on its own tab (ticket 0706): from the
+/// click on Fight, through a round lost and the rest after it, to the flight.
+#[test]
+fn a_great_beast_is_fought_on_its_own_tab() {
+    let Some((mut h, beast)) = before_the_king() else {
+        return;
+    };
+    assert!(beasts(&h).fight.is_none() && !beasts(&h).beasts.is_empty());
+    click_hit(&mut h, widget::CREATURE, 0);
+    // The same tab, with all the Places tab has of any other fight.
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    let fight = bout(&h).fight.as_ref();
+    let foe = fight.and_then(|f| f.foe.as_ref());
+    assert_eq!(foe.map(|f| f.id.as_str()), Some("sunder_king"));
+    assert!(bout(&h).flee.enabled && !bout(&h).you.styles.is_empty());
+    assert_eq!(rounds_left(&h), "10 of 10");
+    assert!(beasts(&h).beasts.is_empty(), "the others wait");
+    let after = beasts(&h).after.clone();
+    assert!(after.contains("you go back to: "), "{after}");
+    // Its panels answer there.
+    click_hit(&mut h, widget::BUTTON, combat::STYLE + 1);
+    assert!(bout(&h).you.styles[1].lit);
+    // Beaten back it rests, with the beast and its wounds still shown.
+    until(&mut h, |sim| fights(sim, |f| f.resting));
+    let fight = bout(&h).fight.as_ref().unwrap_or_else(|| panic!("none"));
+    let rest = fight.rest.as_ref().unwrap_or_else(|| panic!("no rest"));
+    assert_eq!(rest.words, "The next round starts at 20 wounds.");
+    assert_eq!(fight.next_text, "Round 2 of 10 starts in");
+    let waits = fight.awaited.as_ref().map(|a| a.id.as_str());
+    assert_eq!(waits, Some("sunder_king"));
+    assert_eq!(rounds_left(&h), "9 of 10");
+    // It comes again by itself.
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    assert!(bout(&h).fight.as_ref().is_some_and(|f| f.rest.is_none()));
+    // Leaving uses up a round and brings the sheet back.
+    click_hit(&mut h, widget::BUTTON, combat::FLEE);
+    assert!(beasts(&h).fight.is_none());
+    assert_eq!(rounds_left(&h), "8 of 10");
+    assert_eq!(rules::hunt::rounds(&sim(&mut h).world, beast), 2);
+    assert!(beasts(&h).beasts.len() > 1);
+}
+
+/// While it is fought the Places tab has no half of the fight, only the way to it,
+/// and so has the header's strip.
+#[test]
+fn the_places_tab_leads_to_the_fight_with_a_great_beast() {
+    let Some((mut h, _)) = before_the_king() else {
+        return;
+    };
+    let to_places = |h: &mut H| {
+        click_hit(h, widget::TAB, 0);
+        match page(h) {
+            PageView::Combat(view) => view.as_ref().clone(),
+            other => panic!("not Places: {other:?}"),
+        }
+    };
+    // Its strap leads to its tab before the fight too, and starts none.
+    let _ = to_places(&mut h);
+    click_hit(&mut h, widget::PLACE, 5);
+    let PageView::Combat(view) = page(&h) else {
+        panic!("not Places")
+    };
+    let slot = view.place.foes.iter().position(|foe| foe.beast);
+    let slot = slot.unwrap_or_else(|| panic!("no strap")) + 1;
+    let strap = combat::target(view.row, slot);
+    click_hit(&mut h, widget::CREATURE, strap);
+    assert!(beasts(&h).fight.is_none());
+    click_hit(&mut h, widget::CREATURE, 0);
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    let places = to_places(&mut h);
+    let sign = places.elsewhere.as_ref();
+    let sign = sign.unwrap_or_else(|| panic!("no way to the fight"));
+    assert_eq!(sign.name, "Sunder King");
+    assert!(places.fight.is_none() && !places.flee.enabled);
+    assert!(places.blows.is_empty() && places.you.styles.is_empty());
+    assert_eq!(
+        places.idle,
+        "Fighting here ends the fight with Sunder King."
+    );
+    click_hit(&mut h, widget::BUTTON, combat::SHOW);
+    assert!(bout(&h).fight.is_some());
+    let running = game::pages::running_at(sim(&mut h));
+    assert_eq!(running.map(|place| place.tab), Some(1));
+}
+
+/// A win and the last round lost both bring the sheet back and the character to the
+/// work it left; dead, it stays the fight's.
+#[test]
+fn the_fight_with_a_great_beast_ends_on_its_tab() {
+    let Some((mut h, beast)) = before_the_king() else {
+        return;
+    };
+    click_hit(&mut h, widget::CREATURE, 0);
+    // Dead before it, the tab still has the fight.
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    let living = sim(&mut h).world.activity.clone();
+    let Activity::Fighting(fight) = living.clone() else {
+        panic!("no fight")
+    };
+    sim(&mut h).world.activity = Activity::Dead {
+        timer: Countdown::new(3_600),
+        fight: Some(fight),
+    };
+    h.steps(1);
+    assert!(bout(&h).dead.is_some() && bout(&h).flee.enabled);
+    sim(&mut h).world.activity = living.clone();
+    // The tenth round lost.
+    let now = sim(&mut h).world.now;
+    let known = sim(&mut h).world.hunt.beasts.entry(beast).or_default();
+    (known.rounds, known.left_at) = (9, now);
+    h.steps(1);
+    assert_eq!(rounds_left(&h), "1 of 10");
+    let works = |sim: &Sim| matches!(sim.world.activity, Activity::Working(_));
+    until(&mut h, works);
+    assert!(beasts(&h).fight.is_none());
+    // A win.
+    run(sim(&mut h), &Command::Cheat(CheatCmd::Beast(beast)));
+    h.steps(1);
+    click_hit(&mut h, widget::CREATURE, 0);
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    let health = sim(&mut h).content.creatures.get(beast).wounds_max;
+    let world = &mut sim(&mut h).world;
+    world.skills.fill(Pts::points(99));
+    if let Activity::Fighting(fight) = &mut world.activity
+        && let Some(foe) = &mut fight.foe
+    {
+        foe.wounds = health.less(Wounds(1));
+    }
+    until(&mut h, |sim| sim.world.hunt.beasts[&beast].beaten > 0);
+    until(&mut h, works);
+    assert!(beasts(&h).fight.is_none() && beasts(&h).here.is_none());
+}
+
+/// Back after a time away in the middle of the fight, the tab has what became of it.
+#[test]
+fn the_tab_has_the_fight_after_a_time_away() {
+    let Some((mut h, beast)) = before_the_king() else {
+        return;
+    };
+    click_hit(&mut h, widget::CREATURE, 0);
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    run(sim(&mut h), &Command::Away { seconds: 600 });
+    h.steps(30);
+    let world = &sim(&mut h).world;
+    let lost = rules::hunt::rounds(world, beast);
+    assert!(lost > 0 && fights(sim(&mut h), |f| f.pick == Some(beast)));
+    assert!(bout(&h).fight.is_some());
+    assert_eq!(rounds_left(&h), format!("{} of 10", 10 - lost));
 }

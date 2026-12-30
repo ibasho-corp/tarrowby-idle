@@ -329,7 +329,7 @@ fn field(sim: &Sim, crop: CropId) -> Option<Place> {
 }
 
 /// The page of the fights, `area` picked.
-fn fights(sim: &Sim, area: AreaId) -> Option<Place> {
+pub fn fights(sim: &Sim, area: AreaId) -> Option<Place> {
     let mut pages = sim.content.pages.iter().map(|(_, page)| page);
     let page = pages.find(|page| page.layout == PageLayout::Combat)?;
     sidebar::listed(sim, page).then(|| Place {

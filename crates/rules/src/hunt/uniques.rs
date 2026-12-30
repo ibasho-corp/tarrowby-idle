@@ -145,7 +145,8 @@ impl Default for UniquesTuning {
 
 /// The great beast the character is at: the foe standing, or the one the fight
 /// is for, rests and death included.
-fn fought(content: &Content, world: &World) -> Option<(AreaId, CreatureId)> {
+#[must_use]
+pub fn fought(content: &Content, world: &World) -> Option<(AreaId, CreatureId)> {
     let fight = match &world.activity {
         Activity::Fighting(fight) => fight,
         Activity::Dead { fight, .. } => fight.as_ref()?,

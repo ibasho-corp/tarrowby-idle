@@ -160,7 +160,15 @@
                 ),
                 (
                     label: "Type",
-                    value: "bite",
+                    value: "Bites",
+                ),
+                (
+                    label: "Damage it takes",
+                    value: "",
+                ),
+                (
+                    label: "Blunt hits",
+                    value: "-5%",
                 ),
             ],
             drops: None,
