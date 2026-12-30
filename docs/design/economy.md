@@ -168,6 +168,27 @@ Decided: 2026-12-26. Source: ticket 0719. How it is counted: ADR-0018.
 - What sells one by one keeps Sell one and Sell all. A stack with both kinds in it has all the buttons.
 - Selling a bundle of rare things asks first, as any rare sale does.
 
+### Auto-Sell
+
+A recipe whose goods bring coins can sell them as they are made (ticket 0733). Each recipe has its own "Sell Below", a
+quality, off at first, and "Keep Rare", on at first.
+
+- It judges only what this work makes from now on, as it is made. Below the quality it is sold; with Keep Rare all above
+  common rarity stays. What the bank had before is never sold.
+- Goods of a stack that is locked stay. So does the best of what the character uses: the first of its kind, one that is
+  put to use, and one better than every other he has of an item in use.
+- Worth 10c or more by itself, it is sold at once, for what the bank pays for one alone. Goods worth less are **saved
+  up** with the recipe: those worth 1c or more are sold ten at once, those worth less as soon as there are enough for a
+  bundle, at the bank's size. Each sale pays the bank's price for all of it together, as a sale is paid in whole copper:
+  a thing worth 1.9c brings 1c alone, and ten of them 19c.
+- What is saved up takes no slot, and no work uses it. "Take Back" puts it in the bank, and so does switching Sell Below
+  off. With no room in the bank it stays saved up, and the window says why.
+- The recipe's sheet has the button "Auto-Sell", lit while it sells. Its window has Sell Below (steps of 5 and 1, and
+  Off), Keep Rare, and Saved Up with how many there are of how many a sale takes.
+- Skill, luck and records are as if the goods were kept. A full bank doesn't stop work whose goods are all sold.
+- Time away does the same, and its report and the log say how many were sold and for how much. No notice comes for a sale.
+- Gathering, building and upgrading have no Auto-Sell.
+
 ### The pantry
 
 Decided: 2026-12-22. Source: ticket 0217. Nick's words: "Ok sure", to "I'd give

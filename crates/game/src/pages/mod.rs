@@ -18,6 +18,7 @@
 pub mod alike;
 pub mod allow;
 pub mod almanac;
+pub mod auto_sell;
 pub mod bag;
 pub mod bank;
 pub mod bank_sort;
@@ -942,7 +943,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         format!("{}-{}", fmt.ql(lo), fmt.ql(hi))
     });
     let (made, made_per_hour) = if let Some(coins) = pay::per_hour(content, &sim.world, def, plan) {
-        let n = fmt.coins(coins.0);
+        let n = Fmt::purse(coins.0);
         let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
         (n, words)
     } else if ql.is_none() && def.project.is_none() {

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::allow::{self, Allow, Taker};
+use crate::autosell::{self, AutoSell};
 use crate::buffs;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionKind, Input};
@@ -65,6 +66,13 @@ pub enum SettingCmd {
     Butcher(bool),
     /// Opens fights with the bow, or not.
     Bow(bool),
+    /// Sells what a recipe makes as it is made, or not ([`crate::autosell`]).
+    AutoSell {
+        /// The recipe.
+        action: ActionId,
+        /// What changes.
+        what: AutoSell,
+    },
     /// Says which tool of a kind is used ([`crate::gear::pick`]).
     Tool {
         /// The kind.
@@ -109,6 +117,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Re
     match *cmd {
         SettingCmd::Allow { taker, tag, what } => allow::apply(sim, (taker, tag), what),
         SettingCmd::Tool { kind, skill, pick } => pick::apply(sim, (kind, skill), pick),
+        SettingCmd::AutoSell { action, what } => autosell::apply(sim, action, what),
         SettingCmd::KeepRested(on) => {
             buffs::keep(&mut sim.world, on);
             Ok(())

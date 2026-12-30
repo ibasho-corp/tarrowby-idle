@@ -356,13 +356,18 @@ fn log_line(kit: &mut Kit<'_>, row: &LogRow, r: PxRect) {
         right - kit.width(Face::Note, &row.ago)
     } - S2
         - x;
+    let coins_wide = |copper| kit.coins_width(Face::Body, copper) + S2;
+    let room = room - row.paid.map_or(0, coins_wide);
     // A long line is written smaller before it is cut.
     let (face, words) = kit.fitted_in(&[Face::Body, Face::Note], &row.text, room);
     if let Some(copper) = row.copper {
         coins(kit, copper, (x, y), ink(row.kind));
     } else {
-        let y = middle(kit, face);
-        kit.text(face, &words, x, y, ink(row.kind));
+        let line = middle(kit, face);
+        let end = kit.text(face, &words, x, line, ink(row.kind));
+        if let Some(paid) = row.paid {
+            kit.coins(Face::Body, paid, (end + S2, y), ink(row.kind));
+        }
     }
     kit.fill(Rect::new(x, r.y + r.h - 1, right - x, 1), Ink::Edge);
 }

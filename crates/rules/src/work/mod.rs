@@ -24,6 +24,7 @@ use std::sync::Arc;
 
 use shuyi_core::timer::Countdown;
 
+use crate::autosell;
 use crate::body;
 use crate::buffs;
 use crate::butchery;
@@ -38,7 +39,7 @@ use crate::gear;
 use crate::grove;
 use crate::hunt::uniques::Here;
 use crate::hunt::{self, camps};
-use crate::ids::{ActionId, InstanceId};
+use crate::ids::{ActionId, InstanceId, ItemId};
 use crate::improve;
 use crate::kitchen;
 use crate::loot::{self, Drop};
@@ -50,7 +51,7 @@ use crate::records;
 use crate::refusal::Refusal;
 use crate::roads;
 use crate::sim::Sim;
-use crate::state::{Activity, Instance, Rarity, StackKey, Until, Work, World};
+use crate::state::{Activity, Instance, Lot, Rarity, StackKey, Until, Work, World};
 use crate::time::Hooks;
 use crate::wardrobe;
 
@@ -710,6 +711,8 @@ pub(crate) fn once(
     // 5.
     spend(&content, world, &plan, (success, d[3]), sink);
     // 6.
+    let mut sale: Vec<(ItemId, Rarity, Lot)> = Vec::new();
+    let first = world.next_instance;
     let stop = if let Some(job) = plan.plot {
         gave = success && farm::done(&content, world, &plan, (job, d), rare, sink);
         None
@@ -739,10 +742,14 @@ pub(crate) fn once(
         None
     } else {
         if success {
-            gave = give(&content, world, &plan, (d, rare), sink);
+            (gave, sale) = give(&content, world, &plan, (d, rare), sink);
         }
         None
     };
+    autosell::things(sim, action, first, sink);
+    for (item, rarity, units) in sale {
+        autosell::units(sim, action, (item, rarity), vec![units], sink);
+    }
     veins::turned(sim, action, (success, d[4], plan.tool_ql), sink);
     if success {
         caskets::worked(sim, action, length, sink);
@@ -754,19 +761,9 @@ pub(crate) fn once(
     }
     world.stats.completions = world.stats.completions.saturating_add(1);
     sink.push(Event::Completed { action, success });
-    if lucky && !gave {
-        sink.push(Event::LuckLost {
-            action: Some(action),
-        });
-    }
+    let none = (lucky && !gave, used && success && !gave);
+    came_to_nothing(def, action, none, sink);
     // 8.
-    if used
-        && success
-        && !gave
-        && let Some(out) = def.outputs.first()
-    {
-        sink.push(Event::NotPassed { item: out.item });
-    }
     learn(&content, world, &plan, (success, length), sink);
     // 9.
     let new = !kitchen::knows(&content, world, action);
@@ -780,6 +777,24 @@ pub(crate) fn once(
     let wore = wears(&content, world, &plan, length, sink);
     let stop = stop.or_else(|| met(def, until, (success, used, new)));
     Ok(Once { plan, stop, wore })
+}
+
+/// Says so when a lucky job, or the rare units used up for one that worked, gave nothing
+/// rare.
+fn came_to_nothing(
+    def: &ActionDef,
+    action: ActionId,
+    (luck, passed): (bool, bool),
+    sink: &mut dyn Sink,
+) {
+    if luck {
+        sink.push(Event::LuckLost {
+            action: Some(action),
+        });
+    }
+    if passed && let Some(out) = def.outputs.first() {
+        sink.push(Event::NotPassed { item: out.item });
+    }
 }
 
 /// Why work done `until` then ends with an attempt that was a `success`, `used` rare
@@ -936,16 +951,17 @@ pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink
 /// Step 6: what a success pays, its outputs into the bank (the plan checked the room
 /// for each at its most, or work that passes things by leaves it), then its
 /// finds, then the one that is `rare`, room or not. Says whether something came
-/// out rare.
+/// out rare, and the units that are to be sold instead ([`autosell`]).
 fn give(
     content: &Content,
     world: &mut World,
     plan: &Plan,
     (d, rare): ([u32; WORK_DRAWS], Option<(Rarity, How)>),
     sink: &mut dyn Sink,
-) -> bool {
+) -> (bool, Vec<(ItemId, Rarity, Lot)>) {
     let def = content.actions.get(plan.action);
     let ql = plan.made(d[1]);
+    let mut sale = Vec::new();
     let double = ppb_hit(d[3], plan.double);
     if let Some(coins) = pay::paid(content, world, def, ql, (d[5], d[4])) {
         let coins = Coins(coins.0.saturating_mul(if double { 2 } else { 1 }));
@@ -1000,7 +1016,13 @@ fn give(
             continue;
         }
         if content.items.get(out.item).stack {
-            let key = world.bank.put(out.item, Rarity::Common, n, ql);
+            let kind = (out.item, Rarity::Common);
+            let key = if autosell::sells(content, world, plan.action, kind, ql) {
+                sale.push((out.item, Rarity::Common, Lot::of(n, ql)));
+                StackKey::common(out.item)
+            } else {
+                world.bank.put(out.item, Rarity::Common, n, ql)
+            };
             world.stats.got = world.stats.got.saturating_add(n);
             records::got(world, out.item, n, ql);
             sink.push(Event::Got { key, count: n, ql });
@@ -1024,9 +1046,15 @@ fn give(
     }
     loot::bring(content, world, finds, false, sink);
     if let Some((drop, tier, how)) = best {
-        rarity::add(content, world, (drop.item, tier, drop.top), how, sink);
+        let found = (drop.item, tier, drop.top);
+        if autosell::sells_rare(content, world, plan.action, found) {
+            autosell::rare(content, world, found, how, sink);
+            sale.push((drop.item, tier, Lot::of(1, drop.top)));
+        } else {
+            rarity::add(content, world, found, how, sink);
+        }
     }
-    best.is_some()
+    (best.is_some(), sale)
 }
 
 /// Step 11: count the completion; stop when `until` is met, for `stop` or

@@ -93,7 +93,7 @@ pub mod hit {
     pub const OUTSIDE: u32 = u32::MAX - 1;
     /// Its close mark.
     pub const CLOSE: u32 = u32::MAX - 2;
-    /// The buttons on top of its list, from here on.
+    /// The buttons on top of its list, or in its lines, from here on.
     pub const SCOPE: u32 = 50;
     /// Its list's rows, from here on.
     pub const ROW: u32 = 100;
@@ -399,6 +399,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
         },
         ModalOpen::Allow(by, tag) => pages::allow::view(sim, (*by, *tag), close, text, fmt),
         ModalOpen::Fuel(p) => pages::fuel::view(sim, *p, close, text, fmt),
+        ModalOpen::AutoSell(action) => pages::auto_sell::view(sim, *action, close, text, fmt),
         ModalOpen::Tool(open) => pages::tool_pick::view(sim, *open, close, text, fmt),
         ModalOpen::StorageFull => ModalView {
             title: text.get("storage_full.title"),
@@ -775,20 +776,40 @@ fn butchered(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
 
 /// What patients paid, which goes before the things that came in.
 // check-text: not player text, an icon's id
-fn paid_row(report: &AwayReport, text: &Text<'_>, fmt: &Fmt) -> Option<AwayRow> {
+fn paid_row(report: &AwayReport, text: &Text<'_>) -> Option<AwayRow> {
     const COINS: &str = "coins";
     let (paid, _) = report.earned();
     (paid > 0).then(|| AwayRow {
         lack: None,
+        paid: None,
         id: COINS.to_owned(),
         icon: IconRef::new(COINS),
         name: text.get("away.paid"),
         value: String::new(),
-        note: fmt.coins(paid),
+        note: Fmt::purse(paid),
         rarity: 0,
         raw: (i64::try_from(paid).unwrap_or(i64::MAX), 0),
         spent: false,
     })
+}
+
+/// What came in as coins: what patients paid, then a row of each thing work sold as it
+/// was made.
+fn paid_rows(
+    report: &AwayReport,
+    sim: &Sim,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> impl Iterator<Item = AwayRow> {
+    let sold = report.sold.iter().map(|(&item, &(n, paid))| {
+        let def = sim.content.items.get(item);
+        let name = pages::item_name(&sim.content, item, text);
+        AwayRow {
+            paid: Some(paid),
+            ..spent_row(fmt, (&def.id, &def.icon), name, text.get("away.sold"), n)
+        }
+    });
+    paid_row(report, text).into_iter().chain(sold)
 }
 
 /// What needs repair and has nothing to repair it with: a line of each kind of
@@ -844,7 +865,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     // Upgrading is told by what got better.
     let (paid, coins) = report.earned();
     if attempts > 0 && paid > 0 && report.got.is_empty() {
-        let words = [("attempts", &count(attempts)), ("coins", &fmt.coins(paid))];
+        let words = [("attempts", &count(attempts)), ("coins", &Fmt::purse(paid))];
         let words = words.each_ref().map(|(key, word)| (*key, *word as _));
         summary.push(ctx.text_with("away.attempts_paid", &words));
     } else if attempts > 0 && !on_things {
@@ -915,7 +936,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
         } else {
             "away.coins_got"
         };
-        let coins = fmt.coins(coins.unsigned_abs());
+        let coins = Fmt::purse(coins.unsigned_abs());
         summary.push(ctx.text_with(key, &[("coins", &coins)]));
     }
     summary
@@ -957,6 +978,7 @@ fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         let done = rules::roads::stretches(&sim.world, road);
         AwayRow {
             lack: None,
+            paid: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: roads::road_name(sim, road, text),
@@ -1018,6 +1040,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let ql_text = fmt.ql(u32::try_from(ql).unwrap_or(u32::MAX));
         AwayRow {
             lack: None,
+            paid: None,
             id: id.to_owned(),
             icon: IconRef::new(icon),
             name,
@@ -1062,7 +1085,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         homestead_rows(report, sim, text, fmt),
         road_rows(report, sim, text),
         upgraded_rows(report, sim, text, fmt),
-        paid_row(report, text, fmt).into_iter().chain(got).collect(),
+        paid_rows(report, sim, text, fmt).chain(got).collect(),
         used.collect(),
         eaten.collect(),
         skills.collect(),
@@ -1087,6 +1110,7 @@ fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
         let def = sim.content.items.get(to.item);
         let [.., before] = in_use::took_over(sim, role, (from, to), text, fmt);
         AwayRow {
+            paid: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: finds::name(sim, to.item, to.rarity, text),
@@ -1105,6 +1129,7 @@ fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
         let named = left.and_then(|what| in_use::named(sim, what, text, fmt));
         let made = || Some(need::plain(sim, Want::Item(ware), false, text)).filter(NeedView::leads);
         AwayRow {
+            paid: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: pages::item_name(&sim.content, ware, text),
@@ -1126,6 +1151,7 @@ fn came_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         let (name, what, icon) = crate::pages::ranch::called(sim, id, text)?;
         Some(AwayRow {
             lack: None,
+            paid: None,
             id: icon.clone(),
             icon: IconRef::new(icon),
             name,
@@ -1167,6 +1193,7 @@ fn coat_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
             raw: (owned.into(), 0),
             spent: false,
             lack: None,
+            paid: None,
         }
     });
     rows.collect()
@@ -1246,6 +1273,7 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
         let icon = def.icon.clone().unwrap_or_default();
         AwayRow {
             lack: None,
+            paid: None,
             id: def.id.clone(),
             icon: IconRef::new(icon),
             name: text.get(&format!("project.{}", def.id)),
@@ -1300,6 +1328,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         let gained = fmt.ql(to.0.saturating_sub(from.0));
         Some(AwayRow {
             lack: None,
+            paid: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
@@ -1316,6 +1345,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         let def = sim.content.items.get(item);
         Some(AwayRow {
             lack: None,
+            paid: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
@@ -1345,6 +1375,7 @@ fn points_row(
     let gained = Pts(after.0.saturating_sub(before.0));
     AwayRow {
         lack: None,
+        paid: None,
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
@@ -1373,6 +1404,7 @@ fn spent_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n:
     let n = i64::try_from(n).unwrap_or(i64::MAX);
     AwayRow {
         lack: None,
+        paid: None,
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
@@ -1434,6 +1466,13 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     if let (ModalBody::Allow(allow), Some(n)) = (&view.body, hit.item.checked_sub(hit::SCOPE)) {
         let nth = usize::try_from(n).unwrap_or(usize::MAX);
         return allow.scope_opens.get(nth).cloned().into_iter().collect();
+    }
+    if let (ModalBody::AutoSell(sells), Some(n)) = (&view.body, hit.item.checked_sub(hit::SCOPE)) {
+        let nth = usize::try_from(n).unwrap_or(usize::MAX);
+        let mut buttons = sells.rows.iter().flat_map(|row| &row.buttons);
+        let on = buttons.nth(nth).filter(|button| button.enabled);
+        let act = on.and_then(|_| sells.acts.get(nth));
+        return act.cloned().map(Intent::Run).into_iter().collect();
     }
     match usize::try_from(hit.item) {
         Ok(i) if view.buttons.get(i).is_some_and(|b| b.enabled) => {

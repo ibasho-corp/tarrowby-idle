@@ -25,6 +25,7 @@ pub mod state;
 pub(crate) mod time;
 
 pub mod allow;
+pub mod autosell;
 pub mod away;
 pub mod bank_cmd;
 pub mod body;

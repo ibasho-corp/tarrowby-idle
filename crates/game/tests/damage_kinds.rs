@@ -96,12 +96,12 @@ fn the_facts_say_the_shares_of_the_data_and_follow_the_weapon() {
     assert_eq!(
         plain(&told(&ctx, &sim, "pillarback", true)),
         [
-            ("Type", "Blunt hits", None),
-            ("Damage it takes", "", None),
+            ("Weakness", "", None),
             ("Blunt hits", "+25%", None),
+            ("Resistance", "", None),
             ("Cuts", "-45%", None),
-            ("You deal", "-45%", Some(false)),
             ("Stabs", "-35%", None),
+            ("Your Weapon", "-45%", Some(false)),
         ]
     );
     let cat = [
@@ -109,12 +109,8 @@ fn the_facts_say_the_shares_of_the_data_and_follow_the_weapon() {
         ("Weakness: Stabs", "+15% damage", None),
     ];
     assert_eq!(plain(&told(&ctx, &sim, "snow_cat", false)), cat);
-    // In a column, a creature with one sort of them has the same word over them.
-    let short = [
-        ("Type", "Cuts", None),
-        ("Weakness", "", None),
-        ("Stabs", "+15%", None),
-    ];
+    // In a column each sort has the same word over it.
+    let short = [("Weakness", "", None), ("Stabs", "+15%", None)];
     assert_eq!(plain(&told(&ctx, &sim, "snow_cat", true)), short);
     // Another weapon in hand.
     hold(&mut sim, "sharpened_spear");
@@ -127,8 +123,9 @@ fn the_facts_say_the_shares_of_the_data_and_follow_the_weapon() {
     assert_eq!(marked[0].value, "-35% damage");
 }
 
-/// All of it has room in a fighter's column: eight lines, the chance to hit, the
-/// damage and a block of its own over these.
+/// All of it has room in a fighter's column: nine lines, the chance to hit, a block of
+/// its own and up to three of its damage over these. The weapon held has its place under
+/// the bars. That none is cut or covered, at the longest words, `it`'s `fits` sees.
 #[test]
 fn no_creature_has_more_facts_than_there_is_room_for() {
     let ctx = ctx();
@@ -140,9 +137,11 @@ fn no_creature_has_more_facts_than_there_is_room_for() {
         let mut sim = Sim::new(Arc::clone(&content), 1);
         hold(&mut sim, weapon);
         for (_, def) in content.creatures.iter() {
-            let over = 2 + usize::from(def.block.0 > 0);
-            let facts = over + told(&ctx, &sim, &def.id, true).len();
-            assert!(facts <= 8, "{}: {facts}", def.id);
+            let blunt = def.kind == DmgKind::Crush;
+            let over = 3 + usize::from(def.block.0 > 0) + usize::from(blunt);
+            let kinds = told(&ctx, &sim, &def.id, true);
+            let facts = over + kinds.iter().filter(|f| f.helps.is_none()).count();
+            assert!(facts <= 9, "{}: {facts}", def.id);
         }
     }
 }

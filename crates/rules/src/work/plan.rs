@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::allow::{self, Taker};
+use crate::autosell;
 use crate::bank_cmd;
 use crate::body;
 use crate::command::Holding;
@@ -29,7 +30,7 @@ use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
 use crate::roads;
 use crate::sim::Sim;
-use crate::state::{Bank, Pick, Rarity, StackKey, Until, Way};
+use crate::state::{Bank, Pick, Rarity, StackKey, Until, Way, World};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::veins::{self, Vein};
 
@@ -280,7 +281,7 @@ impl Sim {
         let most = Chance::ONE.0 / 2;
         let double = Chance(plan.double.0.saturating_add(second).min(most));
         let spread = quality::spread(core, def, plan.familiarity);
-        let room = Room::of(content, &world.bank, &takes);
+        let room = Room::of((content, world), action, &takes);
         let (ware, more_ql, ql) = room.bettered((self, action), plan.more_ql, (aim, spread));
         if !room.holds(def, ql) {
             missing.push(Refusal::BankFull);
@@ -685,10 +686,17 @@ struct Room<'a> {
     spent: BTreeSet<StackKey>,
     /// The slots that frees.
     freed: u64,
+    /// The world, and the work: what it sells as it is made takes no slot.
+    of: (&'a World, ActionId),
 }
 
 impl<'a> Room<'a> {
-    fn of(content: &'a Content, bank: &'a Bank, takes: &[Take]) -> Room<'a> {
+    fn of(
+        (content, world): (&'a Content, &'a World),
+        action: ActionId,
+        takes: &[Take],
+    ) -> Room<'a> {
+        let bank = &world.bank;
         let mut spent: BTreeMap<StackKey, u64> = BTreeMap::new();
         for take in takes {
             if let Source::Stack(key) = &take.from {
@@ -703,6 +711,7 @@ impl<'a> Room<'a> {
             bank,
             spent: spent.into_keys().collect(),
             freed,
+            of: (world, action),
         }
     }
 
@@ -746,7 +755,16 @@ impl<'a> Room<'a> {
     /// slot of their own.
     fn new_keys(&self, item: ItemId, ql: (Ql, Ql)) -> Vec<StackKey> {
         let mut keys = Vec::new();
-        for ql in [ql.0, ql.1] {
+        let (world, action) = self.of;
+        let tier = |ql| self.bank.tier_of(item, ql);
+        // The best that goes in the same stack.
+        let split = self.bank.splits.get(&item);
+        let split = split.filter(|_| tier(ql.0) != tier(ql.1));
+        let low = split.map_or(ql.1, |line| Ql(line.0.saturating_sub(1)));
+        for (ql, most) in [(ql.0, low), (ql.1, ql.1)] {
+            if autosell::sells_all(self.content, world, action, item, most) {
+                continue;
+            }
             let key = StackKey {
                 item,
                 rarity: Rarity::Common,

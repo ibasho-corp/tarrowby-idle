@@ -560,10 +560,33 @@ pub fn fact_line(kit: &mut Kit<'_>, fact: &FactView, line: PxRect) {
 /// that they end over the bars; says where they end.
 // check-text: not a data name, the view's words in the player's language
 fn facts(kit: &mut Kit<'_>, facts: &[FactView], (x, y): (i32, i32), right: i32) -> i32 {
-    let mut y = y;
-    let step = (FACTS / nth(facts.len().max(1))).min(FACT);
+    // One too long for the column has its value under its name.
+    let long = |kit: &Kit<'_>, fact: &FactView| {
+        let words = kit.width(Face::Note, &fact.label) + kit.width(Face::Note, &fact.value);
+        !fact.value.is_empty() && fact.helps.is_none() && words + S1 > right - x
+    };
+    let lines = facts.len() + facts.iter().filter(|fact| long(kit, fact)).count();
+    // More than eight begin close under what is over them.
+    let up = if lines > 8 { S2 } else { 0 };
+    let mut y = y - up;
+    let step = ((FACTS + up) / nth(lines.max(1))).min(FACT);
     for fact in facts {
         let line = Rect::new(x, y, right - x, step);
+        if long(kit, fact) {
+            kit.fact(&fact.label, "", line, Ink::Parchment);
+            y += step;
+            let under = Rect::new(x, y, right - x, step);
+            kit.fact("", &fact.value, under, Ink::Parchment);
+            y += step;
+            continue;
+        }
+        if fact.value.is_empty() && fact.need.is_none() {
+            // A heading over the lines after it.
+            let top = kit.middle(Face::Note, line);
+            kit.text(Face::Note, &fact.label, x, top, Ink::Tan);
+            y += step;
+            continue;
+        }
         fact_line(kit, fact, line);
         if let Some(need) = &fact.need {
             let from = x + kit.width(Face::Note, &fact.label);
@@ -894,7 +917,9 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     // Under its swing's bar.
     let line = Rect::new(low.x, low.y + 24 + 2 * BAR + S2, low.w, BAR);
     let y = kit.middle(Face::Note, line);
-    if let Some(hour) = &foe.hour {
+    if let Some(yours) = &foe.yours {
+        weapon_line(kit, foe, yours, line);
+    } else if let Some(hour) = &foe.hour {
         let end = kit.text(Face::Note, &hour.label, line.x, y, Ink::Tan) + S1;
         let end = kit.text(Face::Note, &hour.gain, end, y, Ink::Parchment) + S2;
         let right = line.x + line.w;
@@ -916,6 +941,43 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
         }
     }
     mark(kit, latest(view, true, RISE_TICKS).filter(|_| here), at);
+}
+
+/// What the weapon held does to `foe` at the end of `line`, and before it the skill it
+/// brings, as its row in the list says it.
+// check-text: not a data name, the view's words in the player's language
+fn weapon_line(kit: &mut Kit<'_>, foe: &FoeView, yours: &FactView, line: PxRect) {
+    let words = kit.width(Face::Note, &yours.label) + kit.width(Face::Note, &yours.value);
+    let from = line.x + line.w - (MARK + words + S1);
+    fact_line(
+        kit,
+        yours,
+        Rect::new(from, line.y, line.x + line.w - from, line.h),
+    );
+    let Some(hour) = &foe.hour else { return };
+    let y = kit.middle(Face::Note, line);
+    let right = from - S2;
+    let end = match (&hour.low, &foe.better) {
+        (Some(low), Some(_)) => {
+            let low = kit.fitted(
+                Face::Note,
+                low,
+                right - line.x - kit.link_width(Face::Note, ""),
+            );
+            let end = kit.link(Face::Note, &low, (line.x, y), Ink::Copper);
+            let at = Rect::new(line.x, y, end - line.x, kit.line_height(Face::Note));
+            kit.link_hit(at, combat::BETTER);
+            end
+        }
+        (Some(low), None) => {
+            let low = kit.fitted(Face::Note, low, right - line.x);
+            kit.text(Face::Note, &low, line.x, y, Ink::Copper)
+        }
+        _ => kit.text(Face::Note, &hour.label, line.x, y, Ink::Tan),
+    } + S1;
+    if end + kit.width(Face::Note, &hour.gain) <= right {
+        kit.text(Face::Note, &hour.gain, end, y, Ink::Parchment);
+    }
 }
 
 /// The wait for the next foe of `fight`, the last one fallen.

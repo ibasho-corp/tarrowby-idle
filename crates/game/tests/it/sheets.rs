@@ -279,8 +279,9 @@ fn the_combat_page_follows_the_fight() {
             assert_eq!(swing, Some(foe.swing.elapsed()));
             assert_eq!(shown.name, "Large rat");
             assert_eq!(shown.prefix.is_some(), shown.prefix_word.is_some());
-            // How often, how hard and with what, then what it takes less of.
+            // How often, with what and how hard, then what it takes less of.
             assert_eq!(shown.facts.len(), 5, "{:?}", shown.facts);
+            assert_eq!(shown.facts[1].label, "Its Damage");
             let takes = shown.facts[3..].iter();
             let takes: Vec<_> = takes
                 .map(|f| (f.label.as_str(), f.value.as_str()))

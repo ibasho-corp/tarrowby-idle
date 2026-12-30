@@ -128,6 +128,15 @@ pub enum Part {
         /// Whether it went to the pantry, not the bank.
         pantry: bool,
     },
+    /// Work sold what it made: only the log says it.
+    Sold {
+        /// Its name.
+        item: String,
+        /// How many.
+        count: u64,
+        /// What they paid, in copper coins.
+        copper: u64,
+    },
     /// A recipe was learned: its name.
     Learned(String),
     /// Pages and skills that can be worked for the first time.
@@ -263,7 +272,7 @@ impl Part {
             | Part::Told(..)
             | Part::Refused(_)
             | Part::Failed(..) => "page.log",
-            Part::Bought { .. } => "page.shop",
+            Part::Bought { .. } | Part::Sold { .. } => "page.shop",
             Part::Road(..) => "skill.roadbuilding",
             Part::Built(_) | Part::Waits(_) | Part::Out(..) => "page.homestead",
             Part::Got { .. }
@@ -301,7 +310,9 @@ impl Part {
             | Part::Camp(..)
             | Part::Opened(_)
             | Part::Road(..) => ToastKind::Level,
-            Part::Coins(_) | Part::Paid(_) | Part::Bought { .. } => ToastKind::Coins,
+            Part::Coins(_) | Part::Paid(_) | Part::Bought { .. } | Part::Sold { .. } => {
+                ToastKind::Coins
+            }
             Part::Rare(..)
             | Part::Treasure(_)
             | Part::Coat(..)
@@ -339,6 +350,7 @@ impl Part {
         matches!(
             self,
             Part::Got { .. }
+                | Part::Sold { .. }
                 | Part::Paid(_)
                 | Part::Upgraded(..)
                 | Part::Restored(..)
@@ -384,7 +396,7 @@ impl Part {
 
     /// Whether only the log says it.
     const fn quiet(&self) -> bool {
-        matches!(self, Part::LuckLost(_) | Part::Lucky)
+        matches!(self, Part::LuckLost(_) | Part::Lucky | Part::Sold { .. })
     }
 
     /// Whether `other` is the same thing: one item's gets, one skill's
@@ -392,7 +404,8 @@ impl Part {
     fn same(&self, other: &Part) -> bool {
         match (self, other) {
             (Part::Got { item, .. }, Part::Got { item: i, .. })
-            | (Part::Bought { item, .. }, Part::Bought { item: i, .. }) => item == i,
+            | (Part::Bought { item, .. }, Part::Bought { item: i, .. })
+            | (Part::Sold { item, .. }, Part::Sold { item: i, .. }) => item == i,
             (Part::Level { skill, .. }, Part::Level { skill: s, .. }) => skill == s,
             (Part::Coins(_), Part::Coins(_))
             | (Part::Paid(_), Part::Paid(_))
@@ -444,6 +457,14 @@ impl Part {
             (
                 Part::Bought { count, copper, .. },
                 Part::Bought {
+                    count: n,
+                    copper: c,
+                    ..
+                },
+            )
+            | (
+                Part::Sold { count, copper, .. },
+                Part::Sold {
                     count: n,
                     copper: c,
                     ..
@@ -523,7 +544,7 @@ impl Tally {
                 *to = to.saturating_add(delta.unsigned_abs());
                 return;
             }
-            Part::Paid(copper) => {
+            Part::Paid(copper) | Part::Sold { copper, .. } => {
                 self.earned = self.earned.saturating_add(*copper);
                 return;
             }
@@ -973,6 +994,10 @@ impl Toasts {
             icon: IconRef::new(entry.icon.clone()),
             text: words,
             copper: entry.part.copper(),
+            paid: match entry.part {
+                Part::Sold { copper, .. } => Some(copper),
+                _ => None,
+            },
             ql,
             ago,
         }
@@ -1145,6 +1170,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
     let icon = match event {
         Event::Got { key, .. } => Some(&content.items.get(key.item).icon),
         Event::Made { item, .. }
+        | Event::AutoSold { item, .. }
         | Event::Rarity { item, .. }
         | Event::NotPassed { item }
         | Event::RareLeft { item, .. }
@@ -1649,6 +1675,15 @@ fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
                 .text_with("toast.left_behind", &[("item", &item)]);
             Part::Gone(words)
         }
+        Event::AutoSold {
+            item: id,
+            count,
+            coins,
+        } => Part::Sold {
+            item: item(*id),
+            count: *count,
+            copper: coins.0,
+        },
         Event::WareUsed { item } => ware_used(sim, *item, text),
         Event::Rarity {
             tier,
@@ -1855,6 +1890,30 @@ fn out_words((station, fuel): (&str, &str), logs: bool, text: &Text<'_>) -> Stri
     text.ctx().text_with(key, &words)
 }
 
+/// `count` of `item` bought for `copper`, for the `pantry` or not, in words.
+fn bought(
+    item: &str,
+    (count, copper, pantry): (u64, u64, bool),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> String {
+    let n = fmt.count(i64::try_from(count).unwrap_or(i64::MAX));
+    let coins = Fmt::purse(copper);
+    // check-text: not player text, the names of the text's parts
+    let words = [
+        ("count", &n as _),
+        ("item", &item as _),
+        ("coins", &coins as _),
+    ];
+    // check-text: not player text, text keys
+    let key = match (copper, pantry) {
+        (0, _) => "toast.taken",
+        (_, true) => "toast.bought_food",
+        (_, false) => "toast.bought",
+    };
+    text.ctx().text_with(key, &words)
+}
+
 /// `part` in words.
 pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
     let ctx = text.ctx();
@@ -1885,28 +1944,16 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
             let n = fmt.count(i64::from(*n));
             ctx.text_with("log.failed", &[("action", what), ("count", &n)])
         }
+        Part::Sold { item, count, .. } => {
+            let n = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
+            ctx.text_with("log.sold", &[("count", &n), ("item", item)])
+        }
         Part::Bought {
             item,
             count,
             copper,
             pantry,
-        } => {
-            let n = fmt.count(i64::try_from(*count).unwrap_or(i64::MAX));
-            let coins = fmt.coins(*copper);
-            // check-text: not player text, the names of the text's parts
-            let words = [
-                ("count", &n as _),
-                ("item", item as _),
-                ("coins", &coins as _),
-            ];
-            // check-text: not player text, text keys
-            let key = match (*copper, *pantry) {
-                (0, _) => "toast.taken",
-                (_, true) => "toast.bought_food",
-                (_, false) => "toast.bought",
-            };
-            ctx.text_with(key, &words)
-        }
+        } => bought(item, (*count, *copper, *pantry), text, fmt),
         Part::Opened(all) => {
             let [what, _] = news::words(all, text);
             what
@@ -1919,7 +1966,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         | Part::Gone(words)
         | Part::Told(words, _) => words.clone(),
         Part::Coins(delta) => {
-            let coins = fmt.coins(delta.unsigned_abs());
+            let coins = Fmt::purse(delta.unsigned_abs());
             let key = if *delta < 0 {
                 "toast.coins_spent"
             } else {
@@ -1957,17 +2004,17 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
                 None => ctx.text_with("toast.away_idle", &[("time", &time)]),
             }
         }
-        _ => luck_words(part, text, fmt),
+        _ => luck_words(part, text),
     }
 }
 
 /// `part` in words, one of what luck brought: a rare thing, a vein, a casket; and
 /// what is used in the place of another, and what patients paid.
-fn luck_words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
+fn luck_words(part: &Part, text: &Text<'_>) -> String {
     let ctx = text.ctx();
     match part {
         Part::TookOver(news) => news.now.clone(),
-        Part::Paid(copper) => ctx.text_with("toast.paid", &[("coins", &fmt.coins(*copper))]),
+        Part::Paid(copper) => ctx.text_with("toast.paid", &[("coins", &Fmt::purse(*copper))]),
         Part::Rare(tier, item) => {
             let key = match tier {
                 3 => "toast.fabled",
@@ -2016,6 +2063,24 @@ mod tests {
     use super::*;
 
     // check-text: not player text, test names
+    #[test]
+    fn goods_sold_as_they_are_made_are_one_line_of_the_log_and_no_toast() {
+        let sold = |count, copper| Part::Sold {
+            item: "Dagger".to_owned(),
+            count,
+            copper,
+        };
+        let mut toasts = Toasts::default();
+        for _ in 0..3 {
+            toasts.add(log(1, 20));
+            toasts.add(sold(2, 5));
+        }
+        let said = |toast: &Toast| matches!(toast.part, Part::Sold { .. });
+        assert!(!toasts.waiting.iter().chain(&toasts.shown).any(said));
+        let lines: Vec<_> = toasts.log.iter().map(|line| &line.part).collect();
+        assert_eq!(lines, [&sold(6, 15), &log(3, 20)]);
+    }
+
     fn log(count: u64, ql: u64) -> Part {
         Part::Got {
             item: "birch log".to_owned(),
@@ -2212,7 +2277,7 @@ mod tests {
         toasts.events(&events, false, &sim, &text, &fmt);
         let views = toasts.views(&text, &fmt);
         assert_eq!(views.len(), 1, "{views:?}");
-        assert!(views[0].text.contains("1s 20c"), "{views:?}");
+        assert!(views[0].text.contains(&Fmt::purse(120)), "{views:?}");
         assert_eq!(toasts.tally.spent, 120);
     }
 

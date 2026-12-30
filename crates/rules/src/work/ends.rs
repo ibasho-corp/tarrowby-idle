@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 
 use shuyi_core::timer::Countdown;
 
+use crate::autosell;
 use crate::butchery;
 use crate::command::Holding;
 use crate::content::Content;
@@ -518,7 +519,10 @@ impl Ahead {
                 self.milli = self.milli.saturating_add(milli);
             }
             let count = milli.div_ceil(1_000);
-            if count > 0 && stack {
+            let sells = autosell::sells_all(content, world, plan.action, out.item, plan.ql.1);
+            if sells {
+                // It never comes to the bank.
+            } else if count > 0 && stack {
                 world.bank.put(out.item, Rarity::Common, count, ql);
             } else {
                 let thing = Instance::new(out.item, ql);

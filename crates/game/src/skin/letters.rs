@@ -10,6 +10,9 @@ use shuyi::prelude::{Bundle, ContentError};
 use shuyi::ui::frame::PxRect;
 use shuyi::ui::frame::text::{TextStyle, layout};
 
+use super::kit::Metal;
+use crate::fmt::COIN_MARKS;
+
 /// A size and family of letters, by what it is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
@@ -56,6 +59,22 @@ impl Face {
     }
 }
 
+/// Between a count and its coin.
+pub(super) const COIN_GAP: i32 = 3;
+
+/// `text` cut after each coin in it ([`COIN_MARKS`]): the letters before one, and what it
+/// is of; the last letters have none.
+pub(super) fn pieces(text: &str) -> impl Iterator<Item = (&str, Option<Metal>)> {
+    text.split_inclusive(COIN_MARKS).map(|piece| {
+        let last = piece.chars().next_back();
+        let metal = last.and_then(|last| {
+            let at = COIN_MARKS.iter().position(|mark| *mark == last)?;
+            Metal::ALL.get(at).copied()
+        });
+        (piece.trim_end_matches(COIN_MARKS), metal)
+    })
+}
+
 /// The game's fonts, or none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Type {
@@ -79,20 +98,27 @@ impl Type {
     /// How wide `text` is in `face`, in pixels; `cell` wide a character
     /// with no font.
     pub fn width(&self, face: Face, text: &str, cell: i32) -> i32 {
-        match self.font(face) {
+        let plain = |text: &str| match self.font(face) {
             Some((font, style)) => layout(font, text, &style).rect.w,
             None => i32::try_from(text.chars().count())
                 .unwrap_or(i32::MAX)
                 .saturating_mul(cell),
-        }
+        };
+        let coin = |metal: Metal| COIN_GAP + metal.side();
+        let all = pieces(text).map(|(words, metal)| plain(words) + metal.map_or(0, coin));
+        all.sum()
     }
 
     /// The pixels `text` covers in `face` from its line's top left; `cell` a
     /// character with no font.
     pub fn ink(&self, face: Face, text: &str, cell: (i32, i32)) -> PxRect {
+        let whole = |line| PxRect::new(0, 0, self.width(face, text, cell.0), line);
         let Some((font, style)) = self.font(face) else {
-            return PxRect::new(0, 0, self.width(face, text, cell.0), cell.1);
+            return whole(cell.1);
         };
+        if text.contains(COIN_MARKS) {
+            return whole(self.line(face, cell.1));
+        }
         let glyphs = layout(font, text, &style).glyphs;
         let mut inked = glyphs.iter().map(|(_, r)| *r).filter(|r| !r.is_empty());
         let Some(first) = inked.next() else {

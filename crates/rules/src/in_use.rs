@@ -555,6 +555,26 @@ fn as_good(content: &Content, role: &Role, a: &Instance, b: &Instance) -> bool {
     alike || (ranked && rank(a) == rank(b))
 }
 
+/// Whether the player has another of the item of `new`, which is `id`, that is as good or
+/// better, each taken as it is once repaired.
+pub(crate) fn has_as_good(
+    content: &Content,
+    world: &World,
+    id: InstanceId,
+    new: &Instance,
+) -> bool {
+    let whole = |i: &Instance| {
+        let whole = Instance {
+            ql: i.best,
+            ..i.clone()
+        };
+        rarity::rank(content, &whole)
+    };
+    let least = whole(new);
+    let mut all = world.bank.instances.of_with(new.item);
+    all.any(|(other, i, _)| other != id && whole(i) >= least)
+}
+
 /// A thing as a notice names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Thing {

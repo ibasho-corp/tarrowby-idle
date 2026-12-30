@@ -9,7 +9,7 @@ use shuyi::ui::frame::PxRect;
 
 use super::kit::purse;
 use super::laid::{self, What};
-use super::letters::{Face, Type};
+use super::letters::{COIN_GAP, Face, Type};
 use super::space::{S1, S2, S3};
 
 /// What a word cut short ends with.
@@ -195,7 +195,7 @@ impl<'a> Measure<'a> {
         let gaps = i32::try_from(kinds.len()).unwrap_or(1) - 1;
         let each = kinds
             .iter()
-            .map(|(count, metal)| self.width(face, &count.to_string()) + 3 + metal.side());
+            .map(|(count, metal)| self.width(face, &count.to_string()) + COIN_GAP + metal.side());
         each.sum::<i32>() + gaps * gap
     }
 

@@ -12,7 +12,8 @@
 //! (the window's own drawing isn't in it); and a save of a full bank. Each
 //! is the median of a few runs. It fails when one is over its budget, and
 //! only a release build's numbers mean anything. With `-- copies` only the bank with
-//! 100,000 tools is measured.
+//! 100,000 tools is measured, with `-- sells` a day of goods sold as they are made, the
+//! forecasts and the frames.
 
 use std::hint::black_box;
 use std::io::Write;
@@ -25,11 +26,13 @@ use game::shell::Shell;
 use game::skin::ground::{Ground, SETTLE, turn_on};
 use game::text::Text;
 use game::view::PageView;
+use rules::autosell::AutoSell;
 use rules::bank_cmd::BankCmd;
 use rules::combat::FightCmd;
-use rules::content::kinds::action::ActionKind;
+use rules::content::kinds::action::{ActionKind, Input};
 use rules::event::Discard;
 use rules::kitchen::{Larder, taste};
+use rules::settings::SettingCmd;
 use rules::state::{Activity, Instance, StackKey, Until};
 use rules::units::{Pts, Ql};
 use rules::work::ends::{ends, load_ends};
@@ -162,6 +165,12 @@ fn run() -> Result<bool, String> {
         many_alike(&mut say, &gather, ms(4))?;
         return Ok(all);
     }
+    if std::env::args().any(|arg| arg == "sells") {
+        selling(&mut say, ms(1_000))?;
+        forecasts(&mut say, &gather, ms(8));
+        frames(&mut say, ms(4))?;
+        return Ok(all);
+    }
     mix(&mut gather);
     say(
         "a day away, gathering",
@@ -186,6 +195,7 @@ fn run() -> Result<bool, String> {
             creature: Some(sim.content.creatures.names.get("large_rat")?),
         }))
     };
+    selling(&mut say, ms(1_000))?;
     // Strong enough to fight on: one who flees at once times nothing.
     let mut fight = with_chars(busy(rats)?.sim, 40);
     mix(&mut fight);
@@ -233,6 +243,59 @@ fn run() -> Result<bool, String> {
 
     saving(&mut say, busy(felling)?)?;
     Ok(all)
+}
+
+/// A day away making a tool the character uses, kept and sold as it is made, told to
+/// `say`: of such a tool each one is weighed against those in use.
+/// Both may take as long as the longest absence: a day of making was never timed before.
+fn selling(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
+    let make = |sim: &Sim| {
+        let action = sim.content.actions.names.get("assemble_hatchet")?;
+        Some(Command::Start {
+            action,
+            target: None,
+            until: Until::Forever,
+        })
+    };
+    let mut kept = busy(make)?.sim;
+    let content = std::sync::Arc::clone(&kept.content);
+    kept.world.bank.slots = u16::MAX;
+    let action = content.actions.names.get("assemble_hatchet");
+    let takes = action.map_or(&[][..], |action| &content.actions.get(action).inputs);
+    for input in takes {
+        if let Input::Item { item, .. } = input {
+            kept.world
+                .grant(&content, *item, 60_000, Ql(40 * Ql::SCALE));
+        }
+    }
+    let mut sold = kept.clone();
+    let action = make(&sold).and_then(|cmd| match cmd {
+        Command::Start { action, .. } => Some(action),
+        _ => None,
+    });
+    let action = action.ok_or("no such recipe")?;
+    let what = AutoSell::Below(Some(Ql::MAX));
+    let set = Command::Setting(SettingCmd::AutoSell { action, what });
+    let done: Result<_, Refusal> = sold.apply_to(&set, &mut Discard);
+    done.map_err(|why| format!("{why:?}"))?;
+    let mut ran = sold.clone();
+    let (busy, slices) = a_day(&mut ran, None);
+    if busy < slices || ran.world.coins == sold.world.coins {
+        let coins = ran.world.coins.0;
+        return Err(format!(
+            "the day ran {busy} of {slices} slices, to {coins}c"
+        ));
+    }
+    for (what, sim) in [
+        ("a day away, making", &kept),
+        ("a day away, selling", &sold),
+    ] {
+        let day = |sim: &mut Sim| {
+            a_day(sim, None);
+        };
+        say(what, median(5, || sim.clone(), day), most);
+    }
+    Ok(())
 }
 
 /// A save of `full` with much of all there is in its bank, told to `say`: its

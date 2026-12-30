@@ -139,6 +139,9 @@ pub struct AwayReport {
     /// What was left behind for want of room, and how many.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub left_behind: BTreeMap<ItemId, u64>,
+    /// What work sold as it was made: how many, and what they paid.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sold: BTreeMap<ItemId, (u64, u64)>,
     /// The wares that work used for the first time ever.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub wares_used: BTreeSet<ItemId>,
@@ -301,6 +304,7 @@ impl Sink for AwayReport {
             Event::LeftBehind { item, count } => {
                 self.left_behind.entry(item).or_default().add(count);
             }
+            Event::AutoSold { item, count, coins } => self.was_sold(item, (count, coins.0)),
             Event::WareUsed { item } => self.wares_used.extend([item]),
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
@@ -540,6 +544,7 @@ impl AwayReport {
             coats,
             rests,
             left_behind,
+            sold,
             wares_used,
             rarities,
             pets,
@@ -576,10 +581,9 @@ impl AwayReport {
         self.rested_gained.0.add(rested_gained.0);
         self.completions.add(completions);
         self.made.add(made);
-        self.deaths.add(deaths);
-        self.rests.add(rests);
+        self.fell_back(deaths, rests);
         self.trail_steps.add(trail_steps);
-        self.earned_more(coins, paid);
+        self.earned_more(coins, paid, sold);
         let tiers = self.rarities.iter_mut().zip(rarities);
         tiers.for_each(|(have, n)| have.add(n));
         moved_on(&mut self.skills, skills);
@@ -613,10 +617,30 @@ impl AwayReport {
         self.at = at;
     }
 
-    /// Adds the money of the run after this one, and what of it patients paid.
-    fn earned_more(&mut self, coins: i64, paid: BTreeMap<ActionId, u64>) {
+    /// Adds the deaths of the run after this one, and how often it stepped back.
+    fn fell_back(&mut self, deaths: u32, rests: u32) {
+        self.deaths.add(deaths);
+        self.rests.add(rests);
+    }
+
+    /// Work sold `count` of `item` as it made them, for `coins`.
+    fn was_sold(&mut self, item: ItemId, (count, coins): (u64, u64)) {
+        self.coins = self.coins.saturating_add_unsigned(coins);
+        let (n, paid) = self.sold.entry(item).or_default();
+        n.add(count);
+        paid.add(coins);
+    }
+
+    /// Adds the money of the run after this one, and what of it patients and goods paid.
+    fn earned_more(
+        &mut self,
+        coins: i64,
+        paid: BTreeMap<ActionId, u64>,
+        sold: BTreeMap<ItemId, (u64, u64)>,
+    ) {
         self.coins = self.coins.saturating_add(coins);
         summed(&mut self.paid, paid);
+        summed(&mut self.sold, sold);
     }
 
     /// Adds what came of building and of the stations in the run after this one:
@@ -954,6 +978,7 @@ mod tests {
             coats: BTreeMap::from([(SpeciesId(0), 5)]),
             rests: 2,
             left_behind: BTreeMap::from([(ItemId(6), 5)]),
+            sold: BTreeMap::from([(ItemId(6), (4, 3))]),
             wares_used: BTreeSet::from([ItemId(6)]),
             rarities: [1, 0, 0],
             pets: vec![(SkillId(0), Steps(100))],
@@ -1004,8 +1029,16 @@ mod tests {
         assert_eq!(joined.roads[&RoadId(0)], 4);
         let cut = &joined.butchered[&ActionId(3)];
         assert_eq!((cut.cut, cut.missed, cut.got[&ItemId(7)]), (10, 2, 18));
+        assert_eq!(joined.sold[&ItemId(6)], (8, 6));
         assert_eq!(joined.stopped, Some((StopReason::BankFull, Steps(665))));
-        // Work that went on since is no longer stopped.
+    }
+
+    #[test]
+    fn work_that_went_on_since_is_no_longer_stopped() {
+        let mut joined = AwayReport {
+            stopped: Some((StopReason::BankFull, Steps(5))),
+            ..AwayReport::default()
+        };
         let went_on = AwayReport {
             completions: 1,
             ..AwayReport::default()
