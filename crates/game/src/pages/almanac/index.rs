@@ -213,6 +213,8 @@ pub struct Index {
     pub tools: BTreeMap<ToolKind, Vec<ItemId>>,
     /// What opens by a skill, each at its level, the lowest first.
     pub opens: BTreeMap<SkillId, Vec<(Pts, Entry)>>,
+    /// The kinds of tool a skill's own work takes, those of the lowest work first.
+    pub works_with: BTreeMap<SkillId, Vec<Entry>>,
     /// The work that a thing or a station opens by being had.
     pub asked: BTreeMap<Entry, Vec<ActionId>>,
     /// What raises a skill by being used: kinds of tool, weapons and shields.
@@ -300,6 +302,20 @@ impl Index {
         }
         for own in opens.values_mut() {
             own.sort();
+        }
+        for (skill, own) in &opens {
+            let mut tools: Vec<Entry> = Vec::new();
+            for (_, what) in own {
+                if !matches!(what, Entry::Recipe(a) if content.actions.get(*a).skill == *skill) {
+                    continue;
+                }
+                for need in self.needs.get(what).into_iter().flatten() {
+                    if matches!(need.at, Entry::Tool(_)) && !tools.contains(&need.at) {
+                        tools.push(need.at);
+                    }
+                }
+            }
+            self.works_with.insert(*skill, tools);
         }
         self.opens = opens;
         for (id, def) in content.items.iter() {
