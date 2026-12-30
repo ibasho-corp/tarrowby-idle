@@ -49,8 +49,42 @@ scaled! {
     /// Weight in grams.
     Grams(u32);
     /// Money in the smallest coin: 100 copper = 1 silver, 100 silver = 1
-    /// gold.
+    /// gold. What is in a purse, paid or got, always whole.
     Coins(u64);
+    /// What a thing is worth, in hundredths of a copper: finer than any coin, so
+    /// that a nail has a price. Never paid as it is: goods are sold together until
+    /// they come to whole copper (`trade`, ADR-0018).
+    Worth(u64);
+}
+
+impl Worth {
+    /// The hundredths of a copper.
+    pub const SCALE: u64 = 100;
+
+    /// The whole copper in it: what a buyer pays.
+    #[must_use]
+    pub const fn copper(self) -> Coins {
+        Coins(self.0 / Self::SCALE)
+    }
+
+    /// The least whole copper that covers it: what a seller asks.
+    #[must_use]
+    pub const fn copper_up(self) -> Coins {
+        Coins(self.0.div_ceil(Self::SCALE))
+    }
+
+    /// The nearest whole copper, and one at least for what is worth anything.
+    #[must_use]
+    pub const fn copper_near(self) -> Coins {
+        let near = self.0.saturating_add(Self::SCALE / 2) / Self::SCALE;
+        Coins(if near == 0 && self.0 > 0 { 1 } else { near })
+    }
+
+    /// `coins` as worth.
+    #[must_use]
+    pub const fn of(coins: Coins) -> Worth {
+        Worth(coins.0.saturating_mul(Self::SCALE))
+    }
 }
 
 impl Pts {

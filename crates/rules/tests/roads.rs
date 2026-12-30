@@ -11,7 +11,8 @@ use rules::event::StopReason;
 use rules::roads::{self, Laid, RoadEvent};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Pick, Rarity, Until};
-use rules::units::{Coins, Pts, Ql};
+use rules::trade::Goods;
+use rules::units::{Pts, Ql, Worth};
 use rules::work::ends::ends;
 use rules::{
     ActionId, Command, Event, ItemId, Refusal, RoadId, Sim, SkillId, Steps, bank_cmd, save,
@@ -223,19 +224,23 @@ fn the_markets_road_makes_prices_better_with_one_floor() {
             count: n,
             ql_sum: n * 500_000,
         };
-        bank_cmd::lots_value(&sim.content, (log, Rarity::Common), &[lot], better)
+        Goods::new(&sim.content, (log, Rarity::Common), better, [lot]).worth()
     };
-    assert_eq!(price(&sim, 1_000), Coins(800));
+    assert_eq!(price(&sim, 1_000), Worth(800));
     set(&mut sim, "market", 3);
-    assert_eq!(price(&sim, 1_000), Coins(848));
+    assert_eq!(price(&sim, 1_000), Worth(848));
     // 0.8 x 1.06 = 0.848, and 13 of them 11.02: not 13 floors.
-    assert_eq!((price(&sim, 1), price(&sim, 13)), (Coins(0), Coins(11)));
-    give(&mut sim, "log_birch", 1_000, 50);
+    assert_eq!((price(&sim, 1), price(&sim, 13)), (Worth(0), Worth(11)));
+    // Ones dear enough to sell by themselves: 4c each, 4.24c by the road.
+    let half = Ql(50 * Ql::SCALE);
+    let key = sim.world.bank.put(log, Rarity::Supreme, 1_000, half);
+    let says = bank_cmd::sale_of(&sim, key, Pick::Worst, 1_000).pays;
     let coins = sim.world.coins.0;
-    let what = rules::command::Holding::Stack(rules::state::StackKey::common(log));
+    let what = rules::command::Holding::Stack(key);
     let sell = bank_cmd::BankCmd::Sell { what, count: 1_000 };
     sim.apply(&Command::Bank(sell)).unwrap();
-    assert_eq!(sim.world.coins.0 - coins, 848, "what it says it pays");
+    let paid = sim.world.coins.0 - coins;
+    assert_eq!((paid, says.0), (4_240, 4_240), "what it says it pays");
 }
 
 #[test]

@@ -15,7 +15,7 @@ use crate::ids::{
     SpeciesId, TagId, ToolKind, TrackId, TraitId,
 };
 use crate::mods::{Modifier, RawModifier, Sel};
-use crate::units::{Dec, Scaled};
+use crate::units::{Coins, Dec, Scaled, Worth};
 
 /// Where a row was written: its file (an index into the build's files),
 /// its first line, and the material of a template's copy.
@@ -208,6 +208,17 @@ impl Cx {
     /// The value of an optional decimal, or `default`.
     pub fn or<T: Scaled>(value: Option<&Dec<T>>, default: T) -> T {
         value.map_or(default, |d| d.0)
+    }
+
+    /// An optional amount that is paid as it is written, so in whole copper: a
+    /// problem if it isn't. None is nothing.
+    pub fn whole(&mut self, at: &Origin, field: &str, value: Option<&Dec<Worth>>) -> Coins {
+        let worth = Cx::or(value, Worth(0));
+        if worth != Worth::of(worth.copper()) {
+            let message = format!("`{field}` is paid at once: it must be whole copper");
+            self.error(at, Some(field), message);
+        }
+        worth.copper()
     }
 
     /// A range `(low, high)` that must not fall: a problem if it does.

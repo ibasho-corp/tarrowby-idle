@@ -24,13 +24,13 @@ const HOUR: u64 = 60 * 60 * 60;
 const MORE: &str = r#"(
     creatures: [
         (id: "wolf", wounds_max: "300", attack: "20", defense: "5", swing: "2.6s",
-         damage: ("1", "3"), kind: Bite, loot: "hare", respawn: "4s", prize: "1s", icon: "wolf"),
+         damage: ("1", "3"), kind: Bite, loot: "hare", respawn: "4s", prize: "1.00c", icon: "wolf"),
         (id: "stag", wounds_max: "300", attack: "20", defense: "5", swing: "2.6s",
-         damage: ("1", "3"), kind: Pierce, loot: "hare", respawn: "4s", prize: "1s", icon: "stag"),
+         damage: ("1", "3"), kind: Pierce, loot: "hare", respawn: "4s", prize: "1.00c", icon: "stag"),
         (id: "bear", wounds_max: "900", attack: "30", defense: "9", swing: "2.6s",
-         damage: ("1", "4"), kind: Crush, loot: "bear", respawn: "4s", prize: "1s", icon: "bear"),
+         damage: ("1", "4"), kind: Crush, loot: "bear", respawn: "4s", prize: "1.00c", icon: "bear"),
         (id: "elk", wounds_max: "900", attack: "30", defense: "9", swing: "2.6s",
-         damage: ("1", "4"), kind: Crush, loot: "hare", respawn: "4s", prize: "1s", icon: "elk"),
+         damage: ("1", "4"), kind: Crush, loot: "hare", respawn: "4s", prize: "1.00c", icon: "elk"),
     ],
     areas: [
         (id: "den", requires: [Skill("fighting", "2")], foes: [("hare", 1)],
@@ -38,7 +38,7 @@ const MORE: &str = r#"(
         (id: "ridge", requires: [Skill("fighting", "30")], foes: [("boar", 1)],
          beasts: [("bear", "30"), ("elk", "20")], icon: "ridge"),
     ],
-    items: [(id: "scale", stack: true, weight: "1kg", value: "9s", icon: "scale")],
+    items: [(id: "scale", stack: true, weight: "1kg", value: "9.00c", icon: "scale")],
     loot: [(id: "bear", always: [(item: "scale", count: (3, 3)), (item: "corpse_boar")])],
     text: {"item.scale": "Scale", "item.scale.about": "A scale.", "creature.wolf": "Wolf", "creature.stag": "Stag", "creature.bear": "Bear",
            "creature.elk": "Elk", "area.den": "The den", "area.ridge": "The ridge"},

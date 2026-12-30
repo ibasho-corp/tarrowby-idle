@@ -137,7 +137,11 @@ fn a_camp_is_seen_waited_for_cleared_and_its_chest_opened() {
     };
     let (_, things) = tab.opened.unwrap_or_else(|| panic!("nothing in it"));
     assert!(tab.chests.is_empty() && things.len() >= 2, "{things:?}");
-    assert!(sim(&mut h).world.coins > coins && !marked(&mut h));
+    let now = sim(&mut h).world.coins;
+    // A small chest may have no whole copper in it: it says so either way.
+    let said = things.iter().any(|(icon, _)| icon.id == "coins");
+    assert_eq!(now > coins, said, "{things:?}");
+    assert!(!marked(&mut h));
 }
 
 #[test]

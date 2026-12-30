@@ -1,15 +1,15 @@
 // The tools of cloth, leather and remedies (ticket 0340), and a crude one of
 // each, which the trader gives away. Stand-in numbers, invented.
 (items: [
-    (id: "spindle", tags: ["tool"], weight: "120g", value: "20c", icon: "item.spindle",
+    (id: "spindle", tags: ["tool"], weight: "120g", value: "0.20c", icon: "item.spindle",
      tool: (kind: "spindle"), improve: ("wood", "carpentry")),
-    (id: "lap_loom", tags: ["tool"], weight: "1.5kg", value: "60c", icon: "item.lap_loom",
+    (id: "lap_loom", tags: ["tool"], weight: "1.5kg", value: "0.60c", icon: "item.lap_loom",
      tool: (kind: "loom"), improve: ("wood", "carpentry")),
-    (id: "needle", tags: ["tool"], material: "iron", weight: "5g", value: "30c", icon: "item.needle",
+    (id: "needle", tags: ["tool"], material: "iron", weight: "5g", value: "0.30c", icon: "item.needle",
      tool: (kind: "needle"), improve: ("metal", "blacksmithing")),
-    (id: "flat_iron", tags: ["tool"], material: "iron", weight: "2kg", value: "90c", icon: "item.flat_iron",
+    (id: "flat_iron", tags: ["tool"], material: "iron", weight: "2kg", value: "0.90c", icon: "item.flat_iron",
      tool: (kind: "flat_iron"), improve: ("metal", "blacksmithing")),
-    (id: "mortar", tags: ["tool"], weight: "900g", value: "40c", icon: "item.mortar",
+    (id: "mortar", tags: ["tool"], weight: "900g", value: "0.40c", icon: "item.mortar",
      tool: (kind: "mortar"), improve: ("wood", "carpentry")),
     (id: "crude_spindle", tags: ["tool"], material: "rough_wood", weight: "150g", value: "0", icon: "item.crude_spindle",
      tool: (kind: "spindle"), improve: ("rough_wood", "carpentry")),

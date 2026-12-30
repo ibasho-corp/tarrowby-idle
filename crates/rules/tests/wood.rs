@@ -22,16 +22,16 @@ const WOOD: &str = r#"(
     skills: [(id: "forestry", kind: Main, chars: [("might", "2%")], page: "woodland", icon: "f"),
              (id: "archery", kind: Combat, chars: [("might", "2%")], page: "woodland", icon: "a")],
     items: [
-        (id: "cutting_{m}", over: ["birch", "oak"], stack: true, weight: "9g", value: "1c", icon: "c"),
-        (id: "heart", stack: true, weight: "9g", value: "9c", icon: "h"),
-        (id: "ore", stack: true, weight: "1kg", value: "2c", icon: "o"),
-        (id: "bow", weight: "1kg", value: "9c", icon: "bow", tool: (kind: "bow"),
+        (id: "cutting_{m}", over: ["birch", "oak"], stack: true, weight: "9g", value: "0.01c", icon: "c"),
+        (id: "heart", stack: true, weight: "9g", value: "0.09c", icon: "h"),
+        (id: "ore", stack: true, weight: "1kg", value: "0.02c", icon: "o"),
+        (id: "bow", weight: "1kg", value: "0.09c", icon: "bow", tool: (kind: "bow"),
          shoots: (skill: "archery", damage: ("8", "8"), draw: "2s")),
-        (id: "poor_bow", weight: "1kg", value: "9c", icon: "bow", tool: (kind: "bow"),
+        (id: "poor_bow", weight: "1kg", value: "0.09c", icon: "bow", tool: (kind: "bow"),
          shoots: (skill: "archery", damage: ("1", "1"), draw: "2s")),
-        (id: "arrow", stack: true, tags: ["arrow"], weight: "9g", value: "1c", icon: "arrow",
+        (id: "arrow", stack: true, tags: ["arrow"], weight: "9g", value: "0.01c", icon: "arrow",
          shoots: (damage: ("1", "1"))),
-        (id: "good_arrow", stack: true, tags: ["arrow"], weight: "9g", value: "2c", icon: "arrow",
+        (id: "good_arrow", stack: true, tags: ["arrow"], weight: "9g", value: "0.02c", icon: "arrow",
          shoots: (damage: ("4", "4"))),
     ],
     actions: [
@@ -556,7 +556,7 @@ fn a_row_that_makes_no_sense_is_named() {
         r#"(id: "x", skill: "forestry", kind: Grow, time: "1s", difficulty: "0", base_gain: "0")"#,
         "a `Grow` has a `tree`",
     );
-    let bow = r#"(items: [(id: "x", stack: true, weight: "1g", value: "1c", icon: "x",
+    let bow = r#"(items: [(id: "x", stack: true, weight: "1g", value: "0.01c", icon: "x",
         shoots: (skill: "archery", damage: ("1", "2"), draw: "1s"))])"#;
     assert!(build(bow).unwrap_err().contains("doesn't stack"));
 }

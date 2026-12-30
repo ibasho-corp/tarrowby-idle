@@ -48,7 +48,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Pick, Rarity, StackKey, Until, World};
 use crate::time::Hooks;
-use crate::units::{Coins, Curve, Dec, Mult, Pts, Ql, Steps, mul_div};
+use crate::units::{Coins, Curve, Dec, Mult, Pts, Ql, Steps, Worth, mul_div};
 use crate::work;
 
 mod jobs;
@@ -283,7 +283,7 @@ pub struct RawMore {
     /// The skill it asks for.
     pub level: Dec<Pts>,
     /// Its price.
-    pub coins: Dec<Coins>,
+    pub coins: Dec<Worth>,
     /// What it takes.
     #[serde(default)]
     pub inputs: Vec<RawInput>,
@@ -438,7 +438,7 @@ pub(crate) fn resolve_tuning(raw: &RawFarm, at: &Origin, cx: &mut Cx) -> FarmTun
             .iter()
             .map(|m| More {
                 level: m.level.0,
-                coins: m.coins.0,
+                coins: cx.whole(at, "coins", Some(&m.coins)),
                 inputs: resolve_inputs(&m.inputs, at, cx),
             })
             .collect(),

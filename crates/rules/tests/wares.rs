@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use rules::bank_cmd::BankCmd;
+use rules::bundle;
 use rules::content::fixtures::TINY;
 use rules::content::{Content, ContentFile};
 use rules::in_use::{InUse, Role, Than};
@@ -23,12 +24,12 @@ const WORK: &str = r#"(
     materials: [(id: "black", class: Metal, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1",
         ink: "wood_pale", tool: (counts: "6", mods: [(target: Double(All), op: Pct("50%"))]))],
     items: [
-        (id: "bowl", stack: true, weight: "1kg", value: "11c", icon: "x"),
-        (id: "jar", stack: true, weight: "1kg", value: "19c", icon: "x"),
-        (id: "soup", stack: true, weight: "1kg", value: "8c", icon: "x"),
-        (id: "table", weight: "1kg", value: "8c", icon: "x"),
-        (id: "tonic", stack: true, weight: "1kg", value: "8c", icon: "x"),
-        (id: "saw_black", material: "black", weight: "1kg", value: "1c", icon: "x", tool: (kind: "saw")),
+        (id: "bowl", stack: true, weight: "1kg", value: "11.00c", icon: "x"),
+        (id: "jar", stack: true, weight: "1kg", value: "0.19c", icon: "x"),
+        (id: "soup", stack: true, weight: "1kg", value: "0.08c", icon: "x"),
+        (id: "table", weight: "1kg", value: "0.08c", icon: "x"),
+        (id: "tonic", stack: true, weight: "1kg", value: "0.08c", icon: "x"),
+        (id: "saw_black", material: "black", weight: "1kg", value: "0.01c", icon: "x", tool: (kind: "saw")),
     ],
     actions: [
         (id: "soup", skill: "carpentry", kind: Make, tab: "saw", time: "4s", difficulty: "20",
@@ -43,8 +44,8 @@ const WORK: &str = r#"(
          base_gain: "0.002", station: "shelf", inputs: [Item(item: "log_birch")], JAR
          outputs: [(item: "tonic")]),
     ],
-    shops: [(id: "giver", offers: [(give: Item(item: "bowl", ql: "20"), price: "1c"),
-        (give: Item(item: "jar", ql: "20"), price: "1c"), (give: Item(item: "saw_black", ql: "20"), price: "1c")])],
+    shops: [(id: "giver", offers: [(give: Item(item: "bowl", ql: "20"), price: "0.01c"),
+        (give: Item(item: "jar", ql: "20"), price: "0.01c"), (give: Item(item: "saw_black", ql: "20"), price: "0.01c")])],
     text: {
         "project.shelf": "Shelf", "part.posts": "Posts", "shop.giver": "Giver", "material.black": "Black",
         "item.bowl": "Bowl", "item.bowl.about": "", "item.jar": "Jar", "item.jar.about": "",
@@ -235,6 +236,17 @@ fn selling_the_poor_ones_leaves_the_best() {
     run(&mut sim, &sell);
     assert_eq!(held(&sim, "bowl"), 1);
     assert_eq!(plan(&sim, "soup").ware.unwrap().ql, Ql(400_000));
+}
+
+/// Of cheap jars, which sell only in bundles, one is never offered to a bundle.
+#[test]
+fn bundling_the_jars_leaves_one_to_use() {
+    let mut sim = world();
+    give(&mut sim, "jar", 200, 30);
+    let mut stacks = sim.world.bank.stacks_of(item(&sim, "jar"));
+    let key = stacks.next().unwrap_or_else(|| panic!("no jars")).0;
+    let offer = bundle::offer(&sim, Holding::Stack(key)).unwrap_or_else(|| panic!("no offer"));
+    assert_eq!(offer.loose, 199);
 }
 
 /// One of each does for good: 100,000 tries, a third of them misses, and hundreds of

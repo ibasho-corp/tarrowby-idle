@@ -17,18 +17,18 @@ const MINUTE: u32 = 60 * 60;
 
 const SERVED: &str = r#"(
     items: [
-        (id: "stew", stack: true, tags: ["dish"], weight: "1kg", value: "9c", icon: "stew",
+        (id: "stew", stack: true, tags: ["dish"], weight: "1kg", value: "0.09c", icon: "stew",
          food: (lasts: "30m", carbs: "100%")),
-        (id: "tea", stack: true, tags: ["drink"], weight: "1kg", value: "9c", icon: "tea",
+        (id: "tea", stack: true, tags: ["drink"], weight: "1kg", value: "0.09c", icon: "tea",
          food: (lasts: "20m", vitamins: "100%")),
-        (id: "berry", stack: true, weight: "1kg", value: "9c", icon: "berry", food: (lasts: "10m", carbs: "10%")),
-        (id: "plate", stack: true, weight: "1kg", value: "9c", icon: "plate",
+        (id: "berry", stack: true, weight: "1kg", value: "0.09c", icon: "berry", food: (lasts: "10m", carbs: "10%")),
+        (id: "plate", stack: true, weight: "1kg", value: "0.09c", icon: "plate",
          home: (spot: "plates", mods: [(target: Lasts(Dish), op: Pct("2%"))])),
-        (id: "teapot", stack: true, weight: "1kg", value: "9c", icon: "teapot",
+        (id: "teapot", stack: true, weight: "1kg", value: "0.09c", icon: "teapot",
          home: (spot: "teapot", mods: [(target: Lasts(Drink), op: Pct("3%"))])),
-        (id: "vase", stack: true, weight: "1kg", value: "9c", icon: "vase",
+        (id: "vase", stack: true, weight: "1kg", value: "0.09c", icon: "vase",
          home: (spot: "vase", mods: [(target: Gain(All), op: Pct("0.1%"))])),
-        (id: "fine_vase", stack: true, weight: "1kg", value: "9c", icon: "vase",
+        (id: "fine_vase", stack: true, weight: "1kg", value: "0.09c", icon: "vase",
          home: (spot: "vase", mods: [(target: Gain(All), op: Pct("0.2%"))])),
     ],
     text: {

@@ -723,7 +723,8 @@ fn every_crop_can_be_started_from_the_stall_and_the_first_with_a_new_games_money
         let offer = offers.find(|o| sells(&o.give));
         let offer = offer.unwrap_or_else(|| panic!("no seed of {}", crop.id));
         if crop.level <= Pts::points(1) {
-            first += total_price(offer, 0, crop.seed).0;
+            // The seed comes so many at a time.
+            first += total_price(offer, 0, crop.seed.div_ceil(offer.pack)).0;
         }
     }
     assert!(first > 0 && first * 3 <= sim.world.coins.0, "{first}");

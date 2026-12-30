@@ -28,13 +28,13 @@ use shuyi_core::made::{ContentHash, Made};
 /// search for each, three dishes to find, and pets that come within hours.
 const GROUND: &str = r#"(
     items: [
-        (id: "stone", stack: true, weight: "1kg", value: "1c", icon: "stone"),
-        (id: "iron", stack: true, weight: "1kg", value: "2c", icon: "iron"),
-        (id: "tin", stack: true, weight: "1kg", value: "2c", icon: "tin"),
-        (id: "berry", stack: true, weight: "1kg", value: "1c", icon: "berry"),
-        (id: "root", stack: true, weight: "1kg", value: "1c", icon: "root"),
-        (id: "juice", stack: true, weight: "1kg", value: "9c", icon: "juice"),
-        (id: "crown", weight: "1kg", value: "9s", icon: "crown"),
+        (id: "stone", stack: true, weight: "1kg", value: "0.01c", icon: "stone"),
+        (id: "iron", stack: true, weight: "1kg", value: "0.02c", icon: "iron"),
+        (id: "tin", stack: true, weight: "1kg", value: "0.02c", icon: "tin"),
+        (id: "berry", stack: true, weight: "1kg", value: "0.01c", icon: "berry"),
+        (id: "root", stack: true, weight: "1kg", value: "0.01c", icon: "root"),
+        (id: "juice", stack: true, weight: "1kg", value: "0.09c", icon: "juice"),
+        (id: "crown", weight: "1kg", value: "9.00c", icon: "crown"),
     ],
     pages: [
         (id: "pit", group: "gathering", layout: Cards, icon: "pit", sort: 20,
@@ -73,9 +73,9 @@ const GROUND: &str = r#"(
     ],
     creatures: [
         (id: "old_rat", wounds_max: "400", attack: "30", defense: "5", swing: "2.6s",
-         damage: ("1", "4"), kind: Bite, loot: "rat", respawn: "4s", prize: "1s", icon: "rat"),
+         damage: ("1", "4"), kind: Bite, loot: "rat", respawn: "4s", prize: "1.00c", icon: "rat"),
     ],
-    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("1c", "2c"), loot: "rat")],
+    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("0.01c", "0.02c"), loot: "rat")],
     // A camp and a great beast in one place.
     areas: [(id: "warren", foes: [("large_rat", 1)], beasts: [("old_rat", "0")], icon: "warren",
              camp: (count: (3, 4), foes: [("large_rat", 1)], chief: "large_rat",

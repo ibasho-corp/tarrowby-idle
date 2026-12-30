@@ -4,7 +4,7 @@ use serde::Deserialize;
 
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ActionId, CasketId, LootId, SkillId};
-use crate::units::{Chance, Coins, Dec, Mult, Pts, Steps};
+use crate::units::{Chance, Dec, Mult, Pts, Steps, Worth};
 
 /// A casket as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -21,7 +21,7 @@ pub struct RawCasket {
     /// How much work brings one, on average.
     pub every: Dec<Steps>,
     /// The least and the most money in it.
-    pub coins: (Dec<Coins>, Dec<Coins>),
+    pub coins: (Dec<Worth>, Dec<Worth>),
     /// What else is in it.
     pub loot: String,
     /// The chance of one roll of a table of its own: what is found only in it.
@@ -50,7 +50,7 @@ pub struct CasketDef {
     /// How much work brings one, on average, in steps (1 or more).
     pub every: u64,
     /// The least and the most money in it.
-    pub coins: (Coins, Coins),
+    pub coins: (Worth, Worth),
     /// What else is in it.
     pub loot: LootId,
     /// The chance of one roll of a table of its own: what is found only in it.

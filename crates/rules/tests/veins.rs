@@ -20,12 +20,12 @@ use shuyi_core::made::{ContentHash, Made};
 /// A face with two ores, a search for the harder one, digging and its caskets.
 const ROCK: &str = r#"(
     items: [
-        (id: "stone", stack: true, weight: "1kg", value: "1c", icon: "stone"),
-        (id: "iron", stack: true, weight: "1kg", value: "2c", icon: "iron"),
-        (id: "tin", stack: true, weight: "1kg", value: "2c", icon: "tin"),
-        (id: "mud", stack: true, weight: "1kg", value: "1c", icon: "mud"),
-        (id: "gem", stack: true, weight: "1g", value: "9c", icon: "gem"),
-        (id: "crown", weight: "1kg", value: "9s", icon: "crown"),
+        (id: "stone", stack: true, weight: "1kg", value: "0.01c", icon: "stone"),
+        (id: "iron", stack: true, weight: "1kg", value: "0.02c", icon: "iron"),
+        (id: "tin", stack: true, weight: "1kg", value: "0.02c", icon: "tin"),
+        (id: "mud", stack: true, weight: "1kg", value: "0.01c", icon: "mud"),
+        (id: "gem", stack: true, weight: "1g", value: "0.09c", icon: "gem"),
+        (id: "crown", weight: "1kg", value: "9.00c", icon: "crown"),
     ],
     pages: [(id: "pit", group: "gathering", layout: Cards, icon: "pit", sort: 20,
              hosts: ["mining", "prospecting", "digging"])],
@@ -58,9 +58,9 @@ const ROCK: &str = r#"(
         (id: "big", entries: [(item: "crown", weight: 1)], always: [(item: "gem")]),
     ],
     caskets: [
-        (id: "wooden", icon: "box", from: ("digging", "0"), every: "10m", coins: ("10c", "20c"),
+        (id: "wooden", icon: "box", from: ("digging", "0"), every: "10m", coins: ("0.10c", "0.20c"),
          loot: "small", map: "50%", steps: (2, 3), ends: "silver"),
-        (id: "silver", icon: "box", from: ("digging", "20"), every: "10m", coins: ("1s", "2s"),
+        (id: "silver", icon: "box", from: ("digging", "20"), every: "10m", coins: ("1.00c", "2.00c"),
          loot: "big"),
     ],
     text: {
@@ -493,7 +493,7 @@ fn an_opened_casket_pays_and_a_full_bank_keeps_it_shut() {
     sim.world.veins.caskets.held.insert(silver, 2);
     let before = sim.world.coins.0;
     open(&mut sim, silver).unwrap();
-    assert!((100..=200).contains(&(sim.world.coins.0 - before)));
+    assert!((1..=2).contains(&(sim.world.coins.0 - before)));
     assert_eq!(held(&sim, "gem"), 1);
     let crown = sim.content.items.names.get("crown").unwrap();
     assert!(sim.world.bank.owns(crown));

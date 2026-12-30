@@ -12,7 +12,7 @@ use shuyi_core::TurnRules;
 
 use super::working;
 
-/// Every unit and instance of each item the bank holds.
+/// Every unit and instance of each item the bank holds, loose or in bundles.
 fn holdings(sim: &Sim) -> BTreeMap<ItemId, i128> {
     let mut held = BTreeMap::new();
     for (key, stack) in &sim.world.bank.stacks {
@@ -20,6 +20,10 @@ fn holdings(sim: &Sim) -> BTreeMap<ItemId, i128> {
     }
     for instance in sim.world.bank.instances.values() {
         *held.entry(instance.item).or_insert(0) += 1;
+    }
+    for (key, piles) in &sim.world.bank.bundles {
+        let units: u64 = piles.iter().map(rules::state::Pile::count).sum();
+        *held.entry(key.item).or_insert(0) += i128::from(units);
     }
     held.retain(|_, n| *n != 0);
     held

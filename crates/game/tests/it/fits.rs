@@ -25,12 +25,13 @@ use rules::Command;
 use rules::allow::{self, Taker};
 use rules::body::Meal;
 use rules::content::kinds::action::ActionKind;
+use rules::content::kinds::shop::Offer;
 use rules::gear::ToolPick;
 use rules::ids::Table;
 use rules::mods::{Modifier, Target};
 use rules::settings::SettingCmd;
 use rules::state::{Instance, Rarity};
-use rules::units::{Coins, Pts, Ql};
+use rules::units::{Coins, Pts, Ql, Worth};
 use shuyi::core::TurnRules;
 use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
@@ -192,9 +193,9 @@ fn sim(h: &mut H) -> Option<&mut rules::Sim> {
 }
 
 /// Gives every kind of thing the longest name of its kind, everything sold a
-/// price of gold, silver and copper, and the player a purse to match.
+/// price of silver and copper, longer than any it has, and the player a purse of gold too.
 fn lengthen(h: &mut H) {
-    let dear = Coins(98_76_54);
+    let dear = Worth(98_76_54);
     let Some(sim) = sim(h) else { return };
     let mut content = (*sim.content).clone();
     // `item.oak_log`, and not `item.oak_log.about`.
@@ -217,7 +218,9 @@ fn lengthen(h: &mut H) {
     }
     let shops = content.shops.iter().map(|(id, shop)| {
         let mut shop = shop.clone();
-        for offer in shop.offers.iter_mut().filter(|o| o.price.0 > 0) {
+        // What comes so many at a time costs a few copper, by what a pack is.
+        let one = |o: &&mut Offer| o.price.0 > 0 && o.pack == 1;
+        for offer in shop.offers.iter_mut().filter(one) {
             offer.price = dear;
         }
         (content.shops.names.name(id).to_owned(), shop)

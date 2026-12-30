@@ -15,7 +15,7 @@ use rules::content::kinds::shop::{Give, Offer};
 use rules::ids::{ItemId, SkillId, ToolKind};
 use rules::lessons;
 use rules::refusal::Refusal;
-use rules::shop::{ShopCmd, bought, fits, left, price_at, total_price};
+use rules::shop::{ShopCmd, bought, cost_at, fits, left, price_at, total_price};
 use rules::state::ImproveStep;
 use rules::units::{Mult, Pts};
 use rules::{Command, ShopId, Sim};
@@ -85,6 +85,10 @@ pub struct OfferView {
     pub price: String,
     /// The same, in copper coins.
     pub copper: u64,
+    /// How many the price is for, when one alone would cost less than a copper:
+    /// "50 for".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pack: Option<String>,
     /// How much each purchase multiplies the price by, when it grows.
     pub growth: Option<String>,
     /// Bought of its limit, when it has one.
@@ -363,6 +367,13 @@ fn uses(content: &Content, def: &ActionDef, own: ToolKind) -> bool {
         || (def.kind == ActionKind::Improve && things.any(steps))
 }
 
+/// How many of it the price of `offer` is for, in words, if not for one.
+// check-text: not a data name, a text key
+fn pack_of(offer: &Offer, text: &Text<'_>) -> Option<String> {
+    let words = [("count", &offer.pack as _)];
+    (offer.pack > 1).then(|| text.ctx().text_with("shop.pack", &words))
+}
+
 /// Whether `offer` costs nothing.
 pub fn is_free(offer: &Offer) -> bool {
     price_at(offer, 0).0 == 0
@@ -402,6 +413,8 @@ fn picker(
     let total = total_price(offer, bought, count);
     let purse = sim.world.coins.0;
     let left = left(&sim.world, offer, bought).unwrap_or(MOST);
+    // The player counts what comes home, not packs of it.
+    let units = |n: u32| n.saturating_mul(offer.pack);
     let mut buttons: Vec<ButtonView> = COUNTS
         .iter()
         .map(|n| {
@@ -409,14 +422,14 @@ fn picker(
                 return ButtonView::default();
             }
             ButtonView {
-                label: ctx.text_with("shop.times", &[("count", n)]),
+                label: ctx.text_with("shop.times", &[("count", &units(*n))]),
                 enabled: *n <= max,
                 lit: *n == count,
             }
         })
         .collect();
     buttons.push(ButtonView {
-        label: ctx.text_with("shop.max", &[("count", &max)]),
+        label: ctx.text_with("shop.max", &[("count", &units(max))]),
         enabled: max > 0,
         lit: max > 0 && max == count && !COUNTS.contains(&max),
     });
@@ -441,7 +454,7 @@ fn picker(
         max,
         facts: vec![
             Fact::price(
-                ctx.text_with("shop.total", &[("count", &count)]),
+                ctx.text_with("shop.total", &[("count", &units(count))]),
                 fmt.coins(total.0),
                 total.0,
             ),
@@ -512,17 +525,15 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                 let words = [("level", &def.level.whole() as _)];
                 why = Some(ctx.text_with("shop.lessons_level", &words));
             }
+            let copper = cost_at(offer, bought).0;
+            let pack = pack_of(offer, text).filter(|_| done.is_none());
             OfferView {
                 place,
                 name: given.name,
                 about: given.about,
                 icon: given.icon,
                 ql: given.ql,
-                copper: if done.is_some() {
-                    0
-                } else {
-                    price_at(offer, bought).0
-                },
+                copper: if done.is_some() { 0 } else { copper },
                 growth: (offer.growth != Mult::ONE && done.is_none()).then(|| {
                     ctx.text_with("shop.growth", &[("mult", &mult_text(offer.growth, fmt))])
                 }),
@@ -536,9 +547,11 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> ShopView {
                     if is_free(offer) {
                         text.get("shop.free")
                     } else {
-                        fmt.coins(price_at(offer, bought).0)
+                        let pack = pack.iter().map(|pack| format!("{pack} "));
+                        pack.chain([fmt.coins(copper)]).collect()
                     }
                 }),
+                pack,
                 enabled,
                 lack: sim
                     .first_unmet(&offer.requires)

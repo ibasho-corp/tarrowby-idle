@@ -119,7 +119,14 @@ fn a_patient_who_pays_says_so_everywhere() {
     assert!(cough.plan.made.ends_with('c'), "{}", cough.plan.made);
     let had = there(h.screen::<Shell>()).session().sim.world.coins;
     click_hit(&mut h, widget::BUTTON, 0);
-    h.wait(30.0);
+    // One in several pays a copper.
+    let now = |h: &H| there(h.screen::<Shell>()).session().sim.world.coins;
+    for _ in 0..900 {
+        h.wait(2.0);
+        if now(&h) > had {
+            break;
+        }
+    }
     let sim = &there(h.screen::<Shell>()).session().sim;
     let paid = sim.world.coins.0 - had.0;
     let text = game::text::Text::over(h.ctx(), &sim.content.text);

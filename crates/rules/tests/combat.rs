@@ -301,7 +301,7 @@ fn until_not_fighting(sim: &mut Sim) -> Vec<Event> {
 fn shielded(block: &str) -> Arc<Content> {
     let shield = |id: &str| {
         format!(
-            r#"(id: "{id}", tags: ["shield"], weight: "2kg", value: "40c", icon: "{id}",
+            r#"(id: "{id}", tags: ["shield"], weight: "2kg", value: "40.00c", icon: "{id}",
              equip: (slot: "off_hand", shield: "buckler")),"#
         )
     };

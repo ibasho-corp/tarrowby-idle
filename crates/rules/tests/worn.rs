@@ -21,13 +21,13 @@ use shuyi_core::made::{ContentHash, Made};
 fn content() -> Arc<Content> {
     let mail = |id: &str, slot: &str| {
         format!(
-            r#"(id: "{id}", weight: "1kg", value: "9c", icon: "{id}", equip: (slot: "{slot}",
+            r#"(id: "{id}", weight: "1kg", value: "0.09c", icon: "{id}", equip: (slot: "{slot}",
              armour: (zone: Mid, set: "mail", slows: "4%", reduce: {{Slash: "30%", Bite: "20%"}}))),"#
         )
     };
     let arm = |id: &str, more: &str| {
         format!(
-            r#"(id: "{id}", weight: "1kg", value: "9c", icon: "{id}", equip: (slot: "main_hand", {more})),"#
+            r#"(id: "{id}", weight: "1kg", value: "0.09c", icon: "{id}", equip: (slot: "main_hand", {more})),"#
         )
     };
     let ring = |id: &str, value: &str, slot: &str, mods: &str| {
@@ -43,9 +43,9 @@ fn content() -> Arc<Content> {
         mail("mitts", "hands"),
         mail("hose", "legs"),
         mail("boots", "feet"),
-        r#"(id: "steel_plate", weight: "9kg", value: "9c", icon: "p", equip: (slot: "torso",
+        r#"(id: "steel_plate", weight: "9kg", value: "0.09c", icon: "p", equip: (slot: "torso",
             armour: (zone: Mid, set: "plate", mult: "1.5", reduce: {Slash: "30%"}))),
-           (id: "iron_dome", weight: "9kg", value: "9c", icon: "p", equip: (slot: "torso",
+           (id: "iron_dome", weight: "9kg", value: "0.09c", icon: "p", equip: (slot: "torso",
             armour: (zone: Mid, reduce: {Slash: "300%"}))),"#
             .to_owned(),
         arm("maul", r#"mods: [(target: Through, op: Add("50%"))],
@@ -54,12 +54,12 @@ fn content() -> Arc<Content> {
             weapon: (skill: "hatchet", damage: ("2", "6"), kind: Slash, swing: "3s")"#),
         arm("greatsword", r#"weapon: (skill: "hatchet", damage: ("4", "10"), mult: "1.25",
             two_handed: true, kind: Slash, swing: "3s")"#),
-        r#"(id: "targe", weight: "2kg", value: "9c", icon: "t", equip: (slot: "off_hand", shield: "hatchet",
+        r#"(id: "targe", weight: "2kg", value: "0.09c", icon: "t", equip: (slot: "off_hand", shield: "hatchet",
             mods: [(target: Shield, op: Add("3%")), (target: SwingSpeed, op: Pct("4%"))])),"#
             .to_owned(),
-        ring("tin_ring", "5c", r#""ring", also: "ring_2""#, r#"(target: Speed(All), op: Pct("-1%"))"#),
-        ring("gold_ring", "50c", r#""ring", also: "ring_2""#, r#"(target: Speed(All), op: Pct("-2%"))"#),
-        ring("chain", "9c", r#""neck""#, r#"(target: Healing, op: Pct("5%"))"#),
+        ring("tin_ring", "0.05c", r#""ring", also: "ring_2""#, r#"(target: Speed(All), op: Pct("-1%"))"#),
+        ring("gold_ring", "0.50c", r#""ring", also: "ring_2""#, r#"(target: Speed(All), op: Pct("-2%"))"#),
+        ring("chain", "0.09c", r#""neck""#, r#"(target: Healing, op: Pct("5%"))"#),
     ]
     .concat();
     let ids = [
@@ -86,7 +86,7 @@ fn content() -> Arc<Content> {
         .concat();
     let offers: String = ids
         .iter()
-        .map(|id| format!(r#"(give: Item(item: "{id}", ql: "50"), price: "1c"),"#))
+        .map(|id| format!(r#"(give: Item(item: "{id}", ql: "50"), price: "0.01c"),"#))
         .collect::<Vec<_>>()
         .concat();
     let gear = format!(
@@ -369,7 +369,7 @@ proptest! {
 
 #[test]
 fn armour_that_names_no_set_there_is_is_a_problem() {
-    let bad = r#"(items: [(id: "cap", weight: "1kg", value: "1c", icon: "c",
+    let bad = r#"(items: [(id: "cap", weight: "1kg", value: "0.01c", icon: "c",
         equip: (slot: "head", armour: (zone: High, set: "nope")))],
         text: {"item.cap": "Cap", "item.cap.about": "A cap."})"#;
     let files = [("tiny.ron", TINY), ("bad.ron", bad)];

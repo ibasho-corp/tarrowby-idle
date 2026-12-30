@@ -11,7 +11,7 @@ use crate::content::kinds::casket::{RawVein, VeinDef, resolve_vein};
 use crate::ids::{
     ActionId, ItemId, LootId, ProjectId, SkillId, SpeciesId, TagId, ToolKind, TrackId,
 };
-use crate::units::{Chance, Coins, Dec, Mult, Pts, Ql, Steps};
+use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps, Worth};
 
 /// What an action does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
@@ -342,7 +342,7 @@ pub struct RawAction {
     /// For a `Make` that is done for coins: the fewest and most a success pays
     /// at quality 50 (`crate::work::pay`).
     #[serde(default)]
-    pub pays: Option<(Dec<Coins>, Dec<Coins>)>,
+    pub pays: Option<(Dec<Worth>, Dec<Worth>)>,
     /// A loot table rolled on success.
     #[serde(default)]
     pub extra: Option<String>,
@@ -423,8 +423,8 @@ pub struct ActionDef {
     pub fail_consumes: Mult,
     /// What it makes.
     pub outputs: Vec<Output>,
-    /// The fewest and most coins a success pays at quality 50.
-    pub pays: Option<(Coins, Coins)>,
+    /// The fewest and most a success pays at quality 50.
+    pub pays: Option<(Worth, Worth)>,
     /// A loot table rolled on success.
     pub extra: Option<LootId>,
     /// A gathering source's highest quality.
@@ -593,7 +593,7 @@ fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
 }
 
 /// What a `Make` done for coins pays.
-fn pays(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<(Coins, Coins)> {
+fn pays(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<(Worth, Worth)> {
     let (least, most) = raw.pays?;
     if raw.kind != ActionKind::Make || !raw.outputs.is_empty() || raw.extra.is_some() {
         cx.error(
@@ -606,7 +606,7 @@ fn pays(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<(Coins, Coins)> {
         );
     }
     let (least, most) = cx.range(at, "pays", (least.0.0, most.0.0));
-    Some((Coins(least), Coins(most)))
+    Some((Worth(least), Worth(most)))
 }
 
 /// The tree of a `Grow` row, and an error for a row that is half of one.

@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use rules::combat::FightCmd;
 use rules::content::{Content, ContentFile, fixtures};
 use rules::rarity::{How, Picked, RareCmd, pass};
-use rules::state::{Activity, Instance, Rarity, StackKey, Until};
+use rules::state::{Activity, Instance, Pile, Rarity, StackKey, Until};
 use rules::work::Source;
 use rules::{
     ActionId, AreaId, Chance, Command, Event, Holding, InstanceId, ItemId, Pts, Ql, Refusal, Sim,
@@ -26,8 +26,8 @@ fn content() -> Arc<Content> {
     assert_ne!(tiny, fixtures::TINY);
     let more = r#"(
         items: [
-            (id: "ore", stack: true, tags: ["fuel"], weight: "1kg", value: "2c", icon: "ore"),
-            (id: "lump", stack: true, weight: "1kg", value: "5c", icon: "lump"),
+            (id: "ore", stack: true, tags: ["fuel"], weight: "1kg", value: "0.02c", icon: "ore"),
+            (id: "lump", stack: true, weight: "1kg", value: "0.05c", icon: "lump"),
         ],
         actions: [
             (id: "cast_lump", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
@@ -427,8 +427,12 @@ fn rares(sim: &Sim) -> u64 {
     let bank = &sim.world.bank;
     let stacks = bank.stacks.iter().filter(|(key, _)| !key.is_plain());
     let singles = bank.instances.values();
+    // Those in bundles are there still.
+    let piles = bank.bundles.iter().filter(|(key, _)| !key.is_plain());
+    let aside = piles.flat_map(|(_, piles)| piles).map(Pile::count);
     stacks.map(|(_, s)| s.count).sum::<u64>()
         + singles.filter(|i| i.rarity != Rarity::Common).count() as u64
+        + aside.sum::<u64>()
 }
 
 /// A world with rare and plain things of each kind.

@@ -934,7 +934,10 @@ fn give(
         let coins = Coins(coins.0.saturating_mul(if double { 2 } else { 1 }));
         world.coins = Coins(world.coins.0.saturating_add(coins.0));
         let action = plan.action;
-        sink.push(Event::Paid { action, coins });
+        // Of a small pay only every few a copper.
+        if coins.0 > 0 {
+            sink.push(Event::Paid { action, coins });
+        }
     }
     let mut made: Vec<Drop> = Vec::new();
     for out in &def.outputs {

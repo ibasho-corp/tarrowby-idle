@@ -16,7 +16,7 @@ use crate::content::{Content, GoneItem};
 use crate::gear;
 use crate::ids::{InstanceId, ItemId};
 use crate::state::{Bank, Instance, Rarity};
-use crate::units::{Chance, Coins, Dec, Mult, Ql, Steps, apply_mults};
+use crate::units::{Chance, Dec, Mult, Ql, Steps, Worth, apply_mults};
 
 /// What one tier gives.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -196,10 +196,11 @@ fn times(content: &Content, g: &TierGives, stacks: bool, own: Option<u32>) -> Mu
     Mult(times.saturating_mul(Mult::SCALE))
 }
 
-/// What `count` of `item` of `tier` and quality `ql` sell for, floored once
-/// (`bank_cmd::sale_value` for common ones), with no bonus to prices.
+/// What `count` of `item` of `tier` and quality `ql` are worth to
+/// the Trader, floored once (`bank_cmd::sale_value` for common ones), with no bonus to
+/// prices. What a sale pays is whole copper: [`crate::trade`].
 #[must_use]
-pub fn worth(content: &Content, item: ItemId, tier: Rarity, ql: Ql, count: u64) -> Coins {
+pub fn worth(content: &Content, item: ItemId, tier: Rarity, ql: Ql, count: u64) -> Worth {
     sells_for(content, (item, tier), ql, count, Mult::ONE)
 }
 
@@ -212,7 +213,7 @@ pub fn sells_for(
     ql: Ql,
     count: u64,
     better: Mult,
-) -> Coins {
+) -> Worth {
     let value = content.items.get(item).value;
     let times = [price(content, item, tier), better];
     sale(content, value, times, ql, count)
@@ -220,7 +221,7 @@ pub fn sells_for(
 
 /// The same for `item`, which is no more.
 #[must_use]
-pub fn gone_worth(content: &Content, item: GoneItem, tier: Rarity, ql: Ql, count: u64) -> Coins {
+pub fn gone_worth(content: &Content, item: GoneItem, tier: Rarity, ql: Ql, count: u64) -> Worth {
     let times = of(content, tier).map_or(Mult::ONE, |g| {
         times(content, g, !item.single, item.rare_sells)
     });
@@ -228,9 +229,9 @@ pub fn gone_worth(content: &Content, item: GoneItem, tier: Rarity, ql: Ql, count
 }
 
 /// What `count` things worth `value` sell for at `times` the price, each of them.
-fn sale(content: &Content, value: Coins, [tier, better]: [Mult; 2], ql: Ql, count: u64) -> Coins {
+fn sale(content: &Content, value: Worth, [tier, better]: [Mult; 2], ql: Ql, count: u64) -> Worth {
     let core = &content.tuning.core;
     let by_ql = core.price_by_ql.at(i64::from(ql.0));
     let base = value.0.saturating_mul(count);
-    Coins(apply_mults(base, &[by_ql, core.sell_ratio, tier, better]))
+    Worth(apply_mults(base, &[by_ql, core.sell_ratio, tier, better]))
 }

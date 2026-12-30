@@ -466,7 +466,10 @@ fn nothing_takes_a_rare_thing_by_itself() {
     assert_eq!(sim.world.bank.count(key), 5);
     assert_eq!(rare_units(&sim, stew), 5);
     assert!(sim.world.body.meal.is_none());
-    // Nor does a sweep of cheap things; it sells when asked for by itself.
+    // Nor does a sweep of cheap things; it sells when asked for by itself. The sweep has a
+    // hatchet to sell, beside the one in use.
+    let (hatchet, content) = (item(&sim, "hatchet"), sim.content.clone());
+    sim.world.grant(&content, hatchet, 2, Ql(900_000));
     let below = BankCmd::SellBelow {
         item: None,
         below: Ql::MAX,

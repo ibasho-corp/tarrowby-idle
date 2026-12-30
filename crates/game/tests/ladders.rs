@@ -357,7 +357,7 @@ fn lessons_paid_back(was: &str, is: &str) {
         let mut own = shops.filter(|o| o.give == Give::Lesson(now_is));
         own.next().map(|offer| total_price(offer, 0, n))
     };
-    assert_eq!(price(1), Some(def.price));
+    assert_eq!(price(1), Some(def.price.copper_up()));
     for (cut, laid, kept, back) in [(3, 7, 7, 3), (7, 3, 7, 3), (10, 10, 10, 10), (4, 0, 4, 0)] {
         let sim = Sim::new(content.clone(), 3);
         let made = Made::new("tests", ContentHash(content.fingerprint));
@@ -1018,18 +1018,18 @@ fn the_locks_of_an_old_save_are_paid_for_and_an_over_full_bank_loses_nothing() {
     let made = Made::new("tests", ContentHash(content.fingerprint));
     let mut sim = Sim::new(content.clone(), 3);
     sim.world.bank.slots = 40;
-    let Some((blade, _)) = content.items.find("dagger_iron") else {
-        panic!("no dagger");
+    let Some((dear, _)) = content.items.find("silk_trousers") else {
+        panic!("no trousers");
     };
     while sim.world.bank.free(&content) > 0 {
-        sim.world.grant(&content, blade, 1, Ql(20 * Ql::SCALE));
+        sim.world.grant(&content, dear, 1, Ql(20 * Ql::SCALE));
     }
-    // One of the daggers was a vault, which made the bank 18 slots bigger.
+    // One of the trousers was a vault, which made the bank 18 slots bigger.
     let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
     file.world.bank.slots = 22;
-    let dagger = |i: &&mut save::dto::InstanceDto| i.item == "dagger_iron";
-    let Some(one) = file.world.bank.instances.iter_mut().rfind(dagger) else {
-        panic!("no dagger");
+    let trousers = |i: &&mut save::dto::InstanceDto| i.item == "silk_trousers";
+    let Some(one) = file.world.bank.instances.iter_mut().rfind(trousers) else {
+        panic!("no trousers");
     };
     one.item = "vault".to_owned();
     let ql = Ql(one.ql);
@@ -1040,7 +1040,7 @@ fn the_locks_of_an_old_save_are_paid_for_and_an_over_full_bank_loses_nothing() {
         Err(e) => panic!("{e:?}"),
     };
     let (mut sim, meta, notes) = load(&file.to_text());
-    let paid = rules::rarity::gone_worth(&content, vault, Rarity::Common, ql, 1);
+    let paid = rules::rarity::gone_worth(&content, vault, Rarity::Common, ql, 1).copper_up();
     assert_eq!(notes.gone, [("vault".to_owned(), 1, paid)]);
     assert!(paid.0 > 0);
     assert_eq!(sim.world.coins.0, coins + paid.0);
@@ -1055,8 +1055,8 @@ fn the_locks_of_an_old_save_are_paid_for_and_an_over_full_bank_loses_nothing() {
     let mut sold = 0;
     while !sim.world.bank.has_room_for_instances(&content, 1) {
         let held = &sim.world.bank.instances;
-        let Some((&last, _)) = held.iter().rfind(|(_, i)| i.item == blade) else {
-            panic!("no dagger is left after {sold}");
+        let Some((&last, _)) = held.iter().rfind(|(_, i)| i.item == dear) else {
+            panic!("no trousers are left after {sold}");
         };
         let what = Holding::Instance(last);
         let sell = Command::Bank(BankCmd::Sell { what, count: 1 });

@@ -99,11 +99,11 @@ fn metals(metals: &[(&str, &str)]) -> String {
             let id = format!("{tool}_{metal}");
             _ = write!(
                 items,
-                r#"(id: "{id}", material: "{metal}", weight: "1kg", value: "1c", icon: "x", {what}),"#
+                r#"(id: "{id}", material: "{metal}", weight: "1kg", value: "0.01c", icon: "x", {what}),"#
             );
             _ = write!(
                 offers,
-                r#"(give: Item(item: "{id}", ql: "20"), price: "1c"),"#
+                r#"(give: Item(item: "{id}", ql: "20"), price: "1.00c"),"#
             );
             _ = write!(
                 text,

@@ -12,9 +12,8 @@ use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::shop::Give;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, ImproveStep, Rarity, Until};
-use rules::{
-    Coins, Command, Content, Event, InstanceId, ItemId, Pts, Ql, Sim, bank_cmd, gear, improve,
-};
+use rules::units::Worth;
+use rules::{Command, Content, Event, InstanceId, ItemId, Pts, Ql, Sim, bank_cmd, gear, improve};
 use shuyi::core::TurnRules;
 
 const HOUR: u64 = 3_600 * 60;
@@ -183,7 +182,7 @@ fn upgrading_pays_a_fifth_of_making_at_most() {
     // The dearest thing of each trade that a maker of `skill` can have: made
     // at that level, or bought.
     let dearest = |skill: u32| {
-        let mut dearest: BTreeMap<_, (Coins, &str)> = BTreeMap::new();
+        let mut dearest: BTreeMap<_, (Worth, &str)> = BTreeMap::new();
         let (sim, _) = at(&content, 1, (skill, skill), "hatchet", 10);
         for (item, def) in content.items.iter().filter(|(item, _)| had(*item, skill)) {
             if let Some(action) = improve::action_for(&content, item) {

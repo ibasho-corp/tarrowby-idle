@@ -221,16 +221,26 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     // Beside a long price there is no room for them: one that can't be paid is
     // red instead.
     let words = note.map_or(0, |(note, _)| kit.width(Face::Note, note));
-    let cost = kit.coins_width(Face::Body, offer.copper);
+    let pack = offer.pack.as_ref();
+    let packed = pack.map_or(0, |pack| kit.width(Face::Note, pack) + S1);
+    let cost = packed + kit.coins_width(Face::Body, offer.copper);
     let bare = offer.lack.is_none() && line.x + cost + S2 + words > button.x - S2;
     let (note, price) = match note {
         Some((_, ink)) if bare => (None, if offer.why.is_some() { ink } else { price }),
         note => (note, price),
     };
-    let end = if offer.copper == 0 {
+    // Of what waits for a level that level is said whole, before the price of many.
+    let over = line.x + cost + S2 + words > button.x - S2;
+    let end = if pack.is_some() && offer.lack.is_some() && over {
+        line.x - S2
+    } else if offer.copper == 0 {
         kit.text(Face::Body, &offer.price, line.x, y, price)
     } else {
-        kit.coins(Face::Body, offer.copper, (line.x, y), price)
+        if let Some(pack) = pack {
+            let y = kit.middle(Face::Note, line) + 1;
+            kit.text(Face::Note, pack, line.x, y, price);
+        }
+        kit.coins(Face::Body, offer.copper, (line.x + packed, y), price)
     };
     // The card first: the pointer over any of it lights it whole.
     kit.buf.hit(r, widget::OFFER, item);

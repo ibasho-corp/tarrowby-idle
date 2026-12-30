@@ -18,6 +18,7 @@ use rules::projects::ProjectCmd;
 use rules::ranch::RanchCmd;
 use rules::rarity::RareCmd;
 use rules::state::{Bank, Pick, Rarity, StackKey};
+use rules::trade;
 use rules::units::Steps;
 use rules::work::ware;
 use rules::{Command, Holding, ItemId, ProjectId, Sim};
@@ -91,11 +92,20 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
             let time = u64::from(time_in(sim, *station, *room)?);
             (time >= A_START).then_some(Loss::Burnt)
         }
+        // What is common comes back from any work: only a rare one is lost.
+        Command::Bank(BankCmd::SellBundles { key, .. }) => {
+            (key.rarity != Rarity::Common).then_some(Loss::Rare)
+        }
         // The bank offers it for what is poorer than the best of its kind, and it
         // leaves what is rare, locked or in use.
         Command::Bank(BankCmd::SellBelow { .. }) => None,
         // Undone by another click.
-        Command::Bank(BankCmd::Lock { .. } | BankCmd::Split { .. })
+        Command::Bank(
+            BankCmd::Lock { .. }
+            | BankCmd::Split { .. }
+            | BankCmd::Bundle { .. }
+            | BankCmd::BreakUp { .. },
+        )
         | Command::Body(BodyCmd::AutoEat { .. })
         | Command::Farm(
             FarmCmd::Plan { .. }
@@ -202,7 +212,9 @@ fn ends_use(sim: &Sim, key: StackKey, (pick, count): (Pick, u64)) -> bool {
         _ => None,
     };
     let mut left = sim.world.bank.clone();
-    left.take_as(key, count, pick);
+    // What sells only in bundles stays.
+    let may = |ql| !trade::cheap(&sim.content, (key.item, key.rarity), ql);
+    left.take_lots_of(key, count, pick, may);
     let less = |role: &Role| gives(role, &left) < gives(role, &sim.world.bank);
     used.iter().any(less)
 }

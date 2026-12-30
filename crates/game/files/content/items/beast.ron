@@ -1,10 +1,10 @@
 // What the woodland's creatures drop. Stand-in numbers, invented.
 (items: [
-    (id: "raw_meat", stack: true, tags: ["meat"], weight: "500g", value: "2c", icon: "item.raw_meat"),
-    (id: "bone", stack: true, tags: ["bone"], weight: "300g", value: "1c", icon: "item.bone"),
-    (id: "pelt", stack: true, tags: ["hide", "lining"], weight: "800g", value: "10c", icon: "item.pelt"),
-    (id: "tusk", stack: true, tags: ["trophy"], weight: "400g", value: "8c", icon: "item.tusk"),
-    (id: "bear_claw", stack: true, tags: ["trophy"], weight: "100g", value: "12c", icon: "item.bear_claw"),
-    (id: "animal_fat", stack: true, tags: ["fat", "grease"], weight: "300g", value: "2c", icon: "item.animal_fat"),
-    (id: "boar_meat", stack: true, tags: [], weight: "300g", value: "4c", icon: "item.boar_meat"),
+    (id: "raw_meat", stack: true, tags: ["meat"], weight: "500g", value: "0.02c", icon: "item.raw_meat"),
+    (id: "bone", stack: true, tags: ["bone"], weight: "300g", value: "0.01c", icon: "item.bone"),
+    (id: "pelt", stack: true, tags: ["hide", "lining"], weight: "800g", value: "0.10c", icon: "item.pelt"),
+    (id: "tusk", stack: true, tags: ["trophy"], weight: "400g", value: "0.08c", icon: "item.tusk"),
+    (id: "bear_claw", stack: true, tags: ["trophy"], weight: "100g", value: "0.12c", icon: "item.bear_claw"),
+    (id: "animal_fat", stack: true, tags: ["fat", "grease"], weight: "300g", value: "0.02c", icon: "item.animal_fat"),
+    (id: "boar_meat", stack: true, tags: [], weight: "300g", value: "0.04c", icon: "item.boar_meat"),
 ])

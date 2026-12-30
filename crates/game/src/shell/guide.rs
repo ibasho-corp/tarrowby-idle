@@ -15,7 +15,6 @@
 //! reached, are kept beside the save and not in it ([`Kept`]): they change
 //! nothing in the world.
 
-use rules::Sim;
 use rules::allow::Taker;
 use rules::bots::Lesson;
 use rules::content::Content;
@@ -24,9 +23,11 @@ use rules::content::kinds::shop::Give;
 use rules::ids::{ActionId, SkillId, TagId};
 use rules::ranch::breed;
 use rules::refusal::Refusal;
-use rules::state::Pick;
-use rules::units::{Pts, Ql};
+use rules::state::{Lot, Pick, Rarity};
+use rules::trade::Goods;
+use rules::units::{Mult, Pts, Ql};
 use rules::work::familiarity::completions;
+use rules::{Holding, Sim, bundle};
 use shuyi::prelude::Ctx;
 use shuyi::ui::frame::WidgetKey;
 use shuyi::ui::storage::Storage;
@@ -76,7 +77,10 @@ pub enum Mark {
     /// This many of an item held, by its id; and the fewest the next goal
     /// can go on with, once it is reached.
     Have(&'static str, u32, u32),
-    /// A thing made by this action, and none of the item left: it is sold.
+    /// Enough of this item, which sells only in bundles, for one of them.
+    Bundle(&'static str),
+    /// Things made by this action, and at least two of the item gone again with no
+    /// bundle of it left: they are sold.
     Sold(&'static str, &'static str),
     /// More bank slots than a new world's, or some bought.
     Slots,
@@ -140,13 +144,14 @@ const fn craft(
     }
 }
 
-/// The chains, in order: a first crate from the tree to the trader; more
+/// The chains, in order: a first crate from the tree on; more
 /// room in the bank; a first fight; the wood, the vein and the blade the
 /// first levels opened; a first pass of upgrading; that work goes on while the
 /// game is closed; a tool worth keeping; a first station, with what burns in it by
-/// itself; and a first pen, with a pair in it.
+/// itself; a first pen, with a pair in it; and a first bundle to sell. A new one
+/// goes last: worlds keep the place of the chain they are at.
 // check-text: not player text, ids of goals, pages, actions and items
-pub const CHAINS: [&[Goal]; 11] = [
+pub const CHAINS: [&[Goal]; 12] = [
     &[
         goal(
             "lamp",
@@ -195,12 +200,6 @@ pub const CHAINS: [&[Goal]; 11] = [
             ("carpentry", "make_small_crate"),
             "item.small_crate",
             Mark::Have("small_crate", 1, 1),
-        ),
-        goal(
-            "sell",
-            "bank",
-            "coins",
-            Mark::Sold("make_small_crate", "small_crate"),
         ),
     ],
     &[goal("slots", "shop", "page.bank", Mark::Slots)],
@@ -312,6 +311,21 @@ pub const CHAINS: [&[Goal]; 11] = [
         goal("couple", "ranch", "animal.hen", Mark::Couple("hen")),
         goal("pair", "ranch", "ranch.carrying", Mark::Paired),
     ],
+    // One crate sells for less than a copper.
+    &[
+        craft(
+            "crates",
+            ("carpentry", "make_small_crate"),
+            "item.small_crate",
+            Mark::Bundle("small_crate"),
+        ),
+        goal(
+            "sell",
+            "bank",
+            "coins",
+            Mark::Sold("make_small_crate", "small_crate"),
+        ),
+    ],
 ];
 
 /// Every goal, in order.
@@ -336,15 +350,19 @@ pub fn lessons(content: &Content) -> Vec<Lesson> {
                 }
             }
             Mark::Have(id, n, _) => Lesson::Hold(item(id)?, n.into()),
-            Mark::Sold(_, id) => Lesson::Sell(item(id)?),
             Mark::Slots => Lesson::Slots,
             Mark::Kills(n) => Lesson::Win(n.into()),
             Mark::Tool(ql) => Lesson::Tool(Ql(ql * Ql::SCALE)),
             Mark::Stands(id) => Lesson::Build(content.projects.find(id)?.0),
             Mark::Fired(id) => Lesson::Burn(action(id)?),
-            Mark::Vein(..) | Mark::Running(_) | Mark::Pen | Mark::Couple(_) | Mark::Paired => {
-                return None;
-            }
+            // The bots sell in bundles by themselves.
+            Mark::Vein(..)
+            | Mark::Running(_)
+            | Mark::Pen
+            | Mark::Couple(_)
+            | Mark::Paired
+            | Mark::Bundle(_)
+            | Mark::Sold(..) => return None,
         })
     };
     goals().filter_map(of).collect()
@@ -362,6 +380,37 @@ fn held(sim: &Sim, id: &str) -> Option<u64> {
         .sum();
     let single = bank.instances.values().filter(|i| i.item == item).count();
     Some(stacked.saturating_add(u64::try_from(single).unwrap_or(0)))
+}
+
+/// How many of `id` are in bundles.
+fn bundled(sim: &Sim, id: &str) -> Option<u64> {
+    let (item, _) = sim.content.items.find(id)?;
+    let bundles = sim.world.bank.bundles.keys();
+    let own = bundles.filter(|key| key.item == item);
+    Some(own.map(|key| sim.world.bank.bundled(*key).1).sum())
+}
+
+/// How many of `id` there are towards a bundle of it, and how many one takes.
+fn to_bundle(sim: &Sim, id: &str) -> Option<(u64, u64)> {
+    /// The quality one is thought to have where there is none yet.
+    const FIRST: Ql = Ql(20 * Ql::SCALE);
+    let (item, _) = sim.content.items.find(id)?;
+    let bank = &sim.world.bank;
+    let stacks = bank.stacks_of(item).map(|(key, _)| Holding::Stack(key));
+    let singles = bank.instances.of(item).map(|(id, _)| Holding::Instance(id));
+    let offers = stacks
+        .chain(singles)
+        .filter_map(|it| bundle::offer(sim, it));
+    if let Some(best) = offers.max_by_key(bundle::Offer::most) {
+        return Some((best.loose, best.size));
+    }
+    let one = Lot {
+        count: 1,
+        ql_sum: FIRST.0.into(),
+    };
+    let kind = (item, Rarity::Common);
+    let size = Goods::new(&sim.content, kind, Mult::ONE, [one]).bundle();
+    Some((0, size.unwrap_or(1)))
 }
 
 /// Whether bank slots were ever bought.
@@ -391,9 +440,14 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
         }
         Mark::Have(item, n, _) => (held(sim, item)?, u64::from(n)),
         Mark::Sold(action, item) => {
-            let sold = did(action)? > 0 && world.stats.made > 0 && held(sim, item)? == 0;
-            (u64::from(sold), 1)
+            let bundled = bundled(sim, item)?;
+            let gone = did(action)?.saturating_sub(held(sim, item)?.saturating_add(bundled));
+            (u64::from(gone >= 2 && bundled == 0), 1)
         }
+        Mark::Bundle(item) => match to_bundle(sim, item)? {
+            (_, size) if bundled(sim, item)? > 0 => (size, size),
+            enough => enough,
+        },
         Mark::Slots => {
             // A world from when the bank opened smaller may have bought some
             // and still have fewer than a new one.
@@ -987,6 +1041,48 @@ pub fn fits(sim: &Sim, goal: &Goal) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// One crate is not enough to sell; a bundle is, and once it is sold the guide is
+    /// past it, whatever is left over.
+    #[test]
+    fn a_bundle_of_crates_is_made_and_sold() {
+        use super::*;
+        use rules::bank_cmd::BankCmd;
+        use shuyi::core::TurnRules;
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let content = ctx.game.own.clone();
+        let mut sim = Sim::new(content.clone(), 5);
+        let (crates, sold) = (
+            Mark::Bundle("small_crate"),
+            Mark::Sold("make_small_crate", "small_crate"),
+        );
+        let met = |sim: &Sim, mark| progress(sim, mark).is_none_or(|(n, of)| n >= of);
+        let Some(((item, _), (made, _))) =
+            (content.items.find("small_crate")).zip(content.actions.find("make_small_crate"))
+        else {
+            panic!("no crate");
+        };
+        assert_eq!(progress(&sim, crates).map(|(n, _)| n), Some(0));
+        let mut n = 0;
+        while !met(&sim, crates) {
+            sim.world.grant(&content, item, 1, Ql(20 * Ql::SCALE));
+            n += 1;
+            sim.world.familiarity.insert(made, n);
+            assert!(!met(&sim, sold), "{n}");
+        }
+        assert!((2..20).contains(&n), "{n}");
+        let one = sim.world.bank.instances.of(item).next().map(|(id, _)| id);
+        let what = Holding::Instance(one.unwrap_or_else(|| panic!("none")));
+        let key = bundle::key_of(&sim, what).unwrap_or_else(|| panic!("no key"));
+        for (cmd, is_sold) in [
+            (BankCmd::Bundle { what, count: 1 }, false),
+            (BankCmd::SellBundles { key, count: 1 }, true),
+        ] {
+            TurnRules::apply(&mut sim, &rules::Command::Bank(cmd))
+                .unwrap_or_else(|e| panic!("{e:?}"));
+            assert_eq!(met(&sim, sold), is_sold);
+        }
+    }
+
     use super::*;
     use crate::shell::intent;
     use rules::content::fixtures;

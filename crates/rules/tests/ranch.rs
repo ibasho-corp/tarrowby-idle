@@ -118,13 +118,13 @@ fn a_pen_takes_its_goods_and_holds_one_kind() {
     assert_eq!(run(&mut sim, RanchCmd::BuildPen), Err(level));
     let before = sim.world.coins;
     buy(&mut sim, 0, "hen", true);
-    assert_eq!(before.0 - sim.world.coins.0, 800);
+    assert_eq!(before.0 - sim.world.coins.0, 8);
     let (hen, sheep) = (species(&sim, "hen"), species(&sim, "sheep"));
-    // A tenth more for each of the kind bought before.
+    // A tenth more for each of the kind bought before, to the nearest copper.
     let price = |sim: &Sim, female| ranch::price(&sim.content, &sim.world, hen, female);
     assert_eq!(
         (price(&sim, true), price(&sim, false)),
-        (Coins(880), Coins(660))
+        (Coins(9), Coins(7))
     );
     let other = RanchCmd::Buy {
         pen: 0,
@@ -489,10 +489,10 @@ fn what_is_kept_carrying_or_at_work_is_not_sold() {
     let animal = Some(horse);
     run(&mut sim, RanchCmd::Harness { animal }).sure();
     assert_eq!(run(&mut sim, RanchCmd::Sell { animal: horse }), stays);
-    // 6s x 20% x (50 + 75)/100, grown.
+    // 6c x 20% x (50 + 75)/100, grown: 1.5c, to the nearest copper.
     let before = sim.world.coins;
     run(&mut sim, RanchCmd::Sell { animal: father }).sure();
-    assert_eq!(sim.world.coins.0 - before.0, 150);
+    assert_eq!(sim.world.coins.0 - before.0, 2);
     let not = Err(Refusal::Rule(ranch::REFUSED_NOT_THAT_ONE));
     let animal = Some(mother);
     assert_eq!(run(&mut sim, RanchCmd::Harness { animal }), not);

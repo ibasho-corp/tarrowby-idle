@@ -28,6 +28,7 @@ use rules::cheat::CheatCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::shop::Give;
 use rules::gear::{GearCmd, ToolPick};
+use rules::ids::Table;
 use rules::in_use::{InUse, Role, Than, roles};
 use rules::rarity::RareCmd;
 use rules::settings::SettingCmd;
@@ -41,6 +42,18 @@ use shuyi::prelude::Ctx;
 /// The game, with nothing under way.
 fn game() -> Ctx<Data> {
     game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+/// `content` with every thing dear enough to sell one by one, not only in bundles.
+fn dear(content: &Content) -> Arc<Content> {
+    let mut content = content.clone();
+    let items = content.items.iter().map(|(id, item)| {
+        let mut item = item.clone();
+        item.value.0 *= 1_000;
+        (content.items.names.name(id).to_owned(), item)
+    });
+    content.items = Table::new(items.collect::<Vec<_>>());
+    Arc::new(content)
 }
 
 /// A world of `content` with every skill at 100 and nothing in its bank.
@@ -142,7 +155,8 @@ fn kinds(content: &Content) -> BTreeMap<String, (Role, ItemId)> {
 /// mark, on its tile and its sheet, and the other's sheet names it.
 #[test]
 fn the_best_of_every_kind_is_marked_and_the_next_is_a_spare() {
-    let ctx = game();
+    let mut ctx = game();
+    ctx.game.own = dear(&ctx.game.own);
     let content = &ctx.game.own;
     let fmt = Fmt::of(&ctx);
     let text = Text::over(&ctx, &content.text);
@@ -983,7 +997,7 @@ fn what_comes_out_of_a_casket_is_told_of_when_it_takes_over() {
 #[test]
 fn no_news_is_said_when_nothing_takes_over() {
     let ctx = game();
-    let content = &ctx.game.own;
+    let content = &dear(&ctx.game.own);
     let mut tools = content.items.iter();
     let Some((item, _)) = tools.find(|(_, d)| d.tool.is_some() && d.improve.is_some()) else {
         panic!("no tool");

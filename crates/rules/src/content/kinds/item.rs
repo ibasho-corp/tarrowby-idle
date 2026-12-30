@@ -10,7 +10,7 @@ use crate::content::cx::{Cx, Origin};
 use crate::draughts::{self, DraughtDef, RawDraught};
 use crate::ids::{CreatureId, ImproveId, ItemId, MaterialId, SkillId, SlotId, TagId, ToolKind};
 use crate::mods::{Modifier, RawModifier};
-use crate::units::{Coins, Dec, Grams, Mult, Pts, Ql, Steps};
+use crate::units::{Dec, Grams, Mult, Pts, Ql, Steps, Worth};
 
 /// An item's tool part as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -361,7 +361,7 @@ pub struct RawItem {
     /// Its weight.
     pub weight: Dec<Grams>,
     /// Its value at quality 50.
-    pub value: Dec<Coins>,
+    pub value: Dec<Worth>,
     /// Its icon id.
     pub icon: String,
     /// Its tool part.
@@ -419,7 +419,7 @@ pub struct ItemDef {
     /// Its weight.
     pub weight: Grams,
     /// Its value at quality 50.
-    pub value: Coins,
+    pub value: Worth,
     /// Its icon id.
     pub icon: String,
     /// Its tool part.

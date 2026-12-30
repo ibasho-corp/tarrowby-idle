@@ -14,7 +14,7 @@ use game::view::{PageView, ShellView};
 use rules::Sim;
 use shuyi::prelude::test::Harness;
 
-use crate::{click_hit, hit_px, in_the_world};
+use crate::{click_hit, in_the_world};
 
 /// The game in the Harness.
 type H = Harness<game::Data>;
@@ -52,16 +52,6 @@ fn place<T>(rows: &[T], is: impl Fn(&T) -> bool) -> u32 {
 fn follow(h: &mut H, goal: &str) {
     click_hit(h, widget::GUIDE, item::GO);
     match goal {
-        "sell" => {
-            let PageView::Bank(bank) = view(h).page else {
-                panic!("not the bank")
-            };
-            let slot = place(&bank.slots, |s| s.icon.id == "item.small_crate");
-            let (x, y) = hit_px(h, widget::SLOT, slot).unwrap_or_else(|| panic!("no slot"));
-            h.right_click(x, y);
-            // Its Sell all.
-            click_hit(h, widget::MODAL, 1);
-        }
         "slots" => {
             let PageView::Shop(shop) = view(h).page else {
                 panic!("not the shop")

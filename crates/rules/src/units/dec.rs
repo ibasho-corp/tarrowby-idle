@@ -1,5 +1,5 @@
 //! How content writes a scaled value (`docs/architecture.md` §5): as text
-//! (`"23.5"`, `"62%"`, `"1/1000"`, `"6s"`, `"18kg"`, `"1s 20c"`) or as a
+//! (`"23.5"`, `"62%"`, `"1/1000"`, `"6s"`, `"18kg"`, `"1.20c"`) or as a
 //! whole number meaning whole units. A RON float is an error that names
 //! the file and line ("write decimals as text"), and more digits than a
 //! unit's scale holds is an error too. Two forms round: a duration goes up
@@ -11,7 +11,7 @@ use std::marker::PhantomData;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, Visitor};
 
-use super::{Chance, Coins, Grams, Mult, Power, Pts, Ql, Steps, Wounds};
+use super::{Chance, Grams, Mult, Power, Pts, Ql, Steps, Worth, Wounds};
 
 /// What a RON float is told: serde's "invalid type: floating point" error
 /// names what was expected, and this is it (so the rules never name a
@@ -21,7 +21,7 @@ pub const FLOAT_MESSAGE: &str = "write decimals as text: \"23.5\"";
 /// A unit stored as an integer at a fixed number of decimal places.
 pub trait Scaled: Copy {
     /// Decimal places: `Pts` 6, `Ql` 4, `Wounds` 4, `Power` 4, `Mult` 4, `Chance` 9 (as
-    /// a fraction of certain); `Steps`, `Grams` and `Coins` 0.
+    /// a fraction of certain); `Worth` 2; `Steps` and `Grams` 0.
     const DIGITS: u32;
     /// The largest raw value.
     const MAX_RAW: u64;
@@ -118,17 +118,25 @@ impl Scaled for Grams {
     }
 }
 
-impl Scaled for Coins {
-    const DIGITS: u32 = 0;
+impl Scaled for Worth {
+    const DIGITS: u32 = 2;
     const MAX_RAW: u64 = u64::MAX;
     fn from_raw(raw: u64) -> Self {
-        Coins(raw)
+        Worth(raw)
     }
     fn raw(self) -> u64 {
         self.0
     }
     fn parse_text(text: &str) -> Result<Self, DecError> {
-        parse_coins(text)
+        parse_worth(text)
+    }
+    /// A bare number is refused, but for none: money is written with its hundredths.
+    fn from_whole(whole: u64) -> Result<Self, DecError> {
+        if whole == 0 {
+            Ok(Worth(0))
+        } else {
+            Err(DecError::NoHundredths)
+        }
     }
 }
 
@@ -148,6 +156,9 @@ pub enum DecError {
     BadSuffix(String),
     /// A minus sign where the value can't be negative.
     Negative,
+    /// Money without its hundredths of a copper: written at the scale of before
+    /// ticket 0719, a hundred times too high.
+    NoHundredths,
 }
 
 impl fmt::Display for DecError {
@@ -159,10 +170,14 @@ impl fmt::Display for DecError {
             }
             DecError::OutOfRange => f.write_str("out of range"),
             DecError::BadSuffix(rest) if rest.is_empty() => {
-                f.write_str("a unit is missing (\"6s\", \"18kg\", \"1s 20c\")")
+                f.write_str("a unit is missing (\"6s\", \"18kg\", \"1.20c\")")
             }
             DecError::BadSuffix(rest) => write!(f, "can't read \"{rest}\" in a number"),
             DecError::Negative => f.write_str("can't be negative here"),
+            DecError::NoHundredths => f.write_str(
+                "money is written in copper with two decimals (\"0.15c\", \"20.00c\"): an amount \
+                 without them is a hundred times too high",
+            ),
         }
     }
 }
@@ -315,40 +330,25 @@ pub fn parse_chance(text: &str) -> Result<Chance, DecError> {
     parse_scaled(text, Chance::DIGITS, max).map(Chance::from_raw)
 }
 
-/// Reads money as the smallest coin: whole coins with their letter, `g`
-/// (gold), `s` (silver), `c` (copper), separated by spaces
-/// (`"1g 20s 5c"`), or a bare number of copper (`"120"`).
-pub fn parse_coins(text: &str) -> Result<Coins, DecError> {
-    let mut parts = text.split_whitespace().peekable();
-    if parts.peek().is_none() {
-        return Err(DecError::Empty);
-    }
-    let mut total: u64 = 0;
-    let mut bare = 0;
-    for part in parts {
-        let (dec, rest) = split_decimal(part)?;
-        if dec.places > 0 {
-            return Err(DecError::TooManyDigits { max: 0 });
+/// Reads money as hundredths of a copper: always copper with its two decimals
+/// (`"0.15c"`, `"120.00c"`), or a whole number of the hundredths (`"15%c"`), as a row
+/// written for every material works them out. `"0"` is nothing. Whole coins alone
+/// (`"15c"`, `"1s 20c"`) are how amounts were written before they went down to a
+/// hundredth (ticket 0719), so one left behind is refused, not read as too much.
+pub fn parse_worth(text: &str) -> Result<Worth, DecError> {
+    let text = text.trim();
+    let (dec, rest) = split_decimal(text)?;
+    let raw = match (rest, dec.places) {
+        ("c", 2) | ("%c", 0) => dec.mantissa,
+        ("", 0) if dec.mantissa == 0 => 0,
+        ("c", 3..) => return Err(DecError::TooManyDigits { max: 2 }),
+        ("" | "c" | "s" | "g", _) => return Err(DecError::NoHundredths),
+        (more, _) if more.starts_with(['s', 'g', ' ']) || more.starts_with("c ") => {
+            return Err(DecError::NoHundredths);
         }
-        let per: u128 = match rest {
-            "g" => 10_000,
-            "s" => 100,
-            "c" => 1,
-            "" => {
-                bare += 1;
-                1
-            }
-            other => return Err(DecError::BadSuffix(other.to_owned())),
-        };
-        let value = dec.mantissa.checked_mul(per).ok_or(DecError::OutOfRange)?;
-        total = total
-            .checked_add(to_u64(value, u64::MAX)?)
-            .ok_or(DecError::OutOfRange)?;
-    }
-    if bare > 0 && text.split_whitespace().count() > 1 {
-        return Err(DecError::BadSuffix(String::new()));
-    }
-    Ok(Coins(total))
+        (other, _) => return Err(DecError::BadSuffix(other.to_owned())),
+    };
+    to_u64(raw, u64::MAX).map(Worth)
 }
 
 /// Reads a weight as grams: `"18kg"`, `"1.5kg"`, `"500g"`. A gram is the
@@ -586,21 +586,56 @@ mod tests {
     }
 
     #[test]
-    fn coins() {
-        assert_eq!(parse_coins("1g 20s 5c"), Ok(Coins(12_005)));
-        assert_eq!(parse_coins("120"), Ok(Coins(120)));
-        assert_eq!(parse_coins("2g"), Ok(Coins(20_000)));
-        assert_eq!(parse_coins("1s 50c"), Ok(Coins(150)));
-        assert_eq!(parse_coins(""), Err(DecError::Empty));
-        assert_eq!(parse_coins("1.5s"), Err(DecError::TooManyDigits { max: 0 }));
-        assert_eq!(parse_coins("3x"), Err(DecError::BadSuffix("x".into())));
-        // There was an iron coin once: a price left in it is refused.
-        assert_eq!(parse_coins("1c 50i"), Err(DecError::BadSuffix("i".into())));
+    fn worth() {
+        assert_eq!(parse_worth("0.15c"), Ok(Worth(15)));
+        assert_eq!(parse_worth("20.00c"), Ok(Worth(2_000)));
+        assert_eq!(parse_worth("120.05c"), Ok(Worth(12_005)));
+        // As a row for every material writes it.
+        assert_eq!(parse_worth("115%c"), Ok(Worth(115)));
+        assert_eq!(parse_worth("0"), Ok(Worth(0)));
+        assert_eq!(parse_worth("0.00c"), Ok(Worth(0)));
+        assert_eq!(parse_worth(""), Err(DecError::Empty));
         assert_eq!(
-            parse_coins("1s 20"),
-            Err(DecError::BadSuffix(String::new()))
+            parse_worth("1.234c"),
+            Err(DecError::TooManyDigits { max: 2 })
         );
-        assert_eq!(parse_coins("-1c"), Err(DecError::Negative));
+        assert_eq!(parse_worth("3x"), Err(DecError::BadSuffix("x".into())));
+        // There was an iron coin once: a price left in it is refused.
+        assert_eq!(parse_worth("50i"), Err(DecError::BadSuffix("i".into())));
+        assert_eq!(parse_worth("-0.01c"), Err(DecError::Negative));
+    }
+
+    /// Whatever is left at the scale of before is caught, however it was written.
+    #[test]
+    fn an_amount_at_the_old_scale_is_refused() {
+        for old in [
+            "15c",
+            "2g",
+            "1s 50c",
+            "1g 20s 5c",
+            "1c 50i",
+            "120",
+            "1.5s",
+            "1.5c",
+        ] {
+            assert_eq!(parse_worth(old), Err(DecError::NoHundredths), "{old}");
+        }
+        assert!(dec::<Worth>("120").unwrap_err().contains("two decimals"));
+        assert!(dec::<Worth>("\"15c\"").unwrap_err().contains("0.15c"));
+    }
+
+    #[test]
+    fn worth_in_whole_copper() {
+        let of = |raw| {
+            let worth = Worth(raw);
+            (worth.copper().0, worth.copper_near().0, worth.copper_up().0)
+        };
+        assert_eq!(of(0), (0, 0, 0));
+        assert_eq!(of(1), (0, 1, 1));
+        assert_eq!(of(149), (1, 1, 2));
+        assert_eq!(of(150), (1, 2, 2));
+        assert_eq!(of(300), (3, 3, 3));
+        assert_eq!(Worth::of(crate::units::Coins(3)), Worth(300));
     }
 
     #[test]
@@ -646,8 +681,8 @@ mod tests {
         assert_eq!(dec::<Chance>("\"1/1000\""), Ok(Chance(1_000_000)));
         assert_eq!(dec::<Steps>("\"6s\""), Ok(Steps(360)));
         assert_eq!(dec::<Grams>("\"18kg\""), Ok(Grams(18_000)));
-        assert_eq!(dec::<Coins>("\"1s 20c\""), Ok(Coins(120)));
-        assert_eq!(dec::<Coins>("120"), Ok(Coins(120)));
+        assert_eq!(dec::<Worth>("\"1.20c\""), Ok(Worth(120)));
+        assert_eq!(dec::<Worth>("0"), Ok(Worth(0)));
         let float = dec::<Pts>("23.5").unwrap_err();
         assert!(float.contains("write decimals as text"), "{float}");
         assert!(float.contains("1:"), "names the line: {float}");

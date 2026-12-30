@@ -805,13 +805,14 @@ impl<'a> Kit<'a> {
     /// in its metal's tint. What can't be paid, or is spent, is all in `ink`.
     /// None of any is no copper. Says where they end.
     pub fn coins(&mut self, face: Face, copper: u64, at: (i32, i32), ink: Ink) -> i32 {
-        self.coins_in(face, copper, at, |metal| metal.count_ink(ink))
+        self.coins_in((face, S2), copper, at, |metal| metal.count_ink(ink))
     }
 
-    /// The same, each count in the ink `of` says for its metal.
+    /// The same, `gap` between the metals, each count in the ink `of` says for its
+    /// metal.
     fn coins_in(
         &mut self,
-        face: Face,
+        (face, gap): (Face, i32),
         copper: u64,
         (x, y): (i32, i32),
         of: impl Fn(Metal) -> Ink,
@@ -820,7 +821,7 @@ impl<'a> Kit<'a> {
         let line = self.line_height(face);
         for (n, (count, metal)) in purse(copper).into_iter().enumerate() {
             if n > 0 {
-                at += S2;
+                at += gap;
             }
             at = self.text(face, &count.to_string(), at, y, of(metal)) + 3;
             let side = metal.side();
@@ -1375,7 +1376,14 @@ impl<'a> Kit<'a> {
     fn label(&mut self, label: Label<'_>, r: PxRect, down: i32, (ink, cast): (Ink, Cast)) {
         let way = self.measure().way(label, (r.w, r.h));
         let (font, figures) = (way.face(), way.figures());
-        let coins = label.price.map_or(0, |c| self.coins_width(figures, c));
+        // Three metals on a narrow button stand closer together.
+        let coins = |gap| {
+            label
+                .price
+                .map_or(0, |c| self.measure().coins_by(figures, c, gap))
+        };
+        let gap = if coins(S2) > r.w - S2 { S1 } else { S2 };
+        let coins = coins(gap);
         let beside = match way {
             Way::Line(_) if coins > 0 => coins + S2,
             _ => 0,
@@ -1400,7 +1408,7 @@ impl<'a> Kit<'a> {
         };
         // On a copper button a metal's own tint is lost.
         let on_copper = ink == Ink::Script;
-        self.coins_in(figures, copper, at, |metal| {
+        self.coins_in((figures, gap), copper, at, |metal| {
             if on_copper { ink } else { metal.count_ink(ink) }
         });
     }

@@ -80,7 +80,7 @@ fn a_dragon_beaten_has_a_box_of_its_own() {
     h.steps(1);
     let box_of = won(&h).unwrap_or_else(|| panic!("no box"));
     assert_eq!(box_of.name, "Cinder Dragon");
-    assert_eq!(box_of.coins, 20_000);
+    assert_eq!(box_of.coins, 200);
     assert_eq!(box_of.line, "First win: +2.00 defense, for good");
     let goods: Vec<&str> = box_of
         .goods

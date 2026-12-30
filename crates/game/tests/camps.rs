@@ -15,7 +15,7 @@ use rules::content::kinds::shop::Give;
 use rules::event::{Discard, Event};
 use rules::hunt::camps::{self, CampCmd, CampEvent};
 use rules::state::Rarity;
-use rules::{CasketId, Command, Content, Pts, Ql, Sim, VecSink, rarity};
+use rules::{CasketId, Coins, Command, Content, Pts, Ql, Sim, VecSink, Worth, rarity};
 
 mod fighter;
 
@@ -124,7 +124,7 @@ fn a_fighter_clears_the_camps_it_goes_into() {
     assert!(wrong.is_empty(), "{wrong:#?} of {all_told:#?}");
 }
 
-/// The average worth of what is in `casket`, in copper: its money, and its goods
+/// The average worth of what is in `casket`, in hundredths of a copper: its money, and its goods
 /// at what they are worth.
 fn worth(content: &Arc<Content>, casket: CasketId) -> u64 {
     const TIMES: u64 = 200;
@@ -146,7 +146,8 @@ fn worth(content: &Arc<Content>, casket: CasketId) -> u64 {
     let things = sim.world.bank.instances.iter();
     let things = things.filter(|(id, _)| !had.contains(id));
     let things = things.map(|(_, i)| price(i.item, Rarity::Common, i.ql, 1));
-    (sim.world.coins.0 - coins + stacks.sum::<u64>() + things.sum::<u64>()) / TIMES
+    let paid = Worth::of(Coins(sim.world.coins.0 - coins)).0;
+    (paid + stacks.sum::<u64>() + things.sum::<u64>()) / TIMES
 }
 
 /// A chest is worth, on average, 0.6 to 1.4 times the treasure casket digging of the place's

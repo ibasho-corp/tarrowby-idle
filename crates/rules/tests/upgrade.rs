@@ -9,7 +9,7 @@ use rules::allow::{Allow, Taker};
 use rules::combat::FightCmd;
 use rules::content::Content;
 use rules::content::ContentFile;
-use rules::content::fixtures::{TINY, UPGRADE, with_upgrade};
+use rules::content::fixtures::{TINY, UPGRADE, dear, with_upgrade};
 use rules::improve::{self, finished, part};
 use rules::save::{SaveMeta, from_text, to_text};
 use rules::settings::SettingCmd;
@@ -726,6 +726,8 @@ fn with_nothing_to_keep_it_up_with_it_says_so_once_and_the_work_goes_on() {
 #[test]
 fn wearing_and_restoring_makes_no_coins_and_trains_no_one() {
     let mut sim = carpenter(1, 1, 0, 900);
+    // The same with a saw that sells by itself.
+    sim.content = dear(&[("upgrade.ron", UPGRADE)]);
     let value = |sim: &Sim| {
         let saw = held(sim, SAW);
         rules::bank_cmd::sale_value(&sim.content, saw.item, saw.ql, 1)
@@ -770,9 +772,9 @@ fn a_weapon_and_a_shield_wear_and_are_kept_up_between_foes() {
             r#"tool: (kind: "felling"),"#,
             r#"tool: (kind: "felling"), improve: ("wood", "carpentry"),"#,
         );
-    let shield = r#"(items: [(id: "shield", tags: ["shield"], weight: "1kg", value: "1c",
+    let shield = r#"(items: [(id: "shield", tags: ["shield"], weight: "1kg", value: "0.01c",
         icon: "x", improve: ("wood", "carpentry"), equip: (slot: "off_hand", shield: "hatchet"))],
-        shops: [(id: "smith", offers: [(give: Item(item: "shield", ql: "20"), price: "1c")])],
+        shops: [(id: "smith", offers: [(give: Item(item: "shield", ql: "20"), price: "0.01c")])],
         text: {"item.shield": "Shield", "item.shield.about": "Blocks.", "shop.smith": "Smith"})"#;
     let files = [("tiny", text.as_str()), ("up", UPGRADE), ("shield", shield)];
     let files = files.map(|(path, text)| ContentFile { path, text });

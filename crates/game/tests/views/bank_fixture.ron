@@ -47,7 +47,7 @@
             ask: Some((
                 titles: ("Sell it?", "Sell it?"),
                 question: "This is your only hatchet. Work that needs one will stop.",
-                copper: (22, 22),
+                copper: (0, 0),
             )),
             auto_eat: None,
             eat_ask: None,
@@ -139,7 +139,7 @@
             ask: Some((
                 titles: ("Sell it?", "Sell it?"),
                 question: "This is your only saw. Work that needs one will stop.",
-                copper: (16, 16),
+                copper: (0, 0),
             )),
             auto_eat: None,
             eat_ask: None,
@@ -174,7 +174,7 @@
         ask: Some((
             titles: ("Sell it?", "Sell it?"),
             question: "This is your only saw. Work that needs one will stop.",
-            copper: (16, 16),
+            copper: (0, 0),
         )),
         auto_eat: None,
         eat_ask: None,
@@ -191,8 +191,8 @@
     pantry: false,
     used: Some((4, 24)),
     used_text: "4 of 24 slots",
-    value: "46c if sold",
-    worth: 46,
+    value: "0c if sold",
+    worth: 0,
     whole: true,
     empty: None,
     ledger: (
@@ -220,8 +220,8 @@
             ),
             (
                 label: "Total value",
-                value: "46c",
-                coins: Some(46),
+                value: "0c",
+                coins: Some(0),
             ),
         ],
         marks_name: "Quality, shown by the gem",
@@ -265,27 +265,22 @@
                 value: "Carpentry",
                 coins: None,
             ),
-            (
-                label: "Sells for",
-                value: "16c",
-                coins: Some(16),
-            ),
         ],
         bands: [],
         used: Some((
             used: true,
             words: "Used for Carpentry.",
         )),
-        kept: None,
+        kept: Some("Sells only in bundles"),
         buttons: [
             (
                 label: "Sell one",
-                enabled: true,
+                enabled: false,
                 lit: false,
             ),
             (
                 label: "Sell all",
-                enabled: true,
+                enabled: false,
                 lit: false,
             ),
             (

@@ -346,6 +346,10 @@ fn a_price_under_the_pointer_names_its_coins() {
         runs.iter().map(|run| run.text.clone()).collect()
     };
     let named = |h: &H, text: &str| words(h).iter().any(|w| w.contains(text));
+    // A purse of whole silver.
+    let shell = h.screen_mut::<Shell>().expect("the shell");
+    shell.session_mut().sim.world.coins = rules::Coins(5_000);
+    h.steps(2);
     let copper = view(&h).header.copper;
     assert!((100..10_000).contains(&copper) && copper.is_multiple_of(100));
     assert!(!named(&h, "silver"));

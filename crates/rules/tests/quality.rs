@@ -8,8 +8,9 @@ use rules::bank_cmd::{BankCmd, sale_of, sale_value};
 use rules::content::fixtures;
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Pick, Rarity, StackKey, Until};
-use rules::units::Band;
-use rules::{ActionId, Coins, Command, Event, ItemId, Ql, Refusal, Sim, StopReason, save};
+use rules::trade::Sale;
+use rules::units::{Band, Worth};
+use rules::{ActionId, Command, Event, ItemId, Ql, Refusal, Sim, StopReason, save};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -27,9 +28,9 @@ fn action(sim: &Sim, id: &str) -> ActionId {
     found.unwrap_or_else(|| panic!("no action {id}"))
 }
 
-/// A world with birch logs: 5 of quality 10, 5 of 30 and 5 of 90.
+/// A world with birch logs that sell one by one: 5 of quality 10, 5 of 30 and 5 of 90.
 fn world() -> (Sim, ActionId, StackKey) {
-    let mut sim = Sim::new(fixtures::tiny(), 9);
+    let mut sim = Sim::new(fixtures::dear(&[]), 9);
     let log = item(&sim, "log_birch");
     for q in [10, 30, 90] {
         sim.world.bank.put(log, Rarity::Common, 5, ql(q));
@@ -132,11 +133,16 @@ fn the_worst_go_first_in_a_sale_and_each_band_sells_at_its_own_price() {
     let one = |q: u32, n: u64| sale_value(&content, log, ql(q), n).0;
     assert_eq!(
         sale_of(&sim, key, Pick::Only(Band(4)), 99),
-        (5, Coins(one(90, 5)))
+        Sale {
+            count: 5,
+            pays: Worth(one(90, 5)).copper()
+        }
     );
-    let all = sale_of(&sim, key, Pick::Worst, 99).1.0;
+    let all = sale_of(&sim, key, Pick::Worst, 99).pays;
     let by_band = one(10, 5) + one(30, 5) + one(90, 5);
-    assert!((by_band..by_band + 3).contains(&all), "{all} for {by_band}");
+    let sums = by_band..by_band + 3;
+    let near = sums.clone().any(|sum| Worth(sum).copper() == all);
+    assert!(near, "{all:?} for {sums:?}");
     let sell = |cmd| Command::Bank(cmd);
     let what = rules::command::Holding::Stack(key);
     sim.apply(&sell(BankCmd::Sell { what, count: 6 })).unwrap();
