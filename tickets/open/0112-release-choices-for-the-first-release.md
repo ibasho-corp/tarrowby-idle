@@ -39,6 +39,8 @@ choice is Nick's, and only matters at the first release.
       month's pull requests use now, by runner (Windows and macOS minutes
       count for more), against what the plan includes, and which free checks
       a private repository loses (CodeQL, rulesets). Tell Nick the figure.
+      The steps of the day itself are in `docs/releasing.md`, *The day the
+      repository goes private*.
    2. Nick makes the game's repository private and updates its description.
       Both are his settings, never an agent's. Suggested description:
       "Tarrowby Idle, an idle game about a workshop: gathering, crafting and

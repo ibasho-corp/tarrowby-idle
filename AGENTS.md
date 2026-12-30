@@ -126,6 +126,8 @@ settings.
     shape ours; its names, its layout to the pixel, its colors, icons and
     art are never copied. A mockup that looks like a screenshot of it is
     wrong.
+16. **An agent never starts the game's window**: not `cargo run`, nor a
+    `tarrowby-idle` program under `target/` (it is the game, not the tools).
 
 ## The layers
 

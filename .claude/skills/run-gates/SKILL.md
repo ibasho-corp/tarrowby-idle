@@ -49,10 +49,12 @@ Until then, this list is run by hand.
 | Workflow | Job | Required check | Reproduce with |
 | -------- | --- | -------------- | -------------- |
 | `ci.yml` | `gates` | through `ci-result` | the list above |
-| `ci.yml` | `sonar` | through `ci-result` | nothing: it skips green without `SONAR_TOKEN`; with it, `cargo llvm-cov --workspace` |
-| `ci.yml` | `ci-result` | `ci-result` | fails when a job it needs failed, or was cancelled on the commit still at the head |
-| `codeql.yml` | `analyze`, `codeql-result` | `codeql-result` | nothing local; read its alerts under Security |
-| `security.yml` | `deny`, `machete`, `typos`, `zizmor` | each by its name | `cargo deny check`, `cargo machete`, `typos`, `zizmor` |
+| `ci.yml` | `checks` (`security.yml`: typos, zizmor, deny, machete, `ci-result.sh`'s tests) | through `ci-result` | `typos`, `zizmor`, `cargo deny check`, `cargo machete`, `bash scripts/ci-result.test.sh` (needs jq) |
+| `ci.yml` | `ci-result` | `ci-result`, the only one | fails when a job it needs failed or was cancelled |
+| `codeql.yml` | `analyze`, `codeql-result` | none | nothing local; read its alerts under Security |
+
+A newer push to a pull request cancels its older `ci.yml` run, whose
+`ci-result` is then red: read the newest commit's run only.
 
 - **The proptest seed:** CI fixes `PROPTEST_RNG_SEED=150`, so a red
   proptest reproduces locally with the same variable.
