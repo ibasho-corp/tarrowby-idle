@@ -576,6 +576,8 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Ate { .. }
         | Event::MealOver { .. }
         | Event::Stopped { .. }
+        | Event::WentWithout { .. }
+        | Event::WentBack { .. }
         | Event::Sold { .. }
         | Event::AutoSold { .. }
         | Event::Bought { .. }

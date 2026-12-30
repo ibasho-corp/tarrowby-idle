@@ -1124,14 +1124,17 @@ impl Shell {
         let killed = |e: &Event| matches!(e, Event::Combat(CombatEvent::Killed { .. }));
         let spoils = self.view.page.fight().is_some() && events.iter().any(killed);
         ui.toasts.events(events, spoils, sim, &text, &Fmt::of(ctx));
-        let full = events.iter().any(|e| {
-            matches!(
-                e,
-                Event::Stopped {
-                    why: StopReason::BankFull
-                }
-            )
-        });
+        // One that went back to gathering goes on: the notice says it.
+        let on = events.iter().any(|e| matches!(e, Event::WentBack { .. }));
+        let full = !on
+            && events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Stopped {
+                        why: StopReason::BankFull
+                    }
+                )
+            });
         if full && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);
         }

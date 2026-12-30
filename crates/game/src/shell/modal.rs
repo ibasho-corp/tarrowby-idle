@@ -14,12 +14,14 @@
 //! ("While you were away") for [`AWAY_CARD_STEPS`] or more, or if a great beast
 //! was beaten, a toast for less.
 
+use std::collections::BTreeMap;
+
 use rules::Command;
 use rules::away::AwayReport;
 use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
-use rules::ids::{ActionId, InstanceId};
+use rules::ids::{ActionId, InstanceId, ItemId};
 use rules::in_use::Thing;
 use rules::rarity::pass;
 use rules::state::{Activity, Rarity, Until};
@@ -518,7 +520,8 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
         page: page.id().to_owned(),
         ..Place::default()
     };
-    let why = &report.stopped.as_ref()?.0;
+    let stopped = report.stopped.as_ref().map(|(why, _)| why);
+    let why = stopped.or_else(|| report.went_back.last().map(|back| &back.why))?;
     if *why == StopReason::BankFull {
         let bank = workbench::visit(&page(PageRef::Bank));
         return Some((text.get("storage_full.open_bank"), bank));
@@ -690,6 +693,32 @@ fn on_the_ranch(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
         counted(empty, ["away.trough_empty", "away.troughs_empty"], text),
     ];
     all.into_iter().flatten().collect()
+}
+
+/// The lines on each piece of work, in order: how long it went on ([`how_long`]), and
+/// the gathering the character went back to when it ended.
+fn how_it_went(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (n, back) in report.went_back.iter().enumerate() {
+        let ended = AwayReport {
+            stopped: Some((back.why.clone(), back.at)),
+            ..AwayReport::default()
+        };
+        if n == 0 {
+            lines.push(how_long(&ended, sim, text, fmt));
+        }
+        let next = report.went_back.get(n + 1).map(|next| next.at);
+        let until = next.or(report.stopped.as_ref().map(|(_, at)| *at));
+        let until = until.unwrap_or(report.credited);
+        let time = fmt.duration_steps(until.0.saturating_sub(back.at.0));
+        let work = action_name(sim.content.actions.get(back.to), text);
+        let words = [("work", &work as _), ("time", &time as _)];
+        lines.push(text.ctx().text_with("away.went_back", &words));
+    }
+    if lines.is_empty() || report.stopped.is_some() {
+        lines.push(how_long(report, sim, text, fmt));
+    }
+    lines
 }
 
 /// The line on how long the work went on: until it stopped, all the time, or
@@ -871,7 +900,7 @@ fn summary(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<St
     // A find that leads the report leaves what ran to be said here.
     let ran = best_find(report, sim, text).map(|_| headline(report, sim, text));
     let mut summary: Vec<String> = ran.into_iter().collect();
-    summary.push(how_long(report, sim, text, fmt));
+    summary.extend(how_it_went(report, sim, text, fmt));
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
     let on_things = report.activity_at_start.is_some_and(|action| {
         let kind = sim.content.actions.get(action).kind;
@@ -1360,22 +1389,30 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
             spent: false,
         })
     };
+    // One thing has a new number each time it was as new and is used again: those of an
+    // item are told together.
+    let mut by_item: BTreeMap<ItemId, u32> = BTreeMap::new();
+    for (id, back) in &report.restored {
+        if let Some(item) = report.thing(&sim.world, *id) {
+            let all = by_item.entry(item).or_default();
+            *all = all.saturating_add(back.0);
+        }
+    }
     // Before what it was raised to from there.
-    let restored = report.restored.iter().filter_map(|(id, back)| {
-        let item = report.thing(&sim.world, *id)?;
+    let restored = by_item.into_iter().map(|(item, back)| {
         let def = sim.content.items.get(item);
-        Some(AwayRow {
+        AwayRow {
             lack: None,
             paid: None,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
             value: text.get("away.restored"),
-            note: ctx.text_with("away.gained", &[("gained", &fmt.ql(back.0))]),
+            note: ctx.text_with("away.gained", &[("gained", &fmt.ql(back))]),
             rarity: 0,
-            raw: (0, i64::from(back.0)),
+            raw: (0, i64::from(back)),
             spent: false,
-        })
+        }
     });
     let restored: Vec<_> = restored.collect();
     let upgraded = report.upgraded.iter().filter_map(row);
@@ -1562,6 +1599,7 @@ fn pressed(body: &ModalBody, ui: &mut UiState, i: usize, uses: bool) -> Vec<Inte
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rules::away::WentBack;
     use rules::content::fixtures;
     use rules::state::StackKey;
     use rules::units::Steps;
@@ -1592,6 +1630,40 @@ mod tests {
             at: Steps(216_600),
             ..AwayReport::default()
         }
+    }
+
+    /// Each piece of work has its line, in order, with its time.
+    #[test]
+    fn the_away_view_says_what_went_on_after_the_work() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(fixtures::tiny(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        let to = sim.content.actions.names.get("fell_birch").unwrap();
+        let why = StopReason::BankFull;
+        let mut report = AwayReport {
+            stopped: None,
+            went_back: vec![WentBack {
+                why,
+                to,
+                at: Steps(36_000),
+            }],
+            ..report(&sim)
+        };
+        let view = away_view(&report, &sim, &text, &fmt);
+        assert!(view.going);
+        let lines = |view: &AwayView| view.summary[..3].join("\n");
+        let said = lines(&view);
+        let (first, then) = said.split_once('\n').unwrap();
+        assert!(first.contains(&fmt.duration_steps(36_000)), "{said}");
+        assert!(then.contains(&text.get("action.fell_birch")), "{said}");
+        assert!(then.contains(&fmt.duration_steps(180_000)), "{said}");
+        assert!(!said.contains(&text.get("away.kept_on")), "{said}");
+        // That ended too.
+        report.stopped = Some((StopReason::BankFull, Steps(72_000)));
+        let said = lines(&away_view(&report, &sim, &text, &fmt));
+        assert_eq!(said.matches(&fmt.duration_steps(36_000)).count(), 2);
+        assert!(said.contains(&fmt.duration_steps(72_000)), "{said}");
     }
 
     #[test]

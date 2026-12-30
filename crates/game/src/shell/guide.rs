@@ -452,7 +452,9 @@ fn to_bundle(sim: &Sim, id: &str) -> Option<(u64, u64)> {
     let offers = stacks
         .chain(singles)
         .filter_map(|it| bundle::offer(sim, it));
-    if let Some(best) = offers.max_by_key(bundle::Offer::most) {
+    // With enough of none, those that are nearest.
+    let near = |offer: &bundle::Offer| (offer.most(), offer.loose);
+    if let Some(best) = offers.max_by_key(near) {
         return Some((best.loose, best.size));
     }
     let one = Lot {
@@ -1303,10 +1305,34 @@ mod tests {
         }
     }
 
+    /// The kind nearest a bundle counts: a rare crate beside a dozen common ones does
+    /// not make it look as if there were one (ticket 0742).
+    #[test]
+    fn the_crates_nearest_a_bundle_are_counted() {
+        let (_, mut sim) = game();
+        let Some((item, _)) = sim.content.items.find("small_crate") else {
+            panic!("no crate");
+        };
+        let mark = Mark::Bundle("small_crate");
+        let new = |rarity, ql| Instance {
+            rarity,
+            ..Instance::new(item, Ql(ql * Ql::SCALE))
+        };
+        let singles = &mut sim.world.bank.instances;
+        singles.add(&new(Rarity::Common, 20), 2);
+        let Some((2, size)) = progress(&sim, mark) else {
+            panic!("{:?}", progress(&sim, mark));
+        };
+        assert!(size > 2);
+        let singles = &mut sim.world.bank.instances;
+        singles.add(&new(Rarity::Rare, 1), 1);
+        assert_eq!(progress(&sim, mark), Some((2, size)));
+    }
+
     use super::*;
     use crate::shell::intent;
     use rules::content::fixtures;
-    use rules::state::StackKey;
+    use rules::state::{Instance, StackKey};
     use rules::units::Ql;
 
     /// The game, and a new world on its content.

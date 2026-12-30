@@ -190,6 +190,9 @@ pub enum Part {
     Lucky,
     /// The work stopped by itself: why, in words.
     Stopped(String),
+    /// What it did ended by itself, for this reason if there is one to say, and it
+    /// went back to this gathering.
+    WentBack(Option<String>, String),
     /// A meal is over and nothing is next: what it was.
     MealOver(String),
     /// Something is used from now on in the place of another.
@@ -266,6 +269,7 @@ impl Part {
             Part::Pet { .. } => PAW,
             Part::Away(..) => "meter.rested",
             Part::Stopped(_)
+            | Part::WentBack(..)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
             | Part::Gone(_)
@@ -326,6 +330,7 @@ impl Part {
             | Part::LuckLost(_)
             | Part::Lucky => ToastKind::Rare,
             Part::Stopped(_)
+            | Part::WentBack(..)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
             | Part::Gone(_)
@@ -574,6 +579,7 @@ impl Tally {
             | Part::LuckLost(_)
             | Part::Lucky
             | Part::Stopped(_)
+            | Part::WentBack(..)
             | Part::MealOver(_)
             | Part::OutOfCure(_)
             | Part::TookOver(_)
@@ -1187,6 +1193,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         }
         | Event::Medicine(MedicineEvent::Out { item, .. })
         | Event::Combat(CombatEvent::NoTraps { item })
+        | Event::WentWithout { item, .. }
         // What it stopped for want of.
         | Event::Stopped {
             why: StopReason::OutOfInputs(item),
@@ -1254,6 +1261,26 @@ fn no_more(what: &str, text: &Text<'_>) -> Part {
     let what = what.to_lowercase();
     let words = text.ctx().text_with("pages.out_of", &[("what", &what)]);
     Part::Gone(words)
+}
+
+/// That the last of what work or a fight goes on without is gone.
+fn used_up(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
+    match event {
+        Event::Combat(CombatEvent::NoTraps { item }) => {
+            let id = &sim.content.items.get(*item).id;
+            Some(no_more(&text.get(&format!("item.{id}")), text))
+        }
+        Event::Combat(CombatEvent::NoArrows { .. }) => Some(Part::Gone(text.get("bow.no_arrows"))),
+        Event::WentWithout { why, .. } => Some(Part::Gone(first_up(&stop_words(why, sim, text)))),
+        _ => None,
+    }
+}
+
+/// `words` with a large first letter, as a notice begins.
+fn first_up(words: &str) -> String {
+    let mut chars = words.chars();
+    let first = chars.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(chars).collect()
 }
 
 /// The same, each with what it says there is no more of.
@@ -1335,11 +1362,10 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
             Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
                 Some(Part::OutOfCure(item(*id)))
             }
-            Event::Combat(CombatEvent::NoTraps { item: id }) => Some(no_more(&item(*id), text)),
-            Event::Combat(CombatEvent::NoArrows { .. }) => {
-                Some(Part::Gone(text.get("bow.no_arrows")))
-            }
+            Event::Combat(CombatEvent::NoTraps { .. } | CombatEvent::NoArrows { .. })
+            | Event::WentWithout { .. } => used_up(event, sim, text),
             Event::Stopped { why } => Some(Part::Stopped(stop_words(why, sim, text))),
+            Event::WentBack { to } => went_back(&mut parts, told_name(sim, *to, text)),
             Event::Vein(event) => vein_part(event, sim, text),
             Event::Project(news) => homestead(news, sim, text),
             Event::Farm(news) => farm_news(news, sim, text),
@@ -1364,6 +1390,20 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
         }
     }
     parts
+}
+
+/// That the character went back to `work`: a part of its own, or in the line of
+/// `parts` that says why what it did before stopped.
+fn went_back(parts: &mut [(Part, String, Option<Want>)], work: String) -> Option<Part> {
+    let stopped = parts.iter_mut().rev();
+    let mut stopped = stopped.filter(|(part, ..)| matches!(part, Part::Stopped(_)));
+    let Some((part, ..)) = stopped.next() else {
+        return Some(Part::WentBack(None, work));
+    };
+    if let Part::Stopped(why) = part {
+        *part = Part::WentBack(Some(std::mem::take(why)), work);
+    }
+    None
 }
 
 /// The news that work has begun to use the ware `item`, told once ever. No
@@ -1512,6 +1552,12 @@ fn away_parts(
     }
     if coins != 0 {
         own(Part::Coins(coins));
+    }
+    for back in &report.went_back {
+        let work = action_name(content.actions.get(back.to), text);
+        let icon = stop_icon(&back.why).to_owned();
+        let why = Some(stop_words(&back.why, sim, text));
+        parts.push((Part::WentBack(why, work), icon));
     }
     if let Some((why, _)) = &report.stopped
         && !(report.learned.is_some() && *why == StopReason::UntilMet)
@@ -2002,6 +2048,12 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::Stopped(why) if *why == text.get("stop.until_met") => text.get("stop.met"),
         Part::OutOfCure(item) => ctx.text_with("toast.out_of_cure", &[("item", item)]),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
+        Part::WentBack(why, work) => {
+            let back = ctx.text_with("toast.went_back", &[("work", work)]);
+            let why = why.clone().map(Part::Stopped);
+            let why = why.map(|why| words(&why, text, fmt));
+            why.into_iter().chain([back]).collect::<Vec<_>>().join(". ")
+        }
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
         Part::Built(what) => ctx.text_with("toast.built", &[("what", &what)]),
         Part::Waits(station) => ctx.text_with("toast.waits", &[("station", station)]),
@@ -2364,6 +2416,33 @@ mod tests {
                 new: Vec::new(),
             }
         );
+    }
+
+    #[test]
+    fn going_back_to_gathering_is_one_notice_with_why() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(rules::content::fixtures::tiny(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(&ctx);
+        let to = sim.content.actions.names.get("fell_birch").unwrap();
+        let why = StopReason::BankFull;
+        let back = [Event::Stopped { why }, Event::WentBack { to }];
+        let said = |events: &[Event]| {
+            let mut toasts = Toasts::default();
+            toasts.events(events, false, &sim, &text, &fmt);
+            let views = toasts.views(&text, &fmt);
+            let [one] = &views[..] else {
+                panic!("{views:?}");
+            };
+            one.text.clone()
+        };
+        let work = text.get("action.fell_birch");
+        let (stopped, both) = (said(&back[..1]), said(&back));
+        assert!(
+            both.starts_with(&stopped) && both.ends_with(&work),
+            "{both}"
+        );
+        assert!(said(&back[1..]).ends_with(&work));
     }
 
     #[test]

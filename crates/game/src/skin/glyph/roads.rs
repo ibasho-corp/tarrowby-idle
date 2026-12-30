@@ -13,6 +13,7 @@ use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live::{self, Hour};
 use super::picks;
 use super::work::{self, Work};
+use super::workbench::ends_line;
 use crate::pages::roads::{GradeView, RoadDetail, RoadTag, RoadsView, SpotView, item};
 use crate::shell::layout::{Region, Size};
 use crate::skin::need::{On, THREE};
@@ -303,8 +304,7 @@ fn paint_foot(skin: &dyn Skin, d: &RoadDetail, r: PxRect, look: &Look, buf: &mut
     }
     // When laying stops, under them.
     let below = i32::try_from(d.facts.len()).unwrap_or(0);
-    if let Some(ends) = &d.ends {
-        let line = kit.fitted(Face::Note, &ends.text, right - x);
+    if let Some(line) = ends_line(&kit, (d.ends.as_ref(), None), right - x) {
         kit.text(Face::Note, &line, x, r.y + 12 + below * ROW, Ink::Ochre);
     }
     let y = r.y + r.h - PRESS.1 - 10;
@@ -321,8 +321,20 @@ fn paint_foot(skin: &dyn Skin, d: &RoadDetail, r: PxRect, look: &Look, buf: &mut
         kit.loop_button(&button.label, at, press, hit);
     }
     let wide = at.x - S3 - x;
+    let note = kit.line_height(Face::Note);
+    // What goes on after it, beside the button, under the bar.
+    let rows = match (&d.then, d.progress) {
+        (Some(_), Some(_)) => BAR + note,
+        (Some(_), None) => note,
+        (None, _) => BAR,
+    };
+    let row = y + (PRESS.1 - rows) / 2;
+    if let Some(then) = &d.then {
+        let then = kit.fitted(Face::Note, then, wide);
+        kit.text(Face::Note, &then, x, row + rows - note, Ink::Ochre);
+    }
     if let Some((done, of)) = d.progress {
-        let bar = Rect::new(x, y + (PRESS.1 - BAR) / 2, wide, BAR);
+        let bar = Rect::new(x, row, wide, BAR);
         kit.bar(bar, done.into(), of.into(), Tone::Work);
         if let Some(tip) = tip(bar, done, of) {
             live::embers(skin, tip, look, buf);

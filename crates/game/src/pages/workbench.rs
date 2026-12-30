@@ -272,6 +272,9 @@ pub struct RecipeDetail {
     pub auto_sell: Option<super::auto_sell::AutoSellButton>,
     /// When it stops by itself, and why.
     pub ends: Option<EndsView>,
+    /// What goes on after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// What comes after the one being made.
     pub after: Option<String>,
     /// The running attempt: steps done of its length.
@@ -1100,6 +1103,7 @@ fn detail(
         one_runs,
         auto_sell: super::auto_sell::button(sim, id, text, fmt),
         ends: None,
+        then: None,
         load,
         builds: def.project.is_some(),
         locked,
@@ -1174,7 +1178,7 @@ fn after(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> String {
         // Several things at once have no one number.
         _ => text.get("pages.one_gives"),
     };
-    match sim.world.waiting().next() {
+    match &rules::work::then(sim, None) {
         Some(Activity::Working(work)) => {
             let what = action_name(sim.content.actions.get(work.action), text);
             ctx.text_with("pages.one_back", &[("does", &does), ("what", &what)])

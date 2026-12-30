@@ -554,6 +554,11 @@ proptest! {
                 continue;
             }
             prop_assert!(why.is_some(), "idle without a word after {set:?}");
+            // Whatever it was, the last gathering would have gone on.
+            if let Some(last) = sim.world.gathering {
+                let last = start(&sim, sim.content.actions.names.name(last));
+                prop_assert!(sim.check(&last).is_err(), "{last:?} could go on");
+            }
             prop_assert_eq!(sim.world.waiting().count(), 0);
             if matches!(set, Activity::Fighting(_)) || work::is_errand(&sim.world, &set) {
                 continue;

@@ -12,7 +12,7 @@ it from end to end.
 | Work the rock face, and find veins of iron, then tin (Mining 5) and copper (8), and eleven more | Mining |
 | Forage eighteen places and pick eighteen plants | Foraging |
 | Dig fourteen kinds of ground, some with old things in them, open treasure caskets and follow a map | Digging |
-| Fish fourteen waters by hand, rod, trap or spear, some with bait | Fishing |
+| Fish fourteen waters by hand, rod, trap or spear, some faster with bait | Fishing |
 | Cook from 703 recipes: hot food, baking, drinks, dairy and the mill | Cooking |
 | Find 623 of them by trying ingredients, with free hints | Cooking, *Discover* |
 | Eat a meal for 30 to 90 minutes of better work, or let it be eaten by itself | Pantry |

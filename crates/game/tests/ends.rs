@@ -1,15 +1,24 @@
 //! When work stops, told ahead (ticket 0708), beside the same work done, over the
 //! game's own content: every recipe, load, building and road that uses something up.
+//! And what goes on when it does (ticket 0741): the last gathering, after anything.
 
 #![expect(clippy::print_stdout, reason = "`--nocapture` shows how near it comes")]
 
 use std::sync::Arc;
 
-use rules::content::kinds::action::{ActionKind, Input, Req};
+use rules::combat::FightCmd;
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::event::StopReason;
-use rules::state::{Activity, Until};
-use rules::work::ends::{ends, ends_now};
-use rules::{ActionId, Command, Content, Event, ItemId, Pts, Ql, Sim};
+use rules::farm::FarmCmd;
+use rules::grove::GroveCmd;
+use rules::hunt::uniques::Here;
+use rules::projects::ProjectCmd;
+use rules::ranch::{Animal, RanchCmd};
+use rules::roads::Laid;
+use rules::state::{Activity, Rarity, Until};
+use rules::veins::Vein;
+use rules::work::ends::{ends, ends_now, load_ends};
+use rules::{ActionId, AnimalId, Coins, Command, Content, Event, ItemId, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 
 /// The seeds each piece of work is done with.
@@ -100,7 +109,14 @@ fn tool_less(content: &Content, item: ItemId) -> bool {
     content.items.get(item).value.0 == 0
 }
 
-/// How long `sim` works from now, and how many attempts that is.
+/// Whether its work goes on without what only speeds it up.
+fn goes_without(sim: &Sim) -> bool {
+    let doing = sim.world.activity.action();
+    doing.is_some_and(|action| sim.world.activity.goes_without(action))
+}
+
+/// How long `sim` works from now, till it stops or [`goes_without`], and how many
+/// attempts that is.
 fn played(mut sim: Sim, most: u64) -> Option<(u64, u64)> {
     let before = sim.world.stats.completions;
     let from = sim.world.now;
@@ -109,6 +125,7 @@ fn played(mut sim: Sim, most: u64) -> Option<(u64, u64)> {
     while sim.world.now.0 - from.0 < most * 4 + 600 {
         let events = sim.apply(&Command::Advance { steps: step }).ok()?;
         let over = events.iter().any(|e| matches!(e, Event::Stopped { .. }));
+        let over = over || goes_without(&sim);
         if over || !matches!(sim.world.activity, Activity::Working(_)) {
             took = Some(sim.world.now.0 - from.0);
             break;
@@ -252,5 +269,333 @@ fn what_is_told_is_what_the_work_takes() {
             mid <= 15 && most <= 45,
             "half within {mid}, nine tenths within {most}"
         );
+    }
+}
+
+/// A load goes on as long as is told, and loads itself again as often: every load there
+/// is (ticket 0742).
+#[test]
+fn what_is_told_of_a_load_is_how_long_it_takes() {
+    let content = content();
+    let (mut loads, mut again) = (0, 0);
+    for (action, def) in content.actions.iter() {
+        let Some(station) = def.station.filter(|_| def.kind == ActionKind::Burn) else {
+            continue;
+        };
+        let name = &def.id;
+        let mut sim = ready(&content, action, 0, 40).unwrap_or_else(|| panic!("{name}"));
+        let load = Command::Project(ProjectCmd::Load { action, units: 0 });
+        let says = load_ends(&sim, action).unwrap_or_else(|| panic!("{name}: nothing told"));
+        sim.apply(&load).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert_eq!(load_ends(&sim, action), Some(says.clone()), "{name}");
+        let going = |sim: &Sim| {
+            let rooms = sim.world.projects.rooms.get(&station);
+            let mut all = rooms.into_iter().flat_map(|r| r.loads.iter().flatten());
+            all.any(|load| !load.done)
+        };
+        // It burns to the last step told, and no longer.
+        let mut left = says.steps - 1;
+        while left > 0 {
+            let steps = left.min(36_000);
+            left -= steps;
+            let steps = u32::try_from(steps).unwrap_or(u32::MAX);
+            sim.apply(&Command::Advance { steps })
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        }
+        assert!(going(&sim), "{name}: {says:?}");
+        sim.apply(&Command::Advance { steps: 1 })
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert!(!going(&sim), "{name}: {says:?}");
+        loads += 1;
+        again += u32::from(says.attempts > 1);
+    }
+    assert!(loads > 5 && again > 0, "{loads} loads, {again} again");
+}
+
+/// The gathering everything here goes back to: it takes no tool.
+const GATHERING: &str = "pick_nettles";
+
+/// `ready` for `action`, with the animals, the plots, the trees and the vein it is for,
+/// after some gathering. Work that is none of these is started as any other is.
+fn set_up(content: &Arc<Content>, action: ActionId) -> Sim {
+    let def = content.actions.get(action);
+    let mut sim = ready(content, action, 90, 40).unwrap_or_else(|| panic!("{}", def.id));
+    for skill in &mut sim.world.skills {
+        *skill = Pts::points(99);
+    }
+    sim.world.bank.slots = 4_000;
+    sim.world.coins = Coins(1 << 40);
+    if def.vein.is_some() {
+        let (cap, left, size) = (ql(50), 40, 40);
+        sim.world
+            .veins
+            .open
+            .insert(action, Vein { cap, left, size });
+    }
+    if let Some((road, grade)) = content.road_of(action) {
+        // The grades before it are laid.
+        let grades = content.roads.get(road).grades.iter();
+        let laid = Laid {
+            stretches: grades.take(grade).map(|g| g.stretches).sum(),
+            ..Laid::default()
+        };
+        sim.world.roads.laid.insert(road, laid);
+    }
+    let mut commands = Vec::new();
+    if def.herd.is_some() || def.kind == ActionKind::Tend {
+        for (item, _) in content.items.iter().filter(|(_, d)| d.stack) {
+            sim.world.bank.put(item, Rarity::Common, 600, ql(30));
+        }
+        let of = def.herd.as_ref().and_then(|h| h.of.first().copied());
+        let sold = || content.species.iter().find(|(_, s)| s.sold);
+        let species = of.or_else(|| sold().map(|(id, _)| id));
+        let species = species.unwrap_or_else(|| panic!("no animals"));
+        if sim.apply(&Command::Ranch(RanchCmd::BuildPen)).is_ok() {
+            // Some are never sold.
+            let need = def.herd.as_ref().map_or(0, |h| u32::from(h.need));
+            for n in 0..need.max(2) {
+                let female = n % 2 == 0 || need > 2;
+                let animal = Animal {
+                    home: 0,
+                    female,
+                    genes: [50; 3],
+                    ..Animal::beast(species, 50)
+                };
+                sim.world.ranch.animals.insert(AnimalId(1_000 + n), animal);
+            }
+        }
+        let garden = def.id == "work_garden";
+        let mut crops = content.crops.iter();
+        let crop = crops.find(|(_, d)| d.garden == garden).map(|(id, _)| id);
+        for plot in 0..32 {
+            commands.push(Command::Farm(FarmCmd::Plan { plot, crop }));
+        }
+        let wood = content.actions.iter().find(|(_, d)| d.tree.is_some());
+        let wood = wood.map(|(id, _)| id);
+        commands.push(Command::Grove(GroveCmd::Wish { place: 0, wood }));
+        // The stores fill.
+        commands.push(Command::Advance { steps: 24 * HOUR });
+    }
+    for command in commands {
+        // What this work has no use for may be refused: whether it can begin tells.
+        let _ = sim.apply(&command);
+    }
+    gather(&mut sim);
+    sim
+}
+
+const HOUR: u32 = 216_000;
+
+/// The nettles are picked for a while.
+fn gather(sim: &mut Sim) {
+    let action = sim.content.actions.names.get(GATHERING);
+    let start = Command::Start {
+        action: action.unwrap_or_else(|| panic!("no {GATHERING}")),
+        target: None,
+        until: Until::Forever,
+    };
+    for command in [start, Command::Advance { steps: 1_200 }] {
+        sim.apply(&command).unwrap_or_else(|e| panic!("{e:?}"));
+    }
+}
+
+/// `sim`, whose work or fight `what` ends by itself, some hours on: it must gather, and
+/// the same time away must come to the same.
+fn must_gather(sim: Sim, what: &str) {
+    let gathers = |sim: &Sim| {
+        let doing = sim.world.activity.action();
+        doing.is_some_and(|a| sim.content.actions.get(a).id == GATHERING)
+    };
+    let (mut live, mut minutes) = (sim.clone(), 0);
+    while !gathers(&live) {
+        assert!(minutes < 600, "{what}: {:?}", live.world.activity);
+        live.apply(&Command::Advance { steps: 3_600 })
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        minutes += 1;
+    }
+    let mut away = sim;
+    let seconds = u64::from(minutes) * 60;
+    for command in [
+        Command::Away { seconds },
+        Command::CatchUp {
+            steps: minutes * 3_600,
+        },
+    ] {
+        away.apply(&command)
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+    }
+    assert!(gathers(&away), "{what}, away: {:?}", away.world.activity);
+    assert_eq!(away.world.bank, live.world.bank, "{what}");
+}
+
+/// The rule of ticket 0741, over the whole content: whatever can end by itself goes
+/// back to the last gathering, live and away. New work is started here like the rest,
+/// so it fails this by itself where it doesn't follow the rule, or can't be begun.
+#[test]
+fn whatever_ends_goes_back_to_gathering() {
+    let content = content();
+    let (mut endless, mut ended) = (Vec::new(), 0);
+    for (action, def) in content.actions.iter() {
+        // Beside the work, and planted: neither is started.
+        if matches!(def.kind, ActionKind::Burn | ActionKind::Grow) || def.id == GATHERING {
+            continue;
+        }
+        let mut sim = set_up(&content, action);
+        let mut target = None;
+        if def.kind == ActionKind::Improve {
+            let made = content.items.iter().filter(|(_, d)| !d.stack);
+            for (item, _) in made {
+                give(&mut sim, item, 1, ql(5));
+            }
+            for (item, _) in content.items.iter().filter(|(_, d)| d.stack) {
+                give(&mut sim, item, 200, ql(60));
+            }
+            let start = |target| Command::Start {
+                action,
+                target,
+                until: Until::Forever,
+            };
+            let mut things = sim.world.bank.instances.entries().map(|(id, ..)| id);
+            target = things.find(|&id| sim.check(&start(Some(id))).is_ok());
+        }
+        let begin = |until| Command::Start {
+            action,
+            target,
+            until,
+        };
+        let cares = def.kind == ActionKind::Tend && def.herd.as_ref().is_some_and(|h| !h.rounds);
+        let counts = match def.project {
+            Some(_) => vec![Until::Due],
+            // Care of one animal after another is never asked for as one.
+            None if cares => vec![Until::Count(2)],
+            None => vec![Until::Count(2), Until::Due],
+        };
+        for until in counts {
+            let mut sim = sim.clone();
+            if let Err(why) = sim.apply(&begin(until)) {
+                panic!("{} can't be begun here: {why:?}", def.id);
+            }
+            must_gather(sim, &format!("{} {until:?}", def.id));
+        }
+        ended += 1;
+        // All it could use is gone, its tools too.
+        let tool = def.tool.as_ref().is_some_and(|t| t.need == Need::Required);
+        let uses = tool || !def.inputs.is_empty() || def.project.is_some();
+        if !uses {
+            endless.push(def.id.as_str());
+            continue;
+        }
+        let until = def.project.map_or(Until::Forever, |_| Until::Due);
+        sim.apply(&begin(until))
+            .unwrap_or_else(|e| panic!("{}: {e:?}", def.id));
+        sim.world.bank.stacks.clear();
+        sim.world.bank.instances.clear();
+        sim.world.equipped.clear();
+        must_gather(sim, &format!("{} with nothing left", def.id));
+    }
+    println!("{ended} ended, only the player ends {endless:?}");
+    let all = content.actions.iter();
+    let (gathers, others): (Vec<_>, Vec<_>) = all.partition(|(_, def)| def.gathers());
+    println!("{} are gathering", gathers.len());
+    for (_, def) in &gathers {
+        let needs = !def.inputs.is_empty() && def.without.is_none();
+        assert!(!needs && def.project.is_none(), "{}", def.id);
+    }
+    // Bait only helps, so a water that takes it is gathering too.
+    let is = |all: &[(ActionId, &ActionDef)], id: &str| all.iter().any(|(_, d)| d.id == id);
+    assert!(is(&gathers, "fish_mill_pond") && is(&gathers, "fish_deep_lake"));
+    assert!(is(&gathers, "mine_rock") && is(&others, "milk_cow"));
+}
+
+/// Gathering that something only speeds up goes on without it when it runs out, and is
+/// gone back to without it, live and away.
+#[test]
+fn gathering_out_of_what_speeds_it_up_goes_on_without() {
+    let content = content();
+    let mut waters = 0;
+    for (action, def) in content.actions.iter().filter(|(_, d)| d.without.is_some()) {
+        waters += 1;
+        let mut sim = set_up(&content, action);
+        let start = |action, until| Command::Start {
+            action,
+            target: None,
+            until,
+        };
+        let run = |sim: &mut Sim, command: &Command| {
+            let done = sim.apply(command);
+            done.unwrap_or_else(|e| panic!("{}: {e:?}", def.id))
+        };
+        let there = |sim: &Sim| sim.world.activity.action() == Some(action);
+        run(&mut sim, &start(action, Until::Forever));
+        assert!(!goes_without(&sim), "{}", def.id);
+        // A craft that is over goes back to it, and what it takes is left alone.
+        let mut craft = sim.clone();
+        let (saw, made) = content
+            .actions
+            .find("saw_plank_birch")
+            .unwrap_or_else(|| panic!("no planks"));
+        for input in &made.inputs {
+            if let Input::Item { item, count, .. } = input {
+                give(&mut craft, *item, u64::from(*count) * 4, ql(40));
+            }
+        }
+        run(&mut craft, &start(saw, Until::Count(2)));
+        for (mut live, what) in [(sim, "out"), (craft, "back")] {
+            let mut away = live.clone();
+            let bait = |sim: &Sim| {
+                let stacks = sim.world.bank.stacks.iter();
+                let own = stacks.filter(|(key, _)| def.uses_up(&content, key.item));
+                own.map(|(_, stack)| stack.count).sum::<u64>()
+            };
+            let had = bait(&live);
+            let events = run(&mut live, &Command::Advance { steps: 2 * HOUR });
+            assert!(there(&live) && goes_without(&live), "{} {what}", def.id);
+            let stopped = events.iter().any(|e| matches!(e, Event::Stopped { .. }));
+            assert!(!stopped || what == "back", "{} {what}", def.id);
+            // Some waters give small fish that would be bait.
+            assert!(what == "out" || bait(&live) >= had, "{} {what}", def.id);
+            run(&mut away, &Command::Away { seconds: 7_200 });
+            run(&mut away, &Command::CatchUp { steps: 2 * HOUR });
+            assert_eq!(away.world.activity, live.world.activity, "{}", def.id);
+            assert_eq!(away.world.bank, live.world.bank, "{} {what}", def.id);
+        }
+    }
+    assert_eq!(waters, 5);
+}
+
+/// The same for every fight there is: its weapon gone, it is given up.
+#[test]
+fn every_fight_given_up_goes_back_to_gathering() {
+    let content = content();
+    let (saw, _) = content
+        .actions
+        .iter()
+        .next()
+        .unwrap_or_else(|| panic!("none"));
+    for (area, def) in content.areas.iter() {
+        let beasts = def.beasts.iter().map(|&(creature, _)| Some(creature));
+        for creature in beasts.chain([None]) {
+            let mut sim = set_up(&content, saw);
+            for (item, d) in content.items.iter() {
+                if d.equip.is_some() {
+                    give(&mut sim, item, 1, ql(50));
+                }
+            }
+            if let Some(creature) = creature {
+                let leaves_at = sim.world.now.plus(u64::from(24 * HOUR));
+                sim.world.hunt.uniques.here = Some(Here {
+                    creature,
+                    area,
+                    leaves_at,
+                });
+            }
+            let engage = Command::Fight(FightCmd::Engage { area, creature });
+            if let Err(why) = sim.apply(&engage) {
+                panic!("{} can't be fought in here: {why:?}", def.id);
+            }
+            sim.world.bank.instances.clear();
+            sim.world.equipped.clear();
+            must_gather(sim, &format!("{} {creature:?}", def.id));
+        }
     }
 }

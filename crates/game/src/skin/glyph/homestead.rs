@@ -375,6 +375,14 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
         None => (&next.words, Ink::Tan),
     };
     let lack = next.lack.as_ref().filter(|_| next.locked.is_some());
+    // Under it what goes on after.
+    let line = if let Some(then) = &next.then {
+        let then = kit.fitted(Face::Note, then, right - x);
+        kit.text(Face::Note, &then, x, line, Ink::Ochre);
+        line - note
+    } else {
+        line
+    };
     kit.need_line(lack, words, (Face::Note, ink), (x, line), right - x);
     let top = gives.y + tall + S1;
     paint_needs(

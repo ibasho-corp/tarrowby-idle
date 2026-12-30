@@ -16,10 +16,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::content::{Content, ContentFile, fixtures};
-use rules::save::dto::{InstanceDto, PileDto, StackDto};
+use rules::save::dto::{CopiesDto, InstanceDto, PileDto, StackDto, lots, qualities};
 use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
+use rules::state::singles::FIRST_COPY;
 use rules::state::{Lot, Stack, StackKey, Until};
 use rules::{Coins, Command, InstanceId, Mult, Pts, Ql, Sim, World};
 use shuyi_core::TurnRules;
@@ -595,6 +596,24 @@ fn a_rename_in_content_maps_an_old_id() {
     assert!(!notes.edited, "a rename is not an edit");
 }
 
+/// What a thing is used for is kept by names: it is still known when the skill or the
+/// ware has another one now (ticket 0742).
+#[test]
+fn a_role_saved_by_an_old_name_is_the_same_role() {
+    use rules::in_use::Role;
+    let new = renamed();
+    for (old, now) in [
+        ("tool_for.saw.carpentry", "tool_for.saw.joinery"),
+        ("clothes.1.carpentry", "clothes.1.joinery"),
+        ("ware.hatchet", "ware.axe"),
+    ] {
+        let role = Role::from_id(&new, old).unwrap_or_else(|| panic!("no {old}"));
+        assert_eq!(role.id(&new), now);
+        assert_eq!(Role::from_id(&new, now), Some(role));
+    }
+    assert_eq!(Role::from_id(&new, "tool_for.saw.nothing"), None);
+}
+
 #[test]
 fn an_unknown_id_survives_a_load_and_a_save_as_an_orphan() {
     // Saved by a build whose content has the axe; loaded by one without.
@@ -910,6 +929,28 @@ fn of_0_6_2(rows: &str) -> String {
     format!("{before}bank:(stacks:[{rows}],instances:{after}")
 }
 
+/// The best unit known of an old band stays known where the rest is as good to the whole
+/// point: 45.9 beside 45.1, one lot since the fine bands (ticket 0742).
+#[test]
+fn the_best_unit_of_an_old_band_stays_known_beside_the_rest() {
+    let (whole, best) = (Lot::of(9, Ql(451_000)), Ql(459_000));
+    let whole = Lot {
+        count: 10,
+        ql_sum: whole.ql_sum + u64::from(best.0),
+    };
+    let rows = [(2, whole.count, whole.ql_sum)];
+    let stack = Stack::of_bands(whole, &rows, &[(2, best.0)]);
+    assert_eq!((stack.lots().len(), stack.all()), (1, whole));
+    assert_eq!(stack.best(), best);
+    // Below other bands, where a stack knows no best, nothing is made up.
+    let more = Lot::of(3, Ql(970_000));
+    let rows = [rows[0], (5, more.count, more.ql_sum)];
+    let mut both = whole;
+    both.put(more);
+    let stack = Stack::of_bands(both, &rows, &[(2, best.0)]);
+    assert_eq!((stack.all(), stack.best()), (both, Ql(970_000)));
+}
+
 /// Ticket 0725: the six bands of a save of 0.6.2 become a lot each, at its average, and
 /// a best unit known one of its own. Nothing is lost, gained or worth more or less.
 #[test]
@@ -1068,6 +1109,112 @@ fn bundles_of_what_is_no_more_are_paid_for() {
     assert_eq!(sim.world.coins.0, had + 4);
     assert!(sim.world.bank.bundles.is_empty());
     assert_eq!(meta.orphans.len(), 1, "{:?}", meta.orphans);
+}
+
+/// What this build doesn't know waits whole, however often it is loaded and saved: the
+/// loose ones and each bundle of a tool and of a thing that stacks (ticket 0742).
+#[test]
+fn loose_ones_and_bundles_of_what_is_not_known_all_wait() {
+    let (old, new) = (fixtures::tiny(), renamed());
+    let mut file = SaveFile::of(&Sim::new(new.clone(), 7), &made(&new), &meta());
+    let axes = |ql: u32, n: u64| CopiesDto {
+        item: "axe".to_owned(),
+        rarity: String::new(),
+        of: qualities([(Ql(ql * Ql::SCALE), n)].into_iter()),
+    };
+    let own = |id: u32| InstanceDto {
+        id,
+        item: "axe".to_owned(),
+        ql: 300_000,
+        locked: true,
+        ..InstanceDto::default()
+    };
+    let pile = |size, copies: Vec<CopiesDto>, singles: Vec<InstanceDto>| PileDto {
+        size,
+        copies,
+        singles,
+        ..PileDto::default()
+    };
+    file.world.bank.instances = vec![own(1)];
+    file.world.bank.copies = vec![axes(20, 3)];
+    file.world.bank.bundles = vec![
+        pile(5, vec![axes(20, 9)], vec![own(2)]),
+        pile(4, vec![axes(20, 9), axes(40, 7)], Vec::new()),
+    ];
+    let logs = |n: u64| {
+        let mut all = Stack::default();
+        all.put(n, Ql(500_000));
+        StackDto {
+            item: "log_comet".to_owned(),
+            rarity: "common".to_owned(),
+            count: n,
+            ql_sum: n * 500_000,
+            lots: lots(&all),
+            ..StackDto::default()
+        }
+    };
+    for (n, size) in [(7, 0), (40, 20), (40, 10)] {
+        if size == 0 {
+            file.world.bank.held.push(&logs(n));
+        } else {
+            file.world.bank.bundled.push(&logs(n));
+            file.world.bank.bundled.sizes.push(size);
+        }
+    }
+    let mut text = file.to_text();
+    for _ in 0..3 {
+        let (sim, kept, _) = load(&old, &text);
+        assert_eq!(kept.orphans.len(), 9 + 2, "{:?}", kept.orphans);
+        text = to_text(&sim, &made(&old), &kept);
+    }
+    // In a build that knows them they are all there.
+    let (sim, kept, _) = load(&new, &text);
+    let (axe, _) = new.items.find("axe").expect("the axe");
+    let held = &sim.world.bank.instances;
+    let count = |ql: u32| {
+        let all = held.entries().filter(|(_, i, _)| i.item == axe);
+        let all = all.filter(|(_, i, _)| i.ql == Ql(ql * Ql::SCALE));
+        all.map(|(.., n)| n).sum::<u64>()
+    };
+    assert_eq!([count(20), count(30), count(40)], [3 + 9 + 9, 2, 7]);
+    let waits = kept.orphans.values();
+    let waits = waits.filter_map(|text| ron::from_str::<StackDto>(text).ok());
+    assert_eq!(waits.map(|s| s.count).sum::<u64>(), 7 + 40 + 40);
+    assert_eq!(kept.orphans.len(), 3, "{:?}", kept.orphans);
+}
+
+/// The numbers from `FIRST_COPY` on stand for plain copies: a thing of its own that an
+/// edited save gives one waits, and the others of its bundle are loose (ticket 0742).
+#[test]
+fn a_thing_with_a_number_of_the_plain_copies_waits() {
+    const ODD: u32 = FIRST_COPY + 7;
+    let content = fixtures::tiny();
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+    let saw = |id: u32| InstanceDto {
+        id,
+        item: "saw".to_owned(),
+        // Not to the hundredth, as no plain copy is.
+        ql: 300_001,
+        locked: true,
+        ..InstanceDto::default()
+    };
+    file.world.bank.instances = vec![saw(ODD), saw(50)];
+    file.world.bank.bundles = vec![PileDto {
+        size: 2,
+        singles: vec![saw(51), saw(ODD + 1)],
+        ..PileDto::default()
+    }];
+    file.world.next_instance = u32::MAX;
+    let (mut sim, kept, _) = load(&content, &file.to_text());
+    let own = sim.world.bank.instances.own().keys().map(|id| id.0);
+    assert_eq!(own.collect::<Vec<_>>(), [50, 51]);
+    assert_eq!(sim.world.bank.instances.copies().count(), 0);
+    assert!(sim.world.bank.bundles.is_empty());
+    let waits: Vec<_> = kept.orphans.keys().cloned().collect();
+    let want = [ODD, ODD + 1].map(|id| format!("instance:{id}"));
+    assert_eq!(waits, want);
+    // The next thing gets a number of a thing of its own.
+    assert!(sim.world.new_instance().0 < FIRST_COPY);
 }
 
 /// A thing that didn't stack, and one that sold for more when it was Rare, is paid for

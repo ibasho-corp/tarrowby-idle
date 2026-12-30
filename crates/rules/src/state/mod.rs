@@ -72,6 +72,11 @@ pub struct World {
     /// the search that found it. Left out while empty, as `back` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behind: Vec<Activity>,
+    /// The gathering that was last under way when the player began something
+    /// else: whatever ends by itself goes back to it (`work::ended`). Left out
+    /// until there was one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gathering: Option<ActionId>,
     /// When the next foe may come, or the next corpse be cut in a rest: a
     /// fight begun before then waits for it, so leaving one and coming back
     /// never brings either sooner. Left out until
@@ -194,6 +199,7 @@ impl World {
             activity: Activity::default(),
             back: Activity::default(),
             behind: Vec::new(),
+            gathering: None,
             next_foe: Steps::default(),
             queue: queue::Queue::default(),
             body: body::Body::default(),

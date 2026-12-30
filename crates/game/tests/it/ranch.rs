@@ -661,3 +661,43 @@ fn a_male_looks_unlike_a_female_in_every_coat() {
     }
     assert!(close.is_empty(), "{close:?}");
 }
+
+/// The line that says what goes on after the rounds takes no product's place, before
+/// the rounds and in them.
+#[test]
+fn what_goes_on_after_the_rounds_leaves_every_product_its_place() {
+    let mut h = in_the_world();
+    let session = there(h.screen_mut::<Shell>()).session_mut();
+    cheats::run(session, cheats::RANCH_FULL);
+    h.steps(2);
+    let birch = there(sim(&mut h).content.actions.find("fell_birch")).0;
+    let start = Command::Start {
+        action: birch,
+        target: None,
+        until: Until::Forever,
+    };
+    assert_eq!(
+        sim(&mut h).apply_to(&start, &mut rules::event::Discard),
+        Ok(())
+    );
+    open(&mut h, "ranch");
+    h.steps(2);
+    for running in [false, true] {
+        if running {
+            press(&mut h, item::ROUNDS);
+            h.steps(2);
+        }
+        let view = view(&h);
+        assert_eq!(view.progress.is_some(), running);
+        assert!(view.ready.len() >= 4, "{:?}", view.ready);
+        let then = there(view.then.clone());
+        let texts = h.game().buffer().texts();
+        assert!(texts.iter().any(|run| *run.text == *then), "{then}");
+        let line = there(texts.iter().find(|run| *run.text == *view.ready_text));
+        for thing in &view.ready {
+            let mut beside = texts.iter().filter(|run| run.rect.y == line.rect.y);
+            let drawn = beside.any(|run| *run.text == *thing.count);
+            assert!(drawn, "{thing:?}, rounds {running}");
+        }
+    }
+}

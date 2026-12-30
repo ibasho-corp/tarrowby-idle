@@ -97,7 +97,7 @@ pub fn paint(
     let mut kit = Kit::new(skin, look, buf);
     kit.bench(px);
     let named = view.tabs.iter().map(|t| (t.label.as_str(), t.current));
-    kit.tabs(named, (x, px.y + S1), right);
+    let tabs_end = kit.tabs(named, (x, px.y + S1), right);
     let w = kit.button_width(&view.book.label);
     let book = Rect::new(right - w, px.y + S1, w, TAB);
     let hit = (widget::RANCH, item::BOOK);
@@ -108,6 +108,14 @@ pub fn paint(
         return;
     }
     let left = right - SHEET_W - GAP;
+    if let Some(then) = &view.then {
+        // What goes on after the rounds, over their button: the line under it is
+        // the products'.
+        let line = Rect::new(tabs_end + S3, px.y + S1, left - tabs_end - S3, TAB);
+        let y = kit.middle(Face::Note, line);
+        let then = kit.fitted(Face::Note, then, line.w);
+        kit.text_right(Face::Note, &then, left, y, Ink::Ochre);
+    }
     strip(&mut kit, view, Rect::new(x, px.y + STRIP, left - x, 48));
     let list = super::scroll::paint(skin, Bar::Page, scroll, &list_of(page), look, buf);
     let at = list.px();

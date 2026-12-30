@@ -214,7 +214,8 @@ fn otherwise(sim: &Sim, long: u32, at: &str) -> (Sim, Sim, Option<StopReason>) {
 }
 
 /// With one thing on and all else off, work uses that alone, and stops and says
-/// why once it is gone: live, in slices and away the same.
+/// why once it is gone, or goes on without what only speeds it up: live, in slices and
+/// away the same.
 #[test]
 fn work_never_uses_what_is_off_live_away_or_in_slices() {
     let ctx = game();
@@ -266,6 +267,14 @@ fn work_never_uses_what_is_off_live_away_or_in_slices() {
                 bad.push(format!("{at}: slices end elsewhere"));
             }
             let why = stops(&events);
+            if def.without.is_some() {
+                // What only speeds it up: it goes on without, and nothing stopped.
+                let on = |sim: &Sim| sim.world.activity.goes_without(action);
+                if !why.is_empty() || last.is_some() || !(on(&sim) && on(&away)) {
+                    bad.push(format!("{at}: does not go on without"));
+                }
+                continue;
+            }
             if !why.iter().any(|why| says_so(why, by, &told)) {
                 bad.push(format!("{at}: stopped for {why:?}"));
             }

@@ -160,7 +160,7 @@ for all fields, and hay for all troughs ([`ranch.md`](ranch.md) §3).
 
 31 in the fields and 18 in the garden, a new one about every second level from 1
 to 88. Six came with rotation: clover, vetch and alfalfa, which are hay for the
-ranch; lettuce, kale and lentils, which go in any dish that takes a vegetable. The
+ranch; lettuce, kale and lentils, which count as a vegetable in every dish. The
 others were chosen by what the recipes ask for most: onion, potato, garlic,
 saffron, barley, carrot, rosemary, parsley. Six things only the trader had come
 from here too: lemons, pepper and cinnamon; sugar from sugar beets, raisins from

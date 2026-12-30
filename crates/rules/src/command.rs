@@ -88,6 +88,17 @@ pub enum Command {
     Cheat(crate::cheat::CheatCmd),
 }
 
+impl Command {
+    /// Whether it only lets time pass.
+    #[must_use]
+    pub const fn passes_time(&self) -> bool {
+        matches!(
+            self,
+            Command::Advance { .. } | Command::Away { .. } | Command::CatchUp { .. }
+        )
+    }
+}
+
 /// Something the bank holds: a stack or an instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

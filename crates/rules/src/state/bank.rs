@@ -739,7 +739,8 @@ impl Stack {
 
     /// The stack of `count` units and quality `ql_sum` of a save from before the fine
     /// bands: `rows` are its six bands, `(band, count, ql_sum)`, each now a lot at its
-    /// average, and `tops` the best unit known of one, now a lot of its own.
+    /// average, and `tops` the best unit known of one, now a lot of its own or, in the
+    /// best lot, known beside the rest.
     /// Nothing is lost or gained: all are in one lot when the rows don't add up.
     #[must_use]
     pub fn of_bands(whole: Lot, rows: &[(u8, u64, u64)], tops: &[(u8, u32)]) -> Stack {
@@ -752,7 +753,7 @@ impl Stack {
             all
         };
         let rows = if sum(rows) == whole { rows } else { &one };
-        let mut stack = Stack::default();
+        let (mut stack, mut best) = (Stack::default(), Ql::ZERO);
         for &(band, count, ql_sum) in rows {
             let mut rest = Lot { count, ql_sum };
             let (own, at) = (rest.ql(), Band(band));
@@ -764,10 +765,18 @@ impl Stack {
                 };
                 if Ql(top).band() == at && less.ql().band() == at {
                     stack.put(1, Ql(top));
+                    best = best.max(Ql(top));
                     rest = less;
                 }
             }
             stack.put_lot(rest);
+        }
+        if stack
+            .lots
+            .last()
+            .is_some_and(|lot| lot.ql().fine() == best.fine())
+        {
+            stack.note(best);
         }
         stack
     }

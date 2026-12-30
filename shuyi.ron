@@ -167,6 +167,9 @@
         // but these. Its other rules (`phrase`, `short`, `row`, `unsearched`,
         // `action`) keep their defaults.
         leaks: (
+            // The texts of the private items, pages and actions: no public
+            // file repeats one (ticket 0745).
+            text: ["files/content/text/**/*.ron"],
             uploads: [
                 // A release's package (export.yml), which publishes the
                 // private files inside the program anyway: uploaded as it

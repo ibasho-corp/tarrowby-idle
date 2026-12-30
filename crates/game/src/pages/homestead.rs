@@ -204,6 +204,9 @@ pub struct NextView {
     pub quality: String,
     /// Why it can't be built now.
     pub locked: Option<String>,
+    /// What goes on after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// What that is for want of, and where it is had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lack: Option<NeedView>,
@@ -888,6 +891,7 @@ fn next_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Next
         quality,
         lack: locked.and_then(|r| need::lack(sim, r, text)),
         locked: locked.map(|r| refusal_text(sim, r, text)),
+        then: None,
         progress: run.map(|(_, far)| far),
         button: ButtonView {
             label: text.get(if active { "pages.stop" } else { "home.build" }),

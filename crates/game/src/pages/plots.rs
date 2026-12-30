@@ -301,6 +301,9 @@ pub struct FarmFoot {
     pub words: String,
     /// How long that takes, or when something is ripe next.
     pub note: String,
+    /// What goes on after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// Why nothing can be done here, if so, and how far the skill is.
     pub locked: Option<String>,
     /// How far the player's skill is toward the level it needs.
@@ -1496,6 +1499,7 @@ fn foot(b: &Build<'_>, garden: bool, asks: &mut Vec<(u32, Command)>) -> FarmFoot
     };
     let goes = action.is_some_and(|a| can(a, Until::Forever));
     FarmFoot {
+        then: None,
         words,
         note,
         toward: locked.as_ref().and_then(|why| toward(sim, why)),

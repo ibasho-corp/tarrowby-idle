@@ -112,19 +112,34 @@ impl Sim {
     /// Says what is used in the place of something else after `command`, which
     /// made `trial` of this. The time loop tells of what time brings.
     fn tell_uses(&self, command: &Command, trial: &mut Sim, sink: &mut dyn Sink) {
-        let time = matches!(
-            command,
-            Command::Advance { .. } | Command::Away { .. } | Command::CatchUp { .. }
-        );
-        if !time {
+        if !command.passes_time() {
             in_use::after_command(&self.world, trial, sink);
         }
+    }
+
+    /// [`Sim::send`], and what the player leaves for something else is noted, to go
+    /// back to; what is over at once goes back to it, unless it was stopped.
+    fn run(&mut self, command: &Command, sink: &mut dyn Sink) -> Result<(), Refusal> {
+        if command.passes_time() {
+            return self.send(command, sink);
+        }
+        let (busy, left) = (work::is_busy(&self.world), work::left_by(self));
+        self.send(command, sink)?;
+        work::note_left(self, left);
+        let stops = matches!(
+            command,
+            Command::Stop | Command::Fight(combat::FightCmd::Flee)
+        );
+        if busy && !stops && self.world.activity.is_idle() {
+            work::ended(self, sink);
+        }
+        Ok(())
     }
 
     /// Sends `command` to its system. On a refusal the caller throws this
     /// `Sim` away, so a system may refuse after changing it. While an away
     /// run is open only `CatchUp` goes through (§4.2).
-    fn run(&mut self, command: &Command, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    fn send(&mut self, command: &Command, sink: &mut dyn Sink) -> Result<(), Refusal> {
         if self.world.away.is_some() && !matches!(command, Command::CatchUp { .. }) {
             return Err(Refusal::CatchingUp);
         }

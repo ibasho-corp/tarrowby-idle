@@ -55,7 +55,7 @@ const WOOD: &str = r#"(
         "item.poor_bow": "Poor bow", "item.poor_bow.about": "A bow.",
         "item.arrow": "Arrow", "item.arrow.about": "An arrow.",
         "item.good_arrow": "Good arrow", "item.good_arrow.about": "An arrow.",
-        "action.grow_birch": "Birch", "action.grow_oak": "Oak", "action.tend_grove": "See to the grove",
+        "action.grow_birch": "Birch", "action.grow_oak": "Oak", "action.tend_grove": "Tend the grove",
         "action.mine": "Mine", "action.carve_bow": "Bow",
     },
 )"#;
@@ -361,14 +361,21 @@ fn seeing_to_the_grove_goes_back_to_what_it_took_the_place_of() {
     assert_eq!(doing(&sim), Some(action(&sim, "fell_birch")));
     let stops = events.iter().any(|e| matches!(e, Event::Stopped { .. }));
     assert!(!stops, "nothing stopped");
-    // From idle, back to idle.
+    // From idle, back to the last gathering; with none ever, to idle.
     run(&mut sim, &Command::Stop);
-    wish(&mut sim, 1, "grow_birch", false);
-    let events = see_to(&mut sim);
     assert!(sim.world.activity.is_idle());
-    assert!(events.contains(&Event::Stopped {
-        why: StopReason::UntilMet
-    }));
+    let fell = action(&sim, "fell_birch");
+    for last in [Some(fell), None] {
+        run(&mut sim, &Command::Stop);
+        sim.world.gathering = last;
+        let place = 1 + u8::from(last.is_none());
+        wish(&mut sim, place, "grow_birch", false);
+        let events = see_to(&mut sim);
+        assert_eq!(doing(&sim), last);
+        assert!(events.contains(&Event::Stopped {
+            why: StopReason::UntilMet
+        }));
+    }
 }
 
 /// A sim that fights the rat with a bow and `arrows` arrows.

@@ -348,6 +348,7 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
         now: Beat::default(),
         clock: Steps::default(),
         live: true,
+        back: false,
     };
     for item in content
         .items
@@ -462,6 +463,8 @@ struct Log {
     clock: Steps,
     /// Whether the bot is at the screen.
     live: bool,
+    /// Whether the job it set going ended, and it went back to gathering.
+    back: bool,
 }
 
 impl Log {
@@ -473,6 +476,13 @@ impl Log {
             self.report.news.push((self.now, key.clone()));
         }
         self.report.firsts.insert(key, self.now);
+    }
+
+    /// Work stopped by itself.
+    fn stopped(&mut self, why: &StopReason) {
+        if let Some(why) = stop_word(why) {
+            *self.report.stops.entry(why).or_insert(0) += 1;
+        }
     }
 
     /// A tool has quality `ql`.
@@ -617,11 +627,8 @@ impl Sink for Log {
                 );
             }
             Event::LuckLost { .. } => self.report.luck.lost += 1,
-            Event::Stopped { why } => {
-                if let Some(why) = stop_word(&why) {
-                    *self.report.stops.entry(why).or_insert(0) += 1;
-                }
-            }
+            Event::Stopped { why } => self.stopped(&why),
+            Event::WentBack { .. } => self.back = true,
             _ => {}
         }
     }
@@ -765,6 +772,7 @@ impl Bot {
                         }
                     }
                     self.since = self.sim.world.now;
+                    self.log.back = false;
                 }
                 None => self.pick(credited, u64::MAX),
             }
@@ -887,10 +895,12 @@ impl Bot {
         builds.find_map(|(_, a)| self.run(a, u64::MAX, job, 0))
     }
 
-    /// Whether the bot is free for a job: idle, or long enough in a fight.
+    /// Whether the bot is free for a job: idle, its last one over, or long enough in a
+    /// fight.
     fn idle(&self) -> bool {
         match self.sim.world.activity {
             Activity::Idle => true,
+            Activity::Working(_) if self.log.back => true,
             // A camp is cleared first.
             Activity::Fighting(ref fight) => {
                 !fight.camp && (self.has_won() || self.sim.world.now.0 >= self.since.0 + TASK)
@@ -927,6 +937,10 @@ impl Bot {
                 Command::Start { .. } | Command::Fight(_) | Command::Kitchen(_)
             );
             let routine = batch != u64::MAX && (self.goes_on() || self.untried().is_none());
+            if job && std::mem::take(&mut self.log.back) {
+                // An errand would go back to the gathering, which is no job of its own.
+                let _ = self.sim.apply_to(&Command::Stop, &mut self.log);
+            }
             if self.sim.apply_to(&command, &mut self.log).is_err() {
                 self.log.mark("stuck".to_owned(), false);
                 return;
@@ -1917,13 +1931,14 @@ impl Bot {
         if let (Some(vein), None) = (&def.vein, plan.vein) {
             return self.seek(action, vein.of, job, depth);
         }
-        if def.vein.is_some() && job.batch == u64::MAX {
-            // Mined for the night: on at the rock when the vein is empty.
-            return Some(Command::Start {
+        if let Some(vein) = def.vein.as_ref().filter(|_| job.batch == u64::MAX) {
+            // Mined for the night: on at the rock when the vein is empty, for more
+            // of the same.
+            return self.look_for(action, vein.of).or(Some(Command::Start {
                 action,
                 target: None,
                 until: Until::Forever,
-            });
+            }));
         }
         let in_task = job.task / u64::from(plan.steps.max(1));
         let mut attempts = attempts.min(in_task).min(job.batch);
@@ -1973,20 +1988,26 @@ impl Bot {
         ready.then(|| start(action, u32::try_from(attempts).unwrap_or(u32::MAX)))
     }
 
-    /// The step towards a vein of what `mine` mines: only that ore is looked
-    /// for, then a few turns at the rock `face`, or a night of them. What is
-    /// found is mined by itself.
-    fn seek(&self, mine: ActionId, face: ActionId, job: Job, depth: u8) -> Option<Command> {
+    /// The step towards looking for nothing at the rock `face` but what `mine` mines;
+    /// none once it is so.
+    fn look_for(&self, mine: ActionId, face: ActionId) -> Option<Command> {
         if self.sim.world.veins.leave {
             return Some(Command::Setting(SettingCmd::MineVeins(true)));
         }
         let ores = veins::ores(&self.sim.content, face);
-        let wrong = ores
+        let action = ores
             .into_iter()
-            .find(|&ore| veins::looked_for(&self.sim.world, ore) != (ore == mine));
-        if let Some(action) = wrong {
-            let on = action == mine;
-            return Some(Command::Setting(SettingCmd::Look { action, on }));
+            .find(|&ore| veins::looked_for(&self.sim.world, ore) != (ore == mine))?;
+        let on = action == mine;
+        Some(Command::Setting(SettingCmd::Look { action, on }))
+    }
+
+    /// The step towards a vein of what `mine` mines: only that ore is looked
+    /// for, then a few turns at the rock `face`, or a night of them. What is
+    /// found is mined by itself.
+    fn seek(&self, mine: ActionId, face: ActionId, job: Job, depth: u8) -> Option<Command> {
+        if let Some(look) = self.look_for(mine, face) {
+            return Some(look);
         }
         let turns = if job.batch == u64::MAX { u64::MAX } else { 6 };
         self.run(face, turns, job, depth + 1)
@@ -2095,6 +2116,7 @@ mod tests {
                 now: Beat::default(),
                 clock: Steps::default(),
                 live: true,
+                back: false,
             },
             style: Style::Chain,
             guide: Vec::new(),

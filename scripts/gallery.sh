@@ -75,6 +75,7 @@ woodland|cheat_skill_50,click_sidebar_woodcutting__tab_1|0.2
 woodland-running|cheat_skill_50,click_sidebar_woodcutting__tab_1__card_1|3
 grove-fresh|click_sidebar_woodcutting__tab_2|0.2
 grove|cheat_grove,click_sidebar_woodcutting__tab_2|0.2
+grove-then|cheat_grove,click_card_0__sidebar_woodcutting__tab_2|0.2
 grove-running|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_200|3
 grove-choosing|cheat_grove,click_sidebar_woodcutting__tab_2__grove_2|0.2
 grove-choosing-fresh|click_sidebar_woodcutting__tab_2__grove_0|0.2
@@ -82,6 +83,7 @@ mining|click_sidebar_mining|0.2
 ranch-widen|cheat_ranch,click_sidebar_ranch__ranch_100|0.2
 farming-fresh|cheat_skill_50,click_sidebar_farming|0.2
 farming|cheat_farm,click_sidebar_farming__slot_1|0.2
+farming-then|cheat_farm,click_card_0__sidebar_farming__slot_0|0.2
 farming-ripe|cheat_farm,click_sidebar_farming__slot_0|0.2
 farming-choosing|cheat_farm,click_sidebar_farming__slot_4__button_20|0.2
 farming-rotation|cheat_farm,click_sidebar_farming__slot_5|0.2
@@ -125,6 +127,8 @@ digging-running|click_sidebar_digging__card_0|3
 fishing|click_sidebar_fishing|0.2
 roads|cheat_roads,click_sidebar_roadbuilding|0.2
 roads-running|cheat_roads,click_sidebar_roadbuilding__road_100|14
+roads-then|cheat_roads,click_card_0__sidebar_roadbuilding__road_100|14
+roads-then-before|cheat_roads,click_card_0__sidebar_roadbuilding|0.5
 roads-far|cheat_roads,click_sidebar_roadbuilding__road_4|0.2
 roads-empty|cheat_roads,cheat_roads_none,click_sidebar_roadbuilding|0.2
 roads-half|cheat_roads_half,click_sidebar_roadbuilding|0.2
@@ -142,6 +146,8 @@ roads-shop|cheat_roads_all,click_sidebar_shop|0.2
 roads-away|cheat_roads_half,click_sidebar_roadbuilding__road_1__road_100,cheat_away_1h|3
 roads-toast|cheat_roads_half,click_sidebar_roadbuilding__road_3__road_100|30 30 30 30 30 30 30 30 30 30
 fishing-finds|cheat_skill_50,cheat_kit_slice,click_sidebar_fishing,look_over_card_3|0.2
+fishing-bait|cheat_skill_50,cheat_kit_slice,click_sidebar_fishing__card_3,look_over_card_3|3
+fishing-no-bait|cheat_skill_50,click_sidebar_fishing__card_3,look_over_card_3|3
 fishing-boats|cheat_skill_50,click_sidebar_fishing__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 foraging-boats|cheat_skill_50,click_sidebar_foraging__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 fishing-running|click_sidebar_fishing__card_0|3
@@ -151,6 +157,8 @@ homestead|cheat_skill_50,cheat_homestead,click_sidebar_homestead|1.5
 homestead-rises|cheat_skill_50,cheat_homestead,click_sidebar_homestead|0.4
 homestead-forge|cheat_skill_50,cheat_homestead,click_sidebar_homestead__recipe_1__home_12|1.5
 homestead-building|cheat_skill_50,cheat_homestead,click_sidebar_homestead__recipe_1__home_0|6
+homestead-then|cheat_skill_50,cheat_homestead,click_card_0__sidebar_homestead__recipe_1|1.5
+homestead-then-building|cheat_skill_50,cheat_homestead,click_card_0__sidebar_homestead__recipe_1__home_0|6
 homestead-kiln|cheat_skill_50,cheat_homestead,click_sidebar_pottery__tab_1__button_0__sidebar_homestead__recipe_7|2
 homestead-away|cheat_skill_50,cheat_homestead,click_sidebar_pottery__tab_1__recipe_1__button_0,cheat_no_room,cheat_away_1h|3 1
 homestead-all|cheat_skill_50,cheat_homestead_all,click_sidebar_homestead|1.5
@@ -314,6 +322,9 @@ feasting|cheat_feast,click_sidebar_pantry__tab_1__slot_0__button_5__sidebar_wood
 eating|cheat_hoard,click_sidebar_pantry__tab_1__slot_3__button_5__sidebar_woodcutting__card_0,look_over_header_4|2
 carpentry|cheat_kit_slice,click_sidebar_carpentry|0.2
 carpentry-running|cheat_kit_slice,click_sidebar_carpentry__recipe_1__button_0|3
+carpentry-then|cheat_kit_slice,click_card_0__sidebar_carpentry__recipe_1|0.5
+carpentry-then-running|cheat_kit_slice,click_card_0__sidebar_carpentry__recipe_1__button_0|3
+carpentry-went-back|click_card_0__sidebar_carpentry__recipe_0__button_0|30 30
 carpentry-stopped|click_sidebar_carpentry__recipe_0__button_0|30 30
 carpentry-shed|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry__type_shed__recipe_0__button_0|30 30 30
 carpentry-all|cheat_kit_slice,cheat_skill_50,click_sidebar_carpentry|0.2
@@ -389,6 +400,7 @@ bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
 ranch-fresh|cheat_ranch_new,click_sidebar_ranch|0.2
 ranch-built|cheat_ranch_new,click_sidebar_ranch__ranch_3|0.2
 ranch|cheat_ranch,click_sidebar_ranch|0.2
+ranch-then|cheat_ranch,click_card_0__sidebar_ranch|0.2
 ranch-animal|cheat_ranch,click_sidebar_ranch__ranch_204|0.2
 ranch-hen|cheat_ranch,click_sidebar_ranch__ranch_200|0.2
 ranch-pair|cheat_ranch,click_sidebar_ranch__ranch_202__ranch_10|0.2
@@ -405,7 +417,9 @@ ranch-beast|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch
 ranch-den|cheat_ranch,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__ranch_106|0.2
 ranch-empty-pen|cheat_ranch,click_sidebar_ranch__ranch_104|0.2
 ranch-rounds|cheat_ranch,click_sidebar_ranch__ranch_0|3
+ranch-rounds-then|cheat_ranch,click_card_0__sidebar_ranch__ranch_0|3
 ranch-full|cheat_ranch_full,click_sidebar_ranch|0.2
+ranch-full-then|cheat_ranch_full,click_card_0__sidebar_ranch|0.2
 ranch-full-end|cheat_ranch_full,click_sidebar_ranch__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4__scroll_4|0.2
 ranch-full-ewe|cheat_ranch_full,click_sidebar_ranch__ranch_218|0.2
 ranch-herd|cheat_ranch,click_sidebar_ranch__tab_1|0.2
@@ -445,6 +459,7 @@ shop-lessons-all|cheat_lessons_all,click_sidebar_shop__tab_3|0.2
 shop-broke|click_sidebar_shop__offer_0__modal_3__modal_4|6
 combat|click_sidebar_combat|0.2
 combat-fighting|cheat_skill_50,click_sidebar_combat__place_0__creature_0|7
+combat-then|cheat_skill_50,click_card_0__sidebar_combat__place_0__creature_0|7
 combat-trap|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_2|0.2
 combat-trap-menu|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_1__button_24|0.2
 combat-trap-foes|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_2__button_25|0.2
@@ -453,6 +468,7 @@ combat-trap-snared|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__m
 combat-trap-netted|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_8__place_1__creature_257|1.2
 combat-trap-none|cheat_skill_50,click_sidebar_combat|0.2
 combat-trap-king|cheat_traps,cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__button_24__modal_6__tab_1__creature_0|2
+combat-trap-then|cheat_traps,cheat_skill_50,click_card_0__sidebar_combat__button_24__modal_1__place_0__creature_3|1.2
 combat-trap-rated|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_7|0.2
 combat-trap-fair|cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_5__creature_769|1.2
 beasts-trap|cheat_traps,cheat_hunter,cheat_beast_sunder_king,click_sidebar_combat__button_24__modal_6__tab_1|0.2
@@ -644,6 +660,8 @@ almanac-late-all|cheat_skill_50,cheat_find_all,cheat_homestead_all,click_sidebar
 almanac-late-shop|cheat_skill_50,cheat_find_all,cheat_homestead_all,click_sidebar_almanac__type_lessons__almanac_lessons|0.3
 almanac-late-skill|cheat_skill_50,cheat_find_all,cheat_homestead_all,click_sidebar_almanac__type_woodcutting__almanac_woodcutting|0.3
 almanac-late-creature|cheat_skill_50,cheat_gear,click_sidebar_almanac__type_moss__almanac_moss_bear|0.3
+almanac-water|click_sidebar_almanac__type_chalk__almanac_chalk_stream|0.3
+almanac-water-bait|cheat_skill_50,cheat_kit_slice,click_sidebar_almanac__type_chalk__almanac_chalk_stream|0.3
 almanac-from-recipe|click_sidebar_carpentry__recipe_1__almanac_sheet|0.3
 almanac-over-book|click_sidebar_carpentry__recipe_1,look_over_almanac_sheet|0.3
 almanac-late-dish|cheat_skill_50,cheat_find_all,cheat_homestead_all,click_sidebar_almanac__type_apple__almanac_apple_pie|0.3
@@ -687,6 +705,7 @@ away-fight|click_sidebar_combat__creature_1,cheat_away_1h|0.8
 away-fled|click_sidebar_combat__creature_4,cheat_away_1h|0.8
 away-full|cheat_worn,show_away_full|0.8
 away-full-end|cheat_worn,show_away_full,click_scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7__scroll_7|0.8
+away-went-back|click_card_0__sidebar_carpentry__recipe_0__button_0,cheat_away_1h|0.8
 away-sold|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_3__button_62__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_0__button_0,cheat_away_1h|0.8
 away-ran-out|click_sidebar_carpentry__recipe_0__button_0,cheat_away_1h|0.8
 log-last-away|click_card_0__sidebar_mining,cheat_away_1h,click_modal_0__sidebar_log|0.8

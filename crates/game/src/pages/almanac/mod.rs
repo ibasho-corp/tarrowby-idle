@@ -33,11 +33,13 @@ use rules::content::kinds::page::PageLayout;
 use rules::ids::{ActionId, AreaId, CreatureId, ItemId, ShopId, SkillId};
 use rules::refusal::Refusal;
 use rules::units::{Chance, Pts};
+use rules::work::plan::{Plan, slowed};
 use rules::{Sim, farm, fires, kitchen};
 use serde::Serialize;
 use shuyi::prelude::GameData as _;
 
 use super::bank::Fact;
+use super::cards;
 use super::{action_icon, action_name, gear_facts, homestead, item_name, refusal_text, tool_name};
 use crate::fmt::Fmt;
 use crate::text::Text;
@@ -660,6 +662,24 @@ impl Writer<'_> {
         self.text.ctx().text_with("almanac.chance_of", &words)
     }
 
+    /// How long an attempt of `def` takes, by its `plan`: with and without what only
+    /// speeds it up, whichever the player has.
+    fn times_of(&self, def: &ActionDef, plan: Option<&Plan>) -> Vec<Fact> {
+        let fact = |label, steps: u32| Fact::new(label, self.time(steps.into()));
+        if let (Some(by), Some(input)) = (def.without, def.inputs.first()) {
+            let what = cards::in_line(self.sim, input, self.text);
+            let words = [("what", &what as _)];
+            let label = |key| self.text.ctx().text_with(key, &words);
+            let quick = plan.map_or(def.time, |plan| plan.quick);
+            return vec![
+                fact(label("almanac.time_with"), quick),
+                fact(label("almanac.time_without"), slowed(quick, by)),
+            ];
+        }
+        let steps = plan.map_or(def.time, |plan| plan.steps);
+        vec![fact(self.text.get("almanac.time"), steps)]
+    }
+
     /// What `foe` drops and what its corpse is cut into, on its `page`, and which of
     /// its kinds leaves more.
     fn left_by(&self, foe: CreatureId, page: &mut Page) {
@@ -700,6 +720,7 @@ impl Writer<'_> {
             Role::Seed => "almanac.role.seed",
             Role::Ground => "almanac.role.ground",
             Role::Compost => "almanac.role.compost",
+            Role::Speeds => "almanac.role.speeds",
         };
         let mut roles = self.roles.borrow_mut();
         let own = roles.entry(role);
@@ -1079,9 +1100,7 @@ impl Writer<'_> {
             needs.push(Row { note, ..row });
         }
         let plan = sim.plan(action, None).ok();
-        let steps = plan.as_ref().map_or(def.time, |plan| plan.steps);
-        let time = self.time(steps.into());
-        let mut facts = vec![Fact::new(text.get("almanac.time"), time)];
+        let mut facts = self.times_of(def, plan.as_ref());
         if let Some(plan) = plan {
             let chance = self.fmt.chance(plan.chance.0);
             facts.push(Fact::new(text.get("almanac.success"), chance));

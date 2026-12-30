@@ -81,7 +81,11 @@ fn paint_strip(skin: &dyn Skin, view: &GroveView, r: PxRect, look: &Look, buf: &
     let line = kit.fitted(Face::Action, &view.line, right - x);
     kit.text(Face::Action, &line, x, r.y + 6, Ink::Parchment);
     let more = kit.fitted(Face::Note, &view.more, right - x);
-    let end = kit.text(Face::Note, &more, x, r.y + 28, Ink::Tan);
+    let mut end = kit.text(Face::Note, &more, x, r.y + 28, Ink::Tan);
+    if let Some(then) = &view.then {
+        let then = kit.fitted(Face::Note, then, right - end - S2);
+        end = kit.text(Face::Note, &then, end + S2, r.y + 28, Ink::Ochre);
+    }
     if let Some((done, of)) = view.progress {
         let bar = Rect::new(end + S3, r.y + 28, right - end - S3, BAR);
         if bar.w > 40 {

@@ -283,3 +283,28 @@ fn every_sheet_says_what_a_trap_does_in_the_same_words() {
         assert!(words.contains(kind), "{words}");
     }
 }
+
+/// What goes on after the fight is said beside the trap's slot, inside the page.
+#[test]
+fn a_fight_with_a_trap_says_what_goes_on_after_it() {
+    let Some(mut h) =
+        with_traps("cheat_traps,cheat_skill_50,click_card_0__sidebar_combat__place_0")
+    else {
+        return;
+    };
+    pick(&mut h, Some("spike_trap_iron"));
+    click_hit(&mut h, widget::CREATURE, target(0, 1));
+    h.steps(3);
+    let then = fight(&h).then.clone();
+    let then = then.unwrap_or_else(|| panic!("nothing after it"));
+    assert_eq!(then, "Then back to: Birch tree");
+    let texts = h.game().buffer().texts();
+    let at = |words: &str| {
+        let run = texts.iter().find(|run| *run.text == *words);
+        run.unwrap_or_else(|| panic!("{words} isn't drawn"))
+    };
+    assert_eq!(at("Iron spike trap").text, *slot(&h).name);
+    // The page's inside ends above its stitches.
+    let line = at(&then).rect;
+    assert!(line.y + line.h <= 692, "{line:?}");
+}

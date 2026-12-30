@@ -6,7 +6,10 @@
 use rules::roads;
 use rules::state::{Activity, Until};
 use rules::units::Steps;
-use rules::work::ends::{self, Ends};
+use rules::work::{
+    self,
+    ends::{self, Ends},
+};
 use rules::{ActionId, Sim, StopReason};
 use serde::Serialize;
 
@@ -29,6 +32,14 @@ pub struct EndsView {
     pub short: String,
     /// It stops because all of it is done.
     pub done: bool,
+}
+
+/// What the character goes on with when the `job` begun now ends, or for none what it
+/// does now ([`work::then`]): `Then back to: Nettles`.
+pub fn then(sim: &Sim, job: Option<(ActionId, Until)>, text: &Text<'_>) -> Option<String> {
+    let next = work::then(sim, job)?;
+    let work = super::combat::doing_words(sim, &next, text)?;
+    Some(text.ctx().text_with("ends.then", &[("work", &work)]))
 }
 
 /// Something told, and from when.
@@ -129,6 +140,13 @@ impl EndsUi {
     }
 }
 
+/// `words` at the front of a line, with a capital letter.
+fn in_front(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
+}
+
 /// `ends` of `action` in words.
 fn words(sim: &Sim, action: ActionId, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -> EndsView {
     let ctx = text.ctx();
@@ -147,6 +165,11 @@ fn words(sim: &Sim, action: ActionId, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -
     };
     let runs_out = what.is_some();
     let said = match what {
+        // The work goes on: it is no end.
+        Some(what) if ends.goes_on => {
+            let what = in_front(&what);
+            ctx.text_with("ends.without", &[("time", &time), ("what", &what)])
+        }
         Some(what) => ctx.text_with("ends.runs_out", &[("time", &time), ("what", &what)]),
         None if done => ctx.text_with("ends.done", &[("time", &time)]),
         None if ends.why == StopReason::BankFull => {
@@ -166,6 +189,7 @@ fn words(sim: &Sim, action: ActionId, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -
         String::new()
     };
     let short = match () {
+        () if ends.goes_on => said.clone(),
         () if runs_out => ctx.text_with("ends.runs_short", &[("time", &time)]),
         () if done || ends.why == StopReason::BankFull => said.clone(),
         () => ctx.text_with("ends.stops_short", &[("time", &time)]),
@@ -215,7 +239,11 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
             if d.locked.is_some() && !d.active {
                 return;
             }
+            d.then = then(sim, (!d.active).then_some((ActionId(d.id), until)), text);
             ((ActionId(d.id), until, d.active), &mut d.ends)
+        }
+        PageView::Cards(_) | PageView::Grove(_) | PageView::Pens(_) | PageView::Plots(_) => {
+            return of_rounds(sim, ui, page, text, fmt);
         }
         PageView::Homestead(page) => {
             let Some(next) = page.detail.as_mut().and_then(|d| d.next.as_mut()) else {
@@ -226,6 +254,7 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
                 return;
             }
             let action = ActionId(next.action);
+            next.then = then(sim, (!active).then_some((action, Until::Due)), text);
             let mut ends = None;
             tell(
                 sim,
@@ -252,11 +281,64 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
             if d.why.is_some() && !active {
                 return;
             }
+            d.then = then(sim, (!active).then_some((action, Until::Forever)), text);
             ((action, Until::Forever, active), &mut d.ends)
         }
         _ => return,
     };
     tell(sim, ui, job, at, (text, fmt));
+}
+
+/// The same on a page of cards, whose work has no end but may run out of what speeds
+/// it up, and on those of a round of what is due: what goes on after it.
+fn of_rounds(sim: &Sim, ui: &UiState, page: &mut PageView, text: &Text<'_>, fmt: &Fmt) {
+    match page {
+        PageView::Cards(page) => {
+            // How long what speeds it up lasts, before what comes then.
+            let card = page.cards.iter_mut().find(|card| card.active);
+            let ends = card
+                .is_some()
+                .then(|| ui.ends.now(sim, text, fmt))
+                .flatten();
+            if let (Some(card), Some(ends)) = (card, ends)
+                && !card.speeds.is_empty()
+            {
+                card.speeds.insert(1, format!("{}.", ends.text));
+            }
+        }
+        PageView::Grove(page) => {
+            // Before the round, and while it is done.
+            let round = rules::grove::round(&sim.content);
+            page.then = round.and_then(|a| after_round(sim, a, page.button.enabled, text));
+        }
+        PageView::Pens(page) => {
+            let rounds = sim.content.tuning.ranch.rounds;
+            page.then = rounds.and_then(|a| after_round(sim, a, page.rounds.enabled, text));
+        }
+        PageView::Plots(page) => {
+            let works = [false, true].map(|garden| rules::farm::work_of(&sim.content, garden));
+            let open = page.foot.round.enabled || page.foot.progress.is_some();
+            let mut works = works.into_iter().flatten();
+            let now = works
+                .clone()
+                .find(|&a| is_done(sim, a))
+                .or_else(|| works.next());
+            page.foot.then = now.and_then(|a| after_round(sim, a, open, text));
+        }
+        _ => {}
+    }
+}
+
+/// Whether the character does `action` now.
+fn is_done(sim: &Sim, action: ActionId) -> bool {
+    sim.world.activity.action() == Some(action)
+}
+
+/// [`then`] of the round `action`, under way or `open` to begin.
+fn after_round(sim: &Sim, action: ActionId, open: bool, text: &Text<'_>) -> Option<String> {
+    let active = is_done(sim, action);
+    let job = (!active).then_some((action, Until::Due));
+    (active || open).then(|| then(sim, job, text))?
 }
 
 /// Puts `at` when `action` stops: the work under way where it is `active`.

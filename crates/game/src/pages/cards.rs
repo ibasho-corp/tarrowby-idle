@@ -9,12 +9,12 @@
 //! a tab shows it (ADR-0011: the pointer only). The shell scrolls the grid
 //! ([`crate::shell::scroll`]).
 
-use rules::content::kinds::action::ActionDef;
+use rules::content::kinds::action::{ActionDef, Input};
 use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::settings::SettingCmd;
 use rules::state::Until;
-use rules::{ActionId, Command, Sim};
+use rules::{ActionId, Command, Mult, Sim};
 use serde::Serialize;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
@@ -68,6 +68,10 @@ pub struct CardView {
     pub new: bool,
     /// What it gives, in a sentence.
     pub about: String,
+    /// Of what it uses up only to be faster: how much faster, and what comes when
+    /// there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub speeds: Vec<String>,
     /// How far the taming it is has come, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trust: Option<String>,
@@ -115,6 +119,43 @@ fn about(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> String {
     own().unwrap_or_else(gives)
 }
 
+/// `input` within a line of text (`bait`).
+pub fn in_line(sim: &Sim, input: &Input, text: &Text<'_>) -> String {
+    match input {
+        Input::Item { item, .. } => super::item_in_line(&sim.content, *item, text),
+        Input::Tag { tag, .. } => super::some_of(&sim.content, *tag, text),
+    }
+}
+
+/// What `def` has of being faster with what it `uses` up, which it goes `without` now
+/// or not ([`ActionDef::without`]).
+// check-text: not a data name, text keys
+fn speeds(
+    sim: &Sim,
+    def: &ActionDef,
+    (without, uses): (bool, &[NeedView]),
+    text: &Text<'_>,
+) -> Vec<String> {
+    let (Some(by), Some(input)) = (def.without, def.inputs.first()) else {
+        return Vec::new();
+    };
+    let what = in_line(sim, input, text);
+    // One decimal, where it is no whole number.
+    let tenths = by.0 * 10 / Mult::SCALE;
+    let times = match (tenths / 10, tenths % 10) {
+        (whole, 0) => whole.to_string(),
+        (whole, part) => format!("{whole}{}{part}", Fmt::of(text.ctx()).decimal()),
+    };
+    let words = [("what", &what as _), ("times", &times as _)];
+    let say = |key| text.ctx().text_with(key, &words);
+    let then = match (without, uses.iter().any(|need| need.short)) {
+        (false, _) => "card.runs_out",
+        (true, true) => "card.has_none",
+        (true, false) => "card.not_used",
+    };
+    vec![say("card.speeds"), say(then)]
+}
+
 /// The card of action `id` in `sim`'s world, or none for an action that
 /// can't be planned yet.
 pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardView> {
@@ -149,12 +190,13 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
             enabled: run.is_some() || plan.missing.is_empty(),
             lit: run.is_none() && plan.missing.is_empty(),
         },
-        new: plan_view.familiarity.done == 0,
-        plan: plan_view,
         progress: run.map(|(_, p)| p),
         active: run.is_some(),
         about: about(sim, def, text),
+        speeds: speeds(sim, def, (plan.without, &plan_view.uses), text),
         trust: super::ranch::trust(sim, def, text),
+        new: plan_view.familiarity.done == 0,
+        plan: plan_view,
     })
 }
 

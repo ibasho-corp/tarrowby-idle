@@ -379,3 +379,86 @@ fn a_fire_that_went_out_leads_to_its_station_from_the_report() {
     assert!(v.modal.is_none());
     assert_eq!(v.header.page, "homestead");
 }
+
+/// The last bait used up says so in a notice that leads to where bait is had, and the
+/// water is fished on: on its card the bait is dim and leads there too, with no mark.
+#[test]
+fn the_last_bait_is_told_of_and_the_water_is_fished_on() {
+    use game::view::PageView;
+    let mut h = shell();
+    for debug in ["cheat_skill_50", "cheat_kit_slice", "click_sidebar_fishing"] {
+        h.show_debug(debug);
+        h.steps(3);
+    }
+    let session = h.screen_mut::<Shell>().unwrap().session_mut();
+    let content = session.sim.content.clone();
+    let baited = content.actions.iter().find(|(id, def)| {
+        let open = session.sim.plan(*id, None);
+        def.without.is_some() && open.is_ok_and(|plan| plan.missing.is_empty())
+    });
+    // The public files alone have no such water.
+    let Some((water, def)) = baited else {
+        return;
+    };
+    let stacks = &mut session.sim.world.bank.stacks;
+    let bait = stacks.keys().find(|key| def.uses_up(&content, key.item));
+    let bait = bait.expect("the kit has bait").item;
+    stacks.retain(|key, _| !def.uses_up(&content, key.item));
+    session
+        .sim
+        .world
+        .grant(&content, bait, 1, rules::Ql(200_000));
+    let start = Command::Start {
+        action: water,
+        target: None,
+        until: Until::Forever,
+    };
+    session.apply(&start).unwrap();
+    let mut at = None;
+    for _ in 0..200 {
+        h.steps(10);
+        let toasts = view(&h).toasts;
+        at = toasts.iter().position(|t| t.text == "No bait left");
+        if at.is_some() {
+            break;
+        }
+    }
+    let at = at.expect("it says so");
+    let v = view(&h);
+    assert!(!v.toasts[at].lines.is_empty(), "{:?}", v.toasts[at]);
+    let PageView::Cards(cards) = &v.page else {
+        panic!("not the waters");
+    };
+    let card = cards.cards.iter().find(|card| card.id == water.0).unwrap();
+    assert!(card.active, "it goes on");
+    let need = &card.plan.uses[0];
+    assert!(need.short && need.leads(), "{need:?}");
+    let hit = need.hit;
+    // The mark of what is missing, over the top right corner of a need's tray.
+    let marked = |h: &H, need: u32| {
+        let flat = h.game().buffer().overlays();
+        let mut trays = hits(h);
+        trays.retain(|hit| (hit.widget, hit.item) == (widget::NEED, need));
+        assert!(!trays.is_empty(), "no tray");
+        trays.iter().any(|tray| {
+            let at = (tray.rect.x + tray.rect.w - 12, tray.rect.y - 2);
+            flat.iter().any(|flat| (flat.rect.x, flat.rect.y) == at)
+        })
+    };
+    assert!(!marked(&h, hit), "nothing is wrong without bait");
+    // A tool it can't do without is marked.
+    let mut bare = shell();
+    bare.show_debug("cheat_skill_50");
+    let sim = &mut bare.screen_mut::<Shell>().unwrap().session_mut().sim;
+    sim.world.bank.instances.clear();
+    bare.show_debug("click_sidebar_fishing");
+    bare.steps(3);
+    let PageView::Cards(cards) = view(&bare).page else {
+        panic!("not the waters");
+    };
+    let tool = cards.cards[0].plan.asks_tool.clone().expect("a rod");
+    assert!(marked(&bare, tool.hit), "{tool:?}");
+    crate::click_hit(&mut h, widget::TOAST, u32::try_from(at).unwrap());
+    h.steps(1);
+    assert!(view(&h).aim.is_some(), "what gives bait is lit");
+}

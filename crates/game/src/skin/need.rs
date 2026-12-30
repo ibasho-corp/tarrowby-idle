@@ -124,11 +124,17 @@ impl Kit<'_> {
     /// The tray of `need` over `r`: empty, its icon dim and marked, while
     /// there is too little of it.
     pub fn need_tray(&mut self, need: &NeedView, r: PxRect) {
-        let rim = if need.short { Rim::Empty } else { Rim::Common };
-        self.item(&need.icon.id, need.short, r, rim);
+        self.help_tray(need, r);
         if need.short {
             self.lack(r);
         }
+    }
+
+    /// [`Kit::need_tray`] of what only helps: never marked, as nothing is wrong
+    /// without it.
+    pub fn help_tray(&mut self, need: &NeedView, r: PxRect) {
+        let rim = if need.short { Rim::Empty } else { Rim::Common };
+        self.item(&need.icon.id, need.short, r, rim);
         if need.chosen {
             self.chosen(r);
         }

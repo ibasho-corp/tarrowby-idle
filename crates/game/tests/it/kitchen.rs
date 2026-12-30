@@ -415,7 +415,8 @@ fn a_dish_done_gives_way_to_the_work_before_it() {
     button(&mut h, item::MAIN);
     button(&mut h, item::MAIN);
     assert_eq!(working(&mut h), None);
-    // With nothing before it, it only stops.
+    // With no gathering ever before it, it only stops.
+    shell(&mut h).session_mut().sim.world.gathering = None;
     button(&mut h, item::MAIN);
     assert!(
         kitchen(&mut h)

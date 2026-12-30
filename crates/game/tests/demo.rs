@@ -284,11 +284,22 @@ fn get(p: &mut Player, id: &str, count: u64) {
             get(p, &lacks, 6);
             continue;
         }
+        // A recipe that ends goes back to the last gathering.
+        let went_back = |p: &Player| {
+            let active = p.view().header.active.as_ref();
+            let doing = active.and_then(|a| a.action.as_deref());
+            matches!(*from, From::Bench(_, _, action) if doing.is_some_and(|a| a != action))
+        };
         p.until(id, 3_600, |p| {
-            p.held(id) >= count || p.view().header.active.is_none()
+            p.held(id) >= count || p.view().header.active.is_none() || went_back(p)
         });
         if p.held(id) >= count {
             return;
+        }
+        if went_back(p) {
+            assert!(!p.view().toasts.is_empty(), "nothing says so");
+            // Its sheet says what it lacks.
+            continue;
         }
         let said = p.view().header.stopped.clone();
         let said = said.unwrap_or_else(|| panic!("{id}: stopped, and nothing says why"));

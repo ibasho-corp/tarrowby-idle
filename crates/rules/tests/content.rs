@@ -148,6 +148,35 @@ fn a_float_is_refused() {
     assert_problem(&errors(bad), 3, "write decimals as text");
 }
 
+/// A kind of tool no item is, in what practice with a tool is worth, would give
+/// nothing without a word (ticket 0742).
+#[test]
+fn practice_with_a_kind_of_tool_there_is_not_is_refused() {
+    let build = |kind: &str| {
+        let own = format!("tool_practice: [(kind: \"{kind}\", share: \"5%\")]");
+        let text = TINY.replace("tool_practice: []", &own);
+        assert_ne!(text, TINY);
+        let path = "tiny.ron";
+        let options = BuildOptions {
+            strict: true,
+            ..BuildOptions::default()
+        };
+        let built = Content::build_with(&[ContentFile { path, text: &text }], &options);
+        let mut errors = built.err().unwrap_or_default();
+        errors.retain(|e| e.message.contains("tool_practice"));
+        errors
+    };
+    assert_eq!(build("saw"), []);
+    let errors = build("swa");
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(
+        errors[0].message.contains("of the kind `swa`"),
+        "{errors:#?}"
+    );
+    let at = TINY.lines().position(|l| l.contains("tool_practice"));
+    assert_eq!(errors[0].line.map(|n| n as usize), at.map(|at| at + 1));
+}
+
 #[test]
 fn a_bad_duration_is_refused() {
     let bad = "(\n  tuning: [Core((\n    offline_cap: \"12\",\n  ))],\n)";
