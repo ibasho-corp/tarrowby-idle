@@ -21,7 +21,7 @@ use crate::pages::upgrade::{
 };
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
-use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3};
+use crate::skin::space::{BAR, GAP, METER, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
 use crate::view::ScrollView;
 
@@ -214,6 +214,17 @@ fn paint_sheet(
     if d.steps.is_empty() {
         // Nothing raises it: only what it can get back to.
         kit.text(Face::Note, &d.pass, tray.x, y + S3, Ink::ScriptDim);
+        if let Some(better) = &d.better {
+            let line = y + S3 + kit.line_height(Face::Note) + S2;
+            let how = (Face::Body, Ink::Script);
+            let at = (tray.x, line);
+            kit.need_line(Some(&better.need), &better.label, how, at, right - tray.x);
+            if let Some(why) = &better.locked {
+                let low = line + kit.line_height(Face::Body) + S1;
+                kit.padlock(tray.x, low - 1, 1);
+                kit.text(Face::Note, why, tray.x + S4 + S1, low, Ink::ScriptDim);
+            }
+        }
         return;
     }
     let wide = (right - tray.x) / 5 / 2 * 2;
@@ -307,6 +318,7 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         lack,
         uses,
         button,
+        leads: _,
     } = &d.foot;
     kit.patch(
         r,

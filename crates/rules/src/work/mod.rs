@@ -8,6 +8,7 @@
 //! `gain`, `quality`, `tools` (speed) and `familiarity`.
 
 pub mod check;
+pub mod ends;
 pub mod familiarity;
 pub mod gain;
 pub mod pay;
@@ -165,7 +166,7 @@ fn ready(
 
 /// Whether `work` is an errand, which goes back to what it took the place of
 /// when it is over: one asked for as such ([`Until::Due`]: a round of what is
-/// due, a dish cooked to learn it), or one that only brings a worn thing back
+/// due, one thing made, a dish cooked to learn it), or one that only brings a worn thing back
 /// to its best.
 #[must_use]
 pub fn errand(world: &World, work: &Work) -> bool {
@@ -209,11 +210,11 @@ pub(crate) fn back_now(sim: &Sim, same: impl Fn(&Activity) -> bool) -> Vec<Activ
     all
 }
 
-/// Whether one attempt of an errand of this kind is all of it. Building goes
-/// on until the project is finished, and a round of plots, trees or animals
-/// while its plan finds something due ([`REFUSED_NOTHING_DUE`] ends it), as
-/// mining does while its vein has ore.
-const fn one_is_all(def: &ActionDef) -> bool {
+/// Whether an errand of this kind makes one: it is over once an attempt works, and a
+/// miss tries again. Building goes on until the project is finished, and a round of
+/// plots, trees or animals while its plan finds something due
+/// ([`REFUSED_NOTHING_DUE`] ends it), as mining does while its vein has ore.
+pub(crate) const fn one_is_all(def: &ActionDef) -> bool {
     !matches!(def.kind, ActionKind::Build | ActionKind::Tend) && def.vein.is_none()
 }
 
@@ -767,9 +768,20 @@ pub(crate) fn once(
     }
     // 10.
     wears(&content, world, &plan, length, sink);
-    // It is done until it works once.
-    let stop = stop.or_else(|| (used && success).then_some(StopReason::UntilMet));
+    let stop = stop.or_else(|| met(def, until, (success, used, new)));
     Ok(Once { plan, stop })
+}
+
+/// Why work done `until` then ends with an attempt that was a `success`, `used` rare
+/// units, or was the first of a dish (`new`): Make 1 is done until it works once, a
+/// dish cooked to learn it once at all.
+fn met(
+    def: &ActionDef,
+    until: Until,
+    (success, used, new): (bool, bool, bool),
+) -> Option<StopReason> {
+    let one = until == Until::Due && one_is_all(def) && (success || new);
+    (one || used && success).then_some(StopReason::UntilMet)
 }
 
 /// Step 10: the tool and the work clothes of `plan` wear by `length`.
@@ -1014,12 +1026,6 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
     }
     if let Some(why) = stop {
         return halt(sim, why, sink);
-    }
-    if work.until == Until::Due
-        && one_is_all(sim.content.actions.get(was.action))
-        && work.rare.is_empty()
-    {
-        return halt(sim, StopReason::UntilMet, sink);
     }
     let (target, until) = (work.target, work.until);
     let rare = work.rare.clone();

@@ -41,8 +41,8 @@ pub mod pick;
 
 pub(crate) use metal::samples;
 pub use metal::{
-    Samples, Second, Work, helps, helps_at, metal, more_ql, sample_of, sampled, second, tool_mods,
-    tool_rank,
+    Samples, Second, Work, helps, helps_at, metal, more_ql, rough, sample_of, sampled, second,
+    tool_mods, tool_rank,
 };
 pub use pick::{ToolPick, ToolPicks, best_tool, tool_of};
 

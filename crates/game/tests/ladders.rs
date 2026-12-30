@@ -11,6 +11,7 @@ use game::shell::intent::{PageRef, page_view};
 use game::shell::state::UiState;
 use game::text::Text;
 use rules::bank_cmd::BankCmd;
+use rules::combat::{FightCmd, FightMode};
 use rules::content::givers::Giver;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::shop::Give;
@@ -655,6 +656,199 @@ fn a_save_far_on_in_stone_cutting_alone_locks_and_stops_nothing() {
             "{doing}"
         );
     }
+}
+
+/// The three fighting styles are no skills (ticket 0716). A save from before, in a fight or
+/// away in one: Fighting keeps the highest of the four levels, the style chosen stays, what
+/// lessons in the others cost comes back once, and the fight goes on to the step.
+#[test]
+fn a_fighters_save_keeps_its_best_level_and_its_style_and_fights_on() {
+    let content = content();
+    let find = |id: &str| content.skills.find(id).map(|(skill, _)| skill);
+    let (Some(fighting), Some((area, _)), Some((foe, _))) = (
+        find("fighting"),
+        content.areas.find("woodland_edge"),
+        content.creatures.find("large_rat"),
+    ) else {
+        panic!("no Fighting, place or foe");
+    };
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let read =
+        |text: &str| save::from_text(content.clone(), text).unwrap_or_else(|e| panic!("{e:?}"));
+    let styles = ["footwork", "onslaught", "guard"];
+    assert!(styles.iter().all(|id| find(id).is_none()));
+    // Fighting's level and its lessons, then the styles'.
+    for (levels, lessons) in [
+        ([31, 30, 2, 1], [0, 0, 0, 0]),
+        ([52, 50, 61, 7], [3, 2, 5, 0]),
+    ] {
+        for (mode, away) in FightMode::ALL.into_iter().zip([false, true, false]) {
+            let best = levels.into_iter().max().map_or(Pts::ZERO, Pts::points);
+            let mut sim = Sim::new(content.clone(), 3);
+            sim.world.skills[usize::from(fighting.0)] = best;
+            let mut steps = vec![
+                Command::Fight(FightCmd::Style(mode)),
+                Command::Fight(FightCmd::Engage {
+                    area,
+                    creature: Some(foe),
+                }),
+                Command::Advance { steps: 1_000 },
+            ];
+            if away {
+                steps.push(Command::Away { seconds: 7_200 });
+                steps.push(Command::CatchUp { steps: 100_000 });
+            }
+            for command in &steps {
+                assert_eq!(sim.apply(command).err(), None, "{command:?}");
+            }
+            // `sim` is as if there had been but one level; its save tells of four.
+            let best = sim.world.skill(fighting).0;
+            let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+            let most = levels.into_iter().max();
+            for (n, id) in ["fighting"].into_iter().chain(styles).enumerate() {
+                let points = if Some(levels[n]) == most {
+                    best
+                } else {
+                    Pts::points(levels[n]).0
+                };
+                file.world.skills.insert(id.to_owned(), points);
+                if lessons[n] > 0 {
+                    file.world.lessons.insert(id.to_owned(), lessons[n]);
+                }
+            }
+            let (mut now, meta, notes) = read(&file.to_text());
+            assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+            assert!(!notes.stopped);
+            assert_eq!(now.world.skill(fighting).0, best);
+            assert_eq!(now.world.hunt.style, mode);
+            assert_eq!(
+                now.world.lessons.count(fighting),
+                lessons[0].max(lessons[2])
+            );
+            let offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
+            let mut own = offers.filter(|o| o.give == Give::Lesson(fighting));
+            let back = own.next().map_or(0, |offer| {
+                total_price(offer, 0, lessons[0]).0 + total_price(offer, 0, lessons[1]).0
+            });
+            assert_eq!(notes.lessons, Coins(back));
+            assert_eq!(now.world.coins.0, sim.world.coins.0 + back);
+            let (again, _, notes) = read(&save::to_text(&now, &made, &meta));
+            assert_eq!((notes.lessons, notes.joined.len()), (Coins(0), 0), "once");
+            assert_eq!(again.world, now.world);
+            // Nothing but the lessons sets it apart from one that never had the skills.
+            now.world.coins = sim.world.coins;
+            now.world.lessons = sim.world.lessons.clone();
+            assert_eq!(now.world, sim.world);
+            let on = if away {
+                Command::CatchUp { steps: 400_000 }
+            } else {
+                Command::Advance { steps: 20_000 }
+            };
+            let kills = now.world.stats.kills;
+            assert!(now.apply(&on).is_ok() && sim.apply(&on).is_ok());
+            assert_eq!(now.world, sim.world);
+            assert!(now.world.stats.kills > kills, "the fight stopped");
+        }
+    }
+}
+
+/// The fighting styles, Baking and Herb picking in one save (tickets 0705, 0714, 0716): each
+/// goes to its own skill and none into another's, the lessons of all are paid back in one
+/// sum, the fight and its style go on, and all of it happens once.
+#[test]
+fn a_save_with_the_styles_baking_and_herb_picking_loses_none_of_them() {
+    let content = content();
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let read =
+        |text: &str| save::from_text(content.clone(), text).unwrap_or_else(|e| panic!("{e:?}"));
+    let (Some((area, _)), Some((foe, _))) = (
+        content.areas.find("woodland_edge"),
+        content.creatures.find("large_rat"),
+    ) else {
+        panic!("no place or foe");
+    };
+    let mut sim = Sim::new(content.clone(), 3);
+    if let Some((fighting, _)) = content.skills.find("fighting") {
+        sim.world.skills[usize::from(fighting.0)] = Pts::points(61);
+    }
+    for command in [
+        Command::Fight(FightCmd::Style(FightMode::Guard)),
+        Command::Fight(FightCmd::Engage {
+            area,
+            creature: Some(foe),
+        }),
+        Command::Advance { steps: 1_000 },
+    ] {
+        assert_eq!(sim.apply(&command).err(), None, "{command:?}");
+    }
+    // Each skill there is, with those that became it: level, lessons and hours.
+    let families = [
+        (
+            [
+                ("fighting", 52, 3, 10),
+                ("footwork", 50, 2, 20),
+                ("onslaught", 61, 5, 30),
+                ("guard", 7, 0, 40),
+            ]
+            .as_slice(),
+            (61, 5, 100),
+        ),
+        (
+            [("cooking", 12, 1, 5), ("baking", 44, 4, 6)].as_slice(),
+            (44, 4, 11),
+        ),
+        (
+            [("foraging", 35, 2, 7), ("herb_picking", 20, 1, 8)].as_slice(),
+            (35, 2, 15),
+        ),
+    ];
+    let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+    for (id, level, lessons, hours) in families.iter().flat_map(|(all, _)| all.iter()) {
+        let world = &mut file.world;
+        let points = Pts::points(*level).0;
+        world.skills.insert((*id).to_owned(), points);
+        world.pets.worked.insert((*id).to_owned(), *hours);
+        if *lessons > 0 {
+            world.lessons.insert((*id).to_owned(), *lessons);
+        }
+    }
+    let (mut now, meta, notes) = read(&file.to_text());
+    assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+    assert!(!notes.stopped);
+    assert_eq!(notes.joined.len(), 5, "{:?}", notes.joined);
+    let mut paid = 0;
+    for (all, (level, lessons, hours)) in families {
+        let id = all[0].0;
+        let Some((skill, _)) = content.skills.find(id) else {
+            panic!("no {id}");
+        };
+        assert_eq!(now.world.skill(skill), Pts::points(level), "{id}");
+        assert_eq!(now.world.lessons.count(skill), lessons, "{id}");
+        assert_eq!(now.world.pets.worked(skill).0, hours, "{id}");
+        for (was, ..) in &all[1..] {
+            assert!(content.skills.find(was).is_none(), "{was}");
+            let joined = (was.to_string(), id.to_owned());
+            assert!(notes.joined.contains(&joined), "{joined:?}");
+        }
+        // All but the highest count of the family comes back.
+        let offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
+        let mut own = offers.filter(|o| o.give == Give::Lesson(skill));
+        if let Some(offer) = own.next() {
+            let price = |n: u32| total_price(offer, 0, n).0;
+            let every: u64 = all.iter().map(|(_, _, n, _)| price(*n)).sum();
+            paid += every - price(lessons);
+        }
+    }
+    assert_eq!(notes.lessons, Coins(paid));
+    assert_eq!(now.world.coins.0, sim.world.coins.0 + paid);
+    let (again, _, notes) = read(&save::to_text(&now, &made, &meta));
+    assert_eq!((notes.lessons, notes.joined.len()), (Coins(0), 0), "once");
+    assert_eq!(again.world, now.world);
+    // The fight goes on in the style it was in.
+    assert_eq!(now.world.hunt.style, FightMode::Guard);
+    let kills = now.world.stats.kills;
+    assert!(now.apply(&Command::Advance { steps: 20_000 }).is_ok());
+    assert!(now.world.stats.kills > kills, "the fight stopped");
 }
 
 /// What the smiths' locks were, in a save from before they were cut: they are paid for

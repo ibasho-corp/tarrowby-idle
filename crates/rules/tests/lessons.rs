@@ -174,7 +174,7 @@ fn work_and_fights_bring_a_fifth_more_of_all_they_raise_with_ten() {
     let runs = [
         (1, gained(0, 51, fell), gained(10, 51, fell)),
         (2, gained(0, 51, saw), gained(10, 51, saw)),
-        (3, gained(0, 51, fight), gained(10, 51, fight)),
+        (2, gained(0, 51, fight), gained(10, 51, fight)),
     ];
     for (what, bare, taught) in runs {
         let raised = bare.iter().filter(|&&n| n > 0).count();

@@ -937,6 +937,9 @@ fn paint_load(
         let left = kit.text_right(Face::Note, &bar.left, right, low, Ink::Tan) - S2;
         let at = Rect::new(x, low + 5, left - x, METER);
         kit.bar(at, bar.done.into(), bar.total.into(), Tone::Work);
+        if let Some(said) = ends_words(&kit, d, right - x) {
+            kit.text(Face::Note, &said, x, low + 20, Ink::Ochre);
+        }
     } else if let Some(why) = &d.locked {
         let ink = (Face::Body, Ink::Danger);
         let end = kit.need_line(d.lack.as_ref(), why, ink, (x, low), right - x);
@@ -964,18 +967,7 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
         (false, true) => Patch::Locked,
     };
     kit.patch(r, patch);
-    let button = Rect::new(
-        r.x + r.w - PAD - PRESS.0,
-        r.y + (r.h - PRESS.1) / 2,
-        PRESS.0,
-        PRESS.1,
-    );
-    let press = match (d.button.enabled, d.active) {
-        (false, _) => Press::Off,
-        (true, true) => Press::Quiet,
-        (true, false) => Press::Main,
-    };
-    kit.button(&d.button.label, button, press, (widget::BUTTON, 0));
+    let button = paint_buttons(&mut kit, d, r);
     let (x, right) = (r.x + PAD, button.x - S4);
     if let Some(load) = &d.load {
         paint_load(skin, d, load, r, (x, right), look, buf);
@@ -1010,12 +1002,33 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
     };
     if let Some(rare) = &d.rare {
         paint_strap(&mut kit, d, rare, (x, top, right), bar);
+        let under = Rect::new(x, bar.y + bar.h + S1, right - x, 0);
+        let fits = under.y + kit.line_height(Face::Note) <= r.y + r.h - S2;
+        if let Some(said) = ends_words(&kit, d, right - x).filter(|_| fits) {
+            kit.text(Face::Note, &said, x, under.y, Ink::Ochre);
+        }
         return;
     }
     let fam = &d.plan.familiarity;
     let meter = Rect::new(bar.x, bar.y + 2, bar.w, METER);
+    // When it stops goes under the bar, and in the place of how familiar it is where
+    // there is no room for that.
+    let said = ends_words(&kit, d, right - x);
+    let under = bar.y + bar.h + S1;
+    let below = under + kit.line_height(Face::Note) <= r.y + r.h - S2;
+    let instead = said.as_ref().filter(|_| !below);
+    if let Some(said) = said.as_ref().filter(|_| below) {
+        kit.text(Face::Note, said, x, under, Ink::Ochre);
+    }
     if d.active {
-        kit.text(Face::Body, &fam.text, x, top, Ink::Dim);
+        let room = right - x - kit.width(Face::Body, &d.plan.time) - S2;
+        match instead {
+            Some(said) => {
+                let said = kit.fitted(Face::Note, said, room);
+                kit.text(Face::Note, &said, x, top + 2, Ink::Ochre)
+            }
+            None => kit.text(Face::Body, &fam.text, x, top, Ink::Dim),
+        };
         kit.text_right(Face::Body, &d.plan.time, right, top, Ink::Tan);
         let (done, of) = d.progress.unwrap_or((0, 1));
         kit.bar(bar, done.into(), of.into(), Tone::Work);
@@ -1034,10 +1047,14 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
             kit.bar(meter, done.into(), of.into(), Tone::Kept);
         }
     } else {
-        let end = kit.text(Face::Body, &fam.text, x, top, Ink::Tan) + GAP;
-        // What it comes to, where there is room to say it.
-        let gives = kit.fitted(Face::Note, &fam.gives, right - end);
-        kit.text(Face::Note, &gives, end, top + 2, Ink::Dim);
+        if let Some(said) = instead {
+            kit.text(Face::Note, said, x, top + 2, Ink::Ochre);
+        } else {
+            let end = kit.text(Face::Body, &fam.text, x, top, Ink::Tan) + GAP;
+            // What it comes to, where there is room to say it.
+            let gives = kit.fitted(Face::Note, &fam.gives, right - end);
+            kit.text(Face::Note, &gives, end, top + 2, Ink::Dim);
+        }
         kit.bar(
             meter,
             fam.level.micro.into(),
@@ -1045,6 +1062,55 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
             Tone::Kept,
         );
     }
+}
+
+/// When recipe `d` stops, and how many more it makes, or what comes after the one
+/// being made: as much of it as `room` has place for.
+fn ends_words(kit: &Kit<'_>, d: &RecipeDetail, room: i32) -> Option<String> {
+    if let Some(after) = &d.after {
+        return Some(kit.fitted(Face::Note, after, room));
+    }
+    let ends = d.ends.as_ref()?;
+    let full = format!("{} · {}", ends.text, ends.more);
+    let fits = !ends.more.is_empty() && kit.width(Face::Note, &full) <= room;
+    Some(if fits {
+        full
+    } else {
+        kit.fitted(Face::Note, &ends.text, room)
+    })
+}
+
+/// The buttons of recipe `d` at the right of the foot `r`: Start, with the sign of a
+/// loop where it goes on and on, and Make 1 under it. The room they take.
+fn paint_buttons(kit: &mut Kit<'_>, d: &RecipeDetail, r: PxRect) -> PxRect {
+    let x = r.x + r.w - PAD - PRESS.0;
+    let runs = d.active && !d.one_runs;
+    let press = |button: &ButtonView, runs: bool| match (button.enabled, runs, button.lit) {
+        (false, _, _) => Press::Off,
+        (true, false, true) => Press::Main,
+        (true, _, _) => Press::Quiet,
+    };
+    let Some(one) = &d.one else {
+        let at = Rect::new(x, r.y + (r.h - PRESS.1) / 2, PRESS.0, PRESS.1);
+        let press = press(&d.button, runs);
+        kit.button(&d.button.label, at, press, (widget::BUTTON, 0));
+        return at;
+    };
+    // Both lower where the sheet leaves less room.
+    let tall = (r.h - 2 * S2 - S1).min(PRESS.1 + BUTTON);
+    let (first, second) = (tall * 3 / 5 / 2 * 2, tall * 2 / 5 / 2 * 2);
+    let y = r.y + (r.h - first - S1 - second) / 2;
+    let at = Rect::new(x, y, PRESS.0, first);
+    let (label, way) = (&d.button.label, press(&d.button, runs));
+    if runs {
+        kit.button(label, at, way, (widget::BUTTON, 0));
+    } else {
+        kit.loop_button(label, at, way, (widget::BUTTON, 0));
+    }
+    let under = Rect::new(x, y + first + S1, PRESS.0, second);
+    let way = press(one, d.one_runs);
+    kit.button(&one.label, under, way, (widget::BUTTON, item::MAKE_ONE));
+    at
 }
 
 /// The rare things that go in the recipe `d`, from `x` on, each a `FIND` hit

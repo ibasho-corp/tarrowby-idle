@@ -59,8 +59,8 @@ are not.
 | Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
 | Their groups | Body, Mind, Soul | **Brawn, Craft, Spirit** (and our own sharing: Finesse is in Craft; ticket 0223) |
 | Skill display names | Cartography, Meditating; Ship building, Coal-making, Alchemy, Natural substances, Animal husbandry, Milking, Animal taming, Religion, Jewelry smithing | **Mapmaking, Meditation; Boatbuilding, Ranching (all three), Devotion, Jewelry making** (the ones after the semicolon since ticket 0222; proposed, Nick to confirm). Alchemy is a plain word, kept by Nick (2026-12-23) for all that is boiled and steeped |
-| The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Footwork, Onslaught, Guard, Bare hands; Shield blows; Skinning knife** (ticket 0512; proposed). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
-| The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **66 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
+| The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Bare hands; Shield blows; Skinning knife** (ticket 0512; proposed). The styles are **Footwork, Onslaught, Guard**, and no skills (ticket 0716). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
+| The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **63 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
 | Rarity moment | "Moment of inspiration" | a **lucky moment** (no marker, no name of its own; ticket 0232) |
 | Sleep bonus | Sleep bonus | **Rested** |
 | Affinities | Affinity | **Talent** |
@@ -191,7 +191,9 @@ it (`it/names.rs`).
   hr", "Chopped / hr"; "Items / hr" for the rest. A new skill adds its word
   (`made.<skill>`).
 - One word for one thing: **repair** (never restore, bring back or keep up), a
-  **creature** (never a foe), **Basic** for the free tools (never crude), a
+  **creature** (never a foe), the free tools by what they are of (**Stone**
+  hatchet, **Wooden** loom; never basic or crude; Flint chisel, Rough quern and
+  Rough buckler where a made one has the plain name; Nick, 2026-12-25), a
   **try** of an action. Item names are in lower case inside a line, and as they
   are after a colon or at its start.
 - Why something can't be done is a short sentence with a capital: it stands

@@ -103,7 +103,10 @@ pub fn paint(
     let x = r.x + S3;
     let room = start - S3 - x;
     if let Some(active) = &view.active {
-        strip(&mut kit, active, x, strap, room);
+        // When it stops may go as far as the coins, where nothing is before them.
+        let free = view.rested.is_none() && view.meal.is_none();
+        let end = if free { purse.x } else { start } - S3;
+        strip(&mut kit, active, x, strap, (room, end));
     } else {
         let (words, ink) = match &view.stopped {
             Some(why) if view.finished => (why, Ink::Moss),
@@ -260,7 +263,7 @@ pub fn coin_slip(skin: &dyn Skin, view: &HeaderView, look: &Look, buf: &mut Glyp
 
 /// What runs: its name, its bar, the time left, its Stop button.
 // check-text: not a data name, the view's words in the player's language
-fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32) {
+fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, (room, last): (i32, i32)) {
     // Its bar gives way where the meal and Rested take the room.
     let bar_w = WORK_W.min(room / 3).max(80) / 2 * 2;
     // The time left keeps its room, so the button doesn't move with it.
@@ -290,6 +293,18 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, room: i32
         let w = kit.button_width(label);
         let at = Rect::new((end + S2 + 1) / 2 * 2, strap.y + (strap.h - 28) / 2, w, 28);
         kit.button(label, at, Press::Quiet, (widget::HEADER, header::STOP));
+        // When it stops by itself, as much of it as there is room for.
+        if let Some(ends) = &active.ends {
+            let from = at.x + at.w + S3;
+            let full = format!("{} · {}", ends.text, ends.more);
+            let ways = [full.as_str(), &ends.text, &ends.short];
+            let ways = ways.iter().skip(usize::from(ends.more.is_empty()));
+            let mut fits = ways.filter(|way| kit.width(Face::Note, way) <= last - from);
+            if let Some(words) = fits.next() {
+                let y = kit.middle(Face::Note, strap);
+                kit.text(Face::Note, words, from, y, Ink::Tan);
+            }
+        }
     }
 }
 

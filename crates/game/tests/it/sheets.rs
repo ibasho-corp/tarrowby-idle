@@ -50,7 +50,7 @@ const PAGES: &str = r#"(
     pages: [
         (id: "combat", group: "combat", layout: Combat, hosts: ["fighting", "normal_fighting"],
          icon: "page_combat", sort: 10, tabs: [(id: "areas", skills: ["fighting"])]),
-        (id: "arms", group: "combat", layout: Sheet, hosts: ["hatchet", "normal_fighting"],
+        (id: "arms", group: "combat", layout: Sheet, hosts: ["hatchet", "fighting"],
          icon: "page_arms", sort: 20, tabs: [(id: "axes", skills: ["hatchet"])]),
         (id: "character", group: "character", layout: Character, hosts: ["woodcutting"],
          icon: "page_character", sort: 10,
@@ -512,7 +512,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
     assert_eq!(view.groups[0].name, "Axes");
     assert_eq!(view.groups[1].id, "");
     let ids: Vec<&str> = view.skill_ids().collect();
-    assert_eq!(ids, ["hatchet", "normal_fighting"]);
+    assert_eq!(ids, ["hatchet", "fighting"]);
     let row = &view.groups[0].skills[0];
     assert_eq!(
         (row.whole.as_str(), row.decimals.as_str()),
@@ -528,7 +528,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 66);
+    assert_eq!(content.skills.len(), 63);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);
@@ -627,7 +627,6 @@ fn the_character_page_shows_the_sets_and_the_tree() {
         tree,
         [
             ("fighting", 0),
-            ("normal_fighting", 1),
             ("hatchet", 0),
             ("woodcutting", 0),
             ("carpentry", 1),

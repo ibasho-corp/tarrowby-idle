@@ -84,7 +84,7 @@ fn engaging_with_a_hatchet_kills_rats_trains_and_fills_the_bank() {
     assert!(kills >= 10, "{kills} kills in half an hour");
     assert_eq!(sim.world.stats.kills, u64::try_from(kills).unwrap());
     assert!(matches!(sim.world.activity, Activity::Fighting(_)));
-    for name in ["hatchet", "normal_fighting", "fighting"] {
+    for name in ["hatchet", "fighting"] {
         let s = skill(&sim, name);
         assert!(sim.world.skill(s) > before.skill(s), "{name} didn't rise");
     }

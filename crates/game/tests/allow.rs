@@ -966,7 +966,7 @@ fn what_lacks_leads_to_where_it_is_had_unless_the_list_would_help() {
 /// The files of the rules that may read which items have a tag without asking `allow::Rule`
 /// what the player lets be used, and why. Whatever uses something up by its tag
 /// is no reason: it asks the rule.
-const READS_TAGS: [(&str, &str); 13] = [
+const READS_TAGS: [(&str, &str); 14] = [
     ("allow.rs", "the rule itself"),
     (
         "body.rs",
@@ -1001,13 +1001,17 @@ const READS_TAGS: [(&str, &str); 13] = [
     ),
     ("settings.rs", "whether a choice of quality or a pin fits"),
     (
+        "work/ends.rs",
+        "the least quality asked of what a plan took; the plan asked the rule",
+    ),
+    (
         "work/plan.rs",
         "what it copies of the bank; each input asks the rule",
     ),
 ];
 
 /// How many times a file on that list may, so that a new place there is looked at too.
-const TIMES: [(&str, usize); 9] = [
+const TIMES: [(&str, usize); 10] = [
     ("body.rs", 1),
     ("bots.rs", 3),
     ("buffs.rs", 1),
@@ -1016,6 +1020,7 @@ const TIMES: [(&str, usize); 9] = [
     ("projects.rs", 1),
     ("rarity/pass.rs", 3),
     ("settings.rs", 2),
+    ("work/ends.rs", 1),
     ("work/plan.rs", 2),
 ];
 

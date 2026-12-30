@@ -807,6 +807,7 @@ const fn stroke(motion: Motion) -> Phrase {
         Motion::Rub
         | Motion::Treat
         | Motion::Groom
+        | Motion::Spin
         | Motion::Twist
         | Motion::Sew
         | Motion::Weave => phrase::RUB,

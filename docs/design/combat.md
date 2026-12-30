@@ -10,6 +10,9 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 carving knife. Ticket 0219: §9, *What a new player holds*. The numbers are the
 agent's.)
 
+Nick decided on 2026-12-25 that the three styles, Onslaught, Footwork and Guard, stay but have
+no levels, and that Fighting may raise defense. (Ticket 0716: §2 and §3.)
+
 The rest of this file is an agent proposal. The cost of death is design
 question D04.
 
@@ -18,9 +21,9 @@ question D04.
 Idle auto-combat like Melvor (pick an area, pick a creature, the swings
 happen on timers), shaped by Wurm:
 
-- **Your weapon's skill** does the hitting, helped by **Fighting** (the
-  parent) and a **fight mode** (Aggressive, Normal, Defensive), each its own
-  skill.
+- **Your weapon's skill** does the hitting, helped by **Fighting** (which
+  also keeps you from being hit) and by a **style** (Footwork, Onslaught or
+  Guard), which has no level of its own.
 - A **stance** aims at a creature's weak zone.
 - You take **wounds**, not hit points. Food doesn't heal; **natural healing
   and Healing** do. You **retreat** on your own before it goes badly.
@@ -45,7 +48,7 @@ happen on timers), shaped by Wurm:
    by yourself (§7).
 
 Each swing trains the **weapon's skill** (one for each group: a longsword
-trains Swords), the **fight mode's skill**, and **Fighting**. Fighting
+trains Swords) and **Fighting**. Fighting
 grows best against creatures near your own strength; easy kills teach little
 (Wurm). Each creature shows a label against you: **Easy / Fair / Hard /
 Deadly**. Starting rule (ticket 0507): the word weighs the wounds a kill is
@@ -57,7 +60,7 @@ tenth of it Easy, under 35% Fair, under all of it Hard, else Deadly.
 As built (ticket 0330); every number is in `tuning/combat.ron` [tune].
 
 ```
-trained(s) = the skill s, at least 60% of Fighting
+trained(s) = the weapon skill s, at least 60% of Fighting
 to hit     = trained(weapon's skill) + its group ÷ 10 + Fighting ÷ 10
              + weapon QL bonus + Finesse + the style's
              versus the creature's defense
@@ -66,27 +69,31 @@ damage     = weapon damage range
              × Might × the meal × the style × the great beasts' gift
              × 1.6 on a critical hit
              × (1 − what the creature takes less of that kind + what it takes more)
-defense    = 25 + Fighting ÷ 10 + half of trained(the style's skill)
-             + Finesse + the style's
+defense    = 25 + 60% of Fighting + Finesse + the style's
 ```
 
 A weapon never used is three fifths as good as its fighter, so a club can be
 tried at Fighting 40; its skill is still gained from where it stands. Each
-swing trains the weapon's skill, the style's, and Fighting itself.
+swing trains the weapon's skill and Fighting.
 
 Critical hits: **7%** base. The weak zone's **+10%** waits for stances.
 
 ## 3. Fighting styles
 
-| Style | Opens | Aim | Damage | Defense | Trains |
+| Style | Opens | Aim | Damage | Defense | Characteristics |
 |---|---|---|---|---|---|
-| Footwork | from the start | 0 | 0 | 0 | Footwork |
-| Onslaught | Fighting 5 | +5 | +20% | −10 | Onslaught |
-| Guard | Fighting 15 | −3 | −20% | +10 | Guard |
+| Footwork | from the start | 0 | 0 | 0 | Quickness, a little Finesse |
+| Onslaught | Fighting 5 | +5 | +20% | −10 | Might, a little Quickness |
+| Guard | Fighting 15 | −3 | −20% | +10 | Endurance, a little Resolve |
 
 Three buttons under your side of the page. The choice is kept, and can change
 in a fight: it counts from the next swing. Onslaught fells more Hard foes,
 Guard takes fewer wounds from Easy ones; neither is best everywhere.
+
+A style has no level (Nick, ticket 0716): each stands on Fighting, so a fighter who changes
+to one never used is as good in it at once. The characteristics it trains are beside those of
+Fighting (Quickness, a little Endurance) and of the weapon. An old save keeps the highest of
+Fighting and the three styles that were skills.
 
 ## 4. What a foe teaches
 
@@ -216,7 +223,7 @@ shield, both in hand from the start, QL 10 like the starting tools.
 |---|---|---|---|---|
 | Hatchet | 2-6 | 3.0 s | 1.3 | Axes |
 | **Shortsword** | 2-6 | 2.4 s | 1.7 | Swords |
-| Basic sword | 1-5 | 2.4 s | 1.3 | Swords |
+| Stone sword | 1-5 | 2.6 s (2.4 s, 10% slower) | 1.1 | Swords |
 
 (Before quality, which all three share: ×0.6 at QL 10.) [tune]
 
@@ -224,7 +231,7 @@ shield, both in hand from the start, QL 10 like the starting tools.
   the best thing owned for it is used, as tools are. The Arms page puts
   another weapon or shield in hand: "Use in fights".
 - A player from before there was a sword loses nothing and is given nothing
-  unasked: the Trader gives a basic sword and a basic shield (QL 5) for nothing
+  unasked: the Trader gives a stone sword and a rough wooden shield (QL 5) for nothing
   to who has none, and each goes in hand if that hand is empty.
 - The sword is made in Smithing (Blacksmithing 6: a blade, then a handle), the
   shield in Carpentry (6: planks, nails, a handle).

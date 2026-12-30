@@ -173,10 +173,33 @@ better or worn. On the right, the one picked:
 
 A worn thing is repaired to its best first, in the same work (ticket 0231): the
 line under the steps says so, and what is said before Start covers both parts. A
-player whose skill is too low to raise it can still choose **Repair only**. A basic
-thing has no steps, and says that it can be repaired but not upgraded. The Bank's
+player whose skill is too low to raise it can still choose **Repair only**. A free
+stone or wooden thing has no steps: its sheet says that it can be repaired but not
+upgraded, and leads to the recipe of a better one ("Make an iron saw"), with the padlock
+and what opens it while it isn't open. The Bank's sheet says the same, and has **Better
+one** in place of Upgrade (ticket 0709). The Bank's
 sheet and the Tools and Arms pages have one button for all of this, **Upgrade**,
 which opens this tab on the thing.
+
+**Make 1 and Start** (ticket 0707). Every recipe that makes something has two buttons:
+
+- **Start**, with the sign of a loop on it, makes one after another until something ends it;
+- **Make 1**, under it, makes one: a miss tries again while the materials last. Then the
+  character goes back to the work it did before, or stops if there was none. The foot says
+  which while it runs. Rare units go in with it alone.
+
+The one that runs turns into Stop. While Make 1 runs, Start goes over to the loop; while the
+loop runs, Make 1 is off. Neither is on work that gathers (felling, mining, fishing: cards), on
+what is loaded in a station, which has Load 1 and Load all, on a building, which is one thing
+and goes back by itself, or on a road.
+
+**When it stops** (ticket 0708). Before work starts and while it runs the sheet says how long
+until it stops by itself and why, and about how many more it makes: "Runs out in 2h 14m: iron
+lump · about 240 more", "Bank full in 40m 10s", "Done in 1m 58s". It names what comes first of all
+that can end it, by the same rules as the work: what is switched off, the quality picked, the
+misses, the fire, the room. The same is in the bar at the top of the window, as much of it as there
+is room for, and in the report of a time away when the work still goes on. Work that nothing ends
+says nothing. Code: `rules::work::ends`, `pages/ends.rs`.
 
 **Long lists** (ticket 0412). A tab with more than 12 recipes gets a way to
 find one; a shorter tab keeps its plain list. Everything is a click but the
@@ -268,8 +291,8 @@ and in look.
   has it first of what was found.
 - **Rare material on the workbench**: where one is held that goes in the recipe,
   the strap beside Start has a tray for each kind. A click adds one, past the most
-  none; beside them the odds, what they teach and the quality they add. Start then
-  reads **Make one**. **Use it** in the bank lists the recipes it goes in.
+  none; beside them the odds, what they teach and the quality they add. Only **Make 1**
+  takes them. **Use it** in the bank lists the recipes it goes in.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
   bonus, where it came from. Built for the skill gained (ticket 0693): the pointer on the
   skill of a page's head opens a slip with a line for the meal, Rested and each thing at
@@ -309,7 +332,7 @@ and in look.
     work** in the bank picks with one click, but opens the window where a skill has its own pick. A pick with none
     left says "None held" and where it is had. The Tools page opens the same window. Code: `pages/tool_pick.rs`.
   - **When a better one takes over** one notice says so, in the Log and the away report too:
-    "You now use Hatchet 24.10 instead of Basic hatchet 5.00". A click shows it. Nothing is
+    "You now use Hatchet 24.10 instead of Stone hatchet 5.00". A click shows it. Nothing is
     said of the first of its kind, of the steps of upgrading the one in use, or of one that takes over
     because the other wore down. Arrows and cures are told of the first time there are any.
     A bow is used in fights only while there are arrows for it; for hunting it is a tool like any other.

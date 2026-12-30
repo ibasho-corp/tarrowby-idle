@@ -19,6 +19,7 @@ use shuyi::core::timer::Countdown;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
 use crate::pages::bank::Fact;
+use crate::pages::ends::EndsView;
 use crate::pages::in_use::ToolHead;
 use crate::pages::need::NeedView;
 use crate::pages::{self, collection, draughts, food, item_in_line, tabs};
@@ -136,6 +137,9 @@ pub struct ActiveStrip {
     pub left: String,
     /// Its Stop button's words; none for what can't be stopped.
     pub stop: Option<String>,
+    /// When it stops by itself, and why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends: Option<EndsView>,
 }
 
 /// The pet beside the work.
@@ -431,6 +435,7 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
         total: timer.length(),
         left: fmt.duration_steps(u64::from(timer.remaining())),
         stop: None,
+        ends: None,
     }
 }
 

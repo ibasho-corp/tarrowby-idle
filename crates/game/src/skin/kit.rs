@@ -28,6 +28,19 @@ use crate::view::header::LINK;
 
 use super::{Face, Ink, Look, Piece, Skin, Touch, motion, widget};
 
+/// The sign of work that goes on and on, two arrows round, in dots.
+const LOOP: [&str; 9] = [
+    "..####..#",
+    ".#....#.#",
+    "#......##",
+    "#.....###",
+    ".........",
+    "###.....#",
+    "##......#",
+    "#.#....#.",
+    "#..####..",
+];
+
 /// Console pixels to an art pixel.
 const ZOOM: i32 = 2;
 /// From a patch's edge to the seam sewn round it.
@@ -1259,7 +1272,30 @@ impl<'a> Kit<'a> {
         label: impl Into<Label<'l>>,
         r: PxRect,
         press: Press,
+        hit: (WidgetKey, u32),
+    ) {
+        self.pressed(label.into(), r, press, hit, false);
+    }
+
+    /// A [`button`](Self::button) for work that goes on and on, the sign of a loop
+    /// before its `label`.
+    pub fn loop_button<'l>(
+        &mut self,
+        label: impl Into<Label<'l>>,
+        r: PxRect,
+        press: Press,
+        hit: (WidgetKey, u32),
+    ) {
+        self.pressed(label.into(), r, press, hit, true);
+    }
+
+    fn pressed(
+        &mut self,
+        label: Label<'_>,
+        r: PxRect,
+        press: Press,
         (on, item): (WidgetKey, u32),
+        loops: bool,
     ) {
         self.laid(What::Button, r);
         let held = press != Press::Off && self.look.touch(on, item) == Touch::Down;
@@ -1297,7 +1333,19 @@ impl<'a> Kit<'a> {
         if !self.lit_slice(piece, r, 3, true, light) {
             self.flat(r, face, Ink::Edge);
         }
-        self.label(label.into(), r, if held { 2 } else { 0 }, (ink, cast));
+        let down = if held { 2 } else { 0 };
+        let mut on_it = r;
+        if loops {
+            let wide = i32::try_from(LOOP.len()).unwrap_or(0) * 2;
+            let (x, y) = (r.x + S3, r.y + (r.h - wide) / 2 / 2 * 2 + down);
+            for (row, dots) in (0..).zip(LOOP) {
+                for (col, _) in (0..).zip(dots.bytes()).filter(|(_, dot)| *dot == b'#') {
+                    self.fill(Rect::new(x + col * 2, y + row * 2, 2, 2), ink);
+                }
+            }
+            on_it = Rect::new(r.x + S3 + wide, r.y, r.w - S3 - wide, r.h);
+        }
+        self.label(label, on_it, down, (ink, cast));
         self.buf.hit(r, on, item);
     }
 

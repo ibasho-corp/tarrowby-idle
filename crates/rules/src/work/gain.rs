@@ -175,11 +175,7 @@ pub(crate) fn award(
         let its = gains.lesson.for_other(core, levels, gains.pre_tool);
         raise(content, world, parent, share(def.parent_share, its), sink);
     }
-    for &(ch, part) in &def.chars {
-        let headroom = core.char_headroom.at(i64::from(world.char(ch).0));
-        let by = apply_mults(u64::from(gains.pre_tool.0), &[part, headroom]);
-        raise_char(world, ch, Pts(u32::try_from(by).unwrap_or(u32::MAX)), sink);
-    }
+    raise_chars(content, world, &def.chars, gains.pre_tool, sink);
     if let Some(tool) = tool {
         let levels = (level, world.skill(tool));
         let its = gains.lesson.for_other(core, levels, gains.pre_tool);
@@ -288,6 +284,22 @@ fn raise(content: &Content, world: &mut World, skill: SkillId, by: Pts, sink: &m
             skill,
             level: points.whole(),
         });
+    }
+}
+
+/// Gives each of `chars` its share of a gain of `gain`.
+pub(crate) fn raise_chars(
+    content: &Content,
+    world: &mut World,
+    chars: &[(CharId, Mult)],
+    gain: Pts,
+    sink: &mut dyn Sink,
+) {
+    for &(ch, part) in chars {
+        let headroom = &content.tuning.core.char_headroom;
+        let headroom = headroom.at(i64::from(world.char(ch).0));
+        let by = apply_mults(u64::from(gain.0), &[part, headroom]);
+        raise_char(world, ch, Pts(u32::try_from(by).unwrap_or(u32::MAX)), sink);
     }
 }
 

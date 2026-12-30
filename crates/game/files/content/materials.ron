@@ -16,6 +16,12 @@
      vars: {"tier_req": "15", "fell_time": "8s", "fell_min": "2.5s", "cap": "45", "gain": "0.046", "log": "4", "plank": "2", "grows": "8h"}),
     (id: "rock", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash",
      vars: {"tier_req": "0", "mine_time": "5s"}),
+    // What the free tools are of: work takes longer with them, and the game takes any
+    // other tool first (`rough`). [tune]
+    (id: "rough_stone", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash",
+     tool: (rough: true, mods: [(target: Speed(All), op: Pct("10%"))])),
+    (id: "rough_wood", class: Wood, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "bark",
+     tool: (rough: true, mods: [(target: Speed(All), op: Pct("10%"))])),
     (id: "iron", class: Metal, tier: 1, difficulty: "2", improve_difficulty: "0", value: "1.0", ink: "iron",
      vars: {"tier_req": "1", "mine_time": "7s", "ease": "100%", "least": "10", "most": "12",
             "rank": "0", "hard": "8", "slow": "1.0", "worth": "24", "edge": "1", "heft": "1", "guard": "1"}),

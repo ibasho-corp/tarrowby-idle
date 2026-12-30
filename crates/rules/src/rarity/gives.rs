@@ -13,6 +13,7 @@
 use serde::Deserialize;
 
 use crate::content::{Content, GoneItem};
+use crate::gear;
 use crate::ids::{InstanceId, ItemId};
 use crate::state::{Bank, Instance, Rarity};
 use crate::units::{Chance, Coins, Dec, Mult, Ql, Steps, apply_mults};
@@ -149,12 +150,21 @@ pub fn meal(content: &Content, tier: Rarity) -> (Mult, Option<Steps>) {
 }
 
 /// How good `held` is to work, fight or sleep with: its quality, and what its
-/// tier is worth beside it.
+/// tier is worth beside it. One of the free ones is worth less than any other, whatever
+/// their qualities (ticket 0709).
 #[must_use]
 pub fn rank(content: &Content, held: &Instance) -> Ql {
     let (_, more) = tool(content, held.rarity);
-    Ql(held.ql.0.saturating_add(more.0))
+    let own = held.ql.0.saturating_add(more.0);
+    if gear::rough(content, held.item) {
+        // Below the least quality a thing is made at, and still in their order.
+        return Ql(own / ROUGH);
+    }
+    Ql(own)
 }
+
+/// What the quality of a free thing is divided by when the game picks what is used.
+const ROUGH: u32 = 1_000;
 
 /// What the price of `item` is multiplied by at `tier`: more for a thing that
 /// stacks, of which one is worth little.

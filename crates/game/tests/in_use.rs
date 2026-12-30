@@ -476,7 +476,11 @@ fn a_tool_picked_for_a_skill_is_named_everywhere() {
             let tool = content.items.get(*item).tool.as_ref();
             tool.is_some_and(|t| t.kind == kind)
         };
-        let items: Vec<ItemId> = content.items.names.ids().filter(of_kind).collect();
+        let mut items: Vec<ItemId> = content.items.names.ids().filter(of_kind).collect();
+        // The free one is never the good one.
+        if items.len() > 1 && rules::gear::rough(content, items[0]) {
+            items.swap(0, 1);
+        }
         let [good, poor, ..] = items[..] else {
             continue;
         };
@@ -580,7 +584,11 @@ fn the_discover_tab_shows_the_cooks_own_pan_and_pot() {
             let tool = content.items.get(*item).tool.as_ref();
             tool.is_some_and(|t| t.kind == kind)
         };
-        let items: Vec<ItemId> = content.items.names.ids().filter(of_kind).collect();
+        let mut items: Vec<ItemId> = content.items.names.ids().filter(of_kind).collect();
+        // The free one is never the good one.
+        if items.len() > 1 && rules::gear::rough(content, items[0]) {
+            items.swap(0, 1);
+        }
         let [good, poor, ..] = items[..] else {
             continue;
         };

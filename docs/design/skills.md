@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **66 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714) plus **7 characteristics**, all
+- **63 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -152,7 +152,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-66 of them, most rise passively alongside others, and the steps that
+63 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -188,8 +188,8 @@ Proposed ladder shape for every skill:
 - A new action, node or recipe **every 5 points up to 50**, then **every
   10 points** to 90. A few late unlocks at 90-99.
 - Other things that unlock on a skill threshold: a **tab** on a page (e.g.
-  the Upgrade tab at 5 in a crafting skill), a **fight mode** (Defensive at
-  weapon skill 50), a **project** (a shed at Carpentry 14), an
+  the Upgrade tab at 5 in a crafting skill), a **fighting style** (Guard at
+  Fighting 15), a **project** (a shed at Carpentry 14), an
   **enchant** (by Channeling), a **meditation path level**.
 
 Example ladders [tune; tree and ore difficulties are [verify]]. What is in the
@@ -231,14 +231,13 @@ branches. Every other skill has work that trains it.
 | Tailoring | Cloth tailoring, Leatherworking |
 | Alchemy | Healing |
 | Devotion | Prayer, Channeling |
-| Fighting | Onslaught, Footwork, Guard |
 | Shields | Shield blows |
 | Butchering | Carving knife, Skinning knife |
 | Thievery | Lockpicking, Stealing, Traps |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Foraging,
 Climbing, Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
-Cooking, Meditation, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
+Cooking, Meditation, Fighting, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
 Hunting**, **Storytelling**, Ranching and the tools' skills (Hammer, Pickaxe,
 Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
 
@@ -285,6 +284,7 @@ one a player would name:
 | Stone cutting | **Masonry**, with its tab kept (ticket 0696), like Joinery in Carpentry |
 | Herb picking | **Foraging**, with its tab kept (ticket 0714) |
 | Baking | **Cooking**, with its tab kept (ticket 0705) |
+| Onslaught, Footwork, Guard | **Fighting**; the three styles stay as buttons (ticket 0716) |
 
 **Cut later** (ticket 0675): **Locksmithing**, with its tab, its locks and its
 strongboxes: "lets just cut it from 1.0".
@@ -390,7 +390,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 66 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 63 skills fit on **30 pages
 in 8 groups**.
 
 **Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,

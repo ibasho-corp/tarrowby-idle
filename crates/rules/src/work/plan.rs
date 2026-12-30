@@ -586,16 +586,16 @@ pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32, pick: Pick) -> Ta
     }
 }
 
-/// The `count` instances of `item` in `bank` at or above `min_ql` that `pick`
-/// takes first: by quality, then the lowest `InstanceId`. Never one that is
+/// The instances of `item` in `bank` at or above `min_ql` that `pick` may
+/// take, the first taken first: by quality, then the lowest `InstanceId`. Never one that is
 /// `kept`, locked, worn or worked on, and never a rare one.
-fn instances_of(
+pub(crate) fn free_instances(
     sim: &Sim,
     (bank, kept): (&Bank, &[InstanceId]),
     item: ItemId,
-    (count, min_ql): (u32, Option<Ql>),
+    min_ql: Option<Ql>,
     pick: Pick,
-) -> Option<Take> {
+) -> Vec<(Ql, InstanceId)> {
     let may = |ql: Ql| {
         let fits = !matches!(pick, Pick::Only(only) if only != ql.band());
         fits && min_ql.is_none_or(|min| ql >= min)
@@ -611,6 +611,18 @@ fn instances_of(
         Pick::Worst => (ql.0, id),
         _ => (u32::MAX - ql.0, id),
     });
+    free
+}
+
+/// The first `count` of [`free_instances`].
+fn instances_of(
+    sim: &Sim,
+    from: (&Bank, &[InstanceId]),
+    item: ItemId,
+    (count, min_ql): (u32, Option<Ql>),
+    pick: Pick,
+) -> Option<Take> {
+    let free = free_instances(sim, from, item, min_ql, pick);
     let picked = free.get(..usize::try_from(count).ok()?)?;
     let sum: u64 = picked.iter().map(|(ql, _)| u64::from(ql.0)).sum();
     let avg = sum.checked_div(u64::from(count)).unwrap_or(0);

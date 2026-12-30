@@ -446,7 +446,8 @@ impl Motion {
             Motion::Throw => (108, bench::throw),
             Motion::Chisel => (98, bench::chisel),
             Motion::Sew => (96, bench::sew),
-            Motion::Twist => (72, bench::twist),
+            Motion::Spin => (120, bench::spin),
+            Motion::Twist => (120, bench::twist),
             Motion::Stir => (96, bench::stir),
             Motion::Shoot => (84, gather::shoot),
             Motion::Milk => (112, ranch::milk),
@@ -538,6 +539,17 @@ impl Motion {
         )
     }
 
+    /// How much of the picture it needs under its focus, in the art's pixels:
+    /// an animal's mouth or udder may be right at the picture's foot.
+    const fn needs_under(self) -> i32 {
+        match self {
+            // The pail, and the udder over it still seen.
+            Motion::Milk => 6,
+            Motion::Offer => 9,
+            _ => 0,
+        }
+    }
+
     /// Where its focus is across its window, a percent, on a picture that
     /// has no mark: left of the middle outdoors, clear of the tray in the
     /// window's corner.
@@ -620,6 +632,8 @@ fn set_in(skin: &dyn Skin, work: &Work<'_>, within: PxRect, room: PxRect) -> ((i
         if mark.wide > 0 {
             stage.wide = mark.wide;
         }
+        let lowest = room.y + room.h - motion.needs_under() * ZOOM;
+        focus.1 = focus.1.min(lowest);
     }
     if let Some(tray) = work.tray {
         let middle = (tray.x + tray.w / 2, tray.y + tray.h / 2);

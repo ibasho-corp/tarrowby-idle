@@ -75,7 +75,7 @@ the game apart from Melvor at first glance (`skills.md`).
 
 **A. Fast: like Melvor Idle.** A skill to 99 in about 150 hours of play; the
 game's whole skill list in months.
-How it would feel here: quick wins, but 66 skills run out of headroom fast.
+How it would feel here: quick wins, but 63 skills run out of headroom fast.
 
 **B. Medium (two to three months for one skill to 99).**
 How it works: to 30 in a day, 50 in three days, 70 in a week, 90 in a month,
@@ -340,7 +340,7 @@ set).**
 **Mostly answered, 2026-12-22** (ticket 0222): Nick merged the sizes, so there
 is one skill for each group of weapons and one for shields. A's names stay for
 the weapons themselves (`naming.md` §2), and Footwork, Onslaught and Guard are
-still proposed.
+still proposed. They name three ways to fight, no longer skills (ticket 0716).
 
 ### Q21. Where do the characteristics start?
 

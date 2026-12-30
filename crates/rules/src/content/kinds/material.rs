@@ -66,7 +66,11 @@ pub struct RawMaterial {
 #[serde(deny_unknown_fields)]
 pub struct RawToolGives {
     /// The quality it is worth when the game picks a tool.
+    #[serde(default)]
     pub counts: Dec<Ql>,
+    /// Whether it is a free tool's: the game takes any other before it.
+    #[serde(default)]
+    pub rough: bool,
     /// What it does.
     pub mods: Vec<RawModifier>,
 }
@@ -76,6 +80,8 @@ pub struct RawToolGives {
 pub struct ToolGives {
     /// The quality it is worth when the game picks a tool.
     pub counts: Ql,
+    /// Whether it is a free tool's: the game takes any other before it.
+    pub rough: bool,
     /// What it does.
     pub mods: Vec<Modifier>,
 }
@@ -140,6 +146,7 @@ fn can_give(m: &Modifier) -> bool {
 pub fn resolve(raw: &RawMaterial, at: &Origin, cx: &mut Cx) -> MaterialDef {
     let tool = raw.tool.as_ref().map(|gives| ToolGives {
         counts: gives.counts.0,
+        rough: gives.rough,
         mods: cx.mods(at, &gives.mods),
     });
     if tool.as_ref().is_some_and(|g| !g.mods.iter().all(can_give)) {

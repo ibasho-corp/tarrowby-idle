@@ -20,9 +20,10 @@ use shuyi::ui::input::PointerInput;
 
 use super::bank::Fact;
 use super::cards::item_of;
+use super::ends::EndsView;
 use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
-use super::{PlanView, item_name, plan_view, refusal_text, running};
+use super::{PlanView, plan_view, refusal_text, running};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
@@ -112,8 +113,9 @@ pub struct RoadDetail {
     pub grades: Vec<GradeView>,
     /// The stretch being laid; none on a road laid to its end.
     pub stretch: Option<StretchView>,
-    /// The chance, the skill an hour, how long the stretch takes and how long
-    /// what is held lasts.
+    /// When laying stops, and why.
+    pub ends: Option<EndsView>,
+    /// The chance, the skill an hour and how long the stretch takes.
     pub facts: Vec<Fact>,
     /// Why it can't be laid now, or that it is finished.
     pub why: Option<String>,
@@ -412,7 +414,7 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     let mut plan_view = plan_view(sim, row, &plan, text, fmt);
     // The line under the button says so while there is none.
     plan_view.asks_tool = None;
-    view.facts = facts(sim, row, &plan_view, says.as_ref(), text, fmt);
+    view.facts = facts(&plan_view, says.as_ref(), text, fmt);
     let why = plan.missing.first().filter(|_| run.is_none());
     view.why = why.map(|why| refusal_text(sim, why, text));
     view.lack = why.and_then(|why| need::lack_of(sim, why, row.skill, text));
@@ -440,14 +442,6 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     view.action.clone_from(&row.id);
     view.progress = run.map(|(_, p)| p);
     view
-}
-
-/// What `input` is called.
-fn input_name(sim: &Sim, input: &Input, text: &Text<'_>) -> String {
-    match input {
-        Input::Item { item, .. } => item_name(&sim.content, *item, text),
-        Input::Tag { tag, .. } => text.get(&format!("tag.{}", sim.content.tags.name(*tag))),
-    }
 }
 
 /// The stretch of `road` that `def` lays, planned as `plan`.
@@ -482,15 +476,8 @@ fn stretch(
     }
 }
 
-/// The numbers of a load, and how long what is held lasts.
-fn facts(
-    sim: &Sim,
-    def: &ActionDef,
-    plan: &PlanView,
-    says: Option<&Forecast>,
-    text: &Text<'_>,
-    fmt: &Fmt,
-) -> Vec<Fact> {
+/// The numbers of a load.
+fn facts(plan: &PlanView, says: Option<&Forecast>, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let mut facts = vec![
         Fact::new(text.get("pages.label_chance"), plan.chance.clone()),
         Fact::new(text.get("pages.label_gain"), plan.gain.clone()),
@@ -502,13 +489,6 @@ fn facts(
         text.get("roads.stretch_time"),
         fmt.duration_steps(says.steps),
     ));
-    if let Some((time, n)) = says.lasts.filter(|&(time, _)| time > 0)
-        && let Some(input) = def.inputs.get(n)
-    {
-        let what = input_name(sim, input, text);
-        let label = text.ctx().text_with("roads.lasts", &[("item", &what)]);
-        facts.push(Fact::new(label, fmt.duration_steps(time)));
-    }
     facts
 }
 

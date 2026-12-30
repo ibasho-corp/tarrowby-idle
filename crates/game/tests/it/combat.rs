@@ -32,7 +32,7 @@ fn the_woodland_edge_fought_with_a_sword_kills_rats_trains_and_drops() {
         .get("woodland_edge")
         .expect("the woodland edge");
     let rat = c.creatures.names.get("large_rat").expect("the large rat");
-    let skills: Vec<_> = ["swords", "footwork", "fighting"]
+    let skills: Vec<_> = ["swords", "fighting"]
         .map(|s| c.skills.names.get(s).expect("a combat skill"))
         .into();
     let stacks = sim.world.bank.stacks.len();
@@ -296,6 +296,10 @@ fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
     let content = &shell.session().sim.content;
     let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
     let mut view = shell.view().clone();
+    let PageView::Combat(page) = &view.page else {
+        panic!("not combat");
+    };
+    let names: Vec<String> = page.you.styles.iter().map(|s| s.label.clone()).collect();
     let mut hint = |over: (u16, u32), locked: Option<&str>| {
         let PageView::Combat(page) = &mut view.page else {
             panic!("not combat");
@@ -308,9 +312,14 @@ fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
         game::shell::hint::of(&view, &game::text::Text::of(&ctx))
     };
     let styles = &content.tuning.combat.styles;
-    assert_eq!(styles.len(), 2);
-    for (n, style) in (1..).zip(styles) {
-        let words = hint((widget::BUTTON.0, STYLE + n), None);
+    assert_eq!(names, ["Footwork", "Onslaught", "Guard"]);
+    assert_eq!(styles.len(), names.len());
+    for ((n, style), name) in (STYLE..).zip(styles).zip(&names) {
+        let words = hint((widget::BUTTON.0, n), None);
+        assert!(words.starts_with(&format!("{name}: ")), "{words}");
+        if n == STYLE {
+            continue;
+        }
         let from = format!(" From Fighting {}", style.from.whole());
         assert!(words.ends_with(&from), "{words}");
     }

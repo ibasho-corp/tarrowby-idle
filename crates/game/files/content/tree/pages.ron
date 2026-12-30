@@ -147,7 +147,7 @@
          (id: "taming", skills: ["ranching"]),
      ]),
     (id: "combat", group: "combat", layout: Combat, icon: "page.combat", sort: 210,
-     hosts: ["fighting", "onslaught", "footwork", "guard", "bare_hands", "shield_blows"],
+     hosts: ["fighting", "bare_hands", "shield_blows"],
      tabs: [
          (id: "areas", layout: Combat),
          (id: "beasts", layout: Beasts),

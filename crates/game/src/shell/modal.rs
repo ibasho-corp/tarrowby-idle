@@ -178,6 +178,14 @@ pub fn shown(
     let mut view = build(ui.modal.as_ref()?, sim, text, fmt);
     if let ModalBody::Away(away) = &mut view.body {
         add_opened(away, ui.news.away_rows(text), text);
+        // Work that went on the whole time says when it stops.
+        let kept = text.get("away.kept_on");
+        if let Some(line) = away.summary.iter_mut().find(|line| **line == kept)
+            && let Some(ends) = ui.ends.now(sim, text, fmt)
+        {
+            let ends = [("ends", &ends.text as _)];
+            *line = text.ctx().text_with("away.kept_on_ends", &ends);
+        }
         let shown = crate::skin::glyph::modal::away_rows(away, region);
         let all = crate::skin::glyph::modal::away_total(away, region);
         view.scroll = ScrollView::new(ui.modal_scroll, shown, all);

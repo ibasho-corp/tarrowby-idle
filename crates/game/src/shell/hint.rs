@@ -232,9 +232,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
                 .then(|| text.get("hint.slot_used"))
         }
         PageView::Workbench(bench) if (over.widget, over.item) == (widget::BUTTON.0, 0) => {
-            let next = &bench.detail.as_ref()?.plan.next_level;
-            let words = || text.ctx().text_with("hint.recipe_next", &[("next", next)]);
-            (!next.is_empty()).then(words)
+            loops(bench.detail.as_ref()?, text)
         }
         PageView::Cards(cards)
             if over.widget == widget::BUTTON.0
@@ -664,12 +662,27 @@ fn kitchen(over: HoverRef, page: &KitchenView, text: &Text<'_>) -> Option<String
     }
 }
 
+/// What Start does for `detail`: it goes on until something ends it.
+fn loops(detail: &workbench::RecipeDetail, text: &Text<'_>) -> Option<String> {
+    let next = &detail.plan.next_level;
+    // check-text: not player text, text keys
+    let key = match (detail.one.is_some(), !next.is_empty()) {
+        (true, _) if detail.active && !detail.one_runs => "hint.stop",
+        (true, true) => "hint.loop_next",
+        (true, false) => "hint.loop",
+        (false, true) => "hint.recipe_next",
+        (false, false) => return None,
+    };
+    Some(text.ctx().text_with(key, &[("next", next)]))
+}
+
 /// The hint of what is `over` on a list of recipes to find more of, or on a
 /// long one and round it.
 // check-text: not a data name, the view's words in the player's language
 fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<String> {
     use workbench::item::{
-        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, METAL, ORDER, SEARCH, TO_FIND, USES,
+        BUTCHER, BUTCHER_ALL, CAN_MAKE, CLEAR, LOAD_ONE, MAKE_ONE, METAL, ORDER, SEARCH, TO_FIND,
+        USES,
     };
     if over.widget == widget::BUTTON.0 && workbench::off(bench, over.item) && over.item != 0 {
         return Some(String::new());
@@ -684,6 +697,11 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
     }
     if (over.widget, over.item) == (widget::BUTTON.0, LOAD_ONE) {
         return Some(text.get("hint.load_one"));
+    }
+    if (over.widget, over.item) == (widget::BUTTON.0, MAKE_ONE) {
+        let runs = bench.detail.as_ref().is_some_and(|d| d.one_runs);
+        // check-text: not player text, text keys
+        return Some(text.get(if runs { "hint.stop" } else { "hint.make_one" }));
     }
     if (over.widget, over.item) == (widget::BUTTON.0, TO_FIND) {
         return Some(text.get("hint.to_find"));

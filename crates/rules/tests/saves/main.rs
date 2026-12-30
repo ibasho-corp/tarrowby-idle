@@ -126,7 +126,7 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v2_in_combat",
         include_str!("v2_in_combat.ron"),
-        0x3b11_f26c_7ddc_8c5b,
+        0xdeb4_9f2f_ef00_ccee,
     ),
 ];
 

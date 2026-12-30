@@ -1,0 +1,267 @@
+//! When work stops by itself, in words (ticket 0708): on the sheet it is begun from,
+//! in the bar at the top of the window and in the report of a time away. The rules
+//! work it out ([`rules::work::ends`]) when something is changed and every 20 seconds,
+//! more often near the end, and it counts down between.
+
+use rules::roads;
+use rules::state::{Activity, Until};
+use rules::units::Steps;
+use rules::work::ends::{self, Ends};
+use rules::{ActionId, Sim, StopReason};
+use serde::Serialize;
+
+use crate::fmt::Fmt;
+use crate::shell::intent;
+use crate::shell::state::UiState;
+use crate::shell::toasts::stop_words;
+use crate::text::Text;
+use crate::view::PageView;
+
+/// When some work stops.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct EndsView {
+    /// How long until then, and why (`Runs out in 2h 14m: iron lump`).
+    pub text: String,
+    /// How many more it makes (`about 240 more`); empty where it makes nothing.
+    pub more: String,
+    /// The time alone, where there is no room for more (`Ends in 2h 14m`).
+    pub short: String,
+    /// It stops because all of it is done.
+    pub done: bool,
+}
+
+/// Something told, and from when.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Told {
+    job: (ActionId, Until),
+    at: Steps,
+    ends: Option<Ends>,
+}
+
+/// What was worked out last.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EndsUi {
+    /// Of the work under way.
+    now: Option<Told>,
+    /// Of what the sheet shown would begin.
+    sheet: Option<Told>,
+    /// Of the station shown.
+    loads: Option<Told>,
+}
+
+/// Told again after this long at most, and sooner near the end, where a miss counts.
+const AGAIN: u64 = 20 * Steps::PER_SECOND;
+
+/// `ends` of `job`, as `told` said it if that still holds, else worked out anew.
+fn ask(
+    sim: &Sim,
+    told: &mut Option<Told>,
+    job: (ActionId, Until),
+    ends: impl FnOnce() -> Option<Ends>,
+) -> Option<Ends> {
+    let now = sim.world.now;
+    let holds = |t: &Told| {
+        let left = t.ends.as_ref().map_or(u64::MAX, |ends| ends.steps);
+        let again = AGAIN.min((left / 20).max(Steps::PER_SECOND));
+        t.job == job && t.at <= now && now.0 - t.at.0 < again
+    };
+    let told = match told {
+        Some(told) if holds(told) => told,
+        told => told.insert(Told {
+            job,
+            at: now,
+            ends: ends(),
+        }),
+    };
+    told.ends.clone()
+}
+
+impl EndsUi {
+    /// Something changed: all is worked out anew.
+    pub fn forget(&mut self) {
+        *self = EndsUi::default();
+    }
+
+    /// Works out when the work under way stops, if anything that rests on has changed.
+    pub fn settle(&mut self, sim: &Sim) {
+        if let Activity::Working(work) = &sim.world.activity {
+            ask(sim, &mut self.now, (work.action, work.until), || {
+                ends::ends_now(sim)
+            });
+        } else {
+            self.now = None;
+        }
+    }
+
+    /// When the work under way stops.
+    pub fn now(&self, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<EndsView> {
+        let told = self.now.as_ref()?;
+        let mut ends = told.ends.clone()?;
+        ends.steps = ends
+            .steps
+            .saturating_sub(sim.world.now.0.saturating_sub(told.at.0));
+        Some(words(sim, &ends, text, fmt))
+    }
+
+    /// The same beside the work's own bar, which says it where this attempt is the last.
+    pub fn strip(&self, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<EndsView> {
+        let ends = self.now.as_ref()?.ends.as_ref()?;
+        (ends.attempts > 1).then(|| self.now(sim, text, fmt))?
+    }
+
+    /// When `action` would, begun to go on `until` then.
+    fn of(&mut self, sim: &Sim, job: (ActionId, Until)) -> Option<Ends> {
+        ask(sim, &mut self.sheet, job, || {
+            ends::ends(sim, (job.0, None, job.1), &[])
+        })
+    }
+
+    /// When the station of `action`, which has a load in it, stands still.
+    fn loads(&mut self, sim: &Sim, action: ActionId) -> Option<Ends> {
+        let (told, now) = (&mut self.loads, sim.world.now.0);
+        let mut ends = ask(sim, told, (action, Until::Due), || {
+            ends::load_ends(sim, action)
+        })?;
+        let at = told.as_ref().map_or(now, |told| told.at.0);
+        ends.steps = ends.steps.saturating_sub(now.saturating_sub(at));
+        Some(ends)
+    }
+}
+
+/// `ends` in words.
+fn words(sim: &Sim, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -> EndsView {
+    let ctx = text.ctx();
+    let time = fmt.duration_steps(ends.steps);
+    let done = matches!(&ends.why, StopReason::UntilMet)
+        || matches!(&ends.why, StopReason::Rule(key) if key == roads::STOPPED_DONE);
+    let what = match &ends.why {
+        StopReason::OutOfInputs(id) | StopReason::OutOfInputsIn(id, _) => {
+            Some(super::item_in_line(&sim.content, *id, text))
+        }
+        StopReason::OutOfAny(tag)
+        | StopReason::OutOfAnyIn(tag, _)
+        | StopReason::NoneAllowed(_, tag, _) => Some(super::some_of(&sim.content, *tag, text)),
+        _ => None,
+    };
+    let said = match what {
+        Some(what) => ctx.text_with("ends.runs_out", &[("time", &time), ("what", &what)]),
+        None if done => ctx.text_with("ends.done", &[("time", &time)]),
+        None if ends.why == StopReason::BankFull => {
+            ctx.text_with("ends.bank_full", &[("time", &time)])
+        }
+        None => {
+            let why = stop_words(&ends.why, sim, text);
+            ctx.text_with("ends.stops", &[("time", &time), ("why", &why)])
+        }
+    };
+    let more = if ends.made > 0 && !done {
+        let n = fmt.count(i64::try_from(ends.made).unwrap_or(i64::MAX));
+        ctx.text_with("ends.more", &[("n", &n)])
+    } else {
+        String::new()
+    };
+    EndsView {
+        text: said,
+        more,
+        short: ctx.text_with("ends.short", &[("time", &time)]),
+        done,
+    }
+}
+
+/// The page open now, its sheet saying when its work stops.
+pub fn page(sim: &Sim, ui: &mut UiState, text: &Text<'_>, fmt: &Fmt) -> PageView {
+    ui.ends.settle(sim);
+    let mut page = intent::page_view(&ui.page, text, sim, ui);
+    fill(sim, ui, &mut page, text, fmt);
+    page
+}
+
+/// Says on the sheet of `page` when its work stops.
+fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: &Fmt) {
+    let (job, at) = match page {
+        PageView::Loads(page) => {
+            let rooms = page.station.and_then(|p| sim.world.projects.rooms.get(&p));
+            let mut going = rooms.into_iter().flat_map(|r| r.loads.iter().flatten());
+            let going = going.find(|load| !load.done).map(|load| load.action);
+            if let Some(ends) = going.and_then(|action| ui.ends.loads(sim, action)) {
+                page.about = words(sim, &ends, text, fmt).text;
+            }
+            return;
+        }
+        PageView::Workbench(page) => {
+            let Some(d) = page.detail.as_mut() else {
+                return;
+            };
+            if let Some(load) = &d.load {
+                let ends = load.bar.as_ref();
+                let ends = ends.and_then(|_| ui.ends.loads(sim, ActionId(d.id)));
+                d.ends = ends.map(|ends| words(sim, &ends, text, fmt));
+                return;
+            }
+            if d.rare.as_ref().is_some_and(|r| !r.picked.is_empty()) || d.one_runs {
+                return;
+            }
+            let until = if d.builds { Until::Due } else { Until::Forever };
+            if d.locked.is_some() && !d.active {
+                return;
+            }
+            ((ActionId(d.id), until, d.active), &mut d.ends)
+        }
+        PageView::Homestead(page) => {
+            let Some(next) = page.detail.as_mut().and_then(|d| d.next.as_mut()) else {
+                return;
+            };
+            let active = next.progress.is_some();
+            if next.locked.is_some() && !active {
+                return;
+            }
+            let action = ActionId(next.action);
+            let mut ends = None;
+            tell(
+                sim,
+                ui,
+                (action, Until::Due, active),
+                &mut ends,
+                (text, fmt),
+            );
+            if let Some(ends) = ends {
+                next.words = if ends.done {
+                    format!("{} · {}", next.pieces, ends.text)
+                } else {
+                    ends.text
+                };
+            }
+            return;
+        }
+        PageView::Roads(page) => {
+            let d = &mut page.detail;
+            let active = d.progress.is_some();
+            let Some((action, _)) = sim.content.actions.find(&d.action) else {
+                return;
+            };
+            if d.why.is_some() && !active {
+                return;
+            }
+            ((action, Until::Forever, active), &mut d.ends)
+        }
+        _ => return,
+    };
+    tell(sim, ui, job, at, (text, fmt));
+}
+
+/// Puts `at` when `action` stops: the work under way where it is `active`.
+fn tell(
+    sim: &Sim,
+    ui: &mut UiState,
+    (action, until, active): (ActionId, Until, bool),
+    at: &mut Option<EndsView>,
+    (text, fmt): (&Text<'_>, &Fmt),
+) {
+    *at = if active {
+        ui.ends.now(sim, text, fmt)
+    } else {
+        let ends = ui.ends.of(sim, (action, until));
+        ends.map(|ends| words(sim, &ends, text, fmt))
+    };
+}

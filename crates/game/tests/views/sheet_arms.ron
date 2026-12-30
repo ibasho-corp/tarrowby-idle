@@ -27,10 +27,10 @@
             name: "",
             skills: [
                 (
-                    id: "normal_fighting",
-                    name: "Normal fighting",
+                    id: "fighting",
+                    name: "Fighting",
                     icon: (
-                        id: "skill_normal_fighting",
+                        id: "skill_fighting",
                         ink: None,
                     ),
                     level: (
@@ -67,10 +67,10 @@
         ),
     },
     rises: {
-        "hatchet": [
+        "fighting": [
             "Combat",
         ],
-        "normal_fighting": [
+        "hatchet": [
             "Combat",
         ],
     },

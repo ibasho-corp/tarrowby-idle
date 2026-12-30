@@ -149,7 +149,7 @@ tool's level plus its step.
 - **Caskets** of iron hold bronze tools, of silver and gold steel ones, and the jeweled one sky
   steel. The wooden one holds iron.
 - Not made of metal: what is of wood or stone as it is (rake, rod, trap, loom, quern, mortar,
-  whetstone), and the basic tools.
+  whetstone), and the free tools.
 
 ## 3. Weapons
 

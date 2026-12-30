@@ -116,7 +116,7 @@ pub const TINY: &str = r#"(
         )),
         Start((tools: [("hatchet", "20"), ("saw", "20")], coins: "50s")),
         Combat((
-            fighting: "fighting", normal: "normal_fighting", fighting_divisor: 10, defense: "30",
+            fighting: "fighting", fighting_gain: "0.006", fighting_divisor: 10, defense: "30",
             base_gain: "0.03", crit: "5%", crit_mult: "1.6",
             ql_damage: [("0", "0.5"), ("100", "1.5")], flee_at: "70", death: "1m",
             death_wear: "10m", wounds_after_death: "50", plain_weight: 60, drop_ql: "20",
@@ -541,8 +541,6 @@ pub const HUNT: &str = r#"(
              icon: "page_block", sort: 30, tabs: [(id: "corpses", skills: ["butchering"])])],
     skills: [
         (id: "butchering", kind: Main, page: "block", icon: "skill_butchering"),
-        (id: "onslaught", kind: Combat, parent: "fighting", parent_share: "20%", icon: "o"),
-        (id: "guard", kind: Combat, parent: "fighting", parent_share: "20%", icon: "g"),
     ],
     items: [
         (id: "corpse_hare", stack: true, tags: ["corpse"], weight: "1kg", value: "1c", icon: "corpse"),
@@ -586,7 +584,6 @@ pub const HUNT: &str = r#"(
              ql: ("30", "40"), beasts: [("old_boar", "10")], icon: "area_wood")],
     text: {
         "page.block": "The block", "skill.butchering": "Butchering",
-        "skill.onslaught": "Onslaught", "skill.guard": "Guard",
         "item.corpse_hare": "Hare corpse", "item.corpse_hare.about": "A hare.",
         "item.corpse_boar": "Boar corpse", "item.corpse_boar.about": "A boar.",
         "item.venison": "Venison", "item.venison.about": "Meat.",
@@ -599,18 +596,20 @@ pub const HUNT: &str = r#"(
     },
 )"#;
 
-/// The tiny content with [`HUNT`], built: its combat tuning has two more
-/// styles and counts the style in the defense.
+/// The tiny content with [`HUNT`], built: its combat tuning has the three
+/// styles and counts more of Fighting in the defense.
 #[must_use]
 pub fn with_hunt() -> Arc<Content> {
-    let tiny = TINY.replace(
+    let tiny = TINY.replace(r#"fighting_gain: "0.006""#, r#"fighting_gain: "0.031""#);
+    let tiny = tiny.replace(
         r#"death_wear: "10m","#,
-        r#"death_wear: "10m", mode_defense: "50%", floor: "60%", fighting_gain: "0.025",
+        r#"death_wear: "10m", fighting_defense: "60%", floor: "60%",
             styles: [
-                (mode: Onslaught, skill: "onslaught", from: "5",
+                (mode: Normal, from: "0", chars: [], mods: []),
+                (mode: Onslaught, from: "5", chars: [("might", "1%")],
                  mods: [(target: Accuracy, op: Add("5")), (target: Damage, op: Pct("20%")),
                         (target: Defense, op: Add("-10"))]),
-                (mode: Guard, skill: "guard", from: "15",
+                (mode: Guard, from: "15", chars: [("reason", "2%")],
                  mods: [(target: Accuracy, op: Add("-3")), (target: Damage, op: Pct("-20%")),
                         (target: Defense, op: Add("10"))]),
             ],"#,

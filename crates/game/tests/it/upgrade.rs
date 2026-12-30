@@ -511,9 +511,9 @@ fn a_crude_tool_gets_back_to_its_best_and_no_better() {
     let content = sim(&mut h).content.clone();
     let (crude, _) = there(content.items.find("crude_saw"));
     sim(&mut h).world.grant(&content, crude, 1, Ql(50_000));
-    on_smithing(&mut h, "Basic saw");
+    on_smithing(&mut h, "Stone saw");
     let d = detail(&h);
-    assert!(d.steps.is_empty() && d.aims.is_empty() && !d.foot.button.enabled);
+    assert!(d.steps.is_empty() && d.aims.is_empty() && d.start.is_none());
     assert_eq!(d.foot.first, "It can't get any better than this");
     assert_eq!((d.goal, d.effect.as_str()), (50_000, ""));
     wear(&mut h, "crude_saw", 3);
@@ -524,7 +524,18 @@ fn a_crude_tool_gets_back_to_its_best_and_no_better() {
     h.steps(1);
     click_hit(&mut h, widget::BUTTON, 0);
     until_idle(&mut h, 9);
-    assert_eq!(detail(&h).ql, "5.00");
+    let d = detail(&h);
+    assert_eq!(d.ql, "5.00");
+    // What it is of slows the work, and the sheet leads to a better one.
+    assert_eq!(d.metal.as_deref(), Some("Stone: 10% slower"));
+    assert_eq!(there(d.better).label, "Make an iron saw");
+    click_hit(&mut h, widget::BUTTON, 0);
+    h.steps(1);
+    let PageView::Workbench(bench) = &shell(&h).view().page else {
+        panic!("no recipes");
+    };
+    let shown = there(bench.detail.as_ref());
+    assert_eq!(shown.name, "Iron saw");
 }
 
 #[test]
@@ -572,7 +583,7 @@ fn a_worn_tool_is_a_tool_to_the_shop() {
         let PageView::Shop(view) = &shell(h).view().page else {
             panic!("no shop");
         };
-        view.offers.iter().any(|o| o.name == "Basic pickaxe")
+        view.offers.iter().any(|o| o.name == "Stone pickaxe")
     };
     let pickaxe = wear(&mut h, "pickaxe", 1);
     assert!(!crude(&mut h));

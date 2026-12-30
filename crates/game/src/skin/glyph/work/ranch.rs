@@ -27,13 +27,14 @@ pub fn feed(set: &mut Set<'_>) {
         let x = [-1, 5, -6, 2, -8, 8, 0, -4, 7, -2, 4, -9, 9, 1][at(n, 14)];
         let gone = 50 + n * 3;
         if set.in_(from, from + 14) {
-            let y = set.fall(from, from + 14, -30, -1);
+            let y = set.fall(from, from + 14, -18, -1);
             set.dot(Ink::HeatTip, x * (set.t - from + 4) / 18, y, 1, 2);
         } else if set.in_(from + 14, gone) {
             set.dot(Ink::HeatTip, x, -1 + n % 3, 1, 1);
         }
     }
-    let y = set.go(0, 12, -62, -36) - set.go(SOWN.1, 56, 0, 26);
+    // As low as a short window shows all of it.
+    let y = set.go(0, 12, -62, -24) - set.go(SOWN.1, 56, 0, 38);
     let shake = if set.in_(SOWN.0, SOWN.1) {
         i32::from(set.t % 6 < 3)
     } else {

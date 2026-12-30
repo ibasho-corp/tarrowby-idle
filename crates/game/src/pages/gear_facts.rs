@@ -159,7 +159,11 @@ pub fn metal_line(
     let share = |by: i64| share(by, fmt);
     let said = |key: &str, by: String| text.ctx().text_with(key, &[("by", &by)]);
     let lines = gives.mods.iter().filter_map(|m| match (&m.target, m.op) {
-        (Target::Speed(_), Op::Pct(by)) => Some(said("gear.faster", share(by.into()))),
+        (Target::Speed(_), Op::Pct(by)) => {
+            // check-text: not player text, text keys
+            let key = if by > 0 { "gear.slower" } else { "gear.faster" };
+            Some(said(key, share(by.into())))
+        }
         (Target::Chance(_), Op::Add(by)) => {
             // Parts per billion to ten-thousandths.
             Some(said("gear.metal.success", share(by / 100_000)))
@@ -272,6 +276,15 @@ pub fn deals(content: &Content, equip: &EquipDef, ql: Ql) -> Option<(u64, u64)> 
     Some((of(weapon.damage.0), of(weapon.damage.1)))
 }
 
+/// How much less often a shield with the bonuses `helps` blocks, in ten-thousandths.
+fn blocks_less(helps: &[(Target, Op)]) -> i64 {
+    let less = helps.iter().map(|(target, op)| match (target, op) {
+        (Target::Shield, Op::Pct(by)) => -i64::from(*by),
+        _ => 0,
+    });
+    less.sum()
+}
+
 /// How often a shield of `equip` at quality `ql` blocks, its own help in;
 /// none for what is no shield.
 pub fn blocks(sim: &Sim, equip: &EquipDef, ql: Ql) -> Option<Chance> {
@@ -282,8 +295,12 @@ pub fn blocks(sim: &Sim, equip: &EquipDef, ql: Ql) -> Option<Chance> {
         (Target::Shield, Op::Add(by)) => u32::try_from(*by).ok(),
         _ => None,
     });
+    let one = i64::from(Mult::SCALE);
+    let share = one.saturating_sub(blocks_less(&helps)).max(0);
     let chance = block_with(&sim.content, &sim.world, skill, ql);
-    Some(Chance(chance.0.saturating_add(more.unwrap_or(0))).min(Chance::ONE))
+    let chance = chance.0.saturating_add(more.unwrap_or(0));
+    let chance = i64::from(chance).saturating_mul(share) / one;
+    Some(Chance(u32::try_from(chance).unwrap_or(u32::MAX)).min(Chance::ONE))
 }
 
 /// What `item` of quality `ql` does while it is worn or held, the main thing
@@ -319,7 +336,16 @@ fn told(
         }
     }
     if let Some(chance) = blocks(sim, equip, ql) {
-        say("combat.fact.blocks", fmt.chance(chance.0));
+        let helps = sum(equip.mods.iter().map(|m| (m, equip.counts.at(ql))));
+        let chance = fmt.chance(chance.0);
+        let said = match blocks_less(&helps) {
+            by if by > 0 => {
+                let words = [("chance", &chance as _), ("by", &percent(by, fmt) as _)];
+                text.ctx().text_with("gear.blocks_less", &words)
+            }
+            _ => chance,
+        };
+        say("combat.fact.blocks", said);
     }
     if let Some(armour) = &equip.armour {
         let mut kinds: Vec<(i64, &str)> = KINDS
