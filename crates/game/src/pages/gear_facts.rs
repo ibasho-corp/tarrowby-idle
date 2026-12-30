@@ -18,19 +18,48 @@ use crate::text::Text;
 /// The kinds of blow, as a sheet lists them, with their text keys.
 // check-text: not player text, text keys
 pub const KINDS: [(DmgKind, &str); 7] = [
-    (DmgKind::Slash, "gear.kind.slash"),
-    (DmgKind::Crush, "gear.kind.crush"),
-    (DmgKind::Pierce, "gear.kind.pierce"),
-    (DmgKind::Bite, "gear.kind.bite"),
-    (DmgKind::Burn, "gear.kind.burn"),
-    (DmgKind::Cold, "gear.kind.cold"),
-    (DmgKind::Venom, "gear.kind.venom"),
+    (DmgKind::Slash, kind_key(DmgKind::Slash)),
+    (DmgKind::Crush, kind_key(DmgKind::Crush)),
+    (DmgKind::Pierce, kind_key(DmgKind::Pierce)),
+    (DmgKind::Bite, kind_key(DmgKind::Bite)),
+    (DmgKind::Burn, kind_key(DmgKind::Burn)),
+    (DmgKind::Cold, kind_key(DmgKind::Cold)),
+    (DmgKind::Venom, kind_key(DmgKind::Venom)),
 ];
+
+/// The text key of a kind of damage: the one name it has everywhere, on gear, a
+/// creature's facts and in what would help.
+// check-text: not player text, text keys
+pub const fn kind_key(kind: DmgKind) -> &'static str {
+    match kind {
+        DmgKind::Crush => "gear.kind.crush",
+        DmgKind::Slash => "gear.kind.slash",
+        DmgKind::Pierce => "gear.kind.pierce",
+        DmgKind::Bite => "gear.kind.bite",
+        DmgKind::Burn => "gear.kind.burn",
+        DmgKind::Cold => "gear.kind.cold",
+        DmgKind::Acid => "gear.kind.acid",
+        DmgKind::Venom => "gear.kind.venom",
+    }
+}
+
+/// The name of a kind of damage within a sentence (`better armor against bites`).
+pub fn kind_word(kind: DmgKind, text: &Text<'_>) -> String {
+    text.get(kind_key(kind)).to_lowercase()
+}
 
 /// `share` ten-thousandths, without its sign (`4.5%`).
 pub fn percent(share: i64, fmt: &Fmt) -> String {
     let ppb = share.unsigned_abs().saturating_mul(100_000);
     fmt.chance(u32::try_from(ppb).unwrap_or(u32::MAX))
+}
+
+/// [`percent`], a whole one without a tenth (`5%`).
+pub fn share(by: i64, fmt: &Fmt) -> String {
+    match by.unsigned_abs() {
+        by if by % 100 == 0 => format!("{}%", by / 100),
+        _ => percent(by, fmt),
+    }
 }
 
 /// `share` ten-thousandths of a time, below 0 for a shorter one: `4% faster`.
@@ -127,11 +156,7 @@ pub fn metal_line(
         all.any(|&a| gear::second(content, content.actions.get(a)) == Some(what))
     };
     let back = is(Second::Back) && !is(Second::Twice);
-    // Whole percents, as they are, without a tenth.
-    let share = |by: i64| match by.unsigned_abs() {
-        by if by % 100 == 0 => format!("{}%", by / 100),
-        _ => percent(by, fmt),
-    };
+    let share = |by: i64| share(by, fmt);
     let said = |key: &str, by: String| text.ctx().text_with(key, &[("by", &by)]);
     let lines = gives.mods.iter().filter_map(|m| match (&m.target, m.op) {
         (Target::Speed(_), Op::Pct(by)) => Some(said("gear.faster", share(by.into()))),
@@ -288,10 +313,7 @@ fn told(
         say("combat.fact.deals", super::combat::range(deals, text, fmt));
         let swing = fmt.duration_steps(u64::from(weapon.swing));
         say("combat.swing_label", swing);
-        let kind = KINDS.iter().find(|(kind, _)| *kind == weapon.kind);
-        if let Some((_, key)) = kind {
-            say("gear.hurts_by", text.get(key));
-        }
+        say("gear.hurts_by", text.get(kind_key(weapon.kind)));
         if weapon.two_handed {
             say("gear.hands", text.get("gear.both_hands"));
         }

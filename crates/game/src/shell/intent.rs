@@ -303,7 +303,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Shop(view) => shop::pointer(view, ui, pointer),
         PageView::Homestead(view) => homestead::input(view, ui, pointer),
         PageView::Combat(view) => combat::input(view, ui, pointer),
-        PageView::Beasts(view) => hunt::input(view, pointer),
+        PageView::Beasts(view) => hunt::input(view, ui, pointer),
         PageView::Camps(view) => camps::page_input(view, pointer),
         PageView::Treasure(view) => treasure::input(view, pointer),
         PageView::Kit(view) => kit_list::input(view, pointer),

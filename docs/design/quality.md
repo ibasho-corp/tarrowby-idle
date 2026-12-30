@@ -159,7 +159,7 @@ both are told of as used.
 
 ### Bowls, jars, jugs and crucibles
 
-Tickets 0690, 0691 and 0700. **Work turns out better with the right ware, and is done as well without one.**
+Tickets 0690, 0691, 0700 and 0710. **Work turns out better with the right ware, and is done as well without one.**
 
 | Ware | Better with one |
 |---|---|
@@ -169,13 +169,15 @@ Tickets 0690, 0691 and 0700. **Work turns out better with the right ware, and is
 | Crucible | steel and the finer metals, not bronze, pewter or brass |
 
 - It adds 1 quality at quality 0 and 4 at 100, on top of the skill, the materials and the tool.
-- It is kept. It breaks 1 time in 25 at quality 0 and 1 in 50 at 100, whether the work succeeds or not.
-- The best one is used. A locked one and a rare one never are.
-- It is no lack: work doesn't stop when the last one breaks. The sheet shows it dim, and a click goes to
-  where it is made.
-- A load of the jar shelf uses one for each tonic.
-- The first time work ever uses one of a kind, a notice says so, or the report of the time away: that
-  it can break, and that Lock keeps it. The hint of a ware and the bank's sheet of it say that too.
+- **It never breaks and is never used up.** Nick, 2026-12-25: a ware is optional in
+  a recipe already, and players would dislike one that breaks.
+- One of each is enough for good, for every unit of a load of the jar shelf too.
+- The one that adds most is used, locked or not. Lock only keeps it from being sold.
+- A rare one is used like any other and adds 3 more, a Masterwork 6 and a Fabled 10, as a rare tool does.
+- One more in the stack, however poor, takes nothing away, and "Sell lower" leaves the best one.
+- It is no lack. With none held the sheet shows it dim, and a click goes to where it is made.
+- The first time work ever uses one of a kind, a notice says so, or the report of the time away, and
+  that it is never used up. The hint of a ware and the bank's sheet of it say that too.
 - With a bank so full that the better thing would need a slot of its own, none is used, and
   the sheet says so, a load's too.
 
@@ -350,6 +352,7 @@ hour.
 |---|---|---|---|
 | Tool: its work | 5% faster | 10% faster | 20% faster |
 | Tool: quality of what comes of it, and its help in upgrading | +3 | +6 | +10 |
+| Bowl, jar, jug, crucible: quality of what is made with it | +3 | +6 | +10 |
 | Weapon: damage | +6% | +12% | +20% |
 | Shield: chance to block | +3% | +6% | +10% |
 | Armour, a full set: less damage taken | 3% | 6% | 10% |
@@ -362,8 +365,8 @@ hour.
 | Sells for: single things and food | ×10 | ×100 | ×1,000 |
 
 **Nothing takes a rare thing by itself**: no work, no meal eaten alone, no
-upkeep, no "sell worse". Rare tools, weapons, shields, beds and things at home are used, as that is
-what they are for.
+upkeep, no "sell worse". Rare tools, weapons, shields, beds, bowls, jars, jugs,
+crucibles and things at home are used, as that is what they are for.
 
 **Using rare material.** On the workbench the player picks rare units for a
 recipe and sees the odds first. It is made **once**, then the work it took the

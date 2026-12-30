@@ -7,6 +7,7 @@ use crate::pages::bank::{BAND, OTHER, SlotMark};
 use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
+use crate::pages::hunt::BeastsView;
 use crate::pages::kitchen::{IngredientView, KitchenView};
 use crate::pages::loads::{self, LoadsView};
 use crate::pages::picks;
@@ -230,9 +231,6 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             slot.has(SlotMark::InUse)
                 .then(|| text.get("hint.slot_used"))
         }
-        PageView::Beasts(_) if over.widget == widget::CREATURE.0 => {
-            Some(text.get("hint.fight_beast"))
-        }
         PageView::Workbench(bench) if (over.widget, over.item) == (widget::BUTTON.0, 0) => {
             let next = &bench.detail.as_ref()?.plan.next_level;
             let words = || text.ctx().text_with("hint.recipe_next", &[("next", next)]);
@@ -281,6 +279,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             }))
         }
         PageView::Combat(page) => combat(over, page, text),
+        PageView::Beasts(page) => beasts(over, page, text),
         PageView::Camps(page) => camps(over, page, text),
         PageView::Homestead(page) => homestead(over, page, text),
         PageView::Cards(page) if over.widget == widget::BUTTON.0 && page.rock.is_some() => {
@@ -313,6 +312,14 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             }
         }
         _ => None,
+    }
+}
+
+/// The hint of what is `over` on the Great beasts tab: Fight, or the fight's own.
+fn beasts(over: HoverRef, page: &BeastsView, text: &Text<'_>) -> Option<String> {
+    match &page.fight {
+        Some(fight) => combat(over, fight, text),
+        None => (over.widget == widget::CREATURE.0).then(|| text.get("hint.fight_beast")),
     }
 }
 
@@ -456,13 +463,21 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of its creatures, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, STYLE};
+    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, SHOW, STYLE};
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
     }
     if over.widget == widget::CREATURE.0 {
-        return page.place.locked.clone();
+        let (_, slot) = crate::pages::combat::untarget(over.item);
+        let foe = slot.checked_sub(1).and_then(|n| page.place.foes.get(n));
+        // The great beast's strap leads to its tab.
+        if foe.is_some_and(|foe| foe.beast) {
+            return Some(text.get("hint.beast_tab"));
+        }
+        // A fight here costs a round of the one with a great beast.
+        let ends = page.elsewhere.as_ref().map(|_| page.idle.clone());
+        return page.place.locked.clone().or(ends);
     }
     if over.widget != widget::BUTTON.0 {
         return None;
@@ -473,6 +488,7 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         camps::item::SEE => "hint.camp_see",
         BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
+        SHOW => "hint.beast_tab",
         BETTER => {
             let foe = page.fight.as_ref()?.foe.as_ref()?;
             return Some(foe.better.as_ref()?.words.clone());
@@ -492,7 +508,7 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
 
 /// The hint of what is `over` on the Camps tab.
 fn camps(over: HoverRef, page: &CampsView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::camps::item::{BY_ITSELF, CLEAR, OPEN_ALL};
+    use crate::pages::camps::item::{BY_ITSELF, CLEAR, OPEN_ALL, SHOW};
     if over.widget == widget::CREATURE.0 {
         let foes = &page.camp.as_ref()?.defenders;
         let foe = foes.get(usize::try_from(over.item).ok()?)?;
@@ -514,6 +530,7 @@ fn camps(over: HoverRef, page: &CampsView, text: &Text<'_>) -> Option<String> {
     // check-text: not player text, text keys
     Some(text.get(match over.item {
         CLEAR => "hint.camp_clear",
+        SHOW => "hint.camp_show",
         BY_ITSELF if page.by_itself.lit => "hint.camp_off",
         BY_ITSELF => "hint.camp_on",
         OPEN_ALL => "hint.camp_open_all",

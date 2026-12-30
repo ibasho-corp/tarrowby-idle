@@ -97,8 +97,9 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
             let mut buttons = plots::buttons(page);
             buttons.any(|(item, b)| item == on.item && !b.enabled)
         }
-        PageView::Combat(page) => {
-            (on.item == combat::FLEE && !page.flee.enabled) || nth(&page.you.styles, combat::STYLE)
+        page if let Some(fight) = page.fight() => {
+            let flee = on.item == combat::FLEE && !fight.flee.enabled;
+            flee || nth(&fight.you.styles, combat::STYLE)
         }
         PageView::Bank(page) => {
             let button = !matches!(on.item, bank::SEARCH_BOX | CLEAR_SEARCH);

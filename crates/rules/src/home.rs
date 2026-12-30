@@ -68,12 +68,21 @@ impl<'a> AtHome<'a> {
     }
 }
 
-/// The items that stack and help at home. Their stacks know their best units.
+/// The items that stack and help at home.
 #[must_use]
 pub fn stacks(content: &Content) -> BTreeSet<ItemId> {
     let all = content.items.iter();
     let all = all.filter(|(_, def)| def.stack && def.home.is_some());
     all.map(|(id, _)| id).collect()
+}
+
+/// The items of which one unit of a stack counts, so that their stacks know their best
+/// units: [`stacks`], and the wares of [`crate::work::ware`].
+#[must_use]
+pub fn best_known(content: &Content) -> BTreeSet<ItemId> {
+    let mut all = stacks(content);
+    all.extend(&content.wares);
+    all
 }
 
 /// How many times what a thing of quality `ql` and of `tier` gives at home

@@ -138,9 +138,6 @@ pub struct AwayReport {
     /// The wares that work used for the first time ever.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub wares_used: BTreeSet<ItemId>,
-    /// The wares that broke at work, by item.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub wares_broke: BTreeMap<ItemId, u32>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: [u32; 3],
     /// The pets that came: each one's skill, and the time worked in it.
@@ -302,7 +299,6 @@ impl Sink for AwayReport {
                 self.left_behind.entry(item).or_default().add(count);
             }
             Event::WareUsed { item } => self.wares_used.extend([item]),
-            Event::WareBroke { item, .. } => self.wares_broke.entry(item).or_default().add(1),
             Event::Stopped { why } => {
                 self.stopped = Some((why, self.since()));
             }
@@ -525,7 +521,6 @@ impl AwayReport {
             rests,
             left_behind,
             wares_used,
-            wares_broke,
             rarities,
             pets,
             finds,
@@ -580,7 +575,7 @@ impl AwayReport {
         summed(&mut self.veins, veins);
         summed(&mut self.used, used);
         summed(&mut self.left_behind, left_behind);
-        self.wares(wares_used, wares_broke);
+        self.wares_used.extend(wares_used);
         summed(&mut self.restored, restored);
         summed(&mut self.eaten, eaten);
         summed(&mut self.kills, kills);
@@ -602,12 +597,6 @@ impl AwayReport {
     fn earned_more(&mut self, coins: i64, paid: BTreeMap<ActionId, u64>) {
         self.coins = self.coins.saturating_add(coins);
         summed(&mut self.paid, paid);
-    }
-
-    /// Adds the wares the run after this one first used, and those that broke.
-    fn wares(&mut self, used: BTreeSet<ItemId>, broke: BTreeMap<ItemId, u32>) {
-        self.wares_used.extend(used);
-        summed(&mut self.wares_broke, broke);
     }
 
     /// Adds what came of building and of the stations in the run after this one:
@@ -945,7 +934,6 @@ mod tests {
             rests: 2,
             left_behind: BTreeMap::from([(ItemId(6), 5)]),
             wares_used: BTreeSet::from([ItemId(6)]),
-            wares_broke: BTreeMap::from([(ItemId(6), 7)]),
             rarities: [1, 0, 0],
             pets: vec![(SkillId(0), Steps(100))],
             finds: vec![Find {

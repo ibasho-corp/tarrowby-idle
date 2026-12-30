@@ -14,12 +14,12 @@ use crate::pages::combat::HourView;
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BUTTON, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, widget};
-use crate::view::ButtonView;
+use crate::view::{ButtonView, IconRef};
 
 /// The line over the creatures.
 const STRIP: i32 = 44;
 /// The least and the most from one defender to the next.
-const ROWS: (i32, i32) = (24, 46);
+const ROWS: (i32, i32) = (22, 46);
 /// A defender's face on the Camps tab, and from one to the next.
 const FACE: i32 = 48;
 /// The mark of a switch.
@@ -98,30 +98,40 @@ fn press(kit: &mut Kit<'_>, button: &ButtonView, r: PxRect, item: u32) {
 /// The camp the character is in down `r`, in the creatures' place.
 // check-text: not a data name, the view's words in the player's language
 pub fn within(kit: &mut Kit<'_>, view: &CampView, r: PxRect) {
-    let (id, icon) = &view.picture;
-    kit.face(
-        id,
-        &icon.id,
-        false,
-        Rect::new(r.x, r.y, 40, 40),
-        Rim::Common,
-    );
-    let x = r.x + 40 + S2;
-    let right = kit.text_right(Face::Note, &view.chests, r.x + r.w, r.y + 4, Ink::Tan);
-    let title = kit.fitted(Face::Name, &view.title, right - S2 - x);
-    kit.text(Face::Name, &title, x, r.y - 2, Ink::Ochre);
     // What the one in front does, else where this is.
     let now = view.defenders.iter().find(|foe| foe.now);
     let does = now.map_or("", |foe| foe.does.as_str());
     let line = if does.is_empty() { &view.place } else { does };
-    let line = kit.fitted(Face::Note, line, r.x + r.w - x);
-    kit.text(Face::Note, &line, x, r.y + 24, Ink::Tan);
-    let top = r.y + 40 + S2;
+    let right = kit.text_right(Face::Note, &view.chests, r.x + r.w, r.y + 4, Ink::Tan);
+    let mut top = head(kit, &view.picture, (&view.title, line), right - S2, r);
+    if !view.after.is_empty() {
+        let after = Rect::new(r.x, top, r.w, 2 * kit.line_height(Face::Note));
+        top += kit.text_wrapped(Face::Note, &view.after, after, Ink::Parchment) + S1;
+    }
     let count = nth(view.defenders.len()).max(1);
     let step = ((r.y + r.h - top) / count).clamp(ROWS.0, ROWS.1);
     for (n, foe) in (0..).zip(&view.defenders) {
         defender(kit, foe, Rect::new(r.x, top + n * step, r.w, step - 2));
     }
+}
+
+/// What a fight's list begins with, at the top of `r`: the `picture` of its place,
+/// its title up to `right` and a line under it; says where it ends.
+pub fn head(
+    kit: &mut Kit<'_>,
+    (id, icon): &(String, IconRef),
+    (title, line): (&str, &str),
+    right: i32,
+    r: PxRect,
+) -> i32 {
+    let picture = Rect::new(r.x, r.y, 40, 40);
+    kit.face(id, &icon.id, false, picture, Rim::Common);
+    let x = r.x + 40 + S2;
+    let title = kit.fitted(Face::Name, title, right - x);
+    kit.text(Face::Name, &title, x, r.y - 2, Ink::Ochre);
+    let line = kit.fitted(Face::Note, line, r.x + r.w - x);
+    kit.text(Face::Note, &line, x, r.y + 24, Ink::Tan);
+    r.y + 40 + S2
 }
 
 /// One defender's line over `r`: crossed out once it has fallen.
@@ -220,7 +230,7 @@ fn card(kit: &mut Kit<'_>, camp: &CampCard, r: PxRect) -> i32 {
     let x = r.x + side + S3;
     let w = kit.button_width(&camp.clear.label);
     let button = Rect::new(r.x + r.w - w, r.y + (side - BUTTON) / 2, w, BUTTON);
-    press(kit, &camp.clear, button, item::CLEAR);
+    press(kit, &camp.clear, button, camp.item);
     let room = button.x - S2 - x;
     let title = kit.fitted(Face::Name, &camp.title, room);
     let end = kit.text(Face::Name, &title, x, r.y - 2, Ink::Parchment) + S2;
@@ -255,7 +265,9 @@ fn card(kit: &mut Kit<'_>, camp: &CampCard, r: PxRect) -> i32 {
         kit.buf.hit(at, widget::CREATURE, item);
     }
     let rows = (nth(camp.defenders.len()) + per_row - 1) / per_row;
-    y += rows * (FACE + S1) + S1;
+    if rows > 0 {
+        y += rows * (FACE + S1) + S1;
+    }
     let note = Rect::new(r.x, y, r.w, 48);
     y + kit.text_wrapped(Face::Body, &camp.note, note, Ink::Parchment)
 }

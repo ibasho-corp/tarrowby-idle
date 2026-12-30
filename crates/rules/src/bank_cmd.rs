@@ -285,7 +285,7 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
 
 /// Sells everything of `item` (or every item) below `below` that may be
 /// sold, but never what is in use, nor a rare find: those are sold by
-/// themselves, one question each. Of a stack in use at home the best unit stays. Refused when that is nothing.
+/// themselves, one question each. Of a stack in use at home or as a ware the best unit stays. Refused when that is nothing.
 fn sell_below(
     sim: &mut Sim,
     item: Option<ItemId>,
@@ -300,14 +300,15 @@ fn sell_below(
     let stacks = bank.stacks.iter();
     let stacks = stacks.filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common);
     let used = InUse::of(sim);
-    let at_home = |key| {
+    let one_stays = |key| {
         let about = used.about(Holding::Stack(key));
-        about.used.iter().any(|role| matches!(role, Role::Home(_)))
+        let kept = |role: &Role| matches!(role, Role::Home(_) | Role::Ware(_));
+        about.used.iter().any(kept)
     };
     let poor: Vec<(StackKey, u64)> = stacks
         .filter(|(key, s)| !s.locked && sold(&sim.content, key.item))
         .map(|(key, stack)| {
-            let most = stack.count.saturating_sub(u64::from(at_home(*key)));
+            let most = stack.count.saturating_sub(u64::from(one_stays(*key)));
             (*key, stack.count_below(below).min(most))
         })
         .filter(|(_, n)| *n > 0)

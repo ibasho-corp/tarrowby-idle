@@ -212,6 +212,11 @@ fn a_skill_known_by_its_old_name_is_no_news() {
     assert!(!known.contains("skill.stone_cutting"), "{known}");
     assert!(known.contains("tab.masonry.stone_cutting"), "{known}");
     assert!(known.ends_with(';'), "{known}");
+    // Baking, of the Cooking page (ticket 0705).
+    let baker = read("page.cooking,skill.baking;");
+    assert!(baker.contains("skill.cooking"), "{baker}");
+    assert!(!baker.contains("skill.baking"), "{baker}");
+    assert!(baker.ends_with(';'), "{baker}");
     let fresh = read("page.masonry,skill.stone_cutting;skill.stone_cutting");
     assert!(fresh.ends_with(";skill.masonry"), "{fresh}");
 }
@@ -252,6 +257,35 @@ fn the_stone_cutting_tab_of_masonry_opens_with_the_stone() {
     assert!(format!("{tool:?}").contains("chisel"), "{tool:?}");
 }
 
+/// Herb picking was a skill of the Foraging page (ticket 0714): it is no news under the
+/// name of Foraging, and its tab has the sickle at the page's head, the other none.
+#[test]
+fn the_herbs_tab_is_foraging_with_a_sickle() {
+    let mut h = alone();
+    if !has_trades(&h) {
+        return;
+    }
+    let sim = &shell(&h).session().sim;
+    let read = game::shell::news::News::read("page.foraging,skill.herb_picking;", sim);
+    let known = read.text();
+    assert!(known.contains("skill.foraging"), "{known}");
+    assert!(!known.contains("herb_picking"), "{known}");
+    assert!(known.ends_with(';'), "{known}");
+    learn(&mut h, "foraging", 5);
+    there(h.screen_mut::<Shell>()).ui_mut().page = PageRef::Page("foraging".to_owned());
+    h.wait(0.1);
+    for (n, id, sickle) in [(1, "herbs", true), (0, "forage", false)] {
+        click_hit(&mut h, widget::TAB, n);
+        h.wait(0.1);
+        let v = view(&h);
+        let tab = there(v.page.tabs().get(n as usize));
+        assert_eq!((&*tab.id, &tab.closed), (id, &None));
+        assert_eq!(v.header.title, "Foraging");
+        let tool = format!("{:?}", v.header.tool);
+        assert_eq!(tool.contains("sickle"), sickle, "{id}: {tool}");
+    }
+}
+
 #[test]
 fn a_page_that_opens_is_marked_and_what_opens_at_once_is_one_toast() {
     let mut h = alone();
@@ -259,12 +293,12 @@ fn a_page_that_opens_is_marked_and_what_opens_at_once_is_one_toast() {
         return;
     }
     assert!(row(&h, "tailoring").unwrap().locked.is_some());
-    learn(&mut h, "herb_picking", 5);
+    learn(&mut h, "foraging", 5);
     h.wait(1.0);
     assert_eq!(told(&h), ["Tailoring"]);
     let tailoring = row(&h, "tailoring").unwrap();
     assert_eq!(tailoring.mark, "New");
-    learn(&mut h, "herb_picking", 6);
+    learn(&mut h, "foraging", 6);
     learn(&mut h, "carpentry", 10);
     learn(&mut h, "digging", 5);
     h.wait(1.0);
@@ -285,7 +319,7 @@ fn what_was_told_is_in_the_save_and_an_old_save_is_told_nothing() {
     if !has_trades(&h) {
         return;
     }
-    learn(&mut h, "herb_picking", 6);
+    learn(&mut h, "foraging", 6);
     h.wait(1.0);
     let shell_ = h.screen_mut::<Shell>().unwrap();
     let write = shell_.prepare_save(None, Run::Open);
@@ -318,12 +352,13 @@ fn the_away_report_lists_what_opened() {
     if !has_trades(&h) {
         return;
     }
-    learn(&mut h, "herb_picking", 4);
+    learn(&mut h, "foraging", 4);
     let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
-    let (skill, _) = sim.content.skills.find("herb_picking").unwrap();
+    let (skill, _) = sim.content.skills.find("foraging").unwrap();
     sim.world.skills[usize::from(skill.0)] = Pts(4_990_000);
-    let herbs = sim.content.actions_of_skill[&skill].clone();
-    let action = herbs.into_iter().find(|&a| sim.unlocked(a)).unwrap();
+    let mut herbs = sim.content.actions_of_skill[&skill].iter().copied();
+    let herb = |a| sim.content.actions.get(a).tab.as_deref() == Some("herbs");
+    let action = herbs.find(|&a| herb(a) && sim.unlocked(a)).unwrap();
     let until = Until::Forever;
     let start = Command::Start {
         action,

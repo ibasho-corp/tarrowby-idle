@@ -59,18 +59,18 @@ page once its skill has work, so rows can stand before their skill does.
 
 A skill that became part of another shares that one's pet: Firemaking has one
 for charcoal too, Smithing for alloys, Cloth tailoring for rope, Farming for
-the garden, Carpentry for joinery, Masonry for stone cutting, Cooking for hot
-food, drinks, dairy and the mill, Ranching for the herd, milking and taming,
+the garden, Carpentry for joinery, Masonry for stone cutting, Foraging for
+herbs, Cooking for hot food, bakes, drinks, dairy and the mill, Ranching for the herd, milking and taming,
 and Alchemy, Healing and Bowcraft one each. The hours of an old save's skill go
 to the one it joined.
 
 A pet that already came by a skill that is no more **stays** (tickets 0673, 0675,
-0676 and 0696). Its tile is after the others, says which skill it came by, and it can
+0676, 0696, 0705 and 0714). Its tile is after the others, says which skill it came by, and it can
 be shown beside the work. It makes the work its skill joined 3% faster until that
 skill's own pet comes, never beside it (Hot food's own became Cooking's); two such
 pets of one skill count once. One whose skill was cut gives nothing now.
 
-The whole list, 41 pets, 31 of them for skills with work today, is in the
+The whole list, 39 pets, 29 of them for skills with work today, is in the
 private files; the public ones hold stand-ins for the skills with public work.
 
 No pet for the parents whose children do the work (Tailoring, Devotion,

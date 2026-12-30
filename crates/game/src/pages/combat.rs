@@ -41,15 +41,17 @@ use shuyi::ui::input::PointerInput;
 
 use super::camps::{self, CampView};
 use super::cards::item_of;
+use super::gear_facts;
 use super::hunt::{self as places, PlaceView};
 use super::need::{self, NeedView, Want};
 use super::ranch::{self, RanchUi};
-use super::{BarView, action_name, item_name};
+use super::{BarView, Place, action_name, item_name};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
+use crate::view::header::work_words;
 use crate::view::{ButtonView, HoverRef, IconRef, TabView};
 
 /// The `BUTTON` item of Flee.
@@ -64,6 +66,8 @@ pub const GEAR: u32 = 20;
 pub const BESIDE: u32 = 21;
 /// The `BUTTON` item of the way to a creature that brings more skill.
 pub const BETTER: u32 = 22;
+/// The `BUTTON` item of the way to the tab that shows the fight.
+pub const SHOW: u32 = 23;
 /// The `BUTTON` item of the word of the foe's condition, which only tells of
 /// itself: no page has another so high.
 pub const CONDITION: u32 = u32::MAX;
@@ -250,6 +254,9 @@ pub struct FactView {
     /// What it counts, where that is something to get: a click goes there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub need: Option<NeedView>,
+    /// Whether it is good or bad for the player, where it is marked as such.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub helps: Option<bool>,
 }
 
 /// A creature of an area.
@@ -439,6 +446,38 @@ pub struct FallenView {
     pub icon: IconRef,
 }
 
+/// The great beast fought, while the character rests or it is on its way.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AwaitedView {
+    /// Its creature's id.
+    pub id: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// Its wounds, in ten-thousandths of a point.
+    pub wounds: u32,
+    /// The wounds that kill it.
+    pub of: u32,
+    /// Its wounds as text.
+    pub wounds_text: String,
+}
+
+/// The one place a fight is shown in, told where it isn't.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct ElsewhereView {
+    /// The creature's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its icon.
+    pub icon: IconRef,
+    /// That it is fought, and on which tab.
+    pub words: String,
+    /// Goes there.
+    pub button: ButtonView,
+}
+
 /// The fight, while there is one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -453,6 +492,9 @@ pub struct FightView {
     pub next: Option<BarView>,
     /// The wait's words.
     pub next_text: String,
+    /// The great beast it is with, while it doesn't stand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaited: Option<AwaitedView>,
     /// The character rests, while it does.
     pub rest: Option<RestView>,
     /// What was butchered in this fight and what waits, in words; none before
@@ -552,6 +594,12 @@ pub struct CombatView {
     /// The goblin camp there is, and the chests held.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camp: Option<CampView>,
+    /// The fight there is, where another tab has it: this one shows no part of it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<ElsewhereView>,
+    /// Where the great beasts are, for a click on the one in the place shown.
+    #[serde(skip)]
+    pub beasts: Option<Place>,
     /// What a click on a place's button fights: any of its creatures.
     pub any: String,
     /// What the creatures' shares are.
@@ -887,7 +935,7 @@ fn prefix_about(sim: &Sim, prefix: Option<PrefixId>, text: &Text<'_>, fmt: &Fmt)
         }
     }
     let word = |(by, [less, more]): (i64, [&str; 2])| {
-        let percent = super::gear_facts::percent(by, fmt);
+        let percent = gear_facts::percent(by, fmt);
         let key = if by < 0 { less } else { more };
         text.ctx().text_with(key, &[("by", &percent)])
     };
@@ -982,7 +1030,7 @@ pub fn fact(key: &str, value: String, text: &Text<'_>) -> FactView {
     FactView {
         label: text.get(key),
         value,
-        need: None,
+        ..FactView::default()
     }
 }
 
@@ -1018,49 +1066,92 @@ fn swing_facts(swing: &Swing, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
     ]
 }
 
-/// The words of a kind of damage.
-// check-text: not a data name, text keys
-pub fn kind_word(kind: DmgKind, text: &Text<'_>) -> String {
-    text.get(match kind {
-        DmgKind::Crush => "combat.kind.crush",
-        DmgKind::Slash => "combat.kind.slash",
-        DmgKind::Pierce => "combat.kind.pierce",
-        DmgKind::Bite => "combat.kind.bite",
-        DmgKind::Burn => "combat.kind.burn",
-        DmgKind::Cold => "combat.kind.cold",
-        DmgKind::Acid => "combat.kind.acid",
-        DmgKind::Venom => "combat.kind.venom",
-    })
-}
-
 /// The kinds of damage a weapon does: what a creature takes less or more of
 /// is told for these alone.
 const DEALT: [DmgKind; 3] = [DmgKind::Crush, DmgKind::Slash, DmgKind::Pierce];
-/// The least share less or more that is told.
-const TOLD: Mult = Mult(1_000);
 
-/// What `def` hits with, is weak to and resists.
-pub fn kind_facts(def: &CreatureDef, text: &Text<'_>) -> Vec<FactView> {
-    let of = |shares: &std::collections::BTreeMap<DmgKind, Mult>| {
-        let told = |kind: &&DmgKind| shares.get(*kind).is_some_and(|m| *m >= TOLD);
-        let words = DEALT.iter().filter(told).map(|&kind| kind_word(kind, text));
-        words.collect::<Vec<_>>()
-    };
-    let mut facts = vec![fact("combat.fact.kind", kind_word(def.kind, text), text)];
-    for (key, words) in [
-        ("combat.fact.weak", of(&def.more)),
-        ("combat.fact.resists", of(&def.armour)),
-    ] {
-        // A line each: two words are too long for one.
-        for (n, word) in words.into_iter().enumerate() {
-            let mut line = fact(key, word, text);
-            if n > 0 {
-                line.label.clear();
-            }
-            facts.push(line);
+/// The kind of damage `def` deals, how much more or less it takes of each kind a
+/// weapon deals, and under the kind of the weapon held what that one does.
+/// `short` is for a fighter's narrow column: the kinds stand under a heading,
+/// their shares with a sign for the words (`-45%`).
+// check-text: not a data name, text keys
+pub fn kind_facts(
+    sim: &Sim,
+    def: &CreatureDef,
+    short: bool,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<FactView> {
+    let kind = text.get(gear_facts::kind_key(def.kind));
+    let mut facts = vec![fact("combat.fact.kind", kind, text)];
+    let changed = |by: i64| {
+        let key = if by < 0 { "gear.less" } else { "gear.more" };
+        let share = gear_facts::share(by, fmt);
+        if short {
+            return format!("{}{share}", if by < 0 { '-' } else { '+' });
         }
+        text.ctx().text_with(key, &[("by", &share)])
+    };
+    let held = held_kind(sim);
+    let mut under = short;
+    // What it is weak to comes first.
+    let weak = DEALT.iter().map(|&kind| (kind, &def.more, 1));
+    let resists = DEALT.iter().map(|&kind| (kind, &def.armour, -1));
+    for (kind, shares, sign) in weak.chain(resists) {
+        let Some(by) = shares.get(&kind).filter(|by| by.0 > 0) else {
+            continue;
+        };
+        if std::mem::take(&mut under) {
+            facts.push(fact("combat.fact.takes", String::new(), text));
+        }
+        let label = if short {
+            text.get(gear_facts::kind_key(kind))
+        } else {
+            let key = if sign > 0 {
+                "combat.fact.weak"
+            } else {
+                "combat.fact.resists"
+            };
+            let word = gear_facts::kind_word(kind, text);
+            text.ctx().text_with(key, &[("kind", &word)])
+        };
+        facts.push(FactView {
+            label,
+            value: changed(sign * i64::from(by.0)),
+            ..FactView::default()
+        });
+        let Some((_, weapon)) = held.as_ref().filter(|(own, _)| *own == kind) else {
+            continue;
+        };
+        let lands = swing::lands(&sim.content, &sim.world, def, kind);
+        let by = i64::from(lands.0) - i64::from(Mult::SCALE);
+        if by == 0 {
+            continue;
+        }
+        let label = if short {
+            text.get("combat.fact.you_do")
+        } else {
+            let weapon = text.get(&format!("item.{weapon}")).to_lowercase();
+            text.ctx()
+                .text_with("combat.fact.your_weapon", &[("weapon", &weapon)])
+        };
+        facts.push(FactView {
+            label,
+            value: changed(by),
+            helps: Some(by > 0),
+            ..FactView::default()
+        });
     }
     facts
+}
+
+/// The kind of damage the weapon held deals, and its item's id.
+fn held_kind(sim: &Sim) -> Option<(DmgKind, &str)> {
+    let (held, _) = combat::weapon(&sim.content, &sim.world)?;
+    let item = sim.world.bank.instances.get(&held)?.item;
+    let item = sim.content.items.get(item);
+    let weapon = item.equip.as_ref()?.weapon.as_ref()?;
+    Some((weapon.kind, &item.id))
 }
 
 /// The place `area`, the creature or the whole of it that is fought marked.
@@ -1133,6 +1224,10 @@ fn preview(
     let (at, slot) = untarget(over.item);
     let foe = place.foes.get(slot.checked_sub(1)?);
     let creature = CreatureId(foe.filter(|_| at == row)?.creature);
+    // The one fought is shown whole on its own tab.
+    if places::bout(sim).is_some_and(|here| here.creature == creature) {
+        return None;
+    }
     let foe = Foe {
         creature,
         prefix: None,
@@ -1163,7 +1258,7 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         let blocks = fmt.chance(def.block.0);
         facts.push(fact("combat.fact.blocks", blocks, text));
     }
-    facts.extend(kind_facts(def, text));
+    facts.extend(kind_facts(sim, def, true, text, fmt));
     FoeView {
         id: def.id.clone(),
         prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
@@ -1176,9 +1271,11 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         wounds_text: wounds_text(foe.wounds, health, text, fmt),
         swing: Some(BarView::of(foe.swing, fmt)),
         threat: threat_view(sim, foe.creature, foe.prefix, text),
-        better: (outgrown(sim, foe.creature))
-            .then(|| better(sim, Some(foe.creature), "combat.better", text))
-            .flatten(),
+        // A great beast is fought for more than its skill.
+        better: (outgrown(sim, foe.creature)
+            && hunt::uniques::home(content, foe.creature).is_none())
+        .then(|| better(sim, Some(foe.creature), "combat.better", text))
+        .flatten(),
         hour: hour_view(sim, &[(foe.creature, foe.prefix, 1)], text, fmt),
         facts,
         drops: None,
@@ -1322,7 +1419,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     // There is room for five; the wounds' bar has a mark where it rests.
     if facts.len() < 5 {
         if let Some(taken) = taken.filter(|t| t.0 > 0) {
-            let by = super::gear_facts::percent(taken.0.into(), fmt);
+            let by = gear_facts::percent(taken.0.into(), fmt);
             facts.push(fact("combat.fact.armour", by, text));
         } else {
             let flee_at = fmt.count(i64::from(content.tuning.combat.flee_at.0 / Ql::SCALE));
@@ -1361,8 +1458,9 @@ fn fight_view(
     fmt: &Fmt,
 ) -> FightView {
     let content = &sim.content;
+    let bout = places::bout(sim);
     let fallen = || {
-        let creature = line.creature?;
+        let creature = line.creature.filter(|_| bout.is_none())?;
         let def = content.creatures.get(creature);
         Some(FallenView {
             id: def.id.clone(),
@@ -1388,10 +1486,27 @@ fn fight_view(
             .then(fallen)
             .flatten(),
         next: fight.foe.is_none().then(|| BarView::of(fight.between, fmt)),
-        next_text: text.get("combat.next"),
+        next_text: match bout {
+            Some(here) => places::round_text(sim, &here, "combat.beast.next", text),
+            None => text.get("combat.next"),
+        },
+        awaited: bout.filter(|_| fight.foe.is_none()).map(|here| {
+            let def = content.creatures.get(here.creature);
+            let wounds = hunt::wounds(content, &sim.world, here.creature);
+            AwaitedView {
+                id: def.id.clone(),
+                icon: IconRef::new(def.icon.clone()),
+                wounds: wounds.0,
+                of: def.wounds_max.0,
+                wounds_text: wounds_text(wounds, def.wounds_max, text, fmt),
+            }
+        }),
         rest: fight.resting.then(|| RestView {
             title: text.get("combat.resting"),
-            words: text.get("combat.resting_how"),
+            words: match bout {
+                Some(here) => places::round_text(sim, &here, "combat.beast.resting_how", text),
+                None => text.get("combat.resting_how"),
+            },
             bar: rest_bar(sim, fmt),
         }),
         butchered: butchered(sim, fight, text, fmt),
@@ -1512,6 +1627,21 @@ fn food(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FoodView {
             left: None,
             lack: None,
         },
+    }
+}
+
+/// What the character goes back to once the fight it was sent to is over, in words;
+/// none if nothing waits.
+pub fn waits_text(sim: &Sim, text: &Text<'_>) -> Option<String> {
+    match sim.world.waiting().next()? {
+        Activity::Working(work) => Some(work_words(sim, work, text)),
+        Activity::Fighting(fight) => {
+            let area = &sim.content.areas.get(fight.area).id;
+            let place = text.get(&format!("area.{area}"));
+            let words = [("place", &place as _)];
+            Some(text.ctx().text_with("combat.hunting", &words))
+        }
+        _ => None,
     }
 }
 
@@ -1639,8 +1769,16 @@ fn spoils(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> SpoilsView 
     }
 }
 
-/// The combat page of `sim`'s world as `ui` looks at it.
-pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView {
+/// The fight and all it is steered by, for a page that has it in `area`: the two
+/// fighters, the ways to fight, the food, the spoils and the blows. The list
+/// beside them is the page's own.
+pub fn panels(
+    sim: &Sim,
+    ui: &UiState,
+    area: Option<AreaId>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> CombatView {
     let world = &sim.world;
     let loot = &ui.loot;
     let fight = fight_of(&world.activity);
@@ -1648,27 +1786,17 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
         Activity::Dead { timer, fight } => (Some(BarView::of(*timer, fmt)), fight.is_some()),
         _ => (None, false),
     };
-    let row = places::shown(sim, ui.place);
-    let area = places::path(sim).get(row).copied();
-    let able = match area.map(|area| combat::engageable(sim, area, None)) {
-        None | Some(Err(Refusal::Locked(_)) | Ok(())) => Ok(()),
-        Some(Err(why)) => Err(why),
+    let (able, locked) = match area.map(|area| combat::engageable(sim, area, None)) {
+        Some(Err(Refusal::Locked(_))) => (Ok(()), true),
+        None | Some(Ok(())) => (Ok(()), false),
+        Some(Err(why)) => (Err(why), false),
     };
-    let place = area.map_or_default(|area| area_row(sim, area, text, fmt));
     CombatView {
-        tabs: places::page_tabs(sim, ui, text),
-        path: places::places(sim, row, text, fmt),
-        preview: preview(sim, (row, &place), ui.hover, text, fmt),
-        row,
-        any: text.get("combat.any"),
-        share_label: text.get("combat.share"),
         tips: if fight.is_none() && loot.blows.is_empty() && loot.creature.is_none() {
             tips(text)
         } else {
             Vec::new()
         },
-        wounds_label: text.get("combat.wounds_label"),
-        swing_label: text.get("combat.swing_label"),
         slain: text.get("combat.slain"),
         you: you(sim, text, fmt),
         fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
@@ -1680,7 +1808,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
         able: fight.is_some() || able.is_ok(),
         idle: match able {
             Err(why) if dead.is_none() && fight.is_none() => why_text(sim, &why, text, fmt),
-            _ if place.locked.is_some() => text.get("combat.idle_locked"),
+            _ if locked => text.get("combat.idle_locked"),
             _ => text.get("combat.idle"),
         },
         most: (fight.is_none() && dead.is_none())
@@ -1695,8 +1823,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
             enabled: fight.is_some() || returns,
             lit: false,
         },
-        place,
-        camp: area.and_then(|area| camps::build(sim, area, text, fmt)),
         dead,
         spoils: spoils(sim, loot, text, fmt),
         blows: blows(sim, loot, text, fmt),
@@ -1704,6 +1830,69 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView 
         kills: text
             .ctx()
             .text_with("combat.kills", &[("kills", &world.stats.kills)]),
+        ..labels(text)
+    }
+}
+
+/// A view with no more than what its bars measure.
+fn labels(text: &Text<'_>) -> CombatView {
+    CombatView {
+        wounds_label: text.get("combat.wounds_label"),
+        swing_label: text.get("combat.swing_label"),
+        ..CombatView::default()
+    }
+}
+
+/// The Places tab of `sim`'s world as `ui` looks at it. A fight with a great
+/// beast is on the beasts' tab ([`places::build`]): here is the way there.
+pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CombatView {
+    let row = places::shown(sim, ui.place);
+    let area = places::path(sim).get(row).copied();
+    let place = area.map_or_default(|area| area_row(sim, area, text, fmt));
+    let view = match places::bout(sim) {
+        Some(here) => {
+            let beast = sim.content.creatures.get(here.creature);
+            let name = foe_name(sim, here.creature, text);
+            let ends = [("name", &name as _)];
+            CombatView {
+                able: !matches!(sim.world.activity, Activity::Dead { .. }),
+                idle: if place.locked.is_some() {
+                    text.get("combat.idle_locked")
+                } else {
+                    text.ctx().text_with("combat.beast.ends", &ends)
+                },
+                elsewhere: Some(ElsewhereView {
+                    id: beast.id.clone(),
+                    icon: IconRef::new(beast.icon.clone()),
+                    words: text.get("combat.beast.elsewhere"),
+                    button: show_fight(text),
+                    name,
+                }),
+                ..labels(text)
+            }
+        }
+        None => panels(sim, ui, area, text, fmt),
+    };
+    CombatView {
+        tabs: places::page_tabs(sim, ui, text),
+        path: places::places(sim, row, text, fmt),
+        preview: preview(sim, (row, &place), ui.hover, text, fmt),
+        row,
+        any: text.get("combat.any"),
+        share_label: text.get("combat.share"),
+        camp: area.and_then(|area| camps::build(sim, area, text, fmt)),
+        beasts: places::page(&sim.content),
+        place,
+        ..view
+    }
+}
+
+/// The button that goes to where the fight is shown.
+pub fn show_fight(text: &Text<'_>) -> ButtonView {
+    ButtonView {
+        label: text.get("combat.show_fight"),
+        enabled: true,
+        lit: true,
     }
 }
 
@@ -1724,8 +1913,8 @@ fn share_ppb(weight: u32, of: u64) -> u32 {
     u32::try_from(u64::from(weight) * 1_000_000_000 / of).unwrap_or(u32::MAX)
 }
 
-/// What a click on the combat page asks for: show a place or a tab, engage
-/// what the place shown has, fight another way, see the food, or flee.
+/// What a click on the Places tab asks for: show a place or a tab, engage
+/// what the place shown has, or what the fight's panels do ([`press`]).
 pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         return vec![Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX))];
@@ -1740,41 +1929,12 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
     if let Some(asked) = view.camp.as_ref().and_then(|c| camps::input(c, hit)) {
         return vec![asked];
     }
-    let run = |command: FightCmd| vec![Intent::Run(Command::Fight(command))];
+    let to_beasts = || view.beasts.clone().map(Intent::Go).into_iter().collect();
     if hit.widget == widget::BUTTON {
-        let style = hit
-            .item
-            .checked_sub(STYLE)
-            .and_then(|n| usize::try_from(n).ok());
-        return match hit.item {
-            FLEE if view.flee.enabled => run(FightCmd::Flee),
-            FOOD => vec![Intent::Open(PageRef::Pantry)],
-            BETTER => {
-                let foe = view.fight.as_ref().and_then(|f| f.foe.as_ref());
-                if let Some(better) = foe.and_then(|foe| foe.better.as_ref()) {
-                    ui.place = u16::try_from(better.row).ok();
-                }
-                Vec::new()
-            }
-            GEAR => {
-                let page = view.you.gear.clone().map(PageRef::Page);
-                page.map(Intent::Open).into_iter().collect()
-            }
-            BESIDE => {
-                let Some(beast) = &view.you.beside else {
-                    return Vec::new();
-                };
-                ui.ranch = RanchUi::of(beast.id);
-                // check-text: not player text, a page's id
-                let page = PageRef::Page("ranch".to_owned());
-                // Its sheet is on the first tab, the pens'.
-                ui.tabs.remove(&page);
-                vec![Intent::Open(page)]
-            }
-            _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
-                Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),
-                _ => Vec::new(),
-            },
+        return if hit.item == SHOW && view.elsewhere.is_some() {
+            to_beasts()
+        } else {
+            press(view, ui, hit.item)
         };
     }
     if hit.widget != widget::CREATURE {
@@ -1787,14 +1947,55 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
     let creature = match slot {
         0 => None,
         n => match view.place.foes.get(n - 1) {
+            // Its own tab has all there is to know, and Fight.
+            Some(foe) if foe.beast => return to_beasts(),
             Some(foe) => Some(CreatureId(foe.creature)),
             _ => return Vec::new(),
         },
     };
-    run(FightCmd::Engage {
+    vec![Intent::Run(Command::Fight(FightCmd::Engage {
         area: AreaId(view.place.area),
         creature,
-    })
+    }))]
+}
+
+/// What a click on the `BUTTON` hit `item` of the fight's panels asks for: fight
+/// another way, see the food, the gear or the beast beside the character, or flee.
+pub fn press(view: &CombatView, ui: &mut UiState, item: u32) -> Vec<Intent> {
+    let run = |command: FightCmd| vec![Intent::Run(Command::Fight(command))];
+    let style = item
+        .checked_sub(STYLE)
+        .and_then(|n| usize::try_from(n).ok());
+    match item {
+        FLEE if view.flee.enabled => run(FightCmd::Flee),
+        FOOD => vec![Intent::Open(PageRef::Pantry)],
+        BETTER => {
+            let foe = view.fight.as_ref().and_then(|f| f.foe.as_ref());
+            if let Some(better) = foe.and_then(|foe| foe.better.as_ref()) {
+                ui.place = u16::try_from(better.row).ok();
+            }
+            Vec::new()
+        }
+        GEAR => {
+            let page = view.you.gear.clone().map(PageRef::Page);
+            page.map(Intent::Open).into_iter().collect()
+        }
+        BESIDE => {
+            let Some(beast) = &view.you.beside else {
+                return Vec::new();
+            };
+            ui.ranch = RanchUi::of(beast.id);
+            // check-text: not player text, a page's id
+            let page = PageRef::Page("ranch".to_owned());
+            // Its sheet is on the first tab, the pens'.
+            ui.tabs.remove(&page);
+            vec![Intent::Open(page)]
+        }
+        _ => match style.and_then(|n| FightMode::ALL.get(n).zip(view.you.styles.get(n))) {
+            Some((&mode, style)) if style.enabled && !style.lit => run(FightCmd::Style(mode)),
+            _ => Vec::new(),
+        },
+    }
 }
 
 #[cfg(test)]

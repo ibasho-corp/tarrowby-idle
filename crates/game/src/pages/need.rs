@@ -232,12 +232,10 @@ impl Want {
                 return Want::of(&allow::none_to_restore(sim, *item, *tag));
             }
             Event::MealOver { .. } if body::next_food(sim).is_none() => Want::Food,
-            Event::Medicine(MedicineEvent::Out { item, .. }) | Event::WareBroke { item, .. } => {
-                Want::Item(*item)
-            }
-            // To the one it used, whose sheet has the lock.
-            Event::WareUsed { item } => match rules::work::ware::pick(&sim.world.bank, *item) {
-                Some((key, _)) => Want::Thing(Holding::Stack(key)),
+            Event::Medicine(MedicineEvent::Out { item, .. }) => Want::Item(*item),
+            // To the one it used.
+            Event::WareUsed { item } => match ware::used(sim, *item) {
+                Some(what) => Want::Thing(what),
                 None => Want::Item(*item),
             },
             Event::Combat(CombatEvent::NoArrows { .. }) => return Want::arrows(content),
@@ -400,6 +398,8 @@ impl Want {
                 // It is there, but nothing may use it: it is unlocked there.
                 let kept = |refusal| locked_away(sim, &refusal);
                 let kept = match self {
+                    // A locked ware is used too.
+                    Want::Item(item) if sim.content.wares.contains(&item) => None,
                     Want::Item(item) => kept(Refusal::NoInputs(item)),
                     Want::Tag(tag, _) => kept(Refusal::NoneOf(tag)),
                     _ => None,

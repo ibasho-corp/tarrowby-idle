@@ -19,13 +19,13 @@ use super::camps;
 use super::hunt::{PLACE, path};
 use crate::pages::BarView;
 use crate::pages::combat::{
-    self, AreaRow, BESIDE, BetterView, BlowKind, BlowView, CombatView, FactView, FightView, FoeRow,
-    FoeView, FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
+    self, AreaRow, BESIDE, BetterView, BlowKind, BlowView, CombatView, ElsewhereView, FactView,
+    FightView, FoeRow, FoeView, FoodView, GEAR, RestView, SpoilView, Threat, ThreatView, YouView,
 };
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, LINE, METER, PAD, S1, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Portrait, Press, Rim, Skin, Tone, motion, widget};
-use crate::view::ButtonView;
+use crate::view::{ButtonView, TabView};
 
 /// The areas' column, in cells.
 const AREAS_COLS: i32 = 38;
@@ -42,6 +42,8 @@ pub const PORTRAIT: i32 = 168;
 const FIGHTER_H: i32 = 326;
 /// A line of a side's facts: closer than a page's, to fit by its portrait.
 pub const FACT: i32 = 20;
+/// The room for a side's facts, beside the rest of its portrait.
+const FACTS: i32 = PORTRAIT - 40 + S2;
 /// The spoils' trays, their icons at three times.
 const TRAY: i32 = 56;
 /// The spoils' heading.
@@ -97,17 +99,17 @@ pub fn paint(
     look: &Look,
     buf: &mut GlyphBuffer,
 ) {
-    let parts = body.split_cols(&[Size::Cells(AREAS_COLS), Size::Cells(2), Size::Fill]);
-    let (Some(left), Some(right)) = (parts.first(), parts.get(2)) else {
+    let mut kit = Kit::new(skin, look, buf);
+    let Some((mut left, r)) = beside(&mut kit, &view.tabs, body) else {
         return;
     };
-    let mut kit = Kit::new(skin, look, buf);
-    let list = left.px();
-    kit.tabs(&view.tabs, (list.x, list.y - 6), list.x + list.w);
-    let top = list.y + if view.tabs.is_empty() { 0 } else { TAB };
-    path(&mut kit, &view.path, Rect::new(list.x, top, list.w, PLACE));
-    let top = top + PLACE + S2;
-    let mut left = Rect::new(list.x, top, list.w, list.y + list.h - top);
+    path(
+        &mut kit,
+        &view.path,
+        Rect::new(left.x, left.y, left.w, PLACE),
+    );
+    let h = PLACE + S2;
+    left = Rect::new(left.x, left.y + h, left.w, left.h - h);
     if let Some(strip) = view.camp.as_ref().and_then(|c| c.strip.as_ref()) {
         let h = camps::strip(&mut kit, strip, left);
         left = Rect::new(left.x, left.y + h, left.w, left.h - h);
@@ -116,25 +118,53 @@ pub fn paint(
         Some(camp) if !camp.defenders.is_empty() => camps::within(&mut kit, camp, left),
         _ => place(&mut kit, view, left),
     }
+    match &view.elsewhere {
+        Some(fight) => {
+            let (mine, theirs) = sides(r);
+            elsewhere(&mut kit, view, fight, mine);
+            foe(&mut kit, view, theirs);
+        }
+        None => panels(&mut kit, view, r),
+    }
+}
+
+/// The two columns of a page with a fight in `body`: the list's under `tabs`, and the
+/// fight's.
+pub fn beside(kit: &mut Kit<'_>, tabs: &[TabView], body: &Region) -> Option<(PxRect, PxRect)> {
+    let parts = body.split_cols(&[Size::Cells(AREAS_COLS), Size::Cells(2), Size::Fill]);
+    let (list, r) = (parts.first()?.px(), parts.get(2)?.px());
+    kit.tabs(tabs, (list.x, list.y - 6), list.x + list.w);
+    let top = if tabs.is_empty() { 0 } else { TAB };
+    let left = Rect::new(list.x, list.y + top, list.w, list.h - top);
     // Clear of the page's stitches.
-    let r = right.px();
-    let r = Rect::new(r.x, r.y + S1, r.w - S2, r.h - S1);
+    Some((left, Rect::new(r.x, r.y + S1, r.w - S2, r.h - S1)))
+}
+
+/// Where the two fighters' patches go at the top of `r`.
+fn sides(r: PxRect) -> (PxRect, PxRect) {
     let w = (r.w - S3) / 2 / 2 * 2;
     let mine = Rect::new(r.x, r.y, w, FIGHTER_H);
-    let theirs = Rect::new(r.x + r.w - w, r.y, w, FIGHTER_H);
-    you(&mut kit, view, mine);
-    foe(&mut kit, view, theirs);
+    (mine, Rect::new(r.x + r.w - w, r.y, w, FIGHTER_H))
+}
+
+/// The fight of `view` over `r`, on whichever tab has it: the two fighters, the ways
+/// to fight and the food, the spoils and the last blows.
+pub fn panels(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
+    let (mine, theirs) = sides(r);
+    let w = mine.w;
+    you(kit, view, mine);
+    foe(kit, view, theirs);
     let y = r.y + FIGHTER_H + S2;
-    ways(&mut kit, &view.you.styles, Rect::new(r.x, y, w, WAYS));
-    eats(&mut kit, &view.you.food, Rect::new(theirs.x, y, w, WAYS));
+    ways(kit, &view.you.styles, Rect::new(r.x, y, w, WAYS));
+    eats(kit, &view.you.food, Rect::new(theirs.x, y, w, WAYS));
     let y = y + WAYS + S1;
     let h = r.y + r.h - y;
     if !view.tips.is_empty() {
-        tips(&mut kit, view, Rect::new(r.x, y + S1, r.w, h - S2));
+        tips(kit, view, Rect::new(r.x, y + S1, r.w, h - S2));
         return;
     }
-    spoils(&mut kit, view, Rect::new(r.x, y, w, h));
-    blow_by_blow(&mut kit, view, Rect::new(theirs.x, y, w, h));
+    spoils(kit, view, Rect::new(r.x, y, w, h));
+    blow_by_blow(kit, view, Rect::new(theirs.x, y, w, h));
 }
 
 // ---- the list
@@ -496,20 +526,44 @@ fn mark(kit: &mut Kit<'_>, blow: Option<&BlowView>, (x, y): (i32, i32)) {
     kit.text_on_scene(face, &blow.mark, left, top, ink);
 }
 
-/// A side's `facts` down from `(x, y)` to `right`; says where they end.
+/// The room of the mark before a fact that is good or bad.
+const MARK: i32 = 12;
+
+/// `fact` along `line`: with a mark before it where it is good or bad for the
+/// player, pointing up or down, so that no color has to tell it.
+// check-text: not a data name, the view's words in the player's language
+pub fn fact_line(kit: &mut Kit<'_>, fact: &FactView, line: PxRect) {
+    let Some(good) = fact.helps else {
+        kit.fact(&fact.label, &fact.value, line, Ink::Parchment);
+        return;
+    };
+    let ink = if good { Ink::Moss } else { Ink::Danger };
+    let top = line.y + line.h / 2 - 3;
+    for n in 0..4 {
+        let inset = if good { 3 - n } else { n };
+        let bar = Rect::new(line.x + inset, top + 2 * n, 8 - 2 * inset, 2);
+        kit.fill(bar, ink);
+    }
+    let words = Rect::new(line.x + MARK, line.y, line.w - MARK, line.h);
+    kit.fact(&fact.label, &fact.value, words, ink);
+}
+
+/// A side's `facts` down from `(x, y)` to `right`, closer where there are many, so
+/// that they end over the bars; says where they end.
 // check-text: not a data name, the view's words in the player's language
 fn facts(kit: &mut Kit<'_>, facts: &[FactView], (x, y): (i32, i32), right: i32) -> i32 {
     let mut y = y;
+    let step = (FACTS / nth(facts.len().max(1))).min(FACT);
     for fact in facts {
-        let line = Rect::new(x, y, right - x, FACT);
-        kit.fact(&fact.label, &fact.value, line, Ink::Parchment);
+        let line = Rect::new(x, y, right - x, step);
+        fact_line(kit, fact, line);
         if let Some(need) = &fact.need {
             let from = x + kit.width(Face::Note, &fact.label);
             let ink = (Face::Note, Ink::Tan);
             kit.need_words(need, "", ink, (from, line.y + 1), 20);
             kit.need_hit(need, line);
         }
-        y += FACT;
+        y += step;
     }
     y
 }
@@ -731,17 +785,58 @@ fn foe(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     }
 }
 
+/// The `fight` another tab shows, over `r`: who it is with, and the way there.
+// check-text: not a data name, the view's words in the player's language
+fn elsewhere(kit: &mut Kit<'_>, view: &CombatView, fight: &ElsewhereView, r: PxRect) {
+    let (at, inside) = fighter(kit, &fight.name, Patch::Running, r);
+    let who = (fight.id.as_str(), fight.icon.id.as_str());
+    portrait(kit, &behind(view), who, false, at, 0, None);
+    let x = at.0 + PORTRAIT + GAP;
+    let words = Rect::new(x, at.1 + S1, inside.x + inside.w - x, PORTRAIT);
+    kit.text_wrapped(Face::Body, &fight.words, words, Ink::Tan);
+    let low = under(inside, at.1);
+    let button = Rect::new(low.x, low.y + S3, low.w, BUTTON);
+    let hit = (widget::BUTTON, combat::SHOW);
+    kit.button(&fight.button.label, button, Press::Main, hit);
+}
+
+/// Who `fight` is with while it doesn't stand: its id and its icon.
+fn awaited(fight: &FightView) -> (&str, &str) {
+    let foe = fight.awaited.as_ref();
+    foe.map_or(("", NOBODY), |foe| (foe.id.as_str(), foe.icon.id.as_str()))
+}
+
+/// The wounds of the great beast `fight` waits for under the wait's bar, which is at
+/// the top of `r`.
+fn kept_wounds(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, r: PxRect) {
+    let Some(foe) = &fight.awaited else { return };
+    let y = r.y + LINE + METER + S1;
+    let line = Rect::new(r.x, y, r.w, FACT);
+    kit.fact(&view.wounds_label, &foe.wounds_text, line, Ink::Parchment);
+    let bar = Rect::new(r.x, y + FACT, r.w, BAR);
+    kit.bar(bar, foe.wounds.into(), foe.of.into(), Tone::Wound);
+}
+
 /// The character's rest from `fight`, over `r`.
 // check-text: not a data name, the view's words in the player's language
 fn resting(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, rest: &RestView, r: PxRect) {
     let (at, inside) = fighter(kit, &rest.title, Patch::Locked, r);
-    portrait(kit, &behind(view), ("", NOBODY), false, at, 0, None);
+    portrait(kit, &behind(view), awaited(fight), false, at, 0, None);
     let x = at.0 + PORTRAIT + GAP;
     let words = Rect::new(x, at.1 + S1, inside.x + inside.w - x, PORTRAIT);
-    kit.text_wrapped(Face::Body, &rest.words, words, Ink::Tan);
+    let tall = kit.text_wrapped(Face::Body, &rest.words, words, Ink::Tan) + S1;
+    // What is done meanwhile: the bar is the rest's.
+    if let Some(cutting) = &fight.cutting {
+        let below = Rect::new(words.x, words.y + tall, words.w, words.h - tall);
+        kit.text_wrapped(Face::Note, cutting, below, Ink::Parchment);
+    }
     let low = under(inside, at.1);
-    let said = fight.cutting.as_deref().unwrap_or(&rest.title);
+    let said = match &fight.awaited {
+        Some(_) => &fight.next_text,
+        None => &rest.title,
+    };
     waiting(kit, said, &rest.bar, low);
+    kept_wounds(kit, view, fight, low);
 }
 
 /// The foe `foe` standing, or one the pointer is over.
@@ -820,16 +915,18 @@ fn between(kit: &mut Kit<'_>, view: &CombatView, fight: &FightView, r: PxRect) {
     let fallen = fight.fallen.as_ref();
     let name = fallen.map_or(fight.area.as_str(), |f| f.name.as_str());
     let (at, inside) = fighter(kit, name, Patch::Locked, r);
-    let who = fallen.map_or(("", NOBODY), |f| (f.id.as_str(), f.icon.id.as_str()));
+    let who = fallen.map_or(awaited(fight), |f| (f.id.as_str(), f.icon.id.as_str()));
     let struck = latest(view, true, FLASH_TICKS.1);
-    portrait(kit, &behind(view), who, true, at, 0, struck);
+    portrait(kit, &behind(view), who, fallen.is_some(), at, 0, struck);
     if fallen.is_some() {
         let x = at.0 + PORTRAIT + GAP;
         kit.text(Face::Head, &view.slain, x, at.1 - S1, Ink::Tan);
     }
     if let Some(next) = &fight.next {
         let words = fight.cutting.as_ref().unwrap_or(&fight.next_text);
-        waiting(kit, words, next, under(inside, at.1));
+        let low = under(inside, at.1);
+        waiting(kit, words, next, low);
+        kept_wounds(kit, view, fight, low);
     }
     mark(kit, latest(view, true, RISE_TICKS), at);
 }

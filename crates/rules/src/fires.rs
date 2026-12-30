@@ -2,8 +2,8 @@
 //! serves a piece of work, what it gives there, and the fire in it.
 //!
 //! **Serving.** Work names the station it needs. A station built that `serves`
-//! its skill can do it as well (an oven serves baking, which else bakes at the
-//! campfire): it is done where it brings the most ([`at`]), and gets what the
+//! its skill can do it as well (an oven serves the Baking tab of Cooking, which
+//! else bakes at the campfire): it is done where it brings the most ([`at`]), and gets what the
 //! grade there `helps` with ([`helps`], one source of `mods::for_work`). Work that needs no station gets nothing from one.
 //!
 //! **Fires.** The player picks a fuel for a station with a hearth
@@ -68,7 +68,7 @@ pub struct Burning {
 }
 
 /// The stations the work `def` can be done at: the one it names, and every
-/// built one that serves its skill. None for work that needs none.
+/// built one that serves it. None for work that needs none.
 fn all_at(content: &Content, world: &World, def: &ActionDef) -> Vec<ProjectId> {
     let Some(named) = def.station else {
         return Vec::new();
@@ -76,7 +76,7 @@ fn all_at(content: &Content, world: &World, def: &ActionDef) -> Vec<ProjectId> {
     let serving = world.projects.built.keys().filter_map(|&p| {
         let station = content.projects.get(p).station.as_ref()?;
         let stands = projects::grade(content, world, station.of).is_some_and(|(top, _)| top == p);
-        (stands && station.serves.contains(&def.skill)).then_some(station.of)
+        (stands && station.serves(def)).then_some(station.of)
     });
     let mut all: Vec<ProjectId> = serving.filter(|&p| p != named).collect();
     if all.is_empty() || projects::grade(content, world, named).is_some() {

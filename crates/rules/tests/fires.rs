@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use rules::content::fixtures::{PARTS, TINY};
-use rules::content::{Content, ContentFile};
+use rules::content::{Content, ContentError, ContentFile};
 use rules::event::Discard;
 use rules::fires;
 use rules::projects::{ProjectCmd, ProjectEvent};
@@ -65,6 +65,11 @@ const TUNING: &str = r#"(tuning: [
 ])"#;
 
 fn content() -> Arc<Content> {
+    built(FIRES).unwrap_or_else(|e| panic!("{e:#?}"))
+}
+
+/// The content with `hearths` for its fires and ovens.
+fn built(hearths: &str) -> Result<Arc<Content>, Vec<ContentError>> {
     let tiny = TINY.replace(
         "Start((tools",
         r#"Start((stations: ["hearth"], bank_slots: 60, tools"#,
@@ -73,11 +78,11 @@ fn content() -> Arc<Content> {
     let files = [
         ("tiny.ron", tiny.as_str()),
         ("parts.ron", PARTS),
-        ("fires.ron", FIRES),
+        ("fires.ron", hearths),
         ("tuning.ron", TUNING),
     ];
     let files = files.map(|(path, text)| ContentFile { path, text });
-    Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")))
+    Content::build(&files).map(Arc::new)
 }
 
 fn sim() -> Sim {
@@ -170,6 +175,29 @@ fn an_oven_takes_over_bread_and_nothing_else() {
     assert_eq!(steps(&sim, "knead"), before[2]);
     let double = |id: &str| sim.plan(action(&sim, id), None).unwrap().double.0;
     assert_eq!((double("bake"), double("knead")), (100_000_000, 0));
+}
+
+/// The oven of one tab leaves the rest of its skill's work where it is, and a tab with none
+/// of that work is an error (ticket 0705).
+#[test]
+fn an_oven_may_serve_one_tab_of_a_skill() {
+    let tabbed = FIRES.replace(
+        r#"serves: ["bakery"]"#,
+        r#"serves: ["bakery"], serves_tab: "loaves""#,
+    );
+    let errors = built(&tabbed).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].to_string().contains("serves_tab"), "{errors:?}");
+    let tabbed = tabbed.replace(r#"(id: "bake","#, r#"(id: "bake", tab: "loaves","#);
+    let mut sim = Sim::new(built(&tabbed).unwrap(), 5);
+    give(&mut sim, "dough", 50, 50);
+    build(&mut sim, "oven_1", 100);
+    let at = |id: &str| {
+        let def = sim.content.actions.get(action(&sim, id));
+        fires::at(&sim.content, &sim.world, def)
+    };
+    assert_eq!(at("bake"), Some(project(&sim, "oven")));
+    assert_eq!(at("toast"), Some(project(&sim, "hearth")));
 }
 
 #[test]

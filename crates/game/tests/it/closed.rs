@@ -427,7 +427,7 @@ fn a_save_from_before_has_the_padlocks_and_no_false_news() {
         assert_eq!(row(&h, "roadbuilding").unwrap().locked, None);
         assert_eq!(row(&h, "gear").unwrap().mark, "");
         let tailoring = row(&h, "tailoring").unwrap();
-        let opens = "Opens at Fighting 3 or Herb picking 5";
+        let opens = "Opens at Fighting 3 or Foraging 5";
         assert_eq!(tailoring.locked.as_deref(), Some(opens));
     }
 }
@@ -457,10 +457,7 @@ fn a_shop_and_a_tool_that_wait_are_there_with_a_padlock() {
         .position(|o| o.icon.id == "item.crude_spindle");
     let spindle = spindle.expect("the spindle is there");
     assert!(offers[spindle].locked && !offers[spindle].enabled);
-    assert_eq!(
-        offers[spindle].why.as_deref(),
-        Some("Opens at Herb picking 9")
-    );
+    assert_eq!(offers[spindle].why.as_deref(), Some("Opens at Foraging 9"));
     let first = offers.iter().position(|o| o.locked).unwrap();
     assert!(offers[first..].iter().all(|o| o.locked), "after the others");
     // Every seed is told of, and none can be bought.

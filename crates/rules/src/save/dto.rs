@@ -585,9 +585,6 @@ pub struct ReportDto {
     /// The wares used for the first time, by item id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wares_used: Vec<String>,
-    /// The wares that broke, by item id.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub wares_broke: BTreeMap<String, u32>,
     /// Rare, supreme and fantastic items that came out.
     pub rarities: Vec<u32>,
     /// The pets that came: skill id, and the steps worked in it.
@@ -1382,7 +1379,7 @@ impl SavePart for Bank {
     fn from_dto(dto: BankDto, load: &mut Loader<'_>) -> Bank {
         let mut bank = Bank {
             slots: dto.slots,
-            best_known: crate::home::stacks(load.content),
+            best_known: crate::home::best_known(load.content),
             ..Bank::default()
         };
         for (name, below) in dto.splits {
@@ -2059,7 +2056,6 @@ impl SavePart for AwayReport {
             rests: self.rests,
             left_behind: named(&self.left_behind, item),
             wares_used: self.wares_used.iter().map(|i| item(*i)).collect(),
-            wares_broke: named(&self.wares_broke, item),
             rarities: self.rarities.to_vec(),
             pets: pets::came_dto(&self.pets, content),
             finds: self.finds.iter().map(|f| find_dto(f, content)).collect(),
@@ -2156,7 +2152,6 @@ impl SavePart for AwayReport {
         report.paid = known(dto.paid, |name| load.action(name));
         report.left_behind = known(dto.left_behind, |name| load.item(name));
         report.wares_used = dto.wares_used.iter().filter_map(|i| load.item(i)).collect();
-        report.wares_broke = known(dto.wares_broke, |name| load.item(name));
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
         report.caskets = known(dto.caskets, |name| load.content.caskets.names.get(name));
         for (name, n) in dto.kills {

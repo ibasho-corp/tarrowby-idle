@@ -127,7 +127,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | What | Proposed [tune] |
 |---|---|
 | Health | 100 (+0.3% per Might point above 10) |
-| Wounds | taken by damage kind: Crush, Slash, Pierce, Bite, Burn, Cold (some creatures add Venom over time) |
+| Wounds | taken by damage kind: blunt hits, cuts, stabs, bites, fire, frost (some creatures add venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | Dressings (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and Healing; trains Healing |
 | Retreat line | **70** wounds: you step back, heal to 20, and go on by yourself |
@@ -195,7 +195,7 @@ off at quality 50 [tune]. Head 15%, torso 35%, arms 12%, hands 8%, legs 20%
 and feet 10% of it is each slot's. Cloth has no arms or feet, leather no hands:
 the two are worn together.
 
-| Set | Crush | Slash | Pierce | Bite | Burn | Cold | Venom | Defense |
+| Set | Blunt hits | Cuts | Stabs | Bites | Fire | Frost | Venom | Defense |
 |---|---|---|---|---|---|---|---|---|
 | Nettle | 3 | 6 | 3 | 5 | 2 | 5 | 3 | +1.5 |
 | Wool | 6 | 7 | 4 | 7 | 4 | 16 | 4 | +2.5 |
@@ -251,16 +251,21 @@ resists (ticket 0330).
 
 | Place | Fighting | Creatures (health · defense · damage kind) | Great beast (health), from Fighting |
 |---|---|---|---|
-| **The treeline** | 1 | barn rat (19 · 3 · bite), acorn boar (42 · 8 · pierce), cinder wolf (64 · 14 · bite), moss bear (86 · 20 · slash) | |
-| **Wildwood** | 15 | red deer (34 · 11 · pierce), bramble hog (34 · 14 · pierce), lynx (34 · 23 · slash), web weaver (39 · 25 · venom), honey bear (68 · 28 · crush) | Grey Matriarch (500), 26 |
-| **The Fen** | 28 | marsh goose (36 · 30 · crush), mire crab (42 · 30 · crush), fen adder (41 · 39 · venom), bog ox (83 · 38 · crush), mudjaw (80 · 45 · bite) | Saltmaw (690), 40; Cinder Whelp (555), 34 |
-| **Highland Crags** | 42 | cliff ram (56 · 45 · crush), scree beetle (58 · 47 · pierce), crag eagle (47 · 57 · slash), snow cat (61 · 60 · slash), cairnback (131 · 58 · crush) | Mossback Chieftain (1,060), 54; Hollow Whelp (705), 48; Cinder Dragon (1,350), 58 |
-| **Deep Caves** | 56 | cave cricket (56 · 66 · bite), eyeless hound (77 · 67 · bite), ember newt (75 · 71 · burn), glass spider (75 · 79 · venom), pillarback (117 · 75 · crush) | Stone-eye Elder (1,030), 68; Rime Whelp (905), 62; Hollow Dragon (1,480), 72 |
-| **The Sunderings** | 70 | split stag (81 · 82 · pierce), shard wasp (70 · 90 · venom), pale wolf (102 · 91 · cold), stonehusk (132 · 92 · crush), backward knight (104 · 98 · slash) | Sunder King (2,460), 84; Rime Dragon (2,740), 89 |
+| **The treeline** | 1 | barn rat (19 · 3 · bites), acorn boar (42 · 8 · stabs), cinder wolf (64 · 14 · bites), moss bear (86 · 20 · cuts) | |
+| **Wildwood** | 15 | red deer (34 · 11 · stabs), bramble hog (34 · 14 · stabs), lynx (34 · 23 · cuts), web weaver (39 · 25 · venom), honey bear (68 · 28 · blunt hits) | Grey Matriarch (500), 26 |
+| **The Fen** | 28 | marsh goose (36 · 30 · blunt hits), mire crab (42 · 30 · blunt hits), fen adder (41 · 39 · venom), bog ox (83 · 38 · blunt hits), mudjaw (80 · 45 · bites) | Saltmaw (690), 40; Cinder Whelp (555), 34 |
+| **Highland Crags** | 42 | cliff ram (56 · 45 · blunt hits), scree beetle (58 · 47 · stabs), crag eagle (47 · 57 · cuts), snow cat (61 · 60 · cuts), cairnback (131 · 58 · blunt hits) | Mossback Chieftain (1,060), 54; Hollow Whelp (705), 48; Cinder Dragon (1,350), 58 |
+| **Deep Caves** | 56 | cave cricket (56 · 66 · bites), eyeless hound (77 · 67 · bites), ember newt (75 · 71 · fire), glass spider (75 · 79 · venom), pillarback (117 · 75 · blunt hits) | Stone-eye Elder (1,030), 68; Rime Whelp (905), 62; Hollow Dragon (1,480), 72 |
+| **The Sunderings** | 70 | split stag (81 · 82 · stabs), shard wasp (70 · 90 · venom), pale wolf (102 · 91 · frost), stonehusk (132 · 92 · blunt hits), backward knight (104 · 98 · cuts) | Sunder King (2,460), 84; Rime Dragon (2,740), 89 |
 
 **Weapons and kinds.** Shells and stone take 30 to 45% less from a blade and 15
-to 25% more from something that crushes. A club and a sharpened spear come from
+to 25% more from blunt hits. A club and a sharpened spear come from
 the carpenter's bench (Carpentry 7 and 10), so a fighter has one of each kind.
+
+Each kind of damage has one name everywhere: cuts, blunt hits, stabs, bites, fire,
+frost, venom (ticket 0720). A creature's facts say how much more or less it takes
+of cuts, blunt hits and stabs. Under the kind of the weapon in hand, a marked line
+says what that weapon does to it, with armor it ignores counted in.
 
 ### Great beasts
 
@@ -322,6 +327,16 @@ beside you included, and is within about 20 of what comes of it. Arrows are left
 so an archer does a little better than told. Each thing that would help is a link to
 where it is had: gear to the best of its kind that can be made now. How much a thing would help goes by how
 far what you have is below your level. The words Easy to Deadly go by it for a great beast.
+
+**The fight is on that tab** (ticket 0706; Nick, 2026-12-25), so a fight with a great beast
+never has to be run from two tabs, Places and Great beasts.
+From Fight until it ends the tab has the panels Places has of any other fight: the two
+fighters, styles, food, Flee, loot and log. Beside them stand the chance to win, the
+rounds left, how long the beast stays, what it pays and what would help. Between rounds
+it says which round comes next, how long the rest takes, whether corpses are butchered
+meanwhile, and what the character goes back to after a win or the last round. Places
+says only that the fight is on the other tab, with a button that goes there. The beast's
+row on Places always leads to its tab.
 
 Better gear also makes every other creature cost less at every level, which a test
 checks over all of them.
@@ -515,7 +530,10 @@ has money, two of the goods a fighter and his crafts use at that level, and one 
 eight a map, whose trail starts as a casket's does. A chest is worth, on average, 0.6
 to 1.4 times the treasure casket of its level.
 
-**Where it shows.** The Camps tab of the Combat page, with a padlock until Fighting 5; a mark
+**Where it shows.** The fight is whole on the Places tab, as most camps are entered in
+the middle of a hunt there. Clear on the Camps tab goes to it, what comes after the camp
+stands over the defenders, and the Camps tab has only a button to the fight meanwhile
+(ticket 0706). The Camps tab of the Combat page, with a padlock until Fighting 5; a mark
 on the camp's place; the defenders in the creatures' place while the character is
 in it; a line over the creatures while a camp waits there or a chest is held; a mark
 on Combat in the menu. What only camps give has a card of its own as it is found

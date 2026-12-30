@@ -820,7 +820,7 @@ fn paint_ware(kit: &mut Kit<'_>, d: &RecipeDetail, r: PxRect) {
         kit.quality_in(Face::Body, ware.band, &ware.ql, (end, top), Ink::Script);
     }
     if one_line {
-        // How many are left stands before the quality.
+        // What it adds stands before its own quality.
         let low = kit.width(Face::Note, &ware.short);
         end -= low + S2;
         kit.text(Face::Note, &ware.short, end, top + 1, Ink::ScriptDim);

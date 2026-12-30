@@ -17,7 +17,7 @@
 //! Bed       the best bed                                    buffs::bed
 //! Home      the best of its spot, eight chests              home::stand
 //! Cure      the best the medicine bag may use               medicine::next
-//! Ware      the best that isn't locked                      work::ware::pick
+//! Ware      the one that adds most, locked or rare too      work::ware::pick
 //! ```
 //!
 //! A new thing the game picks by itself gets a [`Role`] here, and with it its
@@ -230,8 +230,8 @@ fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
                 .collect()
         }
         Role::Ware(item) => {
-            let used = ware::pick(&world.bank, *item);
-            used.map(|(key, _)| Holding::Stack(key))
+            let used = ware::pick(content, &world.bank, *item);
+            used.map(|ware| Holding::Stack(ware.key))
                 .into_iter()
                 .collect()
         }
@@ -432,7 +432,7 @@ impl<'a> InUse<'a> {
             pick.is_some() && pick == item(other) && pick != item(what)
         };
         match (role, other) {
-            (Role::Arrow | Role::Cure(_) | Role::Ware(_), _) => return Than::First,
+            (Role::Arrow | Role::Cure(_), _) => return Than::First,
             (Role::Worn(_), _) => return Than::Chosen,
             (Role::Tool(kind), _) if picked(*kind, None) => return Than::Chosen,
             (Role::ToolFor(kind, s), _) if picked(*kind, Some(*s)) => return Than::Chosen,
@@ -604,7 +604,7 @@ fn tell(sim: &mut Sim, came: &Came, sink: &mut dyn Sink) {
 }
 
 /// Whether the units of `item` are told of when they are first there: they are
-/// used up, or stand at home.
+/// used up, stand at home, or are wares.
 fn told_once(content: &Content, item: ItemId) -> bool {
     let def = content.items.get(item);
     def.stack && def.home.is_some()

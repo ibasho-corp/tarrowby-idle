@@ -138,6 +138,16 @@ pub enum PageView {
 }
 
 impl PageView {
+    /// The fight the page shows, whole: that of the Places tab, or with a great
+    /// beast its own tab's.
+    pub fn fight(&self) -> Option<&CombatView> {
+        match self {
+            PageView::Combat(view) => Some(&**view).filter(|view| view.elsewhere.is_none()),
+            PageView::Beasts(view) => view.fight.as_ref(),
+            _ => None,
+        }
+    }
+
     /// The tabs of a page of work; none for any other.
     pub fn tabs(&self) -> &[TabView] {
         match self {

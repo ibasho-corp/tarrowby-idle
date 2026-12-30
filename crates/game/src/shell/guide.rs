@@ -900,10 +900,12 @@ pub fn target(
             let ready = detail.foot.button.enabled && detail.foot.progress.is_none();
             ready.then(|| on(widget::BUTTON, 0)).flatten()
         }
-        PageView::Combat(view) if view.fight.is_none() && view.able => on(
-            widget::CREATURE,
-            usize::try_from(combat::target(0, 1)).ok()?,
-        ),
+        PageView::Combat(view) if view.fight.is_none() && view.elsewhere.is_none() && view.able => {
+            on(
+                widget::CREATURE,
+                usize::try_from(combat::target(0, 1)).ok()?,
+            )
+        }
         _ => None,
     }
 }

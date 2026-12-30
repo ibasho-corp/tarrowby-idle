@@ -238,7 +238,9 @@ fn read(row: &ToolPickDto, load: &mut Loader<'_>) -> Option<(ToolKind, Option<Sk
 pub(crate) fn load(rows: &[ToolPickDto], load: &mut Loader<'_>) -> ToolPicks {
     let mut picks = ToolPicks::default();
     // Those for all come first: they clear every skill's own.
-    let (all, own): (Vec<_>, Vec<_>) = rows.iter().partition(|row| row.skill.is_empty());
+    let (all, mut own): (Vec<_>, Vec<_>) = rows.iter().partition(|row| row.skill.is_empty());
+    // Of two skills that are one now, the pick of the one that kept its name holds.
+    own.sort_by_key(|row| load.content.skills.names.get(&row.skill).is_some());
     for row in all.into_iter().chain(own) {
         if let Some((kind, skill, pick)) = read(row, load) {
             picks.put(kind, skill, Some(pick));

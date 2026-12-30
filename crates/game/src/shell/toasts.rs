@@ -55,7 +55,6 @@ use crate::pages::ranch;
 use crate::pages::refusal_text;
 use crate::pages::roads;
 use crate::pages::upgrade::stuff;
-use crate::pages::ware;
 use crate::pages::{
     Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, opened, some_of,
     tool_name,
@@ -1150,7 +1149,6 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::RareLeft { item, .. }
         | Event::LeftBehind { item, .. }
         | Event::WareUsed { item }
-        | Event::WareBroke { item, .. }
         | Event::Improved { item, .. }
         | Event::Restored { item, .. }
         | Event::CantRestore { item, .. }
@@ -1330,8 +1328,8 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
     parts
 }
 
-/// The news that work has begun to use the ware `item`, told once ever: the player may
-/// have kept it for something else. No switch turns it off.
+/// The news that work has begun to use the ware `item`, told once ever. No
+/// switch turns it off.
 fn ware_used(sim: &Sim, item: ItemId, text: &Text<'_>) -> Part {
     let item = item_in_line(&sim.content, item, text);
     let words = [("item", &item as _)];
@@ -1647,21 +1645,6 @@ fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
             Part::Gone(words)
         }
         Event::WareUsed { item } => ware_used(sim, *item, text),
-        // One of many is no news, nor is the last if more were made since.
-        Event::WareBroke { item: id, last } => {
-            if !last || ware::ready(sim, *id) > 0 {
-                return None;
-            }
-            let item = item_in_line(&sim.content, *id, text);
-            // check-text: not a data name, text keys
-            let key = if sim.world.bank.owns(*id) {
-                "toast.ware_kept"
-            } else {
-                "toast.ware_broke"
-            };
-            let words = text.ctx().text_with(key, &[("item", &item)]);
-            Part::Gone(words)
-        }
         Event::Rarity {
             tier,
             item: id,

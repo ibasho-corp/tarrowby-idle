@@ -999,7 +999,7 @@ impl Shell {
         pets::tell(ui, sim, &pets::joined(events), &text);
         // A kill's drops are laid out on the page itself.
         let killed = |e: &Event| matches!(e, Event::Combat(CombatEvent::Killed { .. }));
-        let spoils = matches!(self.view.page, PageView::Combat(_)) && events.iter().any(killed);
+        let spoils = self.view.page.fight().is_some() && events.iter().any(killed);
         ui.toasts.events(events, spoils, sim, &text, &Fmt::of(ctx));
         let full = events.iter().any(|e| {
             matches!(

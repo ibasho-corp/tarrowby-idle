@@ -466,6 +466,20 @@ fn on_thing(sim: &Sim, work: &Work, text: &Text<'_>) -> Option<String> {
     Some(ctx.text_with(key, &[("item", &item)]))
 }
 
+/// What `work` is, in the words of the header.
+pub fn work_words(sim: &Sim, work: &Work, text: &Text<'_>) -> String {
+    let job = || crate::pages::plots::job_words(sim, work, text);
+    // A dish cooked to learn it isn't told before it is.
+    let own = || {
+        if kitchen::knows(&sim.content, &sim.world, work.action) {
+            crate::pages::action_name(sim.content.actions.get(work.action), text)
+        } else {
+            text.get("kitchen.unknown")
+        }
+    };
+    on_thing(sim, work, text).or_else(job).unwrap_or_else(own)
+}
+
 /// The active strip of `sim`'s world, if anything runs.
 fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
     let content = &sim.content;
@@ -473,17 +487,7 @@ fn active(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<ActiveStrip> {
         Activity::Idle => return None,
         Activity::Working(work) => {
             let id = &content.actions.get(work.action).id;
-            let known = kitchen::knows(&sim.content, &sim.world, work.action);
-            // A dish cooked to learn it isn't told before it is.
-            let name = if let Some(name) = on_thing(sim, work, text) {
-                name
-            } else if let Some(job) = crate::pages::plots::job_words(sim, work, text) {
-                job
-            } else if known {
-                text.get(&format!("action.{id}"))
-            } else {
-                text.get("kitchen.unknown")
-            };
+            let name = work_words(sim, work, text);
             let mut strip = strip(ActiveKind::Working, name, work.timer, fmt);
             strip.action = Some(id.clone());
             strip

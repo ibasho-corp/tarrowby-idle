@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**68 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, and ticket 0696 Stone cutting part of Masonry.
+**66 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, and ticket 0714 Herb picking part of Foraging.
 
 ## 1. Rules this roster follows
 
@@ -41,7 +41,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Gathering | **Mining** | slice | Mining, Prospecting | The rock face, which uncovers veins to mine; Prospect searches for one ore. Tabs: Veins / Prospect |
 | Gathering | **Digging** | p2 | Digging | Dig dirt, clay, sand, tar, peat, moss from terrain nodes; now and then a treasure casket. Tabs: Dig / Treasure |
 | Gathering | **Fishing** | p2 | Fishing | Waters (pond, river, lake, coast, deep sea) with fish tables; rod/net/line QL matters. Tabs: Waters |
-| Gathering | **Foraging** | slice | Foraging, Herb picking | Places searched for food or for herbs. Tabs: Forage / Herbs |
+| Gathering | **Foraging** | slice | Foraging | Places searched for food or for herbs. Tabs: Forage / Herbs |
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
 | Gathering | **Wayfaring** | p3 | Climbing, Tracking, Mapmaking | Exploration utilities: climb to reach areas, track creatures, survey and draw maps that reveal nodes. Tabs: Climb / Track / Survey & Maps |
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good. The yard makes gravel, curbstones and cobblestones (ticket 0227). Tabs: Roads / Yard |
@@ -53,7 +53,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Upgrade |
 | Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Twist string and rope; spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
 | Crafting | **Alchemy** | p2 | Alchemy, Healing | Herbs into dressings, salves, dyes and tonics, great beasts' blood into elixirs; Healing uses them, in a fight and on callers. Tabs: Alchemy / Jars / Healing / Medicine bag |
-| Kitchen | **Cooking** | slice | Cooking, Baking | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill |
+| Kitchen | **Cooking** | slice | Cooking | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill |
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
 | Husbandry | **Farming** | p2 | Farming | Field plots on real-time growth; sow, tend, harvest; Garden tab for herbs, bushes and climbers. Tabs: Fields / Garden ([`farming.md`](farming.md)) |
 | Husbandry | **Ranch** | p2 | Ranching | Pens of animals: feed, breed for traits, shear, milk; tame wild beasts ([`ranch.md`](ranch.md)). Tabs: Pens / Herd / Milking / Taming |
@@ -96,15 +96,15 @@ Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpent
 
 Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
 
-### 4.3 Homestead (early-access core): 31 skills
+### 4.3 Homestead (early-access core): 26 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Herb picking, Masonry, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Baking, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Masonry, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Butchering, Farming, Ranching, Onslaught, Guard, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
 
-### 4.4 Breadth: 22 skills
+### 4.4 Breadth: 19 skills
 
 Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
 
-Phase totals: slice 19, next 3, p2 31, p3 22. Digging, Fishing, Herb picking and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
+Phase totals: slice 19, next 3, p2 31, p3 22. Digging, Fishing and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
 ## 5. Full roster
 
@@ -121,7 +121,6 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `digging` | Digging | - | gathering | digging | Endurance, Resolve | p2 | Dig dirt; Dig clay; Dig sand; Dig tar; Dig peat; Dig moss; Level ground (homestead plot) |
 | `fishing` | Fishing | - | gathering | fishing | Resolve, Quickness | p2 | Catch roach; Catch perch; Catch trout; Catch pike; Catch carp; Catch catfish; Catch herring (coast); Catch tuna (deep sea, boat). *Note: Needs fishing rod/pole + line + hook, bait optional [verify]* |
 | `foraging` | Foraging | - | gathering | foraging | Endurance, Attunement | slice (active) | Forage blueberries; Forage lingonberries; Forage raspberries; Forage mushrooms; Forage cotton; Forage worms (bait); Forage rock (small stones). *Note: Slice: supplies vegetables/berries for cooking and cotton for bandages [verify]* |
-| `herb_picking` | Herb picking | Foraging | gathering | foraging | Attunement, Finesse | p2 | Botanize mint; Botanize nettles; Botanize parsley; Botanize sage; Botanize belladonna; Botanize woad; Botanize seeds; Botanize thyme. |
 | `archaeology` | Archaeology | - | gathering | archaeology | Reason, Endurance | p3 | Investigate ground with trowel; Investigate with shovel (20+); Read settlement markers; Fill a site report in the journal; Identify a fragment. |
 | `restoration` | Restoration | Archaeology | improve | archaeology | Finesse, Resolve | p3 | Identify fragment; Combine fragments; Restore an old tool; Restore a statuette; Restore a weapon or armour piece |
 | `climbing` | Climbing | - | passive | wayfaring | Endurance, Quickness | p3 | Climb a steep slope (unlock highland nodes); Scale a cliff route (shorter travel to an area); Hold on while carrying a load. *Note: Idle: passive that cuts travel time to mountain areas and unlocks high nodes* |
@@ -159,8 +158,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `cooking` | Cooking | - | production | cooking | Quickness, Reason | slice (active) | Fry meat in a frying pan; Cook meat stew in a cooking pot; Press fruit juice; Brew tea; Churn butter; Make cheese; Grind wheat into flour; Grind rock salt into salt; Discover a recipe |
-| `baking` | Baking | - | production | cooking | Resolve, Finesse | p2 | Bake bread; Bake a pie; Bake a cake; Bake muffins; Bake cookies; Bake a pizza; Bake a pastry [verify] |
+| `cooking` | Cooking | - | production | cooking | Quickness, Reason | slice (active) | Fry meat in a frying pan; Cook meat stew in a cooking pot; Press fruit juice; Brew tea; Bake bread, pies and cakes; Churn butter; Make cheese; Grind wheat into flour; Grind rock salt into salt; Discover a recipe |
 | `butchering` | Butchering | - | production | butchery | Finesse, Might | p2 | Butcher a corpse for meat; Take the hide/pelt; Take fat; Take bones; Take horns and teeth; Fillet fish; Fillet meat. *Note: Slice uses fixed raw drops; p2 adds the corpse queue + auto-butcher toggle* |
 
 ### Husbandry

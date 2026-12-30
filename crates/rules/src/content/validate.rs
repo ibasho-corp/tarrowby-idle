@@ -30,6 +30,7 @@ pub fn all(
     curves(content, raws, cx);
     reachable(content, raws, options, cx);
     builds(content, raws, cx);
+    serving(content, raws, cx);
     wares(content, raws, cx);
     sets(content, raws, cx);
     text_keys(content, raws, cx);
@@ -244,6 +245,20 @@ fn builds(content: &Content, raws: &Raws, cx: &mut Cx) {
             let at = &raws.actions[usize::from(id.0)].at;
             let message = format!("action `{}` builds nothing: no project, no road", def.id);
             cx.error(at, None, message);
+        }
+    }
+}
+
+/// A station that serves one tab alone names one with work of its skills.
+fn serving(content: &Content, raws: &Raws, cx: &mut Cx) {
+    for (id, def) in content.projects.iter() {
+        let Some(station) = def.station.as_ref().filter(|s| s.serves_tab.is_some()) else {
+            continue;
+        };
+        if !content.actions.iter().any(|(_, a)| station.serves(a)) {
+            let at = &raws.projects[usize::from(id.0)].at;
+            let message = format!("project `{}`: `serves_tab` has none of its work", def.id);
+            cx.error(at, Some("serves_tab"), message);
         }
     }
 }

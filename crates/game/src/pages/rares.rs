@@ -314,6 +314,9 @@ pub fn does(sim: &Sim, item: ItemId, tier: Rarity, text: &Text<'_>, fmt: &Fmt) -
         let more = (g.home * 10).to_string();
         return Some(ctx.text_with("rare.home", &[("n", &more)]));
     }
+    if content.wares.contains(&item) {
+        return Some(ctx.text_with("rare.ware", &[("ql", &whole(g.tool_ql.0))]));
+    }
     if !is_material(content, item) {
         return Some(text.get("rare.keepsake"));
     }

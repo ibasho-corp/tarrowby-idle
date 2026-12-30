@@ -13,16 +13,18 @@ use rules::content::kinds::creature::{CreatureDef, Role};
 use rules::content::kinds::page::PageLayout;
 use rules::event::Event;
 use rules::hunt::camps::{self, Camp, CampCmd, CampEvent};
-use rules::state::Activity;
 use rules::{AreaId, CasketId, Chance, Command, ItemId, PrefixId, Sim};
 use serde::Serialize;
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
-use super::combat::{HourView, ThreatView, foe_name, hour_view, threat_view};
+use super::combat::{
+    HourView, ThreatView, foe_name, hour_view, show_fight, threat_view, waits_text,
+};
+use super::source::fights;
 use super::treasure::{CasketRow, lines};
-use super::{Place, action_name, hunt, item_name, refusal_text, tabs};
+use super::{Place, hunt, item_name, refusal_text, tabs};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -40,6 +42,8 @@ pub mod item {
     pub const CLEAR: u32 = 40;
     /// Goes in by itself, or not.
     pub const BY_ITSELF: u32 = 41;
+    /// Goes to the tab that shows the fight in the camp.
+    pub const SHOW: u32 = 44;
     /// Opens every chest.
     pub const OPEN_ALL: u32 = 42;
     /// Goes to the Camps tab.
@@ -108,6 +112,9 @@ pub struct CampView {
     pub defenders: Vec<DefenderView>,
     /// How many chests it has, in words.
     pub chests: String,
+    /// What the character goes back to after it, if anything waits.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub after: String,
     /// The line, while it isn't.
     pub strip: Option<StripView>,
     /// The place of the Camps tab in its page's.
@@ -130,14 +137,21 @@ pub struct CampCard {
     /// The skill an hour the goblins in it bring.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hour: Option<HourView>,
-    /// Its defenders, in the order they come.
+    /// Its defenders, in the order they come; none while the character is among them:
+    /// the Places tab has the fight.
     pub defenders: Vec<DefenderView>,
     /// How many are left, and its chests.
     pub left: String,
     /// What the character does about it.
     pub note: String,
-    /// Goes in.
+    /// Goes in, or to where the fight is shown.
     pub clear: ButtonView,
+    /// The button's item.
+    #[serde(skip)]
+    pub item: u32,
+    /// Where the fight in it is shown.
+    #[serde(skip)]
+    pub fight: Option<Place>,
 }
 
 /// The Camps tab.
@@ -280,6 +294,10 @@ pub fn build(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> Option<Camp
         view.picture = picture(sim, area);
         view.defenders = defenders(sim, camp, text);
         view.chests = counted(camp.chests.into(), "camp.holds_one", "camp.holds", text);
+        view.after = waits_text(sim, text).map_or_default(|work| {
+            let words = [("work", &work as _)];
+            text.ctx().text_with("camp.after", &words)
+        });
         return Some(view);
     }
     let strip = if let Some(camp) = camp {
@@ -494,30 +512,35 @@ fn card(sim: &Sim, camp: &Camp, text: &Text<'_>, fmt: &Fmt) -> CampCard {
         counted(left, "camp.left_one", "camp.left", text),
         counted(camp.chests.into(), "camp.end_one", "camp.end", text),
     ];
-    let back = sim.world.waiting().next().and_then(Activity::action);
-    let back = back.filter(|_| inside).map(|action| {
-        let work = action_name(sim.content.actions.get(action), text);
-        let words = [("work", &work as _)];
-        text.ctx().text_with("camp.note.in_back", &words)
-    });
-    let chief = camp.chief();
+    // The fight and all that changes with it is on the Places tab alone.
+    let chief = camp.chief().filter(|_| !inside);
     CampCard {
         title: grade_name(sim, camp.grade, text),
         place: place_name(sim, camp.area, text),
         picture: picture(sim, camp.area),
         threat: chief.and_then(|c| threat_view(sim, c, Some(camp.grade), text)),
-        hour: hour(sim, camp, text, fmt),
-        defenders: defenders(sim, camp, text),
+        hour: chief.and_then(|_| hour(sim, camp, text, fmt)),
+        defenders: if inside {
+            Vec::new()
+        } else {
+            defenders(sim, camp, text)
+        },
         left: words.join(&text.get("combat.drop_sep")),
         note: match can {
             Err(why) if !inside => refusal_text(sim, &why, text),
-            _ => back.unwrap_or_else(|| text.get(key)),
+            _ => text.get(key),
         },
-        clear: ButtonView {
-            label: text.get("camp.clear"),
-            enabled: !inside && camps::can_clear(sim).is_ok(),
-            lit: true,
+        clear: if inside {
+            show_fight(text)
+        } else {
+            ButtonView {
+                label: text.get("camp.clear"),
+                enabled: camps::can_clear(sim).is_ok(),
+                lit: true,
+            }
         },
+        item: if inside { item::SHOW } else { item::CLEAR },
+        fight: fights(sim, camp.area),
     }
 }
 
@@ -531,8 +554,15 @@ pub fn page_input(view: &CampsView, pointer: &PointerInput) -> Vec<Intent> {
         return Vec::new();
     };
     let camp = |cmd| vec![Intent::Run(Command::Camp(cmd))];
+    let card = view.camp.as_ref().filter(|c| c.clear.enabled);
+    // The fight in it is on the Places tab, which is shown with the click that begins it.
+    let fight = || card.and_then(|c| c.fight.clone()).map(Intent::Go);
     match pressed {
-        item::CLEAR if view.camp.as_ref().is_some_and(|c| c.clear.enabled) => camp(CampCmd::Clear),
+        item::CLEAR if card.is_some() => {
+            let clear = Intent::Run(Command::Camp(CampCmd::Clear));
+            std::iter::once(clear).chain(fight()).collect()
+        }
+        item::SHOW => fight().into_iter().collect(),
         item::BY_ITSELF => camp(CampCmd::ByItself(!view.by_itself.lit)),
         item::OPEN_ALL if view.open_all.as_ref().is_some_and(|b| b.enabled) => {
             camp(CampCmd::OpenAll)

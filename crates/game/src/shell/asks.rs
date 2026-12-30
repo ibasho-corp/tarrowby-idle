@@ -19,6 +19,7 @@ use rules::ranch::RanchCmd;
 use rules::rarity::RareCmd;
 use rules::state::{Bank, Pick, Rarity, StackKey};
 use rules::units::Steps;
+use rules::work::ware;
 use rules::{Command, Holding, ItemId, ProjectId, Sim};
 
 /// What a command loses for good.
@@ -159,7 +160,7 @@ pub fn time_in(sim: &Sim, station: ProjectId, room: u8) -> Option<u32> {
 fn sold(sim: &Sim, what: Holding, units: (Pick, u64)) -> Option<Loss> {
     let id = match what {
         Holding::Stack(key) if key.rarity != Rarity::Common => return Some(Loss::Rare),
-        Holding::Stack(key) => return ends_at_home(sim, key, units).then_some(Loss::InUse),
+        Holding::Stack(key) => return ends_use(sim, key, units).then_some(Loss::InUse),
         Holding::Instance(id) => id,
     };
     let held = sim.world.bank.instances.get(&id)?;
@@ -178,24 +179,25 @@ fn sold(sim: &Sim, what: Holding, units: (Pick, u64)) -> Option<Loss> {
     }
 }
 
-/// Whether the stack of `key` stands at home and its spot gives less, or nothing, once
-/// `count` of its units went, those of `pick` first: not where something else there
-/// gives as much.
-fn ends_at_home(sim: &Sim, key: StackKey, (pick, count): (Pick, u64)) -> bool {
+/// Whether the stack of `key` is used at home or as a ware and its use gives less, or
+/// nothing, once `count` of its units went, those of `pick` first: not where something
+/// else gives as much.
+fn ends_use(sim: &Sim, key: StackKey, (pick, count): (Pick, u64)) -> bool {
     let what = Holding::Stack(key);
     let used = InUse::of(sim).about(what).used;
-    let spot = used.iter().find_map(|role| match role {
-        Role::Home(spot) => Some(spot.as_str()),
+    let gives = |role: &Role, bank: &Bank| match role {
+        Role::Home(spot) => {
+            let best = home::best(&sim.content, bank);
+            best.get(spot.as_str()).map(home::AtHome::worth)
+        }
+        Role::Ware(item) => {
+            let best = ware::pick(&sim.content, bank, *item);
+            best.map(|ware| i64::from(ware.adds.0))
+        }
         _ => None,
-    });
-    let Some(spot) = spot else {
-        return false;
-    };
-    let gives = |bank: &Bank| {
-        let best = home::best(&sim.content, bank);
-        best.get(spot).map(home::AtHome::worth)
     };
     let mut left = sim.world.bank.clone();
     left.take_as(key, count, pick);
-    gives(&left) < gives(&sim.world.bank)
+    let less = |role: &Role| gives(role, &left) < gives(role, &sim.world.bank);
+    used.iter().any(less)
 }
