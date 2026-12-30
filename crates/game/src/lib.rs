@@ -40,6 +40,7 @@ pub mod stages;
 pub mod text;
 pub mod title;
 pub mod view;
+pub mod window_guard;
 
 use std::sync::OnceLock;
 

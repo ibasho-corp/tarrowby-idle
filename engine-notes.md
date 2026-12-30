@@ -412,3 +412,16 @@ game drops its workaround.
   last save.
 - **What the game does:** writes how the world stands in the head of its save,
   and logs those lines itself as warnings (`crates/game/src/session/run.rs`).
+
+## A coding agent can open the game's window (ticket 0753)
+
+- **Engine version:** 0.1.0.
+- **Command:** `target/debug/tarrowby-idle.exe check-leaks`, by an agent that
+  took the game's program for its tools.
+- **Answer:** the game ignored the argument and opened its window on the
+  owner's screen.
+- **Expected:** `run_app` in a debug build refuses to open a window when a
+  coding agent's shell started it, unless a variable allows it; and a word the
+  game doesn't know on its command line is an error that names `cargo shuyi`.
+- **What the game does:** the first, in `main`
+  (`crates/game/src/window_guard.rs`).
