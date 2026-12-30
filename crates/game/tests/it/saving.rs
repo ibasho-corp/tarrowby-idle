@@ -8,11 +8,14 @@ use game::session::{Session, saves};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::shell::pause::PauseChoice;
+use game::skin::laid::{self, What};
 use game::skin::widget;
-use game::view::ShellView;
 use game::view::overlay::{ModalBody, ToastKind};
+use game::view::{PageView, ShellView};
+use rules::save::{SaveFile, SaveMeta};
 use rules::state::Until;
 use rules::{Command, Event};
+use shuyi::core::made::{ContentHash, Made};
 use shuyi::prelude::SystemEvent;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::profiles::ProfileStore;
@@ -209,6 +212,81 @@ fn a_save_replaces_a_game_under_a_minute_old_at_once() {
     }
     click_key(&mut title, "title.continue");
     assert!(is_of(&title, 6));
+}
+
+/// The words the next frame of `h` paints.
+fn painted(h: &mut H) -> Vec<String> {
+    laid::watch();
+    h.steps(1);
+    let words = laid::taken().into_iter().filter_map(|one| match one.what {
+        What::Words(text) => Some(text),
+        _ => None,
+    });
+    words.collect()
+}
+
+/// The lines of the log that name skills that were cut, the newest first.
+fn cut_lines(h: &H) -> Vec<String> {
+    let of = text(h, "load.cut").replace("{skills}", "");
+    let PageView::Log(log) = view(h).page else {
+        panic!("not the log");
+    };
+    let lines = log.rows.into_iter().map(|row| row.text);
+    lines.filter(|line| line.starts_with(&of)).collect()
+}
+
+/// A save with skills that were cut (ticket 0715) says so in the log, each by its name
+/// and whole, and with one toast. The game saved after it says nothing, nor does a new one.
+#[test]
+fn skills_that_were_cut_are_named_in_the_log_once() {
+    let mut h = in_the_world();
+    h.show_debug("click_sidebar_log");
+    h.steps(2);
+    assert_eq!(cut_lines(&h), [""; 0], "a new game has none");
+    let own = h.ctx().game.own.clone();
+    let renames = include_str!("../../files/content/tree/old_ids.ron");
+    let cut: Vec<(&str, &str)> = own
+        .text
+        .iter()
+        .filter_map(|(key, name)| Some((key.strip_prefix("was.")?, name.as_str())))
+        .filter(|(id, _)| !renames.contains(&format!("from: \"{id}\"")))
+        .collect();
+    assert!(cut.len() > 10, "{cut:?}");
+    let session = Session::new_game(own.clone(), 42);
+    let made = Made::new("tests", ContentHash(own.fingerprint));
+    let mut old = SaveFile::of(&session.sim, &made, &SaveMeta::default());
+    for (id, _) in &cut {
+        old.world.skills.insert((*id).to_owned(), 18_700_000);
+    }
+    // One at the level all begin at has nothing to tell of.
+    old.world.skills.insert("rake".to_owned(), 1_000_000);
+    h.drop_file("save.ron", old.to_text().into_bytes());
+    h.steps(1);
+    assert!(is_of(&h, 42));
+    let toast = text(&h, "load.joined_all");
+    assert!(said(&h, &toast), "{:?}", view(&h).toasts);
+    let shown = painted(&mut h);
+    assert!(shown.contains(&toast), "the toast is cut: {shown:?}");
+    h.show_debug("click_sidebar_log");
+    h.steps(2);
+    let lines = cut_lines(&h);
+    for (id, name) in &cut {
+        let told = lines.iter().filter(|line| line.contains(name)).count();
+        assert_eq!(told, usize::from(*id != "rake"), "{name}: {lines:?}");
+    }
+    let shown = painted(&mut h);
+    for line in &lines {
+        assert!(shown.contains(line), "{line:?} is cut: {shown:?}");
+    }
+    // Saved and loaded again.
+    let again = shell(&h).session().save_text(None);
+    let mut h = in_the_world();
+    h.drop_file("save.ron", again.into_bytes());
+    h.steps(1);
+    assert!(is_of(&h, 42) && !said(&h, &toast));
+    h.show_debug("click_sidebar_log");
+    h.steps(2);
+    assert_eq!(cut_lines(&h), [""; 0], "once");
 }
 
 #[test]

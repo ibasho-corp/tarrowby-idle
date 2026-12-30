@@ -531,7 +531,7 @@ pub struct ItemDef {
     pub improve: Option<(ImproveId, SkillId)>, pub corpse_of: Option<CreatureId>,
     pub keeps_rarity_of: Option<ItemId>,  // a head or blade's rarity carries to the finished tool
 }
-pub struct ToolDef { pub kind: ToolKind, pub skill: Option<SkillId> /* the tool skill */ }
+pub struct ToolDef { pub kind: ToolKind, pub skill: Option<SkillId> /* a weapon's, used as a tool */ }
 pub struct EquipDef { pub slot: SlotId, pub also: Option<SlotId>, pub mods: Vec<Modifier>, pub weapon: Option<WeaponDef>, pub armour: Option<ArmourDef>, pub shield: Option<SkillId> }
 pub struct WeaponDef { pub skill: SkillId, pub damage: (Ql, Ql), pub kind: DmgKind, pub swing: u32 /* steps */ }
 pub struct ArmourDef { pub zone: Zone, pub reduce: BTreeMap<DmgKind, Mult>, pub slows: Mult, pub set: Option<String> }
@@ -604,7 +604,7 @@ pub struct CoreTuning {
     pub fam_level: Curve<Pts /* completions as whole points */, Pts /* level 0..100 */>,
     pub fam_bonus: Curve<Pts, Pts>, pub fam_speed: Curve<Pts, Mult>, pub fam_floor: Curve<Pts, Mult>,
     pub wear_every: u32 /* steps of use */, pub wear_share: Mult,                                    // §9.5
-    pub parent_divisor: u32, pub tool_skill_divisor: u32, pub tool_skill_share: Mult, pub char_headroom: Curve<Pts, Mult>,
+    pub parent_divisor: u32, pub tool_skill_divisor: u32, pub tool_skill_share: Mult, pub tool_practice: Vec<PracticeTuning> /* a kind of tool and its share */, pub char_headroom: Curve<Pts, Mult>,
     pub gain_cap: Pts,                      // Wurmpedia: one attempt gains at most 1.00
     pub upgrade_limit: Curve<Pts, Ql>, pub upgrade_difficulty: Curve<Ql, Pts>, pub upgrade_gain: Curve<Ql, Ql>,
     pub upgrade_room: Curve<Ql, Mult>, pub upgrade_help: Curve<Ql, Mult>, pub clean_bonus: Mult,      // §9.6
@@ -884,7 +884,8 @@ attempt's length over the casket's `every`, and counts for the trail's step.
 ```
 eff  = skill
      + parent / tuning.parent_divisor                     (10)   [Wurm: parents help children]
-     + tool_skill / tuning.tool_skill_divisor             (10)
+     + tool_skill / tuning.tool_skill_divisor             (10)    a weapon used as a tool: Axes, in felling
+       or skill x its kind's share in tuning.tool_practice (1 to 5%) with a hand tool
      + tool_bonus(tool QL)                                Curve
      + char_bonus(linked characteristic, primary)         Curve: 0 at 10, +2 at 40, +5 at 100 [tune]
      + fam_bonus(familiarity level)                       Curve: up to +5 [tune]
@@ -1227,7 +1228,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 63 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 52 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1478,7 +1479,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (63 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (52 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1798,7 +1799,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
 | Ranch | Husbandry | Cards (its first tab is Pens) | ranching | M2 |
-| Combat | Combat | Combat | fighting (three styles), weaponless, shield bashing | M1 (one area) |
+| Combat | Combat | Combat | fighting (three styles), weaponless | M1 (one area) |
 | Arms | Combat | Sheet | 8 weapon, knife and shield skills (practice dummy actions) | M1 (sheet), M2 |
 | Archery | Combat | Cards | archery | M2 |
 | Thievery | Combat | Cards | thievery, lockpicking, stealing, traps | M2 |
@@ -1806,7 +1807,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Shrine | Faith | Shrine | devotion, prayer, channeling | M2 |
 | Meditation | Faith | Meditation | meditation | M2 |
 | Character | Character | Character | characteristics, skill tree, talents | M1 (basic), M3 |
-| Tools | Character | Sheet | tool skills, the switch that keeps gear up | M1 (sheet), M2 |
+| Tools | Character | Kit | every kind of tool, the switch that keeps gear up | M1 (sheet), M2 |
 | Storytelling | Character | Cards for now | storytelling (ticket 0229) | M2 |
 | Bank, Pantry, Shop | fixed | Bank / Bank / Shop | | M1 |
 | Collection | fixed | Collection | pets, finds | M3 |

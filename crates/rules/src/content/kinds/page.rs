@@ -72,8 +72,16 @@ pub enum PageLayout {
     Roads,
     /// The goblin camp and its chests (a tab of the combat page).
     Camps,
-    /// The kinds of tool, and which one is used (a tab of the Tools page).
+    /// The kinds of tool, and which one is used.
     Kit,
+}
+
+impl PageLayout {
+    /// Whether it is of the character or its things, so that it hosts no skill.
+    #[must_use]
+    pub const fn of_things(self) -> bool {
+        matches!(self, Self::Character | Self::Gear | Self::Kit)
+    }
 }
 
 /// A page's tab as a content file writes it.

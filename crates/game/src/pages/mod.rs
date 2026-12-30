@@ -18,6 +18,7 @@
 pub mod allow;
 pub mod bag;
 pub mod bank;
+pub mod bank_sort;
 pub mod bench_list;
 pub mod camps;
 pub mod cards;
@@ -68,7 +69,6 @@ use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
-use rules::content::kinds::skill::SkillKind;
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
 use rules::lessons;
@@ -335,6 +335,35 @@ pub fn tab_of(page: &PageDef, def: &ActionDef) -> Option<usize> {
     })
 }
 
+/// The place among `page`'s tabs of the one that lists `action`, if one does ([`tabs`]);
+/// 0 on a page with none.
+pub fn listed(sim: &Sim, page: &PageDef, action: ActionId) -> Option<usize> {
+    let content = &sim.content;
+    let def = content.actions.get(action);
+    if !is_work_of(page, def) {
+        return None;
+    }
+    let own_tab = || page.tabs.iter().any(|t| t.kinds.contains(&def.kind));
+    if def.kind == ActionKind::Improve && !own_tab() {
+        return None;
+    }
+    if !rules::kitchen::knows(content, &sim.world, action) {
+        return None;
+    }
+    // A project finished, or a grade under the one that stands.
+    let over = def
+        .project
+        .and_then(|p| rules::projects::barred(content, &sim.world, p));
+    if over.is_some() {
+        return None;
+    }
+    if page.tabs.is_empty() {
+        Some(0)
+    } else {
+        tab_of(page, def)
+    }
+}
+
 /// The tabs a skill page shows and the actions each lists, the lowest
 /// level needed first (then the easiest, then content order). An
 /// action goes on its own tab ([`tab_of`]); a page with no tabs lists everything on one. A tab
@@ -350,30 +379,8 @@ pub fn tabs(sim: &Sim, page: &PageDef) -> Vec<(Option<usize>, Vec<ActionId>)> {
             .map(|i| (Some(i), Vec::new()))
             .collect()
     };
-    for (id, def) in content.actions.iter() {
-        if !is_work_of(page, def) {
-            continue;
-        }
-        let own_tab = || page.tabs.iter().any(|t| t.kinds.contains(&def.kind));
-        if def.kind == ActionKind::Improve && !own_tab() {
-            continue;
-        }
-        if !rules::kitchen::knows(content, &sim.world, id) {
-            continue;
-        }
-        // A project finished, or a grade under the one that stands.
-        let over = def
-            .project
-            .and_then(|p| rules::projects::barred(content, &sim.world, p));
-        if over.is_some() {
-            continue;
-        }
-        let slot = if page.tabs.is_empty() {
-            Some(0)
-        } else {
-            tab_of(page, def)
-        };
-        if let Some(i) = slot {
+    for (id, _) in content.actions.iter() {
+        if let Some(i) = listed(sim, page, id) {
             out[i].1.push(id);
         }
     }
@@ -605,14 +612,15 @@ fn closed(sim: &Sim, actions: &[ActionId], text: &Text<'_>) -> Option<String> {
 
 /// The levels `def` waits for, in words (`Opens at Carpentry 10`).
 fn opens_at(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
-    let levels = levels_of(sim, def, text)?;
+    let levels = levels_of(sim, &def.requires, text)?;
     let words = [("levels", &levels as _)];
     Some(text.ctx().text_with("open.at", &words))
 }
 
-/// The levels `def` waits for (`Carpentry 10`); none when it waits for none.
-fn levels_of(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
-    let waits = def.requires.iter().filter_map(|req| match req {
+/// The levels work that asks for `asked` waits for (`Carpentry 10`); none when it waits
+/// for none.
+fn levels_of(sim: &Sim, asked: &[Req], text: &Text<'_>) -> Option<String> {
+    let waits = asked.iter().filter_map(|req| match req {
         Req::Skill(skill, level) if sim.world.skill(*skill) < *level => {
             Some(level_text(sim, (*skill, *level), text))
         }
@@ -622,22 +630,47 @@ fn levels_of(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Option<String> {
     (!levels.is_empty()).then_some(levels)
 }
 
+/// The level `req` asks for; none for what isn't a skill's.
+fn level_asked(req: &Req) -> Option<Pts> {
+    match req {
+        Req::Skill(_, level) => Some(*level),
+        _ => None,
+    }
+}
+
 /// What opens `skill`, in words, while none of its work can be done and it was
-/// never raised: what the first of it waits for.
+/// never raised: as the menu says it of a page. A skill with no work of its own has
+/// that of the skills under it.
 fn locked(sim: &Sim, skill: SkillId, text: &Text<'_>) -> Option<String> {
     let content = &sim.content;
     if sim.world.skill(skill) > content.skills.get(skill).start {
         return None;
     }
-    let all = content.actions_of_skill.get(&skill)?;
+    let works = |of: SkillId| content.actions_of_skill.get(&of).into_iter().flatten();
+    let mut all: Vec<ActionId> = works(skill).copied().collect();
+    if all.is_empty() {
+        let under = content.skills.iter();
+        let under = under.filter(|(_, def)| def.parent == Some(skill));
+        all = under.flat_map(|(id, _)| works(id)).copied().collect();
+    }
     if all.iter().any(|&a| sim.unlocked(a)) {
         return None;
     }
-    let first = all.iter().min_by_key(|&&a| {
-        let def = content.actions.get(a);
-        (needs_level(def), def.difficulty, a)
-    })?;
-    opens_at(sim, content.actions.get(*first), text)
+    let asked = all.iter().map(|&a| &content.actions.get(a).requires[..]);
+    let mut asked: Vec<&[Req]> = asked.collect();
+    // None of its work is open, so its own level can't rise and opens nothing.
+    let own = |s: SkillId| s == skill || content.skills.get(s).parent == Some(skill);
+    let waits =
+        |req: &Req| matches!(req, Req::Skill(s, at) if own(*s) && sim.world.skill(*s) < *at);
+    if asked.iter().any(|reqs| !reqs.iter().any(waits)) {
+        asked.retain(|reqs| !reqs.iter().any(waits));
+    }
+    let first = asked
+        .iter()
+        .min_by_key(|reqs| reqs.iter().map(level_asked).max());
+    let first = first.and_then(|reqs| levels_of(sim, reqs, text));
+    let first = || Some(text.ctx().text_with("open.at", &[("levels", &first?)]));
+    closed::opens_first(sim, asked.iter().copied(), text).or_else(first)
 }
 
 /// The tab shown of `count` tabs: the one `ui` picked, kept in range.
@@ -1057,11 +1090,7 @@ pub fn next(
     fmt: &Fmt,
 ) -> (Vec<SkillRow>, String) {
     let begun = begun(sim);
-    // A tool's skill with no tool of it yet is left out: nothing says when.
-    let tool = |skill| sim.content.skills.get(skill).kind == SkillKind::Tool;
-    let mut all: Vec<SkillId> = of
-        .filter(|&skill| !begun.contains(&skill) && !tool(skill))
-        .collect();
+    let mut all: Vec<SkillId> = of.filter(|skill| !begun.contains(skill)).collect();
     all.sort_by_key(|&skill| {
         let def = sim.content.skills.get(skill);
         let sort = def.page.map(|page| sim.content.pages.get(page).sort);

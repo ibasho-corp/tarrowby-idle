@@ -19,7 +19,8 @@ pub fn feed(set: &mut Set<'_>) {
     } else {
         "goose.up"
     };
-    set.prop(goose, -APART, 0);
+    // A small window cuts little more than its tail off.
+    set.prop(goose, 1 - APART, 0);
     set.prop(hen, APART, 0);
     // The grain: from the hand to the ground, and there till it is eaten.
     for n in 0..14 {
@@ -33,8 +34,9 @@ pub fn feed(set: &mut Set<'_>) {
             set.dot(Ink::HeatTip, x, -1 + n % 3, 1, 1);
         }
     }
-    // As low as a short window shows all of it.
-    let y = set.go(0, 12, -62, -24) - set.go(SOWN.1, 56, 0, 38);
+    // As low as a short window shows all of it. It stays there: fingers alone at the
+    // picture's top look cut off.
+    let y = -24;
     let shake = if set.in_(SOWN.0, SOWN.1) {
         i32::from(set.t % 6 < 3)
     } else {

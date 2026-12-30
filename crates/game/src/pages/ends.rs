@@ -25,7 +25,7 @@ pub struct EndsView {
     pub text: String,
     /// How many more it makes (`about 240 more`); empty where it makes nothing.
     pub more: String,
-    /// The time alone, where there is no room for more (`Ends in 2h 14m`).
+    /// The same without what or why, where there is no room (`Runs out in 2h 14m`).
     pub short: String,
     /// It stops because all of it is done.
     pub done: bool,
@@ -101,7 +101,7 @@ impl EndsUi {
         ends.steps = ends
             .steps
             .saturating_sub(sim.world.now.0.saturating_sub(told.at.0));
-        Some(words(sim, &ends, text, fmt))
+        Some(words(sim, told.job.0, &ends, text, fmt))
     }
 
     /// The same beside the work's own bar, which says it where this attempt is the last.
@@ -129,8 +129,8 @@ impl EndsUi {
     }
 }
 
-/// `ends` in words.
-fn words(sim: &Sim, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -> EndsView {
+/// `ends` of `action` in words.
+fn words(sim: &Sim, action: ActionId, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -> EndsView {
     let ctx = text.ctx();
     let time = fmt.duration_steps(ends.steps);
     let done = matches!(&ends.why, StopReason::UntilMet)
@@ -144,6 +144,7 @@ fn words(sim: &Sim, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -> EndsView {
         | StopReason::NoneAllowed(_, tag, _) => Some(super::some_of(&sim.content, *tag, text)),
         _ => None,
     };
+    let runs_out = what.is_some();
     let said = match what {
         Some(what) => ctx.text_with("ends.runs_out", &[("time", &time), ("what", &what)]),
         None if done => ctx.text_with("ends.done", &[("time", &time)]),
@@ -155,16 +156,23 @@ fn words(sim: &Sim, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -> EndsView {
             ctx.text_with("ends.stops", &[("time", &time), ("why", &why)])
         }
     };
-    let more = if ends.made > 0 && !done {
+    // What patients leave behind is no count of them.
+    let patients = super::workbench::treats(&sim.content, sim.content.actions.get(action));
+    let more = if ends.made > 0 && !done && !patients {
         let n = fmt.count(i64::try_from(ends.made).unwrap_or(i64::MAX));
         ctx.text_with("ends.more", &[("n", &n)])
     } else {
         String::new()
     };
+    let short = match () {
+        () if runs_out => ctx.text_with("ends.runs_short", &[("time", &time)]),
+        () if done || ends.why == StopReason::BankFull => said.clone(),
+        () => ctx.text_with("ends.stops_short", &[("time", &time)]),
+    };
     EndsView {
         text: said,
         more,
-        short: ctx.text_with("ends.short", &[("time", &time)]),
+        short,
         done,
     }
 }
@@ -184,8 +192,8 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
             let rooms = page.station.and_then(|p| sim.world.projects.rooms.get(&p));
             let mut going = rooms.into_iter().flat_map(|r| r.loads.iter().flatten());
             let going = going.find(|load| !load.done).map(|load| load.action);
-            if let Some(ends) = going.and_then(|action| ui.ends.loads(sim, action)) {
-                page.about = words(sim, &ends, text, fmt).text;
+            if let Some((action, ends)) = going.and_then(|a| Some((a, ui.ends.loads(sim, a)?))) {
+                page.about = words(sim, action, &ends, text, fmt).text;
             }
             return;
         }
@@ -196,7 +204,7 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
             if let Some(load) = &d.load {
                 let ends = load.bar.as_ref();
                 let ends = ends.and_then(|_| ui.ends.loads(sim, ActionId(d.id)));
-                d.ends = ends.map(|ends| words(sim, &ends, text, fmt));
+                d.ends = ends.map(|ends| words(sim, ActionId(d.id), &ends, text, fmt));
                 return;
             }
             if d.rare.as_ref().is_some_and(|r| !r.picked.is_empty()) || d.one_runs {
@@ -262,6 +270,6 @@ fn tell(
         ui.ends.now(sim, text, fmt)
     } else {
         let ends = ui.ends.of(sim, (action, until));
-        ends.map(|ends| words(sim, &ends, text, fmt))
+        ends.map(|ends| words(sim, action, &ends, text, fmt))
     };
 }

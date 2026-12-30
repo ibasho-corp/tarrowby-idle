@@ -1072,8 +1072,8 @@ const DEALT: [DmgKind; 3] = [DmgKind::Crush, DmgKind::Slash, DmgKind::Pierce];
 
 /// The kind of damage `def` deals, how much more or less it takes of each kind a
 /// weapon deals, and under the kind of the weapon held what that one does.
-/// `short` is for a fighter's narrow column: the kinds stand under a heading,
-/// their shares with a sign for the words (`-45%`).
+/// `short` is for a fighter's narrow column: the kinds stand under a heading, which
+/// else is before each. The words and the shares are the same in both.
 // check-text: not a data name, text keys
 pub fn kind_facts(
     sim: &Sim,
@@ -1085,12 +1085,8 @@ pub fn kind_facts(
     let kind = text.get(gear_facts::kind_key(def.kind));
     let mut facts = vec![fact("combat.fact.kind", kind, text)];
     let changed = |by: i64| {
-        let key = if by < 0 { "gear.less" } else { "gear.more" };
         let share = gear_facts::share(by, fmt);
-        if short {
-            return format!("{}{share}", if by < 0 { '-' } else { '+' });
-        }
-        text.ctx().text_with(key, &[("by", &share)])
+        format!("{}{share}", if by < 0 { '-' } else { '+' })
     };
     let held = held_kind(sim);
     let mut under = short;
@@ -1107,36 +1103,25 @@ pub fn kind_facts(
         let label = if short {
             text.get(gear_facts::kind_key(kind))
         } else {
-            let key = if sign > 0 {
-                "combat.fact.weak"
-            } else {
-                "combat.fact.resists"
-            };
             let word = gear_facts::kind_word(kind, text);
-            text.ctx().text_with(key, &[("kind", &word)])
+            text.ctx()
+                .text_with("combat.fact.takes_kind", &[("kind", &word)])
         };
         facts.push(FactView {
             label,
             value: changed(sign * i64::from(by.0)),
             ..FactView::default()
         });
-        let Some((_, weapon)) = held.as_ref().filter(|(own, _)| *own == kind) else {
+        if held != Some(kind) {
             continue;
-        };
+        }
         let lands = swing::lands(&sim.content, &sim.world, def, kind);
         let by = i64::from(lands.0) - i64::from(Mult::SCALE);
         if by == 0 {
             continue;
         }
-        let label = if short {
-            text.get("combat.fact.you_do")
-        } else {
-            let weapon = text.get(&format!("item.{weapon}")).to_lowercase();
-            text.ctx()
-                .text_with("combat.fact.your_weapon", &[("weapon", &weapon)])
-        };
         facts.push(FactView {
-            label,
+            label: text.get("combat.fact.you_deal"),
             value: changed(by),
             helps: Some(by > 0),
             ..FactView::default()
@@ -1145,13 +1130,13 @@ pub fn kind_facts(
     facts
 }
 
-/// The kind of damage the weapon held deals, and its item's id.
-fn held_kind(sim: &Sim) -> Option<(DmgKind, &str)> {
+/// The kind of damage the weapon held deals.
+fn held_kind(sim: &Sim) -> Option<DmgKind> {
     let (held, _) = combat::weapon(&sim.content, &sim.world)?;
     let item = sim.world.bank.instances.get(&held)?.item;
     let item = sim.content.items.get(item);
     let weapon = item.equip.as_ref()?.weapon.as_ref()?;
-    Some((weapon.kind, &item.id))
+    Some(weapon.kind)
 }
 
 /// The place `area`, the creature or the whole of it that is fought marked.

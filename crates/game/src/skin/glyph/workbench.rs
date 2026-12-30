@@ -237,22 +237,27 @@ fn butcher(kit: &mut Kit<'_>, view: &ButcherView, r: PxRect) {
     }
 }
 
+/// A list's `button` over `at`, the `BUTTON` hit `item`: lit once it is set, with
+/// an arrow when it `opens` a menu ([`paint_menu`]).
+pub fn strap(kit: &mut Kit<'_>, button: &ButtonView, at: PxRect, item: u32, opens: bool) {
+    kit.tag(at, button.lit);
+    let ink = if button.lit { Ink::Parchment } else { Ink::Tan };
+    let words = Rect::new(at.x, at.y, at.w - if opens { S3 + S1 } else { 0 }, at.h);
+    let label = kit.fitted(Face::Note, &button.label, words.w - S1);
+    let y = kit.middle(Face::Note, at) - 1;
+    kit.text_center(Face::Note, &label, words, y, ink);
+    if opens {
+        let end = Rect::new(at.x + at.w - S4, at.y, S3 + S1, at.h);
+        kit.arrow(end, true, true);
+    }
+    kit.buf.hit(at, widget::BUTTON, item);
+}
+
 /// The filters over a long list in `r`, and its count under it; in its
 /// middle what it says when it is empty.
 fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, to_find: Option<&str>, r: PxRect) {
     let mut strap = |button: &ButtonView, (x, w): (i32, i32), item: u32, opens: bool| {
-        let at = Rect::new(r.x + x, r.y, w, MENU.1);
-        kit.tag(at, button.lit);
-        let ink = if button.lit { Ink::Parchment } else { Ink::Tan };
-        let words = Rect::new(at.x, at.y, at.w - if opens { S3 + S1 } else { 0 }, at.h);
-        let label = kit.fitted(Face::Note, &button.label, words.w - S1);
-        let y = kit.middle(Face::Note, at) - 1;
-        kit.text_center(Face::Note, &label, words, y, ink);
-        if opens {
-            let end = Rect::new(at.x + at.w - S4, at.y, S3 + S1, at.h);
-            kit.arrow(end, true, true);
-        }
-        kit.buf.hit(at, widget::BUTTON, item);
+        strap(kit, button, Rect::new(r.x + x, r.y, w, MENU.1), item, opens);
     };
     strap(&filters.can_make, (0, FILTERS[0]), item::CAN_MAKE, false);
     // Without an order the kinds come next to the first.
@@ -318,8 +323,9 @@ fn paint_to_find(kit: &mut Kit<'_>, words: &str, r: PxRect) {
 /// The width of a padlock.
 const LOCK: i32 = 14;
 
-/// The open `menu` over the list in `r`, under its button.
-fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
+/// The open `menu` over the list in `r`, under its button, or over a button that
+/// has no room under it.
+pub fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
     let hits = kit.buf.hits().iter();
     let under = hits
         .rev()
@@ -337,7 +343,11 @@ fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
     let x = under.x.min(r.x + r.w - wide);
     // On whole cells, which are what is cleared under it.
     let tall = (rows * MENU.1 + 2 * GAP + S3 - 1) / S3 * S3;
-    let at = Rect::new(x, under.y + under.h + S1, wide, tall);
+    let mut at = Rect::new(x, under.y + under.h + S1, wide, tall);
+    let above = (under.y - S1 - tall) / S3 * S3;
+    if at.y + tall > r.y + r.h && above >= r.y {
+        at.y = above;
+    }
     kit.clear(at);
     kit.patch(at, Patch::Plain);
     kit.buf.hit(at, widget::MODAL, hit::BOX);
@@ -470,8 +480,15 @@ fn paint_low_row(kit: &mut Kit<'_>, row: &RecipeRow, item: u32, r: PxRect, look:
     }
     let level = row.level.as_ref();
     if let Some(level) = level.filter(|_| row.much != row.level) {
-        kit.text_right(Face::Body, level, right, y, ink);
-        right -= kit.width(Face::Body, level) + S1;
+        // A skill's name and its level. Beside a long name the padlock says it
+        // alone, as the recipe's sheet names the skill.
+        let wide = kit.width(Face::Note, level) + S1;
+        let name = kit.width(Face::Note, &row.name);
+        if name + S2 + S3 + wide <= right - x {
+            let y = kit.middle(Face::Note, r);
+            kit.text_right(Face::Note, level, right, y, ink);
+            right -= wide;
+        }
     }
     if level.is_some() {
         right -= S3;

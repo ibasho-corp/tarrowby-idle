@@ -101,13 +101,19 @@ such as antlers and amber.
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 
-Built: search, tabs by kind, lock, sell one or all, sell worse. Planned:
-sorting, tabs of the player's own, placeholders, filters by quality and
+Built: search, sorting, tabs by kind, lock, sell one or all, sell worse. Planned:
+tabs of the player's own, placeholders, filters by quality and
 rarity, splitting a stack, links to the Almanac.
 
 The whole list of bank tools (meeting what Melvor Idle 2 added):
 
-- **Search**, **sort** (by default order, value, QL, name), **tag tabs**
+- **Sort** (ticket 0711), the bank and the pantry each in its own way: the default
+  order (like things together), name, quality, amount, or value (what the whole slot sells
+  for; what can't be sold counts as 0). A second button turns the order round. It works with the
+  search and the tabs, and is kept when the game is closed. A slot keeps its place while work
+  changes what is in it, and a new thing goes where it belongs. All is sorted anew when the
+  page is opened or an order picked. There is no order by newest: a stack doesn't know when it came.
+- **Search**, **tag tabs**
   (named by the player, with an icon), **placeholders** (an empty slot
   keeps its place).
 - **Filters** by group (wood, metal...), by QL band, by rarity.

@@ -340,6 +340,11 @@ fn smiths_tools(level: u32) -> Option<H> {
 
 /// To the smith's tab of tools from any page.
 fn to_tools(h: &mut H) {
+    to_smiths(h, "tools");
+}
+
+/// To the smith's tab `id` from any page.
+fn to_smiths(h: &mut H, id: &str) {
     let sidebar = |h: &H, id: &str| {
         let rows = &shell(h).view().sidebar.rows;
         let mut rows = (0..).zip(rows);
@@ -352,8 +357,8 @@ fn to_tools(h: &mut H) {
     click_hit(h, widget::SIDEBAR, smithing);
     let tabs = &shell(h).view().page.tabs().to_vec();
     let mut tabs = (0..).zip(tabs);
-    let tab = tabs.find(|(_, t)| t.id == "tools");
-    let (tab, _) = tab.unwrap_or_else(|| panic!("no Tools tab"));
+    let tab = tabs.find(|(_, t)| t.id == id);
+    let (tab, _) = tab.unwrap_or_else(|| panic!("no tab {id}"));
     click_hit(h, widget::TAB, tab);
 }
 
@@ -488,4 +493,83 @@ fn a_link_lists_the_metal_of_its_recipe() {
     assert_eq!(bench(&h).detail.unwrap().action, place.action);
     to_tools(&mut h);
     assert_eq!(listed(&h).0, "Iron");
+}
+
+/// Every tab of the smith's that makes its things in several metals lists them one
+/// metal at a time, as Tools does, and what is of one metal alone or of none is
+/// still found (ticket 0712).
+#[test]
+fn every_tab_of_several_metals_has_the_menu_of_metals() {
+    let Some(mut h) = smiths_tools(50) else {
+        return;
+    };
+    for (tab, first, count) in [
+        ("weapons", "Steel", 15),
+        ("armour", "Steel", 28),
+        ("jewelry", "Silver", 18),
+    ] {
+        to_smiths(&mut h, tab);
+        let (label, ids) = listed(&h);
+        assert_eq!(
+            (label.as_str(), ids.len()),
+            (first, count),
+            "{tab}: {ids:?}"
+        );
+        assert!(filters(&h).clear.is_none(), "{tab}");
+        let detail = bench(&h).detail.unwrap();
+        let picked = detail.action;
+        assert!(ids.contains(&picked), "{tab}: {picked}");
+        // One can be made of each, as on every other page that makes things (ticket 0707).
+        let one = detail.one.unwrap_or_else(|| panic!("{tab}: no Make 1"));
+        assert_eq!(one.label, "Make 1", "{tab}: {picked}");
+    }
+    // The gems to set are there with any metal, the crown with its own.
+    let has = |h: &H, id: &str| listed(h).1.iter().any(|a| a == id);
+    assert!(has(&h, "cut_garnet") && has(&h, "make_silver_mirror") && !has(&h, "make_crown"));
+    let choose = |h: &mut H, metal: &str| {
+        click_hit(h, widget::BUTTON, item::METAL);
+        let rows = filters(h).menu.unwrap().rows;
+        let row = rows.iter().position(|r| r.label == metal);
+        let row = row.unwrap_or_else(|| panic!("no {metal}: {rows:?}"));
+        click_hit(h, widget::MODAL, u32::try_from(row).unwrap());
+        assert_eq!(listed(h).0, metal);
+    };
+    choose(&mut h, "Evenbright");
+    assert!(has(&h, "make_crown") && has(&h, "cut_garnet") && !has(&h, "make_silver_mirror"));
+    // Iron weapons are whole: the shortsword of the blacksmith's is one of them.
+    to_smiths(&mut h, "weapons");
+    assert_eq!(listed(&h).0, "Steel", "no weapon is of evenbright");
+    choose(&mut h, "Iron");
+    let iron = [
+        "assemble_shortsword",
+        "smith_shortsword_blade",
+        "forge_arrowhead_iron",
+    ];
+    assert!(iron.iter().all(|id| has(&h, id)));
+    assert_eq!(listed(&h).1.len(), 16);
+    choose(&mut h, "All metals");
+    assert_eq!(listed(&h).1.len(), 74);
+    // The choice holds on the other tabs whose things come in it.
+    choose(&mut h, "Steel");
+    to_smiths(&mut h, "armour");
+    assert_eq!(listed(&h).0, "Steel");
+}
+
+/// The lumps of a smelter are one of each metal: a menu would hide all but one. So
+/// are planks, and what is fired, sewn or carved comes in no metal at all.
+#[test]
+fn only_what_is_made_in_several_metals_is_listed_by_metal() {
+    let h = in_the_world();
+    let sim = &shell(&h).session().sim;
+    let mut found = Vec::new();
+    for (_, page) in sim.content.pages.iter() {
+        for (tab, actions) in tabs(sim, page) {
+            if !game::pages::bench_list::metals(&sim.content, &actions).is_empty() {
+                found.push(tab.map_or("", |t| page.tabs[t].id.as_str()));
+            }
+        }
+    }
+    if sim.content.items.find("hatchet_steel").is_some() {
+        assert_eq!(found, ["tools", "weapons", "armour", "jewelry"]);
+    }
 }

@@ -20,7 +20,8 @@ The slow part of each trade stacks, takes one lump, and never loses it to a
 miss. So a night of it doesn't stop for want of room or metal.
 
 A tab with nothing open has a padlock and says what opens it. Weapons
-open at Blacksmithing 6, armour at 8, jewelry at Smithing 8,
+are open from the start, for the iron shortsword (its blade needs Blacksmithing 6, as the
+first weapons of Weaponsmithing do), armour at 8, jewelry at Smithing 8,
 bronze at Smithing 5.
 
 ## 2. Metals
@@ -153,7 +154,8 @@ tool's level plus its step.
 
 ## 3. Weapons
 
-Fourteen types in five metals (the iron shortsword stays Blacksmithing's).
+Fourteen types in five metals, listed by metal like the tools. The iron shortsword and its blade are on
+this tab too, but are the blacksmith's work: they need and raise Blacksmithing.
 What a group is good at is the same at any quality:
 
 | Group | Hurts by | Good at |

@@ -6,7 +6,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::bank::press;
-use super::cards::{TAB_ROWS, tab_row};
+use super::cards::TAB_ROWS;
 use super::sheet::halves;
 use crate::pages::kit_list::{KitDetail, KitRow, KitView, KitWork};
 use crate::pages::sheet::{UPGRADE, UPKEEP};
@@ -51,8 +51,8 @@ pub fn paint(skin: &dyn Skin, view: &KitView, body: &Region, look: &Look, buf: &
         row(&mut kit, own, picked, at);
         kit.buf.hit(at, widget::RECIPE, item);
     }
-    // Keeping gear up stands at the right end of the tabs' line, how the game
-    // picks between.
+    // Keeping gear up stands at the right end of the line over the lists, how
+    // the game picks between.
     let line = body.px();
     let switch = &view.upkeep.switch;
     let w = kit.button_width(&switch.label);
@@ -61,7 +61,6 @@ pub fn paint(skin: &dyn Skin, view: &KitView, body: &Region, look: &Look, buf: &
     let w = kit.width(Face::Note, &view.rule);
     let y = kit.middle(Face::Note, at);
     kit.text(Face::Note, &view.rule, at.x - S3 - w, y, Ink::Tan);
-    tab_row(skin, &view.tabs, body, look, buf);
 }
 
 /// A kind over `r`: its tool, its quality, and under its name what its metal

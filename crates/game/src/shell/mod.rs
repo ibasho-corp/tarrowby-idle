@@ -59,8 +59,8 @@ use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
-    self, bank, bench_list, collection, combat, ends, kitchen, need, roads, upgrade, workbench,
-    yard,
+    self, bank, bank_sort, bench_list, collection, combat, ends, kitchen, need, roads, upgrade,
+    workbench, yard,
 };
 use crate::pointing::{self, Gate};
 use crate::session::run::{self as ended, Run};
@@ -85,6 +85,9 @@ use modal::ConfirmOpen;
 use pause::{Left, PauseChoice, PauseMenu};
 use prefs::Prefs;
 use state::{Shown, UiState};
+
+/// How many skills that were cut a line of the log names: as many as fit in it.
+const CUT_IN_LINE: usize = 4;
 
 /// The live world's screen.
 #[derive(Debug)]
@@ -131,6 +134,21 @@ fn stops(header: &mut HeaderView, ui: &UiState, sim: &Sim, text: &Text<'_>, fmt:
     let want = ui.stopped.as_ref().and_then(need::Want::of_stop);
     let lack = want.map(|want| need::plain(sim, want, true, text));
     header.lack = lack.filter(need::NeedView::leads);
+}
+
+/// Before a page is built: what the player's state on the pages is, as `sim` is now.
+fn settle(sim: &rules::Sim, ui: &mut UiState, text: &Text<'_>) {
+    if kitchen::shown(sim, ui) {
+        kitchen::settle(sim, &mut ui.kitchen);
+    } else {
+        // What was learned is no news once the player looks elsewhere.
+        ui.kitchen.last = None;
+        if kitchen::shows_recipes(sim, ui) {
+            bench_list::settle(sim, ui, text, workbench::list_cells(text));
+        }
+    }
+    upgrade::settle(sim, ui);
+    bank::settle(sim, ui, text);
 }
 
 impl Shell {
@@ -285,8 +303,8 @@ impl Shell {
         self.tell_gone(ctx, notes);
     }
 
-    /// Says which skills are part of another now, and what the things that are
-    /// no more were sold for: a line of the log each, and one toast.
+    /// Says which skills are part of another now, which were cut, and what the
+    /// things that are no more were sold for: lines of the log, and one toast.
     fn tell_gone(&mut self, ctx: &Ctx<Data>, notes: &LoadNotes) {
         let Shell { session, ui, .. } = self;
         let text = Text::over(ctx, &session.sim.content.text);
@@ -301,6 +319,12 @@ impl Shell {
             let now = text.get(&format!("skill.{now}"));
             let words = [("was", &was as _), ("now", &now as _)];
             note(ctx.text_with("load.joined", &words));
+        }
+        // The newest line is on top, so the last names go first.
+        for some in notes.cut.chunks(CUT_IN_LINE).rev() {
+            let names = some.iter().map(|id| text.get(&format!("was.{id}")));
+            let names = names.collect::<Vec<_>>().join(", ");
+            note(ctx.text_with("load.cut", &[("skills", &names)]));
         }
         let mut all = 0u64;
         for (item, count, paid) in &notes.gone {
@@ -323,7 +347,7 @@ impl Shell {
             let coins = fmt.coins(all);
             let words = ctx.text_with("load.gone_all", &[("coins", &coins)]);
             ui.toasts.show(toasts::Part::Told(words, true));
-        } else if !notes.joined.is_empty() {
+        } else if !(notes.joined.is_empty() && notes.cut.is_empty()) {
             let words = ctx.text("load.joined_all").to_owned();
             ui.toasts.show(toasts::Part::Told(words, true));
         }
@@ -413,16 +437,7 @@ impl Shell {
         let sim = &session.sim;
         let text = Text::over(ctx, &sim.content.text);
         let fmt = Fmt::of(ctx);
-        if kitchen::shown(sim, ui) {
-            kitchen::settle(sim, &mut ui.kitchen);
-        } else {
-            // What was learned is no news once the player looks elsewhere.
-            ui.kitchen.last = None;
-            if kitchen::shows_recipes(sim, ui) {
-                bench_list::settle(sim, ui, &text, workbench::list_cells(&text));
-            }
-        }
-        upgrade::settle(sim, ui);
+        settle(sim, ui, &text);
         // What was built comes up where the player sees it: not under a report of
         // the time away, nor while that is worked through.
         let covered = ui.modal.is_some() || sim.world.away.is_some();
@@ -463,9 +478,11 @@ impl Shell {
         ui.modal_scroll = modal.as_ref().map_or(0, |m| m.scroll.first);
         let over = (modal.is_some(), sim.world.away.is_some());
         came_up(ui, screen, gate, over);
+        let picked = ui.bench.picked.get(&bench_list::place(ui));
+        let picked = picked.map(String::as_str);
         *view = ShellView {
             sidebar: sidebar::build(sim, &rows, &shut, &ui.page, rows_shown, &text, &fmt),
-            header: header::build(sim, (&ui.page, ui.tab()), &text, &fmt),
+            header: header::build(sim, (&ui.page, ui.tab(), picked), &text, &fmt),
             page,
             scroll,
             side,
@@ -793,7 +810,9 @@ impl Shell {
                 self.leave_bank();
                 let page = Self::layout(ctx, Head::Plain).page;
                 let cols = bank::BankLayout::of(&page).cols();
-                bank::show(&mut self.ui, &self.session.sim, holding, cols);
+                let Shell { session, ui, .. } = self;
+                let text = Text::over(ctx, &session.sim.content.text);
+                bank::show(ui, &session.sim, holding, cols, &text);
             }
             Intent::UseIn(action, holding) => {
                 self.leave_bank();
@@ -822,6 +841,8 @@ impl Shell {
         bank::seen_all(&mut self.ui, &self.session.sim);
         let room = self.ui.room_mut();
         room.menu = None;
+        room.sorting = false;
+        room.laid = bank_sort::Laid::default();
         room.search.typing = None;
     }
 

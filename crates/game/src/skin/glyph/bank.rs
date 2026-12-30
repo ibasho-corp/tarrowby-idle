@@ -16,10 +16,12 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::modal::close_mark;
+use super::workbench::{paint_menu, strap};
 use crate::pages::bank::{
     BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, OTHER, SEARCH_BOX,
     SlotMark, SlotView,
 };
+use crate::pages::bank_sort::{SORT, WAY};
 use crate::pages::in_use::UseView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::shell::modal::hit;
@@ -87,7 +89,7 @@ pub fn paint(
         SEARCH_BOX,
     );
     kit.drawer(layout.drawer);
-    foot(&mut kit, view, layout.foot);
+    foot(&mut kit, view, layout);
     let first = usize::from(scroll.first) * usize::from(view.cols);
     let shown = usize::from(view.rows) * usize::from(view.cols);
     for n in first..first + shown {
@@ -124,6 +126,9 @@ pub fn paint(
     {
         item_menu(&mut kit, menu, r);
     }
+    if let Some(menu) = &view.sort.menu {
+        paint_menu(&mut kit, menu, layout.drawer);
+    }
 }
 
 /// The search box over `at`, the `BUTTON` hit `item`: its words, a caret
@@ -155,22 +160,33 @@ pub fn search(
 }
 
 /// The drawer's foot: the slots used and their meter (the pantry has none),
-/// and the value.
-fn foot(kit: &mut Kit<'_>, view: &BankView, r: PxRect) {
+/// what the slots are ordered by, and the value.
+fn foot(kit: &mut Kit<'_>, view: &BankView, layout: &BankLayout) {
+    let (r, [by, way]) = (layout.foot, layout.sort);
     let y = kit.middle(Face::Note, r);
     let end = kit.text(Face::Note, &view.used_text, r.x, y, Ink::Tan);
     if let Some((used, of)) = view.used {
-        let bar = Rect::new(end + GAP_BAR, r.y + (r.h - METER) / 2, 160, METER);
+        let x = end + GAP_BAR;
+        let bar = Rect::new(x, r.y + (r.h - METER) / 2, by.x - GAP_BAR - x, METER);
         let tone = if used >= of { Tone::Wound } else { Tone::Kept };
         kit.bar(bar, used.into(), of.into(), tone);
     }
-    let x = r.x + r.w - kit.coins_width(Face::Body, view.worth);
-    let at = kit.middle(Face::Body, r);
-    let end = kit.coins(Face::Body, view.worth, (x, at), Ink::Ochre);
-    told(kit, view.worth, Rect::new(x, r.y, end - x, r.h));
-    if let Some(worth) = view.ledger.facts.last() {
-        kit.text_right(Face::Note, &worth.label, x - S2, y, Ink::Dim);
+    strap(kit, &view.sort.by, by, SORT, true);
+    if let Some(button) = &view.sort.way {
+        strap(kit, button, way, WAY, false);
     }
+    let name = view.ledger.facts.last().map_or("", |worth| &worth.label);
+    // A long price is written smaller, so that its name is always there.
+    let room = r.x + r.w - (way.x + way.w + S2) - kit.width(Face::Note, name) - S2;
+    let faces = [Face::Body, Face::Note];
+    let fits = |face: &&Face| kit.coins_width(**face, view.worth) <= room;
+    let face = faces.iter().find(fits).copied().unwrap_or(Face::Note);
+    let x = r.x + r.w - kit.coins_width(face, view.worth);
+    let at = kit.middle(face, r);
+    let end = kit.coins(face, view.worth, (x, at), Ink::Ochre);
+    told(kit, view.worth, Rect::new(x, r.y, end - x, r.h));
+    let name = kit.fitted(Face::Note, name, x - S2 - (way.x + way.w + S2));
+    kit.text_right(Face::Note, &name, x - S2, y, Ink::Dim);
 }
 
 /// The sign of what is in use.

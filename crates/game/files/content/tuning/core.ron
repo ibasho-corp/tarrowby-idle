@@ -34,14 +34,30 @@
     fam_speed: [("0", "1.0"), ("100", "0.9")],
     fam_floor: [("0", "0.6"), ("100", "0.8")],
     // What a bowl, a jar, a jug or a crucible does for the work that uses one: the
-    // quality it adds and its chance to break at each try, by its own quality.
+    // quality it adds, by its own quality.
     ware: (ql: [("0", "1"), ("100", "4")]),
     // Wear: each 10 minutes of use takes a thousandth of a thing's quality,
     // never below 1. 12 hours take 7%.
     wear_every: "10m", wear_share: "0.1%",
     parent_divisor: 10,
+    // A tool with a skill, which only a weapon has (Axes, for a hatchet): the skill
+    // over this helps the work, and gets this share of what it gains.
     tool_skill_divisor: 10,
     tool_skill_share: "50%",
+    // Work with these kinds of tool goes as if its skill were this much higher: what
+    // practice with each gave while it had a skill of its own (ticket 0715). A hammer,
+    // a saw and a chisel are used for a part of a craft's work, so theirs lagged behind.
+    tool_practice: [
+        (kind: "hammer", share: "3.5%"),
+        (kind: "mining", share: "5%"),
+        (kind: "saw", share: "2%"),
+        (kind: "carving_knife", share: "5%"),
+        (kind: "shovel", share: "5%"),
+        (kind: "rake", share: "5%"),
+        (kind: "scythe", share: "5%"),
+        (kind: "sickle", share: "5%"),
+        (kind: "stone_chisel", share: "1%"),
+    ],
     // A characteristic's gain as it rises.
     char_headroom: [("0", "0.85"), ("40", "0.3"), ("100", "0")],
     gain_cap: "1.0",

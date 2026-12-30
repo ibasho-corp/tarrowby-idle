@@ -19,7 +19,7 @@
 use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
-use rules::ids::{MaterialId, ProjectId, TagId};
+use rules::ids::{MaterialId, ProjectId, SkillId, TagId};
 use rules::projects::{self, ProjectCmd};
 use rules::rarity::{Picked, RareCmd};
 use rules::refusal::Refusal;
@@ -82,7 +82,8 @@ pub struct RecipeRow {
     pub toward: Option<(u32, u32)>,
     /// The running attempt: steps done of its length.
     pub progress: Option<(u32, u32)>,
-    /// The level it waits for, in a long list, when the skill is too low.
+    /// The level it waits for, in a long list, when a skill is too low: with the skill's
+    /// name, unless it is the list's own and the one number there.
     pub level: Option<String>,
     /// How many of its ingredients are held (`2/3`), in a long list, when
     /// only some lack.
@@ -117,6 +118,8 @@ pub struct FiltersView {
     pub search_clear: Option<String>,
     /// Only what can be made now, lit while on.
     pub can_make: ButtonView,
+    /// Whether they are patients, whom nothing makes.
+    pub patients: bool,
     /// What the list is ordered by, lit when it isn't the level; none where
     /// there is nothing else to order by.
     pub order: Option<ButtonView>,
@@ -399,6 +402,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
             let def = content.actions.get(action);
             let much = order.of(content, def);
             let much = much.map(|much| super::food::share(much, &fmt));
+            let by_level = much.is_none() && def.kind != ActionKind::Butcher;
             row.much = match (def.kind, def.inputs.first()) {
                 (ActionKind::Butcher, Some(corpse)) => {
                     let n = held(sim, action, corpse, Pick::Best);
@@ -407,7 +411,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
                 _ => much.or_else(|| Some(super::needs_level(def).whole().max(1).to_string())),
             };
             let asked = projects::inputs(content, &sim.world, def).len();
-            long_row(&mut row, asked, &plan);
+            let own = by_level.then_some(def.skill);
+            long_row(&mut row, asked, &plan, own, (content, text));
         }
         Some(row)
     });
@@ -507,13 +512,74 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
 }
 
 /// Says in the long list's `row`, which asks for `asked` things, what it waits for: the level, or
-/// the ingredients.
-fn long_row(row: &mut RecipeRow, asked: usize, plan: &Plan) {
-    if let Some(Refusal::Locked(Req::Skill(_, level))) = plan.missing.first() {
-        row.level = Some(level.whole().to_string());
+/// the ingredients. A list by the level of its skill `own` has that number alone; any other
+/// level says whose it is.
+fn long_row(
+    row: &mut RecipeRow,
+    asked: usize,
+    plan: &Plan,
+    own: Option<SkillId>,
+    (content, text): (&Content, &Text<'_>),
+) {
+    if let Some(Refusal::Locked(Req::Skill(skill, level))) = plan.missing.first() {
+        let number = level.whole().to_string();
+        if own == Some(*skill) {
+            row.level = Some(number);
+            return;
+        }
+        let name = text.get(&format!("skill.{}", content.skills.get(*skill).id));
+        let words = [("skill", &name as _), ("level", &number as _)];
+        // check-text: not player text, a text key
+        row.level = Some(text.ctx().text_with("open.level", &words));
+        // The list's own beside it would be a second level, with no name.
+        if own.is_some() {
+            row.much = None;
+        }
     } else if plan.takes.len() < asked {
         row.held = Some(format!("{}/{asked}", plan.takes.len()));
     }
+}
+
+/// The words of a list of `actions`, `shown` of them listed: how many there are, `count` unless
+/// they aren't recipes, and the keys of its search box's words and of what it says when empty.
+fn called(
+    content: &Content,
+    actions: &[ActionId],
+    shown: usize,
+    count: String,
+    text: &Text<'_>,
+) -> (String, &'static str, &'static str) {
+    let ctx = text.ctx();
+    let counted = |key| ctx.text_with(key, &[("shown", &shown), ("all", &actions.len())]);
+    let first = actions.first().map(|&a| content.actions.get(a));
+    if first.is_some_and(|a| treats(content, a)) {
+        // Nick, 2026-12-25: those healed are patients.
+        let count = counted("bench.patients.count");
+        // check-text: not player text, text keys
+        return (count, "bench.patients.search", "bench.patients.none");
+    }
+    let count = match first {
+        Some(a) if a.kind == ActionKind::Butcher => counted("bench.kinds"),
+        _ => count,
+    };
+    // check-text: not player text, text keys
+    (count, "bench.search_hint", "bench.no_match")
+}
+
+/// The levels the first of `metal`'s `actions` waits for, while none of them is open.
+fn metal_lock(
+    sim: &Sim,
+    actions: &[ActionId],
+    metal: MaterialId,
+    text: &Text<'_>,
+) -> Option<String> {
+    let content = &sim.content;
+    let own = actions.iter().copied();
+    let mut own = own.filter(|&a| bench_list::metal_of(content, a) == Some(metal));
+    let first = own.next()?;
+    let shut = !sim.unlocked(first) && !own.any(|a| sim.unlocked(a));
+    let asked = &content.actions.get(first).requires;
+    shut.then(|| super::levels_of(sim, asked, text)).flatten()
 }
 
 /// What stands round the long list of a tab's `actions`, `shown` of them
@@ -532,6 +598,8 @@ fn filters(
         enabled: true,
         lit,
     };
+    let first = actions.first().map(|&a| content.actions.get(a));
+    let patients = first.is_some_and(|a| treats(content, a));
     let kinds = bench_list::kinds(content, actions);
     let kind = |tag| text.get(&format!("tag.{}", content.tags.name(tag)));
     let order = bench_list::order(content, actions, ui);
@@ -567,14 +635,7 @@ fn filters(
             let each = metals
                 .iter()
                 .map(|&metal| button(named(metal), listed == Some(metal)));
-            let lock = |&metal: &MaterialId| {
-                let own = actions.iter().copied();
-                let own = own.filter(|&a| bench_list::metal_of(content, a) == Some(metal));
-                let own: Vec<ActionId> = own.collect();
-                let shut = !own.iter().any(|&a| sim.unlocked(a));
-                let first = content.actions.get(*own.first()?);
-                shut.then(|| super::levels_of(sim, first, text)).flatten()
-            };
+            let lock = |&metal: &MaterialId| metal_lock(sim, actions, metal, text);
             Some(MenuView {
                 under: item::METAL,
                 rows: std::iter::once(any).chain(each).collect(),
@@ -595,15 +656,20 @@ fn filters(
             &[("shown", &shown), ("all", &actions.len()), ("ql", &ql)],
         );
     }
-    let butchers = |&a: &ActionId| content.actions.get(a).kind == ActionKind::Butcher;
-    if actions.first().is_some_and(butchers) {
-        count = ctx.text_with("bench.kinds", &[("shown", &shown), ("all", &actions.len())]);
-    }
+    let (count, hint, none) = called(content, actions, shown, count, text);
     FiltersView {
-        search: ui.search.words(|| text.get("bench.search_hint")),
+        search: ui.search.words(|| text.get(hint)),
         searching: ui.search.typing.is_some(),
         search_clear: ui.search.mark(|| text.get("modal.close")),
-        can_make: button(text.get("bench.can_make"), ui.can_make),
+        can_make: button(
+            text.get(if patients {
+                "bench.can_treat"
+            } else {
+                "bench.can_make"
+            }),
+            ui.can_make,
+        ),
+        patients,
         order: feeds.then(|| {
             let by = text.get(order.key());
             match order {
@@ -625,7 +691,7 @@ fn filters(
         menu,
         count,
         clear: (shown == 0 || ui.filters(order)).then(|| text.get("bench.clear")),
-        empty: (shown == 0).then(|| text.get("bench.no_match")),
+        empty: (shown == 0).then(|| text.get(none)),
     }
 }
 
@@ -921,16 +987,17 @@ fn detail(
         def.outputs
             .iter()
             .map(|o| {
-                let (lo, hi) = o.count;
-                let count = if lo == hi {
-                    lo.to_string()
-                } else {
-                    format!("{lo}-{hi}")
-                };
+                let count = count_words(o.count);
                 let name = item_name(content, o.item, text);
                 if name == own_name {
                     // The sheet's title has said it.
                     return ctx.text_with("bench.makes_own", &[("count", &count)]);
+                }
+                if treats(content, def) {
+                    // The patient's thanks: nothing is made.
+                    let thanks =
+                        ctx.text_with("pages.count_of", &[("count", &count), ("item", &name)]);
+                    return ctx.text_with("bench.gives", &[("items", &thanks)]);
                 }
                 ctx.text_with("bench.makes", &[("count", &count), ("item", &name)])
             })
@@ -992,7 +1059,7 @@ fn detail(
         pick: None,
         button,
         one,
-        after: one_runs.then(|| after(sim, text)),
+        after: one_runs.then(|| after(sim, def, text)),
         one_runs,
         ends: None,
         load,
@@ -1029,7 +1096,14 @@ fn buttons(
         lit: rare.is_empty(),
     };
     let one = one.then(|| ButtonView {
-        label: label(one_runs, "pages.make_one"),
+        label: label(
+            one_runs,
+            if treats(&sim.content, def) {
+                "pages.treat_one"
+            } else {
+                "pages.make_one"
+            },
+        ),
         // While it makes one after another there is nothing to go back to but that.
         enabled: one_runs || !active && open,
         lit: !rare.is_empty(),
@@ -1037,15 +1111,38 @@ fn buttons(
     (button, one, one_runs)
 }
 
-/// What comes after the one being made: the work it took the place of, or nothing.
-fn after(sim: &Sim, text: &Text<'_>) -> String {
+/// Whether what `def` does is done to a patient, not made.
+pub fn treats(content: &Content, def: &ActionDef) -> bool {
+    // check-text: not player text, a skill's id
+    content.skills.get(def.skill).id == "healing"
+}
+
+/// How many `(least, most)` is, in words (`6-10`).
+fn count_words((least, most): (u32, u32)) -> String {
+    if least == most {
+        least.to_string()
+    } else {
+        format!("{least}-{most}")
+    }
+}
+
+/// What one attempt of `def` that works makes, and what comes after it: the work it
+/// took the place of, or nothing.
+fn after(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> String {
+    let ctx = text.ctx();
+    let does = match &def.outputs[..] {
+        _ if treats(&sim.content, def) => text.get("pages.one_treats"),
+        [one] => ctx.text_with("pages.one_makes", &[("count", &count_words(one.count))]),
+        // Several things at once have no one number.
+        _ => text.get("pages.one_gives"),
+    };
     match sim.world.waiting().next() {
         Some(Activity::Working(work)) => {
             let what = action_name(sim.content.actions.get(work.action), text);
-            text.ctx().text_with("pages.one_back", &[("what", &what)])
+            ctx.text_with("pages.one_back", &[("does", &does), ("what", &what)])
         }
-        Some(Activity::Fighting(_)) => text.get("pages.one_fight"),
-        _ => text.get("pages.one_stops"),
+        Some(Activity::Fighting(_)) => ctx.text_with("pages.one_fight", &[("does", &does)]),
+        _ => ctx.text_with("pages.one_stops", &[("does", &does)]),
     }
 }
 

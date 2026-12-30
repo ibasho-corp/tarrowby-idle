@@ -12,6 +12,7 @@ use shuyi::prelude::Ctx;
 use shuyi::ui::storage::Storage;
 
 use crate::Data;
+use crate::pages::bank_sort::Sort;
 use crate::view::overlay::ToastKind;
 
 use super::state::UiState;
@@ -32,6 +33,10 @@ pub struct Prefs {
     pub unfolded: Vec<String>,
     /// Less movement.
     pub still: bool,
+    /// What the bank's slots are ordered by ([`Sort::text`]).
+    pub bank_sort: String,
+    /// The pantry's.
+    pub pantry_sort: String,
 }
 
 impl Prefs {
@@ -43,6 +48,8 @@ impl Prefs {
             folded: ui.folded.iter().cloned().collect(),
             unfolded: ui.unfolded.iter().cloned().collect(),
             still: ui.still,
+            bank_sort: ui.bank.sort.text(),
+            pantry_sort: ui.pantry.sort.text(),
         }
     }
 
@@ -54,6 +61,8 @@ impl Prefs {
         ui.folded = self.folded.iter().cloned().collect();
         ui.unfolded = self.unfolded.iter().cloned().collect();
         ui.still = self.still;
+        ui.bank.sort = Sort::parse(&self.bank_sort);
+        ui.pantry.sort = Sort::parse(&self.pantry_sort);
     }
 
     /// What `ctx`'s storage keeps; the defaults, for nothing or for what
@@ -86,6 +95,7 @@ mod tests {
         ui.fold("gathering", false);
         ui.fold("refining", true);
         ui.still = true;
+        ui.pantry.sort = Sort::parse("-quality");
         Prefs::of(&ui).write(&mut ctx);
         let mut later = UiState::default();
         Prefs::read(&ctx).put(&mut later);
@@ -93,6 +103,10 @@ mod tests {
         assert_eq!(later.folded, ui.folded);
         assert_eq!(later.unfolded, ui.unfolded);
         assert!(later.still);
+        assert_eq!(
+            (later.bank.sort, later.pantry.sort),
+            (ui.bank.sort, ui.pantry.sort)
+        );
     }
 
     #[test]

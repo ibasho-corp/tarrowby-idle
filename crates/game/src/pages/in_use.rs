@@ -322,7 +322,7 @@ fn tells(
             // Its name is under the pointer, and the hint has one row.
             said = vec![format!("{line}.")];
         }
-        said.push(adds_words(sim, &there, text, fmt));
+        said.extend(adds_words(sim, &there, text, fmt));
     }
     if let Holding::Instance(id) = what
         && let Some(best) = best(sim.world.bank.instances.get(&id)?, text, fmt)
@@ -332,10 +332,14 @@ fn tells(
     Some(said)
 }
 
-/// What the tool `there` adds to work, in words, what its metal gives counted.
+/// What the tool `there` adds to work, in words, what its metal gives counted. Nothing
+/// for one that work is slower with: its metal's line says so.
 // check-text: not a data name, text keys
-pub fn adds_words(sim: &Sim, there: &Thing, text: &Text<'_>, fmt: &Fmt) -> String {
+pub fn adds_words(sim: &Sim, there: &Thing, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
     let (faster, points) = adds(sim, there);
+    if faster < 0 {
+        return None;
+    }
     let faster = gear_facts::percent(faster, fmt);
     let points = fmt.ql(points.0 / (Pts::SCALE / Ql::SCALE));
     let words = [("n", &faster as _), ("points", &points as _)];
@@ -344,7 +348,7 @@ pub fn adds_words(sim: &Sim, there: &Thing, text: &Text<'_>, fmt: &Fmt) -> Strin
     } else {
         "use.adds"
     };
-    text.ctx().text_with(key, &words)
+    Some(text.ctx().text_with(key, &words))
 }
 
 /// How much faster the metal of the tool `there` makes work, in ten-thousandths.

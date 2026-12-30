@@ -120,6 +120,8 @@ pub struct CoreTuning {
     /// The share of gain a tool skill gets.
     #[serde(deserialize_with = "dec")]
     pub tool_skill_share: Mult,
+    /// What practice with each kind of hand tool is worth.
+    pub tool_practice: Vec<PracticeTuning>,
     /// A characteristic's gain as it rises.
     pub char_headroom: Curve<Pts, Mult>,
     /// The most one attempt gains.
@@ -166,6 +168,17 @@ pub struct CoreTuning {
 pub struct WareTuning {
     /// The quality it adds, by its own.
     pub ql: Curve<Ql, Ql>,
+}
+
+/// What practice with a kind of hand tool, which has no skill of its own, is worth.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PracticeTuning {
+    /// The kind of tool, by its id.
+    pub kind: String,
+    /// The share of the work's own skill it adds to a check.
+    #[serde(deserialize_with = "dec")]
+    pub share: Mult,
 }
 
 impl CoreTuning {

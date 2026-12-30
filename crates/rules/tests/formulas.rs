@@ -80,7 +80,7 @@ fn extended() -> Arc<Content> {
 fn extended_on(tiny: &str) -> Arc<Content> {
     let extra = r#"(
         skills: [
-            (id: "sawing", kind: Tool, icon: "skill_sawing"),
+            (id: "sawing", kind: Combat, icon: "skill_sawing"),
             (id: "picking", kind: Main, fail_gain: "0", icon: "skill_picking"),
         ],
         items: [
@@ -297,6 +297,37 @@ fn parents_and_tool_skills_take_no_tool_bonus() {
         skill: sawing,
         by: Pts(pre.0 / 2)
     }));
+}
+
+/// Practice with a hand tool, which has no skill of its own (ticket 0715), adds a share
+/// of the work's skill; other tools, a tool with a skill and no tool add none; and what
+/// the parent and the characteristics get is as without a tool.
+#[test]
+fn practice_with_a_hand_tool_adds_a_share_of_the_works_skill() {
+    let plan = |practice: &str, level: u32, tool: &str| {
+        let tiny = TINY.replace("tool_practice: []", practice);
+        let mut sim = Sim::new(extended_on(&tiny), 7);
+        let held = Instance::new(item(&sim, tool), Ql(200_000));
+        sim.world.bank.instances.clear();
+        sim.world.bank.instances.insert(InstanceId(50), held);
+        let carpentry = skill(&sim, "carpentry");
+        sim.world.skills[usize::from(carpentry.0)] = Pts::points(level);
+        let saw = action(&sim, "saw_plank_birch");
+        sim.plan(saw, None).unwrap()
+    };
+    let saws = r#"tool_practice: [(kind: "rake", share: "9%"), (kind: "saw", share: "5%")]"#;
+    for level in [1, 40, 90] {
+        let (with, without) = (
+            plan(saws, level, "saw"),
+            plan("tool_practice: []", level, "saw"),
+        );
+        assert_eq!(with.parts.tool_skill, Pts(Pts::points(level).0 / 20));
+        assert_eq!(without.parts.tool_skill, Pts::ZERO);
+        assert_eq!(with.eff.0 - without.eff.0, Pts::points(level).0 / 20);
+        assert_eq!(with.parts.pre_tool(), without.parts.pre_tool());
+    }
+    // The bow saw has a skill, at 1.
+    assert_eq!(plan(saws, 40, "bow_saw").parts.tool_skill, Pts(100_000));
 }
 
 /// A lesson no skill has outgrown.

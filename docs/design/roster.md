@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**63 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, ticket 0714 Herb picking part of Foraging, and ticket 0716 the three fighting styles part of Fighting.
+**52 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, ticket 0714 Herb picking part of Foraging, and ticket 0716 the three fighting styles part of Fighting. Ticket 0715 cut the ten tool skills and Shield blows.
 
 ## 1. Rules this roster follows
 
@@ -15,7 +15,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 - **Every id ships in every build**; `phase` gates which actions exist.
 - **Names** are plain English words. All display names live in the language file; ids are never shown.
 - **Content renames inside actions**: no deity, spell, metal, unique or coined monster of the source MMO appears (`naming.md` §2).
-- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (tool skills, knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Traps, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
+- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Traps, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
 
 ## 2. Characteristics (renamed labels)
 
@@ -57,7 +57,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
 | Husbandry | **Farming** | p2 | Farming | Field plots on real-time growth; sow, tend, harvest; Garden tab for herbs, bushes and climbers. Tabs: Fields / Garden ([`farming.md`](farming.md)) |
 | Husbandry | **Ranch** | p2 | Ranching | Pens of animals: feed, breed for traits, shear, milk; tame wild beasts ([`ranch.md`](ranch.md)). Tabs: Pens / Herd / Milking / Taming |
-| Combat | **Combat** | slice | Fighting, Bare hands, Shield blows | Areas and creatures; auto-fight in one of three styles, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
+| Combat | **Combat** | slice | Fighting, Bare hands | Areas and creatures; auto-fight in one of three styles, stance; corpses to Butchery. Tabs: Areas / Fight styles / Specials |
 | Combat | **Gear** | next | none | The character with its slots: what is worn and held, what is owned for each, what it all comes to. Shown once something for the body, the neck or a finger is owned (`smithing.md` §6) |
 | Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
 | Combat | **Archery** | p3 | Archery | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
@@ -66,7 +66,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Faith | **Shrine** | p2 | Devotion, Prayer, Channeling | Pray (daily diminishing faith), ordain, enchant with favor. Tabs: Prayer / Channeling |
 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
 | Character | **Character** | slice | the 7 characteristics | Characteristics, the full skill tree, Talents, path, deity. It hosts no skill of its own. Tabs: Characteristics / Skill tree / Talents |
-| Character | **Tools** | slice | Hammer, Pickaxe, Saw, Carving knife, Skinning knife, Shovel, Rake, Scythe, Sickle, Stone chisel | Tool skills (gain whenever a tool is used), and the switch that keeps gear up |
+| Character | **Tools** | slice | none | Every kind of tool with the one in use, and the switch that keeps gear up |
 | Character | **Storytelling** | next | Storytelling | Gather a crowd by the fire and tell the tales found while playing (ticket 0229) |
 
 Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2, Combat 5, Faith 2, Character 3.
@@ -86,7 +86,7 @@ Page count by group: Gathering 8, Refining 4, Crafting 5, Kitchen 2, Husbandry 2
 | Cooking | cooking | Meals: nutrition multiplier and timed personal affinity for every skill |
 | Fighting | combat | 3-4 creatures (barn rat, acorn boar, cinder wolf, moss bear), Normal mode, fixed raw drops |
 
-Also gaining without their own action cards: Smithing, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw, and all 7 characteristics.
+Also gaining without their own action cards: Smithing, Swords, Axes, Shields, Knives, and all 7 characteristics.
 
 Slice stations are given, not built: the homestead starts with a campfire, and a starter forge and anvil, so Masonry (p2) is not needed to smith or cook. Smelting ore into lumps is a Smithing-page action (trains Smithing in the slice; [verify]). Weapons in the slice: the shortsword a new player holds, the hatchet and the carving knife (tools and weapons), and a wooden buckler to block with (ticket 0219); armour is none or cloth from a vendor.
 
@@ -96,15 +96,15 @@ Slice pages (9 sidebar rows): Woodcutting, Mining, Foraging, Firemaking, Carpent
 
 Roadbuilding, Ghost hunting, Storytelling: after upgrading, more smithing and more combat areas, in the order Roadbuilding, Ghost Hunting, Storytelling (tickets 0227 to 0229).
 
-### 4.3 Homestead (early-access core): 24 skills
+### 4.3 Homestead (early-access core): 18 skills
 
-Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Masonry, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Butchering, Farming, Ranching, Skinning knife, Devotion, Prayer, Meditation, Shovel, Rake, Scythe, Sickle, Stone chisel.
+Stations as Projects, food chain, cloth and leather, the ranch, faith and meditation. Forestry, Prospecting, Digging, Fishing, Masonry, Pottery, Weaponsmithing, Tailoring, Cloth tailoring, Leatherworking, Alchemy, Healing, Butchering, Farming, Ranching, Devotion, Prayer, Meditation.
 
-### 4.4 Breadth: 19 skills
+### 4.4 Breadth: 18 skills
 
-Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Shield blows, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
+Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
 
-Phase totals: slice 17, next 3, p2 24, p3 19. Digging, Fishing and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
+Phase totals: slice 13, next 3, p2 18, p3 18. Digging, Fishing and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
 ## 5. Full roster
 
@@ -174,14 +174,11 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 |---|---|---|---|---|---|---|---|
 | `fighting` | Fighting | - | combat | combat | Quickness, Endurance | slice (active) | Fight a barn rat; Fight an acorn boar; Fight a cinder wolf; Fight a moss bear; Fight a goblin; Fight a troll; Fight a huge spider. *Note: Slice: 3-4 creatures, Normal mode only, fixed raw drops* |
 | `bare_hands` | Bare hands | - | combat | combat | Quickness, Might | p3 | Fight bare-handed; Fight with gauntlets [verify] |
-| `shield_blows` | Shield blows | Shields | combat | combat | Might, Endurance | p3 | Shield bash (stun proc); Bash to interrupt a caster creature. |
 | `axes` | Axes | - | combat | arms | Might, Quickness | slice (passive) | Fight with any axe; Fell trees with a hatchet (woodcutting tool use) |
 | `swords` | Swords | - | combat | arms | Quickness, Might | slice (passive) | Fight with any sword |
 | `hammers` | Hammers | - | combat | arms | Might, Endurance | p3 | Fight with any hammer, maul or club |
 | `polearms` | Polearms | - | combat | arms | Endurance, Finesse | p3 | Fight with any staff, spear or halberd |
 | `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Fight with a knife made for it |
-| `carving_knife` | Carving knife | Butchering | support_tool | tools | Finesse, Resolve | slice (passive) | Carve shafts and handles (carpentry tool use); Make kindling. |
-| `skinning_knife` | Skinning knife | Butchering | support_tool | tools | Might, Finesse | p2 | Butcher corpses (tool use); Fillet fish and meat |
 | `shields` | Shields | - | combat | arms | Endurance, Might | slice (passive) | Block with any shield |
 | `archery` | Archery | - | combat | archery | Finesse, Resolve | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee, with any bow |
 | `thievery` | Thievery | - | support_tool | thievery | Quickness, Finesse | p3 | Trained through Lockpicking, Stealing, Traps |
@@ -203,20 +200,12 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `hammer` | Hammer | - | support_tool | tools | Might, Resolve | slice (passive) | Hammer metal on the anvil (smithing use); Pin wooden things as they are upgraded; Drive nails / pegs. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `pickaxe` | Pickaxe | - | support_tool | tools | Might, Endurance | slice (passive) | Mine rock and ore (mining use); Tunnel a new vein [verify]. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `saw` | Saw | - | support_tool | tools | Endurance, Might | slice (passive) | Saw planks (carpentry use); Saw beams. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `shovel` | Shovel | - | support_tool | tools | Endurance, Might | p2 | Dig (digging use); Investigate ground (archaeology 20+). *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `rake` | Rake | - | support_tool | tools | Endurance, Quickness | p2 | Cultivate a plot; Tend a field. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `scythe` | Scythe | - | support_tool | tools | Might, Endurance | p2 | Harvest grain; Mow grass for hay. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `sickle` | Sickle | - | support_tool | tools | Quickness, Endurance | p2 | Pick sprouts; Prune trees; Cut herbs. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
-| `stone_chisel` | Stone chisel | - | support_tool | tools | Finesse, Resolve | p2 | Chisel stone bricks; Cut slabs; Upgrade stone items. *Note: Tool skill: gains whenever the tool is used, adds to that action's effective skill* |
 | `storytelling` | Storytelling | - | production | storytelling | Reason, Quickness | next | Tell collected tales to a crowd by the fire (ticket 0229) |
 
 ## 6. Open points
 
 - [verify] Which skill smelting trains (Smithing or none).
 - [verify] What a training post teaches, and up to where (the Arms page).
-- **Decided** (Nick, 2026-12-23, ticket 0382): Knives is a weapon group on Arms alone; the carving and the skinning knife are tools, on Tools, under Butchering.
-- For Nick (ticket 0222): five more skills could merge into their parents (Carving knife and Skinning knife into Butchering, Cloth tailoring into Tailoring, Prayer into Devotion, Stealing into Thievery), which would leave 73. Kept until he says.
+- **Decided** (Nick, 2026-12-23, ticket 0382): Knives is a weapon group on Arms alone; the carving knife is a tool, on Tools.
+- For Nick (ticket 0222): three more skills could merge into their parents (Cloth tailoring into Tailoring, Prayer into Devotion, Stealing into Thievery), which would leave 49. Kept until he says.
 - Archaeology could become 'Delving' if the art direction wants more distance from other games.

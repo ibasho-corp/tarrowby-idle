@@ -278,15 +278,22 @@ fn too_little_of_something_says_where_it_ends_and_then_why_it_did() {
     on_smithing(&mut h, "Iron hatchet");
     let d = detail(&h);
     assert!(d.foot.warns[1] && d.foot.button.enabled);
-    // The quality is on the line above it, until it runs.
-    assert_eq!(d.foot.second, "Then you run out of fat or oil");
+    // In the words of all other work; the quality is on the line above it, until it runs.
+    let (second, what) = (d.foot.second, ": fat or oil");
+    assert!(
+        second.starts_with("Runs out in ") && second.ends_with(what),
+        "{second}"
+    );
     click_hit(&mut h, widget::BUTTON, 0);
-    let short = "You run out of fat or oil at quality ";
     let second = detail(&h).foot.second;
-    assert!(second.starts_with(short), "{second}");
+    let short = ": fat or oil, at quality ";
+    assert!(
+        second.starts_with("Runs out in ") && second.contains(short),
+        "{second}"
+    );
     until_idle(&mut h, 240);
     let stopped = shell(&h).view().header.stopped.clone();
-    assert_eq!(stopped.as_deref(), Some("Stopped: out of fat or oil"));
+    assert_eq!(stopped.as_deref(), Some("Stopped: no fat or oil left"));
 }
 
 /// Locks, or unlocks, every stack of `id`.
@@ -596,17 +603,20 @@ fn the_sheets_switch_keeping_gear_up_and_lead_to_the_upgrade_tab() {
     let mut h = in_the_world();
     wear(&mut h, "saw", 7);
     open(&mut h, "tools");
-    click_hit(&mut h, widget::TAB, 1);
-    assert!(sheet(&h).upkeep.switch.lit, "on in a new world");
+    let kit = |h: &H| match &shell(h).view().page {
+        PageView::Kit(view) => (**view).clone(),
+        other => panic!("no list of tools: {other:?}"),
+    };
+    assert!(kit(&h).upkeep.switch.lit, "on in a new world");
     click_hit(&mut h, widget::BUTTON, UPKEEP);
     assert!(sim(&mut h).world.settings.no_upkeep);
-    let switch = sheet(&h).upkeep.switch;
+    let switch = kit(&h).upkeep.switch;
     assert_eq!((switch.lit, &*switch.label), (false, "Auto-repair: off"));
     assert_eq!(shell(&h).view().hint, "Click to turn auto-repair on or off");
-    // Its skill's sheet says both qualities, and has the way to the tab.
-    let at = sheet(&h).skill_ids().position(|id| id == "saw");
+    // Its row says both qualities, and has the way to the tab.
+    let at = kit(&h).rows.iter().position(|row| row.id == "saw");
     click_hit(&mut h, widget::RECIPE, nth(there(at)));
-    let held = sheet(&h).detail.unwrap().held.unwrap();
+    let held = kit(&h).detail.unwrap().held.unwrap();
     assert_eq!(
         (&*held.ql, held.best.as_deref()),
         ("7.00", Some("best 10.00"))

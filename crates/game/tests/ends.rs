@@ -6,8 +6,9 @@
 use std::sync::Arc;
 
 use rules::content::kinds::action::{ActionKind, Input, Req};
+use rules::event::StopReason;
 use rules::state::{Activity, Until};
-use rules::work::ends::ends;
+use rules::work::ends::{ends, ends_now};
 use rules::{ActionId, Command, Content, Event, ItemId, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 
@@ -200,6 +201,46 @@ fn check(over: u32, times: u64) -> Told {
         told.off.push((off(says.steps * done, steps), name));
     }
     told
+}
+
+/// A dish not known yet is learned by one attempt, worked or not: that is what is told.
+#[test]
+fn a_dish_not_known_is_told_as_one_attempt() {
+    let content = content();
+    let mut missed = 0;
+    for (action, def) in content.actions.iter() {
+        if !def.hidden || def.inputs.is_empty() || def.kind == ActionKind::Burn {
+            continue;
+        }
+        let Some(mut sim) = ready(&content, action, 0, 40) else {
+            continue;
+        };
+        let start = Command::Start {
+            action,
+            target: None,
+            until: Until::Due,
+        };
+        sim.apply(&start)
+            .unwrap_or_else(|e| panic!("{}: {e:?}", def.id));
+        // As cooking what is put together leaves it: begun, and not known.
+        sim.world.kitchen.learned.clear();
+        let Some(says) = ends_now(&sim) else {
+            panic!("{}: nothing is told", def.id);
+        };
+        let told = (says.attempts, &says.why);
+        assert_eq!(told, (1, &StopReason::UntilMet), "{}: {says:?}", def.id);
+        // It works to the last step of it, and no longer.
+        let steps = u32::try_from(says.steps).unwrap_or(u32::MAX);
+        for (steps, works) in [(steps - 1, true), (1, false)] {
+            let events = sim.apply(&Command::Advance { steps });
+            let events = events.unwrap_or_else(|e| panic!("{}: {e:?}", def.id));
+            let working = matches!(sim.world.activity, Activity::Working(_));
+            assert_eq!(working, works, "{}: {says:?}", def.id);
+            let miss = |e: &&Event| matches!(e, Event::Completed { success: false, .. });
+            missed += events.iter().filter(miss).count();
+        }
+    }
+    assert!(missed > 3, "{missed} dishes missed");
 }
 
 #[test]

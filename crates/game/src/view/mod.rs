@@ -161,7 +161,6 @@ impl PageView {
             PageView::Bag(view) => &view.tabs,
             PageView::Treasure(view) => &view.tabs,
             PageView::Camps(view) => &view.tabs,
-            PageView::Kit(view) => &view.tabs,
             PageView::Sheet(view) => &view.tabs,
             _ => &[],
         }
@@ -199,7 +198,6 @@ impl PageView {
             PageView::Bag(view) => &mut view.tabs,
             PageView::Treasure(view) => &mut view.tabs,
             PageView::Camps(view) => &mut view.tabs,
-            PageView::Kit(view) => &mut view.tabs,
             PageView::Sheet(view) => &mut view.tabs,
             _ => &mut [],
         }

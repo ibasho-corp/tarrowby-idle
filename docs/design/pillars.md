@@ -46,13 +46,13 @@ Test: if a new system ignores QL, ask why.
 
 ### 2. Every skill counts
 
-There are 63 skills (tickets 0222, 0231, 0350, 0355, 0390 to 0393, 0673, 0675, 0676, 0696, 0705, 0714 and 0716). All of them exist in every build and all of
+There are 52 skills (tickets 0222, 0231, 0350, 0355, 0390 to 0393, 0673, 0675, 0676, 0696, 0705, 0714 to 0716). All of them exist in every build and all of
 them can rise. None is a dead entry in a list.
 
 - **Parents and children**: training Blacksmithing also raises Smithing, and
   Smithing helps every smithing child.
-- **Tool skills** (Hammer, Saw, Pickaxe...) rise on their own whenever the
-  tool is used, and make that tool's actions better.
+- **Weapon skills** rise in fights; a hatchet that fells a tree raises Axes
+  too, and Axes helps the felling.
 - **Characteristics** (Might, Reason and the rest) creep up from every skill
   and quietly help everything.
 - **Chains**: almost every skill feeds another. Woodcutting feeds Carpentry

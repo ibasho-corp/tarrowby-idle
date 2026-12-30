@@ -29,7 +29,7 @@
 pub mod dto;
 pub mod migrate;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ron::Value;
@@ -196,6 +196,9 @@ pub struct LoadNotes {
     /// Skills this build has no more, with what was learned in each: its old
     /// id, and the skill it is part of now.
     pub joined: Vec<(String, String)>,
+    /// The old ids of skills that were cut with something learned in them, the first
+    /// time a save that has them is loaded.
+    pub cut: Vec<String>,
     /// Items this build has no more, which were paid for: the old id, how
     /// many, and the coins.
     pub gone: Vec<(String, u64, Coins)>,
@@ -260,6 +263,8 @@ pub fn from_text_made(
     }
     let ours = made.is_none_or(|made| *made == file.made);
     let edited = !migrated && ours && file.edited();
+    // What an earlier load kept aside of a skill that was cut was told of then.
+    let aside: BTreeSet<String> = file.orphans.keys().cloned().collect();
     let kept = file.world.adopt(std::mem::take(&mut file.orphans));
     let mut load = Loader::new(&content);
     load.orphans = kept;
@@ -274,6 +279,8 @@ pub fn from_text_made(
         mut notes, orphans, ..
     } = load;
     notes.orphaned = orphans.keys().cloned().collect();
+    let told = |id: &String| aside.contains(&format!("skill:{id}"));
+    notes.cut.retain(|id| !told(id));
     let meta = SaveMeta {
         saved_at_ms: file.saved_at_ms,
         newest_wall_ms: file.newest_wall_ms,

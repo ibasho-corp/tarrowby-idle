@@ -259,7 +259,7 @@ impl Motion {
             ("charcoal", _) => Motion::Heat,
             ("improve", _) if fire => Motion::Forge,
             ("improve", _) => Motion::Carve,
-            ("blacksmithing" | "tools" | "fires", _) => Motion::Fit,
+            ("blacksmithing" | "tools" | "weapons" | "fires", _) => Motion::Fit,
             _ => Motion::Swing,
         }
     }
@@ -312,7 +312,6 @@ mod tests {
         ("baking", "frying_pan", true, Motion::Pan, Motion::Pan),
         ("beverages", "", false, Motion::Pour, Motion::Pour),
         ("beverages", "cooking_pot", true, Motion::Pot, Motion::Pot),
-        ("blacksmithing", "", false, Motion::Fit, Motion::Fit),
         (
             "blacksmithing",
             "hammer",
@@ -458,6 +457,7 @@ mod tests {
         ),
         ("tools", "", false, Motion::Fit, Motion::Fit),
         ("tools", "hammer", true, Motion::Forge, Motion::Forge),
+        ("weapons", "", false, Motion::Fit, Motion::Fit),
         ("weapons", "hammer", true, Motion::Forge, Motion::Forge),
         ("woodland", "felling", false, Motion::Fell, Motion::Fell),
         ("yard", "hammer", false, Motion::Break, Motion::Break),

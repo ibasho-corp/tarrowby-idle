@@ -10,7 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::cx::{Cx, Origin};
 use super::kinds::action::{ActionKind, Input};
 use super::kinds::casket::VeinDef;
-use super::kinds::page::PageLayout;
 use super::kinds::shop::Give;
 use super::kinds::skill::SkillKind;
 use super::load::Raws;
@@ -207,7 +206,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
         }
     }
     for (id, p) in content.pages.iter() {
-        if p.hosts.is_empty() && !matches!(p.layout, PageLayout::Character | PageLayout::Gear) {
+        if p.hosts.is_empty() && !p.layout.of_things() {
             let message = format!("page `{}` hosts no skill", p.id);
             soft(
                 cx,

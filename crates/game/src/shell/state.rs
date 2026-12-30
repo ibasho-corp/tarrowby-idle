@@ -139,8 +139,8 @@ pub struct Shown {
     tab: u8,
     /// The window over the page.
     window: Option<Window>,
-    /// The bank's item menu, the shop's picker and the workbench's menu.
-    menus: (Option<Holding>, Option<u16>, Option<BenchMenu>),
+    /// The bank's item menu and its menu of orders, the shop's picker and the workbench's menu.
+    menus: (Option<Holding>, bool, Option<u16>, Option<BenchMenu>),
     /// The farm's list of crops, the grove's of woods, what is being done with
     /// an animal.
     lists: (bool, Option<u8>, Mode),
@@ -292,6 +292,7 @@ impl UiState {
             window: window.then_some(over),
             menus: (
                 self.room().menu,
+                self.room().sorting,
                 self.shop.pick.map(|(offer, _)| offer),
                 self.bench.menu,
             ),

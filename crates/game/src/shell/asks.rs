@@ -184,7 +184,12 @@ fn sold(sim: &Sim, what: Holding, units: (Pick, u64)) -> Option<Loss> {
 /// else gives as much.
 fn ends_use(sim: &Sim, key: StackKey, (pick, count): (Pick, u64)) -> bool {
     let what = Holding::Stack(key);
-    let used = InUse::of(sim).about(what).used;
+    let mut used = InUse::of(sim).about(what).used;
+    used.retain(|role| matches!(role, Role::Home(_) | Role::Ware(_)));
+    // The page asks for each slot in each frame: the bank is copied only for these.
+    if used.is_empty() {
+        return false;
+    }
     let gives = |role: &Role, bank: &Bank| match role {
         Role::Home(spot) => {
             let best = home::best(&sim.content, bank);

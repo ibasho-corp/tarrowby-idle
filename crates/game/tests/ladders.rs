@@ -752,11 +752,32 @@ fn a_fighters_save_keeps_its_best_level_and_its_style_and_fights_on() {
     }
 }
 
-/// The fighting styles, Baking and Herb picking in one save (tickets 0705, 0714, 0716): each
-/// goes to its own skill and none into another's, the lessons of all are paid back in one
-/// sum, the fight and its style go on, and all of it happens once.
+/// What the first `n` lessons in the skill `id` cost.
+fn lessons_cost(content: &Content, id: &str, n: u32) -> u64 {
+    let skill = content.skills.find(id).map(|(skill, _)| skill);
+    let mut offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
+    let own = offers.find(|o| skill.is_some_and(|skill| o.give == Give::Lesson(skill)));
+    own.map_or_else(|| panic!("no lessons in {id}"), |o| total_price(o, 0, n).0)
+}
+
+/// Puts a level in each skill that was cut into `file`, and the lessons `taught`.
+fn with_what_was_cut(content: &Content, file: &mut SaveFile, taught: &BTreeMap<&str, u32>) {
+    for id in CUT {
+        assert!(content.skills.find(id).is_none(), "{id}");
+        file.world.skills.insert(id.to_owned(), Pts::points(77).0);
+    }
+    for (id, lessons) in taught {
+        assert!(CUT.contains(id), "{id}");
+        file.world.lessons.insert((*id).to_owned(), *lessons);
+    }
+}
+
+/// The fighting styles, Baking, Herb picking, the tools' skills and Shield blows in one save
+/// (tickets 0705, 0714 to 0716): each that was joined goes to its own skill and none into
+/// another's, those that were cut leave nothing, the lessons of all are paid back in one sum,
+/// the fight and its style go on, and all of it happens once.
 #[test]
-fn a_save_with_the_styles_baking_and_herb_picking_loses_none_of_them() {
+fn a_save_with_all_that_was_joined_or_cut_loses_none_of_it() {
     let content = content();
     let made = Made::new("tests", ContentHash(content.fingerprint));
     let read =
@@ -812,12 +833,21 @@ fn a_save_with_the_styles_baking_and_herb_picking_loses_none_of_them() {
             world.lessons.insert((*id).to_owned(), *lessons);
         }
     }
+    // What was cut: high levels, and lessons in a few.
+    let taught = BTreeMap::from([("pickaxe", 1), ("shovel", 3), ("shield_blows", 5)]);
+    with_what_was_cut(&content, &mut file, &taught);
     let (mut now, meta, notes) = read(&file.to_text());
-    assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+    // The save keeps those levels aside, and nothing else.
+    let aside: BTreeSet<_> = meta.orphans.keys().cloned().collect();
+    assert_eq!(aside, CUT.map(|id| format!("skill:{id}")).into());
     assert!(!notes.stopped);
     assert_eq!(notes.joined.len(), 5, "{:?}", notes.joined);
-    let mut paid = 0;
-    for (all, (level, lessons, hours)) in families {
+    assert_eq!(notes.cut.len(), CUT.len(), "{:?}", notes.cut);
+    // The lessons in what was cut come back whole: each skill's cost the same.
+    let price = |n: &u32| lessons_cost(&content, "mining", *n);
+    let mut paid: u64 = taught.values().map(price).sum();
+    assert!(paid > 0);
+    for (all, (level, lessons, hours)) in families.iter().copied() {
         let id = all[0].0;
         let Some((skill, _)) = content.skills.find(id) else {
             panic!("no {id}");
@@ -831,24 +861,149 @@ fn a_save_with_the_styles_baking_and_herb_picking_loses_none_of_them() {
             assert!(notes.joined.contains(&joined), "{joined:?}");
         }
         // All but the highest count of the family comes back.
-        let offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
-        let mut own = offers.filter(|o| o.give == Give::Lesson(skill));
-        if let Some(offer) = own.next() {
-            let price = |n: u32| total_price(offer, 0, n).0;
-            let every: u64 = all.iter().map(|(_, _, n, _)| price(*n)).sum();
-            paid += every - price(lessons);
+        let price = |n: u32| lessons_cost(&content, id, n);
+        let every: u64 = all.iter().map(|(_, _, n, _)| price(*n)).sum();
+        paid += every - price(lessons);
+    }
+    // No other skill has a level or a lesson from what is gone.
+    for (skill, def) in content.skills.iter() {
+        if families.iter().all(|(all, _)| all[0].0 != def.id) {
+            assert_eq!(now.world.skill(skill), sim.world.skill(skill), "{}", def.id);
+            assert_eq!(now.world.lessons.count(skill), 0, "{}", def.id);
         }
     }
     assert_eq!(notes.lessons, Coins(paid));
     assert_eq!(now.world.coins.0, sim.world.coins.0 + paid);
     let (again, _, notes) = read(&save::to_text(&now, &made, &meta));
     assert_eq!((notes.lessons, notes.joined.len()), (Coins(0), 0), "once");
+    assert_eq!(notes.cut, [""; 0], "once");
     assert_eq!(again.world, now.world);
     // The fight goes on in the style it was in.
     assert_eq!(now.world.hunt.style, FightMode::Guard);
     let kills = now.world.stats.kills;
     assert!(now.apply(&Command::Advance { steps: 20_000 }).is_ok());
     assert!(now.world.stats.kills > kills, "the fight stopped");
+}
+
+/// What was cut in ticket 0715: the tools' skills and one nothing used.
+const CUT: [&str; 11] = [
+    "hammer",
+    "pickaxe",
+    "saw",
+    "carving_knife",
+    "skinning_knife",
+    "shovel",
+    "rake",
+    "scythe",
+    "sickle",
+    "stone_chisel",
+    "shield_blows",
+];
+
+/// A save with the tools' skills (ticket 0715) goes on without them: the other levels stay,
+/// lessons in them are paid back once, and the work under way, waiting or away goes on.
+#[test]
+fn a_save_with_the_tools_skills_goes_on_without_them() {
+    let content = content();
+    let find = |id: &str| content.skills.find(id).map(|(skill, _)| skill);
+    let (Some(mining), Some(pickaxe)) = (find("mining"), content.items.find("pickaxe")) else {
+        panic!("no mining");
+    };
+    for id in CUT {
+        assert!(find(id).is_none(), "{id} is there still");
+        assert!(content.text.contains_key(&format!("was.{id}")), "{id}");
+    }
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let mut sim = Sim::new(content.clone(), 3);
+    sim.world.grant(&content, pickaxe.0, 1, Ql(20 * Ql::SCALE));
+    let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+    let world = &mut file.world;
+    for id in CUT {
+        world.skills.insert(id.to_owned(), 18_700_000);
+    }
+    world.skills.insert("mining".to_owned(), 33_000_000);
+    world.lessons.insert("shovel".to_owned(), 3);
+    world.lessons.insert("shield_blows".to_owned(), 2);
+    let work = |action: &str, due: bool| save::dto::ActivityDto {
+        kind: "working".to_owned(),
+        work: Some(save::dto::WorkDto {
+            action: action.to_owned(),
+            due,
+            timer: save::dto::TimerDto {
+                left: 5,
+                length: 100,
+            },
+            ..save::dto::WorkDto::default()
+        }),
+        ..world.activity.clone()
+    };
+    // An errand with the carving knife, and what waits for it to be over.
+    let (errand, waits) = (work("carve_shaft", true), work("mine_rock", false));
+    (world.activity, world.back) = (errand, Some(waits));
+    let load = |text: &str| match save::from_text(content.clone(), text) {
+        Ok(loaded) => loaded,
+        Err(e) => panic!("{e:?}"),
+    };
+    let (mut sim, meta, notes) = load(&file.to_text());
+    assert_eq!((notes.stopped, &notes.joined), (false, &Vec::new()));
+    assert_eq!(sim.world.skill(mining), Pts(33_000_000));
+    // Three lessons and two: each skill's cost the same.
+    let shops = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
+    let mut own = shops.filter(|o| o.give == Give::Lesson(mining));
+    let Some(offer) = own.next() else {
+        panic!("no lessons in Mining");
+    };
+    let paid = total_price(offer, 0, 3).0 + total_price(offer, 0, 2).0;
+    assert_eq!(notes.lessons, Coins(paid));
+    assert_eq!(sim.world.coins.0, file.world.coins + paid);
+    let (again, _, notes) = load(&save::to_text(&sim, &made, &meta));
+    assert_eq!(again.world, sim.world, "the same again");
+    assert_eq!(notes.lessons, Coins(0), "once");
+    // The errand is done, then it mines, here and away.
+    let done = |sim: &Sim, id: &str| {
+        let (action, _) = content
+            .actions
+            .find(id)
+            .unwrap_or_else(|| panic!("no {id}"));
+        sim.world.familiarity.get(&action).copied().unwrap_or(0)
+    };
+    assert!(!sim.world.back.is_idle());
+    assert!(sim.apply(&Command::Advance { steps: 36_000 }).is_ok());
+    let here = done(&sim, "mine_rock");
+    assert!(here > 1);
+    assert!(sim.apply(&Command::Away { seconds: 600 }).is_ok());
+    while sim.world.away.is_some() {
+        assert!(sim.apply(&Command::CatchUp { steps: 3_600 }).is_ok());
+    }
+    assert!(done(&sim, "mine_rock") > here);
+}
+
+/// Only a weapon used as a tool has a skill to raise (ticket 0715): a hatchet, Axes. The nine
+/// kinds that had one of their own add practice, the same for every metal, and no other does.
+#[test]
+fn a_tool_adds_practice_or_a_weapons_skill_and_no_skill_of_its_own() {
+    let content = content();
+    let practice = &content.tuning.core.tool_practice;
+    for kind in practice.iter().map(|own| &own.kind) {
+        let known = content.tool_kinds.get(kind).is_some();
+        // The rake and the scythe are private files'.
+        assert!(
+            known || ["rake", "scythe"].contains(&kind.as_str()),
+            "{kind}"
+        );
+    }
+    let mut felling = 0;
+    for (_, item) in content.items.iter() {
+        let Some(tool) = &item.tool else { continue };
+        let Some(skill) = tool.skill else { continue };
+        assert_eq!(item.fights_with(), Some(skill), "{}", item.id);
+        assert_eq!(content.tool_kinds.name(tool.kind), "felling", "{}", item.id);
+        assert_eq!(content.skills.get(skill).id, "axes", "{}", item.id);
+        felling += 1;
+    }
+    assert!(felling >= 2);
+    assert!(!practice.iter().any(|own| own.kind == "felling"));
+    assert_eq!(practice.len(), 9);
 }
 
 /// What the smiths' locks were, in a save from before they were cut: they are paid for

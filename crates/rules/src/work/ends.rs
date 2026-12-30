@@ -280,22 +280,25 @@ impl Ahead {
         };
         // One: it is over with the first that works.
         let one = until == Until::Due && one_is_all(def);
+        // A dish is learned by one attempt, worked or not.
+        let takes = if crate::kitchen::knows(&content, &self.sim.world, action) {
+            (ONE + chance / 2) / chance
+        } else {
+            1
+        };
         let mut most = match round {
             0..GROWING => (self.out.attempts / PART).max(FEWEST),
             _ => LONGEST / u64::from(plan.steps.max(1)) + 1,
         };
         if one {
-            most = (ONE + chance / 2) / chance;
-            if !crate::kitchen::knows(&content, &self.sim.world, action) {
-                most = 1;
-            }
+            most = takes;
         }
         if let Until::Count(n) = until {
             most = most.min(n.into());
         }
         let most = most.min(self.lasts(def, &plan, chance)).max(1);
         let most = most.min(self.fits(def, &plan, chance));
-        let enough = !one || most >= (ONE + chance / 2) / chance;
+        let enough = !one || most >= takes;
         let (n, burning) = fires::ahead(&mut self.sim, def, (plan.steps, most));
         let mut steps = n.saturating_mul(plan.steps.into());
         if one && enough && most > 1 && n == most {

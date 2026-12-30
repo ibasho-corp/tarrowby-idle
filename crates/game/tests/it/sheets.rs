@@ -26,7 +26,6 @@ use rules::combat::{CombatEvent, FightCmd};
 use rules::content::ContentFile;
 use rules::content::fixtures::TINY;
 use rules::content::kinds::page::PageLayout;
-use rules::content::kinds::skill::SkillKind;
 use rules::state::{Activity, Rarity, StackKey};
 use rules::units::Ql;
 use rules::{Command, Content, Event, Sim};
@@ -528,7 +527,7 @@ fn a_sheet_shows_every_hosted_skill_by_tab() {
 fn every_skill_trains_two_characteristics_and_those_to_come_wait() {
     let mut h = shell();
     let content = h.ctx().game.own.clone();
-    assert_eq!(content.skills.len(), 63);
+    assert_eq!(content.skills.len(), 52);
     for (_, skill) in content.skills.iter() {
         let [(main, most), (second, least)] = skill.chars[..] else {
             panic!("{}: {:?}", skill.id, skill.chars);
@@ -790,21 +789,10 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
         .filter(|(_, p)| p.layout == PageLayout::Sheet)
         .map(|(_, p)| p.id.clone())
         .collect();
-    assert!(sheets.len() >= 2, "{sheets:?}");
-    // Every page a tool works on is open: a chisel's is the mason's.
-    let shell = h.screen_mut::<Shell>().expect("the shell");
-    let sim = &mut shell.session_mut().sim;
-    for id in ["digging", "mining", "foraging"] {
-        let (skill, _) = sim.content.skills.find(id).expect(id);
-        sim.world.skills[usize::from(skill.0)] = rules::Pts::points(8);
-    }
-    h.steps(1);
+    // The Tools page is of tools, not of skills (ticket 0715).
+    assert_eq!(sheets, ["arms"]);
     for id in &sheets {
         open(&mut h, id);
-        // The Tools page has its list of tools first.
-        if id == "tools" {
-            click(&mut h, widget::TAB, 1);
-        }
         let PageView::Sheet(view) = the_shell(&h).view().page.clone() else {
             panic!("{id} isn't a sheet");
         };
@@ -817,12 +805,7 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
             let name = content.skills.get(host).id.as_str();
             assert_eq!(shown.contains(&name), begun.contains(&host), "{id}: {name}");
         }
-        // A tool's skill waits for its tool unseen: nothing says when it comes.
-        let to_come = |host: &&rules::SkillId| {
-            let tool = content.skills.get(**host).kind == SkillKind::Tool;
-            !tool && !begun.contains(host)
-        };
-        let left = def.hosts.iter().filter(to_come).count();
+        let left = def.hosts.iter().filter(|s| !begun.contains(s)).count();
         assert!(!shown.is_empty(), "{id}");
         let title = &view.next_title;
         assert!(
@@ -890,7 +873,7 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
 }
 
 /// "Go to Tools" in the window that picks a tool goes to its row there, also for a
-/// hatchet in hand, which is told of on Arms, and from the page's second tab.
+/// hatchet in hand, which is told of on Arms.
 #[test]
 fn go_to_tools_goes_to_the_tools_page_with_the_hatchet_in_hand() {
     use game::pages::need::Want;
@@ -898,7 +881,6 @@ fn go_to_tools_goes_to_the_tools_page_with_the_hatchet_in_hand() {
     use shuyi::core::TurnRules;
     let mut h = shell();
     open(&mut h, "tools");
-    click(&mut h, widget::TAB, 1);
     let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
     let content = sim.content.clone();
     for (id, ql) in [("crude_hatchet", 20), ("hatchet", 40)] {
@@ -958,34 +940,25 @@ fn the_tool_at_the_head_goes_to_the_tools_page_with_the_hatchet_in_hand() {
 #[test]
 fn a_skill_picked_on_a_sheet_says_where_it_rises_and_goes_there() {
     let mut h = shell();
-    open(&mut h, "tools");
-    click(&mut h, widget::TAB, 1);
+    open(&mut h, "arms");
     let sheet = |h: &H| match the_shell(h).view().page.clone() {
         PageView::Sheet(view) => view,
         other => panic!("not a sheet: {other:?}"),
     };
     let view = sheet(&h);
-    let saw = view
-        .skill_ids()
-        .position(|id| id == "saw")
-        .expect("the saw");
-    click(&mut h, widget::RECIPE, u32::try_from(saw).unwrap_or(0));
+    let axes = view.skill_ids().position(|id| id == "axes").expect("axes");
+    click(&mut h, widget::RECIPE, u32::try_from(axes).unwrap_or(0));
     let detail = sheet(&h).detail.expect("a skill told of");
-    assert_eq!(detail.skill.id, "saw");
-    assert_eq!(detail.held.expect("a saw is held").name, "Iron saw");
+    assert_eq!(detail.skill.id, "axes");
+    assert_eq!(detail.held.expect("one is held").name, "Iron hatchet");
     let to: Vec<&str> = detail
         .rises
         .iter()
         .map(|(_, _, place)| place.page.as_str())
         .collect();
-    assert_eq!(to, ["carpentry"]);
+    assert_eq!(to, ["woodcutting", "combat"]);
     click(&mut h, widget::BUTTON, 0);
-    let PageView::Workbench(bench) = the_shell(&h).view().page.clone() else {
-        panic!("not the workbench");
-    };
-    // On a recipe the saw is used for.
-    let detail = bench.detail.expect("a recipe picked");
-    assert_eq!(detail.plan.tool.expect("its tool").name, "Iron saw");
+    assert_eq!(the_shell(&h).view().header.page, "woodcutting");
 }
 
 #[test]
@@ -1143,4 +1116,38 @@ fn less_movement_holds_the_picture_still_and_is_kept() {
     assert!(ui(&mut h));
     let again = game::shell::prefs::Prefs::read(h.ctx());
     assert!(again.still);
+}
+
+/// A locked skill's row in the tree is its name and a padlock: the hint of the row says
+/// what opens it.
+#[test]
+fn the_hint_row_says_what_opens_a_locked_skill() {
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_character__tab_1");
+    h.steps(3);
+    let shell = h.screen::<Shell>().expect("the shell");
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut view = shell.view().clone();
+    let PageView::Character(page) = &view.page else {
+        panic!("not the character");
+    };
+    let CharacterBody::Tree(rows) = page.body.clone() else {
+        panic!("not the tree");
+    };
+    let mut locked = 0;
+    for (n, row) in (0..).zip(&rows) {
+        view.hover = Some(game::view::HoverRef {
+            widget: widget::RECIPE.0,
+            item: n,
+        });
+        let hint = game::shell::hint::of(&view, &Text::of(&ctx));
+        match &row.opens {
+            Some(opens) => {
+                assert_eq!(&hint, opens, "{}", row.id);
+                locked += 1;
+            }
+            None => assert!(!hint.is_empty() && !hint.contains("Opens at"), "{hint}"),
+        }
+    }
+    assert!(locked > 5, "{locked}");
 }

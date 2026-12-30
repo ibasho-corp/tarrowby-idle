@@ -28,6 +28,8 @@ const RAIL: i32 = 16;
 const PLAIN: i32 = 64;
 /// The strip's bar.
 const WORK_W: i32 = 200;
+/// The shortest that bar gets to make room for when the work ends.
+const SHORT_W: i32 = 120;
 /// What the coins and the bank's slots keep free, so nothing beside them
 /// moves as they grow.
 const PURSE_W: i32 = 148;
@@ -275,6 +277,12 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, (room, la
         .as_deref()
         .map_or(0, |s| kit.button_width(s) + S2);
     let left = time + 2 * S2 + stop;
+    // And to when the work ends, said the shortest way.
+    let ends = active.ends.as_ref().filter(|_| active.stop.is_some());
+    let ends = ends.map_or(0, |ends| kit.width(Face::Note, &ends.short) + S3);
+    let start = x + kit.width(Face::Name, &active.name) + S3;
+    let spare = last - ends - start - left - 1;
+    let bar_w = bar_w.min(spare.max(SHORT_W)) / 2 * 2;
     let name = kit.fitted(Face::Name, &active.name, room - bar_w - left - S4);
     let end = kit.text(
         Face::Name,

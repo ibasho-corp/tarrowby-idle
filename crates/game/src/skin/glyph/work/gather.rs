@@ -118,9 +118,9 @@ pub fn cut(set: &mut Set<'_>) {
     let id = set.brought();
     let ((x, y), closed) = hand(set, FREE, 110);
     let up = if set.t < FREE {
-        set.go(SNIP, FREE, 0, 3)
+        set.go(SNIP, FREE, 0, 2)
     } else {
-        3
+        2
     };
     // The blade comes over the plant, hooks it, and is drawn back fast.
     let (sx, sy) = if set.t < SNIP - 6 {
@@ -182,7 +182,7 @@ pub fn dig(set: &mut Set<'_>) {
     let id = set.brought();
     // Where the shaft meets the blade, 13 over its point.
     let down = set.fall(8, 13, -8, 1) + set.fall(24, 28, 0, 5);
-    let y = down - set.go(50, 62, 0, 10) - set.go(TOSS - 5, TOSS, 0, 2);
+    let y = down - set.go(50, 62, 0, 6) - set.go(TOSS - 5, TOSS, 0, 1) - set.go(90, 111, 0, 7);
     let x = -set.go(34, 50, 0, 3) + set.go(54, 64, 0, 1) + set.go(TOSS + 4, 104, 0, 2);
     let turn = if set.t < TOSS - 6 {
         // Levered against the ground, then level with its load on it.
@@ -210,7 +210,7 @@ pub fn dig(set: &mut Set<'_>) {
     } else if set.in_(TOSS, LAND) {
         let over = set.t - TOSS;
         let x = 7 + over * 32 / (LAND - TOSS);
-        let y = set.go(TOSS, LAND, -14, 4) - set.arc(TOSS, LAND, 5);
+        let y = set.go(TOSS, LAND, -11, 4) - set.arc(TOSS, LAND, 2);
         set.icon(id, x, y).flip = over > 10;
     }
     for (when, x) in [(12, 0), (27, 1), (50, 4), (LAND, 39)] {
@@ -343,8 +343,8 @@ pub fn spear(set: &mut Set<'_>) {
     // Its point; the shaft goes up to the left.
     let back = set.go(26, 36, 0, 6);
     let thrust = set.fall(36, HIT, 0, 26 + 6);
-    let out = set.go(54, 72, 0, 20) + set.go(80, 94, 0, 56);
-    let along = set.go(0, 16, -56, -6) - back + thrust - out;
+    let out = set.go(54, 72, 0, 20) + set.go(80, 94, 0, 80);
+    let along = set.go(0, 16, -80, -6) - back + thrust - out;
     let shake = if set.in_(HIT, 52) { set.t / 2 % 2 } else { 0 };
     let (x, y) = (4 + along * 64 / 100 + shake, 2 + along * 77 / 100);
     for from in [2, 20, HIT, HIT + 10, 62] {
@@ -377,7 +377,7 @@ pub fn spear(set: &mut Set<'_>) {
 pub fn trap(set: &mut Set<'_>) {
     const CATCH: i32 = 74;
     let id = set.brought();
-    let hauls = set.go(8, 20, 0, 9) + set.go(24, 36, 0, 10) + set.go(40, 54, 0, 11);
+    let hauls = set.go(8, 20, 0, 9) + set.go(24, 36, 0, 10) + set.go(40, 54, 0, 8);
     let y = 26 - hauls + set.fall(94, 110, 0, 30);
     let swing = if set.in_(50, 94) {
         [0, 1, 1, 0, -1, -1][at(set.t / 6, 6)]
@@ -410,7 +410,7 @@ pub fn trap(set: &mut Set<'_>) {
     basket(set, |set| {
         if set.in_(CATCH, CATCH + 20) {
             let x = set.go(CATCH, CATCH + 20, 5, BASKET.0);
-            let y = set.fall(CATCH, CATCH + 20, -13, BASKET.1 + 8) - set.arc(CATCH, CATCH + 20, 6);
+            let y = set.fall(CATCH, CATCH + 20, -10, BASKET.1 + 8) - set.arc(CATCH, CATCH + 20, 2);
             let flip = set.t / 5 % 2 == 0;
             let bit = set.icon(id, x, y);
             bit.flip = flip;

@@ -2,6 +2,15 @@
     search: "Search items",
     searching: false,
     search_clear: None,
+    sort: (
+        by: (
+            label: "Sort: Default",
+            enabled: true,
+            lit: false,
+        ),
+        way: None,
+        menu: None,
+    ),
     tabs: [
         (
             id: "all",

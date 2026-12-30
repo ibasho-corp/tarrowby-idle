@@ -128,7 +128,7 @@
          (id: "mill", skills: ["cooking"]),
      ]),
     (id: "butchery", group: "kitchen", layout: Workbench, icon: "page.butchery", sort: 180,
-     hosts: ["butchering", "skinning_knife"],
+     hosts: ["butchering"],
      tabs: [
          (id: "corpses", skills: ["butchering"]),
      ]),
@@ -147,7 +147,7 @@
          (id: "taming", skills: ["ranching"]),
      ]),
     (id: "combat", group: "combat", layout: Combat, icon: "page.combat", sort: 210,
-     hosts: ["fighting", "bare_hands", "shield_blows"],
+     hosts: ["fighting", "bare_hands"],
      tabs: [
          (id: "areas", layout: Combat),
          (id: "beasts", layout: Beasts),
@@ -193,12 +193,8 @@
          (id: "skill_tree"),
          // "knacks" comes with ticket T41, when there are some to show.
      ]),
-    (id: "tools", group: "character", layout: Sheet, icon: "page.tools", sort: 290,
-     hosts: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"],
-     tabs: [
-         (id: "kit", layout: Kit),
-         (id: "tool_skills", layout: Sheet, skills: ["hammer", "pickaxe", "saw", "carving_knife", "skinning_knife", "shovel", "rake", "scythe", "sickle", "stone_chisel"]),
-     ]),
+    // Every kind of tool, and the one in use.
+    (id: "tools", group: "character", layout: Kit, icon: "page.tools", sort: 290),
     (id: "storytelling", group: "character", layout: Cards, icon: "skill.storytelling", sort: 300,
      hosts: ["storytelling"]),
 ])

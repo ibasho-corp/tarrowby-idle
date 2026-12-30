@@ -38,7 +38,7 @@ const NEED: i32 = 40;
 /// The button.
 const PRESS: (i32, i32) = (124, 40);
 /// The window the work's motion plays in.
-const WORK: (i32, i32) = (184, 112);
+pub const WORK: (i32, i32) = (184, 112);
 
 /// Paints `view` in the page's inside `region`.
 pub fn paint(

@@ -235,9 +235,13 @@ smithing-tools-new|click_sidebar_smithing__tab_tools|0.2
 smithing-tools-steel|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__type_steel__recipe_4|0.2
 smithing-tools-long|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__type_black__recipe_3|0.2
 smithing-weapons|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_weapons__recipe_6|0.2
+smithing-weapons-iron|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_weapons__button_60__modal_1|0.2
+smithing-weapons-menu|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_weapons__button_60|0.2
 smithing-weapons-new|click_sidebar_smithing__tab_weapons|0.2
 smithing-armour|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_armour__recipe_4|0.2
+smithing-armour-menu|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_armour__button_60|0.2
 smithing-jewelry|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_jewelry__recipe_4|0.2
+smithing-jewelry-menu|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_jewelry__button_60|0.2
 smithing-jewelry-running|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_jewelry__recipe_1__button_0|3
 upgrade-trades|cheat_goods,cheat_skill_50,cheat_gear,click_sidebar_smithing__tab_improve__recipe_4|0.2
 gear|cheat_gear,click_sidebar_gear__slot_0__recipe_0__slot_1__recipe_0__slot_2__recipe_0__slot_3__recipe_0__slot_4__recipe_0__slot_5__recipe_0__slot_6__recipe_0__slot_7__recipe_0__slot_8__recipe_0__slot_11__recipe_0__slot_10__recipe_0|0.8
@@ -267,6 +271,8 @@ pantry|cheat_kit_slice,click_sidebar_pantry|0.2
 pantry-empty|click_sidebar_pantry|0.2
 pantry-few|click_sidebar_foraging__card_0__sidebar_pantry|30
 pantry-full|cheat_hoard,click_sidebar_pantry|0.2
+pantry-sort-menu|cheat_hoard,click_sidebar_pantry__button_60|0.2
+pantry-sorted|cheat_hoard,click_sidebar_pantry__button_60__modal_3|0.2
 pantry-dishes|cheat_hoard,click_sidebar_pantry__tab_1__slot_3|0.2
 pantry-drinks|cheat_hoard,click_sidebar_pantry__tab_2__slot_3|0.2
 pantry-ingredient|cheat_hoard,click_sidebar_pantry__tab_3__slot_3|0.2
@@ -300,6 +306,9 @@ smithing|cheat_kit_slice,click_sidebar_smithing|0.2
 smithing-locked|click_sidebar_smithing__recipe_2|0.2
 smithing-second-tab|cheat_kit_slice,cheat_skill_50,click_sidebar_smithing__tab_1|0.2
 bank|cheat_kit_slice,click_sidebar_bank|0.2
+bank-sort-menu|cheat_kit_slice,click_sidebar_bank__button_60|0.2
+bank-sorted|cheat_hoard,click_sidebar_bank__button_60__modal_2|0.2
+bank-sorted-back|cheat_kit_slice,click_sidebar_bank__button_60__modal_4__button_61,look_over_button_61|0.2
 bank-item|cheat_kit_slice,click_sidebar_bank__slot_3|0.2
 bank-sword|click_sidebar_bank__tab_3__slot_0|0.2
 bank-shield|click_sidebar_bank__tab_3__slot_1|0.2
@@ -442,7 +451,6 @@ arms-shield|click_sidebar_arms__recipe_4|0.2
 arms-change|click_sidebar_arms__recipe_1|0.2
 arms-all|cheat_skill_50,click_sidebar_arms|0.2
 tools|click_sidebar_tools|0.2
-tools-skills|click_sidebar_tools__tab_1|0.2
 tools-none|cheat_sell_tools,click_sidebar_tools|0.2
 tools-metal|cheat_metal,click_sidebar_tools|0.2
 tools-picked|cheat_metal,click_sidebar_tools__button_1__modal_102__modal_0|0.2
