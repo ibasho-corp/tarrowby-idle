@@ -12,6 +12,9 @@
 //! besides (ticket 0702), so that a poorer one more never lowers what the best
 //! gives. That unit goes at its own quality, the others at the average of the rest.
 //!
+//! What was turned into bundles to sell is set aside in [`Bank::bundles`]
+//! (`super::bundles`): only selling them and breaking them up touches it.
+//!
 //! The pantry is no store of its own: its stacks are here too, and only
 //! take no slot ([`Content::in_pantry`]).
 
@@ -25,6 +28,7 @@ use crate::ids::{EnchantId, ItemId};
 use crate::units::{BANDS, Band, Power, Ql};
 
 use super::activity::is_zero;
+use super::bundles::Pile;
 use super::singles::Singles;
 
 /// Every stack and instance the character owns.
@@ -36,6 +40,11 @@ pub struct Bank {
     pub instances: Singles,
     /// Each item's split: units below this quality go to tier 1.
     pub splits: BTreeMap<ItemId, Ql>,
+    /// What is set aside in bundles, by the stack it is of; a single thing's under
+    /// its item and rarity. Left out while there is none, so a world without any
+    /// hashes as before there were bundles.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bundles: BTreeMap<StackKey, Vec<Pile>>,
     /// How many stacks and instances the bank holds by itself, the pantry's
     /// aside ([`Bank::room`] has the chests' too).
     pub slots: u16,
@@ -264,7 +273,7 @@ impl Stack {
 
     /// [`put_lot`](Self::put_lot) in a stack that knows its best units: `best`
     /// is the best of these.
-    fn put_known(&mut self, units: Lot, best: Ql) {
+    pub(super) fn put_known(&mut self, units: Lot, best: Ql) {
         let band = units.ql().band();
         let best = best.max(self.best_of(band));
         self.put_lot(units);
@@ -331,12 +340,21 @@ impl Stack {
     /// are taken. The best unit known of a band is a lot of its own: the first
     /// of its band to go with the best first, else the last.
     pub fn take_lots(&mut self, n: u64, pick: Pick) -> Vec<Lot> {
+        self.take_lots_of(n, pick, |_| true)
+    }
+
+    /// [`take_lots`](Self::take_lots) of only the units whose quality `may` go, by
+    /// the average of their band; the best one known of a band by its own.
+    pub fn take_lots_of(&mut self, n: u64, pick: Pick, may: impl Fn(Ql) -> bool) -> Vec<Lot> {
         let mut left = n;
         let mut lots = Vec::new();
         for band in pick.bands() {
             let i = band.index();
             let [mut rest, mut top] = self.parts(i);
             let mut take = |from: &mut Lot| {
+                if from.count == 0 || !may(from.ql()) {
+                    return;
+                }
                 let lot = from.take(left);
                 if lot.count > 0 {
                     left -= lot.count;
@@ -364,9 +382,16 @@ impl Stack {
     /// known of a band counts by its own quality.
     #[must_use]
     pub fn count_below(&self, ql: Ql) -> u64 {
+        self.count_if(|own| own < ql)
+    }
+
+    /// How many units are of a quality that `may`, told as in
+    /// [`take_lots_of`](Self::take_lots_of).
+    #[must_use]
+    pub fn count_if(&self, may: impl Fn(Ql) -> bool) -> u64 {
         let all = (0..BANDS).flat_map(|i| self.parts(i));
-        let poor = all.filter(|lot| lot.ql() < ql);
-        poor.map(|lot| lot.count).sum()
+        let some = all.filter(|lot| lot.count > 0 && may(lot.ql()));
+        some.map(|lot| lot.count).sum()
     }
 
     /// The average quality of the `n` units `pick` takes first; `None` when it
@@ -519,11 +544,21 @@ impl Instance {
 
 impl Bank {
     /// Slots in use: every stack kept (empty locked ones too) but the
-    /// pantry's, and every instance.
+    /// pantry's, and every instance. What is in bundles sits with its own stack, or in
+    /// the slot that stack would have; bundled instances keep a slot each, so that
+    /// they can always be broken up.
     #[must_use]
     pub fn used(&self, content: &Content) -> u16 {
         let stacks = self.stacks.keys().filter(|k| !content.in_pantry(k.item));
-        let n = stacks.count().saturating_add(self.instances.len());
+        let alone = self.bundles.iter().filter(|(key, piles)| {
+            let stacks = piles.iter().any(|pile| pile.units.count > 0);
+            stacks && !self.stacks.contains_key(key) && !content.in_pantry(key.item)
+        });
+        let singles = self.bundles.values().flatten();
+        let singles: usize = singles.map(|pile| pile.singles.len()).sum();
+        let n = stacks.count().saturating_add(alone.count());
+        let n = n.saturating_add(self.instances.len());
+        let n = n.saturating_add(singles);
         u16::try_from(n).unwrap_or(u16::MAX)
     }
 
@@ -544,7 +579,10 @@ impl Bank {
     /// kept already, or a slot is free.
     #[must_use]
     pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool {
-        content.in_pantry(key.item) || self.stacks.contains_key(&key) || self.free(content) > 0
+        content.in_pantry(key.item)
+            || self.stacks.contains_key(&key)
+            || self.bundles.contains_key(&key)
+            || self.free(content) > 0
     }
 
     /// Whether `n` more instances fit. None always do, even in a bank over
@@ -641,10 +679,26 @@ impl Bank {
     /// Takes `n` units from the stack of `key` (at most what `pick` may take)
     /// and says what they were; an emptied stack goes unless it is locked.
     pub fn take_as(&mut self, key: StackKey, n: u64, pick: Pick) -> Lot {
+        let mut units = Lot::default();
+        for lot in self.take_lots_of(key, n, pick, |_| true) {
+            units.put(lot);
+        }
+        units
+    }
+
+    /// Takes `n` units from the stack of `key` as [`Stack::take_lots_of`] does; an
+    /// emptied stack goes unless it is locked.
+    pub fn take_lots_of(
+        &mut self,
+        key: StackKey,
+        n: u64,
+        pick: Pick,
+        may: impl Fn(Ql) -> bool,
+    ) -> Vec<Lot> {
         let Some(stack) = self.stacks.get_mut(&key) else {
-            return Lot::default();
+            return Vec::new();
         };
-        let units = stack.take_as(n, pick);
+        let units = stack.take_lots_of(n, pick, may);
         if stack.count == 0 && !stack.locked {
             self.stacks.remove(&key);
         }
@@ -666,7 +720,9 @@ impl Bank {
     /// Whether the bank owns any unit or instance of `item`, rare ones too.
     #[must_use]
     pub fn owns(&self, item: ItemId) -> bool {
-        self.stacks_of(item).any(|(_, s)| s.count > 0) || self.instances.of(item).next().is_some()
+        self.stacks_of(item).any(|(_, s)| s.count > 0)
+            || self.instances.of(item).next().is_some()
+            || self.bundles.keys().any(|key| key.item == item)
     }
 
     /// The plain stack an input of `count` units of `item` takes from: the

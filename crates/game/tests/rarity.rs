@@ -551,11 +551,24 @@ fn each_home_thing_is_shown_locked_and_leads_to_its_recipe() {
     assert_eq!(wares, there.count());
 }
 
+/// `content` with every thing dear enough to sell one by one, not only in bundles.
+fn dear(content: &Content) -> Arc<Content> {
+    let mut content = content.clone();
+    let items = content.items.iter().map(|(id, item)| {
+        let mut item = item.clone();
+        item.value.0 *= 1_000;
+        (content.items.names.name(id).to_owned(), item)
+    });
+    content.items = Table::new(items.collect::<Vec<_>>());
+    Arc::new(content)
+}
+
 /// "Sell" asks before the unit in use goes, and only then, for one, for all and for
 /// a band of quality, and the question names that unit's quality.
 #[test]
 fn a_sale_asks_when_it_takes_what_a_stack_gives_at_home() {
-    let ctx: Ctx<Data> = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut ctx: Ctx<Data> = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    ctx.game.own = dear(&ctx.game.own);
     let content = &ctx.game.own;
     let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
     let stacks = home_things(content).into_iter().filter(|(_, d)| d.stack);

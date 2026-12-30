@@ -1239,15 +1239,13 @@ fn offer_of(sim: &Sim, crop: CropId, units: u32) -> Option<Lack> {
         };
         let (offer, row) = offers.find(|(_, o)| sells(o))?;
         let bought = world.shops.count(shop, offer);
+        // The seed may come so many at a time.
+        let count = units.div_ceil(row.pack.max(1));
         Some(Lack {
             item,
             units,
-            price: total_price(row, bought, units).0,
-            buy: Command::Shop(ShopCmd::Buy {
-                shop,
-                offer,
-                count: units,
-            }),
+            price: total_price(row, bought, count).0,
+            buy: Command::Shop(ShopCmd::Buy { shop, offer, count }),
         })
     })
 }

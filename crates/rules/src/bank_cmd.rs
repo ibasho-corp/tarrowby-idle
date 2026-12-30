@@ -2,39 +2,46 @@
 //! selling, selling everything below a quality, locking, splitting a
 //! stack at a quality line; and what an item sells for.
 //!
-//! A sale pays `ItemDef.value × price_by_ql(ql) × sell_ratio × the bonuses to
-//! prices` (`mods::prices`), with one floor at the end (`apply_mults`); a worn
-//! instance's `ql` is what it has now. A locked stack or instance never sells,
+//! A unit is worth `ItemDef.value × price_by_ql(ql) × sell_ratio × the bonuses to
+//! prices` (`mods::prices`); a worn instance's `ql` is what it has now. What is sold
+//! together is added up and pays whole copper ([`crate::trade`]). What is worth less than a
+//! copper apiece sells only in the bundles it is turned into first ([`crate::bundle`]):
+//! every sale here leaves it. Single things of one kind and rarity sell together as a
+//! stack's units do, whatever their quality ([`like`]). A locked stack or instance never sells,
 //! nor does an instance being worn or worked on. Every sale says what went
 //! (`Event::Sold`) and what it paid (`Event::Coins`).
 //!
 //! A rare thing sells for its tier's multiple of that (`rarity::worth`), in
 //! the same floor.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
+use crate::bundle::{self, REFUSED_LOOSE};
 use crate::caskets;
 use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::{CasketId, InstanceId, ItemId};
-use crate::in_use::{InUse, Role};
+use crate::in_use::InUse;
 use crate::mods;
 use crate::rarity;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Activity, Lot, Pick, Rarity, StackKey, World};
-use crate::units::{Coins, Mult, Ql};
+use crate::state::{Activity, Instance, Lot, Pick, Rarity, StackKey, World};
+use crate::trade::{self, Goods, Sale};
+use crate::units::{Coins, Ql, Worth};
 
 /// What the player asks of the bank.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BankCmd {
-    /// Sells `count` units of a stack (at most all of them), the worst first, or an
-    /// instance (`count` is then ignored).
+    /// Sells `count` units of a stack (at most all that sell by themselves), the worst
+    /// first; or an instance and the worst others like it, `count` in all.
     Sell {
         /// The stack or instance.
         what: Holding,
-        /// How many units of a stack.
+        /// How many units.
         count: u64,
     },
     /// Sells `count` units of a stack (at most what `pick` may take): of one
@@ -47,7 +54,7 @@ pub enum BankCmd {
         /// How many.
         count: u64,
     },
-    /// Sells, of every unlocked stack, the bands whose average quality is
+    /// Sells, of what sells by itself, of every unlocked stack the bands whose average quality is
     /// below `below`, and every unlocked instance whose best is: a good tool that is worn
     /// isn't a poor one, and a rare thing sells only by itself. Of `item` only, or of every item with `None`.
     SellBelow {
@@ -55,6 +62,28 @@ pub enum BankCmd {
         item: Option<ItemId>,
         /// The quality line: what is below it sells.
         below: Ql,
+    },
+    /// Turns the worst of a stack, or of the single things like one, into `count`
+    /// bundles (at most all that can be made).
+    Bundle {
+        /// The stack, or any one of the things.
+        what: Holding,
+        /// How many bundles.
+        count: u64,
+    },
+    /// Sells `count` bundles (at most all of them).
+    SellBundles {
+        /// The stack they are of; of single things, their item and rarity.
+        key: StackKey,
+        /// How many bundles.
+        count: u64,
+    },
+    /// Breaks `count` bundles (at most all of them) up into what is in them.
+    BreakUp {
+        /// The stack they are of, as in `SellBundles`.
+        key: StackKey,
+        /// How many bundles.
+        count: u64,
     },
     /// Locks a stack or an instance (never sold; a locked stack keeps its
     /// slot when empty), or unlocks it.
@@ -78,69 +107,82 @@ pub enum BankCmd {
     Open(CasketId),
 }
 
-/// What `count` common units of `item` at quality `ql` sell for: the item's value ×
-/// the price by quality × the sell ratio, floored once.
+/// What `count` common units of `item` at quality `ql` are worth to the Trader: the
+/// item's value × the price by quality × the sell ratio, floored once.
 #[must_use]
-pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Coins {
+pub fn sale_value(content: &Content, item: ItemId, ql: Ql, count: u64) -> Worth {
     rarity::worth(content, item, Rarity::Common, ql, count)
 }
 
-/// What the single thing `id` sells for now, the bonuses to prices with it.
+/// What the single thing `id` is worth now, the bonuses to prices with it.
 #[must_use]
-pub fn sale_one(content: &Content, world: &World, id: InstanceId) -> Coins {
-    sale_one_at(content, world, id, mods::prices(content, world))
-}
-
-/// [`sale_one`] at `better` times the price: `mods::prices`, asked for once where
-/// many things are priced.
-#[must_use]
-pub fn sale_one_at(content: &Content, world: &World, id: InstanceId, better: Mult) -> Coins {
-    world.bank.instances.get(&id).map_or(Coins(0), |i| {
+pub fn sale_one(content: &Content, world: &World, id: InstanceId) -> Worth {
+    let better = mods::prices(content, world);
+    world.bank.instances.get(&id).map_or(Worth(0), |i| {
         rarity::sells_for(content, (i.item, i.rarity), i.ql, 1, better)
     })
 }
 
-/// What `lots` of `item` sell for together at `better` times the price: each
-/// lot at its own quality, floored once.
+/// The single things that sell together with `id`, itself first, then the worst
+/// first: of its item and rarity, worth a copper each, and not locked nor used for
+/// anything. None when it sells only in a bundle.
 #[must_use]
-pub fn lots_value(
-    content: &Content,
-    (item, rarity): (ItemId, Rarity),
-    lots: &[Lot],
-    better: Mult,
-) -> Coins {
-    // A thousandth of a coin each, so many small lots lose nothing.
-    const PARTS: u64 = 1_000;
-    let part = |lot: &Lot| {
-        let count = lot.count.saturating_mul(PARTS);
-        rarity::sells_for(content, (item, rarity), lot.ql(), count, better).0
+pub fn like(sim: &Sim, id: InstanceId) -> Vec<InstanceId> {
+    let world = &sim.world;
+    let loose = |i: &Instance| trade::cheap(&sim.content, (i.item, i.rarity), i.ql);
+    let Some(own) = world.bank.instances.get(&id).filter(|own| !loose(own)) else {
+        return Vec::new();
     };
-    Coins(lots.iter().map(part).fold(0, u64::saturating_add) / PARTS)
+    let others = world.bank.instances.of(own.item);
+    let mut others: Vec<_> = others
+        .filter(|(other, i)| *other != id && i.rarity == own.rarity && !i.locked && !loose(i))
+        .map(|(id, i)| (i.ql, id))
+        .collect();
+    if !others.is_empty() {
+        let used = InUse::of(sim);
+        others.retain(|&(_, id)| !in_use(world, id) && !used.uses(Holding::Instance(id)));
+        others.sort_unstable();
+    }
+    let others = others.into_iter().map(|(_, id)| id);
+    std::iter::once(id).chain(others).collect()
 }
 
-/// The most units of the stack of `key` a sale as `pick` says would take, up
-/// to `count`, and what they would sell for.
+/// What selling the single things `ids`, of one item and rarity, pays.
 #[must_use]
-pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> (u64, Coins) {
+pub fn sale_of_singles(sim: &Sim, ids: &[InstanceId]) -> Coins {
+    let held = |id| sim.world.bank.instances.get(id);
+    let Some(first) = ids.first().and_then(held) else {
+        return Coins(0);
+    };
+    let lots = ids.iter().filter_map(held).map(|i| Lot {
+        count: 1,
+        ql_sum: i.ql.0.into(),
+    });
     let better = mods::prices(&sim.content, &sim.world);
-    sale_of_at(sim, key, (pick, count), better)
+    Goods::new(&sim.content, (first.item, first.rarity), better, lots).pays()
 }
 
-/// [`sale_of`] at `better` times the price, as [`sale_one_at`].
+/// The sale of up to `count` units of the stack of `key` as `pick` takes them, of those
+/// that sell by themselves: how many go and what they pay.
 #[must_use]
-pub fn sale_of_at(
-    sim: &Sim,
-    key: StackKey,
-    (pick, count): (Pick, u64),
-    better: Mult,
-) -> (u64, Coins) {
-    let Some(mut stack) = sim.world.bank.stack(key).copied() else {
-        return (0, Coins(0));
-    };
-    let lots = stack.take_lots(count, pick);
-    let n = lots.iter().map(|lot| lot.count).sum();
-    let paid = lots_value(&sim.content, (key.item, key.rarity), &lots, better);
-    (n, paid)
+pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Sale {
+    let kind = (key.item, key.rarity);
+    let stack = sim.world.bank.stack(key).copied();
+    let may = |ql| !trade::cheap(&sim.content, kind, ql);
+    let lots = stack.map(|mut s| s.take_lots_of(count, pick, may));
+    let better = mods::prices(&sim.content, &sim.world);
+    let goods = Goods::new(&sim.content, kind, better, lots.unwrap_or_default());
+    Sale {
+        count: goods.count(),
+        pays: goods.pays(),
+    }
+}
+
+/// How many units of the stack of `key` sell only in bundles.
+#[must_use]
+pub fn loose(sim: &Sim, key: StackKey) -> u64 {
+    let cheap = |ql| trade::cheap(&sim.content, (key.item, key.rarity), ql);
+    sim.world.bank.stack(key).map_or(0, |s| s.count_if(cheap))
 }
 
 /// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
@@ -189,6 +231,9 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
             }
             Ok(())
         }
+        BankCmd::Bundle { what, count } => bundle::make(sim, what, count),
+        BankCmd::SellBundles { key, count } => bundle::sell(sim, key, count, sink),
+        BankCmd::BreakUp { key, count } => bundle::break_up(sim, key, count),
         BankCmd::Open(casket) => caskets::open(sim, casket, sink),
         BankCmd::Split { item, below } => {
             if item.0 >= sim.content.items.len() || !sim.content.items.get(item).stack {
@@ -211,6 +256,13 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
                     continue;
                 };
                 bank.join(StackKey { tier: 0, ..key }, &stack);
+            }
+            let bundled = bank.bundles.keys().copied();
+            let low: Vec<_> = bundled.filter(|k| k.item == item && k.tier == 1).collect();
+            for key in low {
+                for pile in bank.take_bundles(key, u64::MAX) {
+                    bank.set_aside(StackKey { tier: 0, ..key }, pile);
+                }
             }
             Ok(())
         }
@@ -247,26 +299,37 @@ fn sell_of(
     if !sold(&sim.content, key.item) {
         return Err(Refusal::Rule(REFUSED_NOT_SOLD));
     }
-    let (n, paid) = sale_of(sim, key, pick, count);
-    if n == 0 {
-        return Err(Refusal::Rule("refused.nothing_to_sell"));
+    let sale = sale_of(sim, key, pick, count);
+    if sale.count == 0 {
+        // A band may have none, too.
+        let only = count > 0 && stack.count_of(pick) > 0;
+        return Err(Refusal::Rule(if only {
+            REFUSED_LOOSE
+        } else {
+            "refused.nothing_to_sell"
+        }));
     }
-    let ql = sim.world.bank.take_as(key, n, pick).ql();
+    let content = sim.content.clone();
+    let may = |ql| !trade::cheap(&content, (key.item, key.rarity), ql);
+    let mut units = Lot::default();
+    for lot in sim.world.bank.take_lots_of(key, count, pick, may) {
+        units.put(lot);
+    }
+    let ql = units.ql();
     sink.push(Event::Sold {
         item: key.item,
-        count: n,
+        count: sale.count,
         ql,
     });
-    Ok(paid)
+    Ok(sale.pays)
 }
 
-/// Sells `what` (`count` units of a stack), says what it paid.
+/// Sells `count` units of `what`, says what they paid.
 fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result<Coins, Refusal> {
-    let content = sim.content.clone();
     match what {
         Holding::Stack(key) => sell_of(sim, key, Pick::Worst, count, sink),
         Holding::Instance(id) => {
-            let world = &mut sim.world;
+            let world = &sim.world;
             let instance = world.bank.instances.get(&id).ok_or(Refusal::Unknown)?;
             if instance.locked {
                 return Err(Refusal::Rule(REFUSED_ITEM_LOCKED));
@@ -274,18 +337,32 @@ fn sell(sim: &mut Sim, what: Holding, count: u64, sink: &mut dyn Sink) -> Result
             if in_use(world, id) {
                 return Err(Refusal::Rule("refused.in_use"));
             }
-            let (item, ql) = (instance.item, instance.ql);
-            let paid = sale_one(&content, world, id);
-            world.bank.instances.remove(&id);
-            sink.push(Event::Sold { item, count: 1, ql });
-            Ok(paid)
+            let mut ids = like(sim, id);
+            ids.truncate(usize::try_from(count).unwrap_or(usize::MAX));
+            if ids.is_empty() {
+                return Err(Refusal::Rule(REFUSED_LOOSE));
+            }
+            Ok(sell_singles(sim, &ids, sink))
         }
     }
 }
 
+/// Sells the single things `ids`, of one item and rarity; says what they paid.
+fn sell_singles(sim: &mut Sim, ids: &[InstanceId], sink: &mut dyn Sink) -> Coins {
+    let paid = sale_of_singles(sim, ids);
+    for id in ids {
+        if let Some(i) = sim.world.bank.instances.remove(id) {
+            let (item, ql) = (i.item, i.ql);
+            sink.push(Event::Sold { item, count: 1, ql });
+        }
+    }
+    paid
+}
+
 /// Sells everything of `item` (or every item) below `below` that may be
 /// sold, but never what is in use, nor a rare find: those are sold by
-/// themselves, one question each. Of a stack in use at home or as a ware the best unit stays. Refused when that is nothing.
+/// themselves, one question each. Of a stack in use at home or as
+/// a ware the best unit stays. What sells only in bundles stays, and so do the bundles. Refused when nothing sells.
 fn sell_below(
     sim: &mut Sim,
     item: Option<ItemId>,
@@ -300,16 +377,14 @@ fn sell_below(
     let stacks = bank.stacks.iter();
     let stacks = stacks.filter(|(k, _)| of_item(k.item) && k.rarity == Rarity::Common);
     let used = InUse::of(sim);
-    let one_stays = |key| {
-        let about = used.about(Holding::Stack(key));
-        let kept = |role: &Role| matches!(role, Role::Home(_) | Role::Ware(_));
-        about.used.iter().any(kept)
-    };
+    let cheap = |kind, ql| trade::cheap(&sim.content, kind, ql);
     let poor: Vec<(StackKey, u64)> = stacks
         .filter(|(key, s)| !s.locked && sold(&sim.content, key.item))
         .map(|(key, stack)| {
-            let most = stack.count.saturating_sub(u64::from(one_stays(*key)));
-            (*key, stack.count_below(below).min(most))
+            let dear = |ql| !cheap((key.item, key.rarity), ql);
+            let kept = u64::from(bundle::one_stays(&used, *key));
+            let most = stack.count_if(dear).saturating_sub(kept);
+            (*key, stack.count_if(|ql| ql < below && dear(ql)).min(most))
         })
         .filter(|(_, n)| *n > 0)
         .collect();
@@ -317,27 +392,32 @@ fn sell_below(
     let what = what.filter(|(_, i)| of_item(i.item) && i.rarity == Rarity::Common);
     let what = what.filter(|(id, i)| {
         let free = !i.locked && !in_use(&sim.world, **id);
-        free && i.best < below && !used.uses(Holding::Instance(**id))
+        let poor = i.best < below && !cheap((i.item, i.rarity), i.ql);
+        free && poor && !used.uses(Holding::Instance(**id))
     });
-    let what: Vec<Holding> = what.map(|(id, _)| Holding::Instance(*id)).collect();
+    // Those of one item together.
+    let mut singles: BTreeMap<ItemId, Vec<InstanceId>> = BTreeMap::new();
+    for (id, i) in what {
+        singles.entry(i.item).or_default().push(*id);
+    }
     drop(used);
-    if poor.is_empty() && what.is_empty() {
+    if poor.is_empty() && singles.is_empty() {
         return Err(Refusal::Rule("refused.nothing_to_sell"));
     }
-    let mut paid = Coins(0);
+    let mut paid = 0_u64;
     for (key, n) in poor {
-        let part = sell_of(sim, key, Pick::Worst, n, sink)?;
-        paid = Coins(paid.0.saturating_add(part.0));
+        paid = paid.saturating_add(sell_of(sim, key, Pick::Worst, n, sink)?.0);
     }
-    for holding in what {
-        paid = Coins(paid.0.saturating_add(sell(sim, holding, u64::MAX, sink)?.0));
+    for ids in singles.into_values() {
+        paid = paid.saturating_add(sell_singles(sim, &ids, sink).0);
     }
+    let paid = Coins(paid);
     pay(sim, paid, sink);
     Ok(())
 }
 
 /// Adds `paid` to the purse and says so.
-fn pay(sim: &mut Sim, paid: Coins, sink: &mut dyn Sink) {
+pub(crate) fn pay(sim: &mut Sim, paid: Coins, sink: &mut dyn Sink) {
     sim.world.coins = Coins(sim.world.coins.0.saturating_add(paid.0));
     sink.push(Event::Coins {
         delta: i64::try_from(paid.0).unwrap_or(i64::MAX),
@@ -356,6 +436,11 @@ mod tests {
         Sim::new(fixtures::tiny(), 3)
     }
 
+    /// A world whose logs and saws sell one by one.
+    fn dear() -> Sim {
+        Sim::new(fixtures::dear(&[]), 3)
+    }
+
     fn item(sim: &Sim, name: &str) -> ItemId {
         match sim.content.items.find(name) {
             Some((id, _)) => id,
@@ -370,24 +455,24 @@ mod tests {
     #[test]
     fn the_sale_value_is_value_by_ql_by_ratio_floored_once() {
         let sim = sim();
-        let log = item(&sim, "log_birch"); // 2c at QL 50
+        let log = item(&sim, "log_birch"); // 2 hundredths at QL 50
         let c = &sim.content;
-        // QL 50: x1.0, ratio 40%: 10 logs = 20c x 0.4 = 8c.
-        assert_eq!(sale_value(c, log, Ql(500_000), 10), Coins(8));
-        // QL 75: x2.5 -> 3 logs = 6c x 2.5 x 0.4 = 6c.
-        assert_eq!(sale_value(c, log, Ql(750_000), 3), Coins(6));
+        // QL 50: x1.0, ratio 40%: 10 logs = 20 x 0.4 = 8 hundredths.
+        assert_eq!(sale_value(c, log, Ql(500_000), 10), Worth(8));
+        // QL 75: x2.5 -> 3 logs = 6 x 2.5 x 0.4 = 6.
+        assert_eq!(sale_value(c, log, Ql(750_000), 3), Worth(6));
         // QL 25: x0.55 -> 1 log = 2 x 0.55 x 0.4 = 0.44: floored to 0;
-        // 100 of them 44c, not 100 x 0.
-        assert_eq!(sale_value(c, log, Ql(250_000), 1), Coins(0));
-        assert_eq!(sale_value(c, log, Ql(250_000), 100), Coins(44));
-        // A hatchet (1s 20c) at QL 50: 120 x 0.4 = 48c.
+        // 100 of them 44, not 100 x 0.
+        assert_eq!(sale_value(c, log, Ql(250_000), 1), Worth(0));
+        assert_eq!(sale_value(c, log, Ql(250_000), 100), Worth(44));
+        // A hatchet (1.20c) at QL 50: 120 x 0.4 = 48.
         let hatchet = item(&sim, "hatchet");
-        assert_eq!(sale_value(c, hatchet, Ql(500_000), 1), Coins(48));
+        assert_eq!(sale_value(c, hatchet, Ql(500_000), 1), Worth(48));
     }
 
     #[test]
     fn selling_a_stack_pays_and_takes_the_units() {
-        let mut sim = sim();
+        let mut sim = dear();
         let log = item(&sim, "log_birch");
         let key = sim.world.bank.put(log, Rarity::Common, 10, Ql(500_000));
         let coins = sim.world.coins;
@@ -407,10 +492,10 @@ mod tests {
                     count: 4,
                     ql: Ql(500_000)
                 },
-                Event::Coins { delta: 3 }, // 8 x 0.4 = 3.2
+                Event::Coins { delta: 14 }, // 4 x 9 x 0.4 = 14.4
             ]
         );
-        assert_eq!(sim.world.coins, Coins(coins.0 + 3));
+        assert_eq!(sim.world.coins, Coins(coins.0 + 14));
         assert_eq!(sim.world.bank.count(key), 6);
         // More than held sells what there is; the emptied stack goes.
         run(
@@ -436,7 +521,7 @@ mod tests {
 
     #[test]
     fn locked_and_worn_things_never_sell() {
-        let mut sim = sim();
+        let mut sim = dear();
         let log = item(&sim, "log_birch");
         let key = sim.world.bank.put(log, Rarity::Common, 5, Ql(300_000));
         run(
@@ -512,7 +597,7 @@ mod tests {
 
     #[test]
     fn sell_below_sells_only_below_the_line() {
-        let mut sim = sim();
+        let mut sim = dear();
         let log = item(&sim, "log_birch");
         let oak = item(&sim, "log_oak");
         sim.world.bank.slots = 10;
@@ -618,7 +703,7 @@ mod tests {
 
     #[test]
     fn a_sale_sends_its_events_to_any_sink() {
-        let mut sim = sim();
+        let mut sim = dear();
         let log = item(&sim, "log_birch");
         let key = sim.world.bank.put(log, Rarity::Common, 10, Ql(500_000));
         let mut sink = VecSink::new(0);

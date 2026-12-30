@@ -30,6 +30,7 @@ use rules::cheat::CheatCmd;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::content::kinds::shop::Give;
 use rules::event::Sink;
+use rules::ids::Table;
 use rules::in_use::InUse;
 use rules::kitchen::{Larder, Vessel};
 use rules::state::{Rarity, StackKey, Until};
@@ -457,6 +458,18 @@ fn the_first_use_says_that_it_is_never_used_up() {
     assert!(used.words.ends_with(". Never used up."), "{used:?}");
 }
 
+/// `content` with every thing dear enough to sell one by one, not only in bundles.
+fn dear(content: &Content) -> Arc<Content> {
+    let mut content = content.clone();
+    let items = content.items.iter().map(|(id, item)| {
+        let mut item = item.clone();
+        item.value.0 *= 1_000;
+        (content.items.names.name(id).to_owned(), item)
+    });
+    content.items = Table::new(items.collect::<Vec<_>>());
+    Arc::new(content)
+}
+
 /// Work goes on using the best of a stack, so its sheet says that one's quality, and only a
 /// sale that takes it is asked about.
 #[test]
@@ -467,6 +480,7 @@ fn selling_the_one_in_use_is_asked_first() {
     }
     let text = Text::over(&ctx, &content.text);
     let jar = item(&content, "clay_jar");
+    let content = dear(&content);
     let mut sim = Sim::new(content.clone(), 1);
     give(&mut sim, jar, 5, 41);
     give(&mut sim, jar, 1, 57);

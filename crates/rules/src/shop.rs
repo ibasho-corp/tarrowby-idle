@@ -2,7 +2,10 @@
 //! bank slots and upgrades, each offer at its content price.
 //!
 //! An offer's price grows by its `growth` with each purchase, floored at
-//! each step (`20s`, `×1.5`: 20s, 30s, 45s, 67s 50c...), and an offer with
+//! each step (`20.00c`, `×1.5`: 20, 30, 45, 67.5 copper...), and each purchase
+//! costs that in whole copper, rounded up. What costs less than a copper, or no
+//! whole number of them, comes in a pack ([`packs`]): one purchase then gives
+//! several and costs whole copper. An offer with
 //! a `limit` sells that many times in all; an upgrade sells once. Buying
 //! `count` at once costs the sum of the next `count` prices. What was
 //! bought is counted per offer in the world (`Shops`), so prices hold
@@ -15,12 +18,12 @@ use serde::{Deserialize, Serialize};
 use crate::content::Content;
 use crate::content::kinds::shop::{Give, Offer};
 use crate::event::{Event, Sink};
-use crate::ids::{InstanceId, ShopId};
+use crate::ids::{InstanceId, ShopId, Table};
 use crate::lessons;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Rarity, StackKey, World};
-use crate::units::{Coins, Pts};
+use crate::units::{Coins, Pts, Worth};
 
 /// What the player asks of a shop.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,10 +74,58 @@ pub fn bought(world: &World, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     }
 }
 
-/// The price of `offer`'s purchase number `n` (from 0): its first price
-/// grown `n` times, floored at each step.
+/// Makes packs of the items sold for less than a copper or a part of one: the fewest
+/// units whose price in whole copper is at most a tenth over what they are worth, the
+/// most of them that copper buys. Of a single thing, which a slot each takes, as many
+/// as one copper buys, and just one of what costs more.
+pub(crate) fn packs(content: &mut Content) {
+    let items = &content.items;
+    let shops = content.shops.iter().map(|(_, own)| {
+        let mut own = own.clone();
+        for offer in &mut own.offers {
+            if let Give::Item { item, .. } = offer.give {
+                offer.pack = pack(offer.price, items.get(item).stack);
+            }
+        }
+        (own.id.clone(), own)
+    });
+    content.shops = Table::new(shops.collect::<Vec<_>>());
+}
+
+/// How many of what costs `price` each come in a pack ([`packs`]).
+fn pack(price: Worth, stacks: bool) -> u32 {
+    let one = Worth::SCALE;
+    if price.0.is_multiple_of(one) || (!stacks && price.0 > one) {
+        return 1;
+    }
+    let of = |copper: u64| copper * one / price.0;
+    let fair = |copper: &u64| {
+        let (paid, worth) = (copper * one, of(*copper) * price.0);
+        worth > 0 && (paid - worth) * 10 <= worth
+    };
+    let first = price.copper_up().0;
+    // A hundred times the price is whole copper, so one is fair by then.
+    let found = (first..=price.0.max(1)).find(|copper| !stacks || fair(copper));
+    u32::try_from(of(found.unwrap_or(price.0)))
+        .unwrap_or(1)
+        .max(1)
+}
+
+/// What purchase number `n` (from 0) of `offer` costs, all of its pack: whole copper.
 #[must_use]
-pub fn price_at(offer: &Offer, n: u32) -> Coins {
+pub fn cost_at(offer: &Offer, n: u32) -> Coins {
+    cost(offer, price_at(offer, n))
+}
+
+/// What one purchase of `offer` costs at `price` for each of its pack.
+fn cost(offer: &Offer, price: Worth) -> Coins {
+    Worth(price.0.saturating_mul(offer.pack.into())).copper_up()
+}
+
+/// The price of `offer`'s purchase number `n` (from 0), of each of its pack: its first
+/// price grown `n` times, floored at each step.
+#[must_use]
+pub fn price_at(offer: &Offer, n: u32) -> Worth {
     let mut price = offer.price.0;
     for _ in 0..n {
         let next = offer.growth.apply(price);
@@ -84,21 +135,23 @@ pub fn price_at(offer: &Offer, n: u32) -> Coins {
         }
         price = next;
     }
-    Coins(price)
+    Worth(price)
 }
 
-/// What buying `offer` `count` more times costs after `bought` purchases.
+/// What buying `offer` `count` more times costs after `bought` purchases: each in
+/// whole copper, so many at once cost what they do one by one.
 #[must_use]
 pub fn total_price(offer: &Offer, bought: u32, count: u32) -> Coins {
     let mut price = price_at(offer, bought).0;
     let mut total: u64 = 0;
     for i in 0..count {
-        total = total.saturating_add(price);
+        let one = cost(offer, Worth(price)).0;
+        total = total.saturating_add(one);
         let next = offer.growth.apply(price);
         if next == price {
             // Every later purchase costs the same: no need to step.
             let rest = u64::from(count - i - 1);
-            return Coins(total.saturating_add(price.saturating_mul(rest)));
+            return Coins(total.saturating_add(one.saturating_mul(rest)));
         }
         price = next;
     }
@@ -136,7 +189,9 @@ pub fn fits(content: &Content, world: &World, offer: &Offer, count: u32) -> bool
                     },
                 )
             } else {
-                world.bank.has_room_for_instances(content, u64::from(count))
+                world
+                    .bank
+                    .has_room_for_instances(content, u64::from(offer.pack) * u64::from(count))
             }
         }
         Give::BankSlots(_) | Give::Upgrade(_) | Give::Lesson(_) => true,
@@ -180,6 +235,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ShopCmd, sink: &mut dyn Sink) -> Result
     match &def.give {
         Give::Item { item, ql } => {
             let first = InstanceId(world.next_instance);
+            let count = def.pack.saturating_mul(count);
             world.grant(&content, *item, count, *ql);
             crate::gear::take_up(&content, world, first);
             sink.push(Event::Bought {
@@ -236,7 +292,8 @@ mod tests {
     fn offer(price: u64, growth: u32) -> Offer {
         Offer {
             give: Give::BankSlots(1),
-            price: Coins(price),
+            price: Worth(price),
+            pack: 1,
             growth: Mult(growth),
             limit: None,
             requires: Vec::new(),
@@ -248,15 +305,16 @@ mod tests {
         let o = offer(2_000, 15_000);
         let prices: Vec<u64> = (0..5).map(|n| price_at(&o, n).0).collect();
         assert_eq!(prices, [2_000, 3_000, 4_500, 6_750, 10_125]);
-        assert_eq!(total_price(&o, 1, 3), Coins(3_000 + 4_500 + 6_750));
+        // Each is paid in whole copper: 30, 45, and 67.5 made 68.
+        assert_eq!(total_price(&o, 1, 3), Coins(30 + 45 + 68));
         let odd = offer(3, 15_000);
         // 3 -> 4.5 floored 4 -> 6.
-        assert_eq!(price_at(&odd, 2), Coins(6));
+        assert_eq!(price_at(&odd, 2), Worth(6));
         let flat = offer(150, Mult::SCALE);
-        assert_eq!(total_price(&flat, 7, 1_000_000), Coins(150_000_000));
+        assert_eq!(total_price(&flat, 7, 1_000_000), Coins(2_000_000));
         let huge = offer(u64::MAX / 2, 30_000);
-        assert_eq!(price_at(&huge, 1_000), Coins(u64::MAX));
-        assert_eq!(total_price(&huge, 0, 3), Coins(u64::MAX));
+        assert_eq!(price_at(&huge, 1_000), Worth(u64::MAX));
+        assert_eq!(total_price(&huge, 0, u32::MAX), Coins(u64::MAX));
     }
 
     #[test]
@@ -274,10 +332,10 @@ mod tests {
                     count: 2,
                     ql: Ql(200_000)
                 },
-                Event::Coins { delta: -300 },
+                Event::Coins { delta: -4 },
             ]
         );
-        assert_eq!(sim.world.coins, Coins(coins.0 - 300));
+        assert_eq!(sim.world.coins, Coins(coins.0 - 4));
         assert_eq!(sim.world.bank.used(&sim.content), used + 2);
         assert_eq!(sim.world.shops.count(ShopId(0), 0), 2);
     }
@@ -304,8 +362,8 @@ mod tests {
         assert_eq!(sim.world.bank.slots, slots + 8);
         let before = sim.world.coins;
         let events = buy(&mut sim, 1, 1).unwrap();
-        assert_eq!(events, vec![Event::Coins { delta: -3_000 }]);
-        assert_eq!(sim.world.coins, Coins(before.0 - 3_000));
+        assert_eq!(events, vec![Event::Coins { delta: -30 }]);
+        assert_eq!(sim.world.coins, Coins(before.0 - 30));
         buy(&mut sim, 1, 18).unwrap();
         assert_eq!(sim.world.bank.slots, slots + 160);
         let hash = sim.hash();
@@ -322,7 +380,7 @@ mod tests {
         assert_eq!(
             buy(&mut sim, 1, 3),
             Err(Refusal::NotEnoughCoins {
-                need: Coins(2_000 + 3_000 + 4_500)
+                need: Coins(20 + 30 + 45)
             })
         );
         sim.world.coins = Coins(1_000_000);

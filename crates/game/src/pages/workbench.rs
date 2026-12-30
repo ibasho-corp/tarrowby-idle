@@ -964,6 +964,31 @@ fn project(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Option<Pro
     })
 }
 
+/// What a success of `def` pays, if it pays coins: from the least to the most, or how
+/// many pay a copper where one alone pays less.
+// check-text: not a data name, text keys
+fn pay_words(
+    sim: &Sim,
+    def: &ActionDef,
+    plan: &Plan,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let ctx = text.ctx();
+    let (least, most) = pay::range(&sim.content, &sim.world, def, plan)?;
+    if let Some(n) = pay::for_a_copper(&sim.content, &sim.world, def, plan) {
+        let count = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+        let words = [("coins", &fmt.coins(1) as _), ("count", &count as _)];
+        return Some(ctx.text_with("bench.pays_every", &words));
+    }
+    let coins = if least == most {
+        fmt.coins(least.0)
+    } else {
+        format!("{}-{}", fmt.coins(least.0), fmt.coins(most.0))
+    };
+    Some(ctx.text_with("bench.pays", &[("coins", &coins)]))
+}
+
 /// The detail of recipe `id`, whose plan is `plan`.
 fn detail(
     sim: &Sim,
@@ -1003,15 +1028,8 @@ fn detail(
             })
             .collect()
     };
-    let makes = match pay::range(content, &sim.world, def, plan) {
-        Some((least, most)) => {
-            let coins = if least == most {
-                fmt.coins(least.0)
-            } else {
-                format!("{}-{}", fmt.coins(least.0), fmt.coins(most.0))
-            };
-            vec![ctx.text_with("bench.pays", &[("coins", &coins)])]
-        }
+    let makes = match pay_words(sim, def, plan, text, fmt) {
+        Some(pays) => vec![pays],
         None => makes,
     };
     let active = run.is_some();

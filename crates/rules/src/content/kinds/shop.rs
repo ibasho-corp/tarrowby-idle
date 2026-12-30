@@ -6,7 +6,7 @@ use serde::Deserialize;
 use super::action::{RawReq, Req};
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ItemId, SkillId};
-use crate::units::{Coins, Dec, Mult, Pts, Ql};
+use crate::units::{Dec, Mult, Pts, Ql, Worth};
 
 /// What an offer gives, as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -50,7 +50,7 @@ pub struct RawOffer {
     /// What it gives.
     pub give: RawGive,
     /// Its first price.
-    pub price: Dec<Coins>,
+    pub price: Dec<Worth>,
     /// What each purchase multiplies the price by (the same if not written).
     #[serde(default)]
     pub growth: Option<Dec<Mult>>,
@@ -67,8 +67,11 @@ pub struct RawOffer {
 pub struct Offer {
     /// What it gives.
     pub give: Give,
-    /// Its first price.
-    pub price: Coins,
+    /// Its first price; of an item the price of one.
+    pub price: Worth,
+    /// How many of an item one purchase gives ([`crate::shop::packs`]): as many as
+    /// come to whole copper. One of all else.
+    pub pack: u32,
     /// What each purchase multiplies the price by.
     pub growth: Mult,
     /// How many times it can be bought.
@@ -83,7 +86,7 @@ pub struct Offer {
 #[serde(deny_unknown_fields)]
 pub struct RawLessons {
     /// The first one's price.
-    pub price: Dec<Coins>,
+    pub price: Dec<Worth>,
     /// What each multiplies the next one's price by.
     pub growth: Dec<Mult>,
     /// How many there are of a skill.
@@ -98,7 +101,7 @@ pub struct RawLessons {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LessonsDef {
     /// The first one's price.
-    pub price: Coins,
+    pub price: Worth,
     /// What each multiplies the next one's price by.
     pub growth: Mult,
     /// How many there are of a skill.
@@ -154,6 +157,7 @@ pub fn resolve(raw: &RawShop, at: &Origin, cx: &mut Cx) -> ShopDef {
                 RawGive::Upgrade(u) => Give::Upgrade(u.clone()),
             },
             price: o.price.0,
+            pack: 1,
             growth: Cx::or(o.growth.as_ref(), Mult::ONE),
             limit: o.limit,
             requires: cx.reqs(at, &o.requires),

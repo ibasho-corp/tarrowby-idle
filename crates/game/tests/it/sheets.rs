@@ -179,10 +179,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
     let view = build(&sim);
     let beast = &view.beasts[0];
     assert_eq!((view.beasts.len(), beast.id.as_str()), (1, "old_boar"));
-    assert_eq!(
-        (beast.note.as_str(), beast.prize),
-        ("From Fighting 10", 500)
-    );
+    assert_eq!((beast.note.as_str(), beast.prize), ("From Fighting 10", 5));
     assert!(!beast.known && view.here.is_none());
     assert_eq!(view.none, "The first one comes from Fighting 10.");
     assert_eq!(click(&view), []);

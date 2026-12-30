@@ -523,9 +523,9 @@ fn a_dish_goes_back_to_the_work_also_away_and_in_a_save() {
 /// a leaf is picked at 4; each goes with a trout in the pot.
 const LATER: &str = r#"(
     items: [
-        (id: "salt", stack: true, weight: "1kg", value: "1c", icon: "salt"),
-        (id: "bacon", stack: true, weight: "1kg", value: "1c", icon: "bacon"),
-        (id: "leaf", stack: true, weight: "1kg", value: "1c", icon: "leaf"),
+        (id: "salt", stack: true, weight: "1kg", value: "0.01c", icon: "salt"),
+        (id: "bacon", stack: true, weight: "1kg", value: "0.01c", icon: "bacon"),
+        (id: "leaf", stack: true, weight: "1kg", value: "0.01c", icon: "leaf"),
     ],
     actions: [
         (id: "grind_salt", skill: "carpentry", kind: Gather, time: "2s", difficulty: "1",

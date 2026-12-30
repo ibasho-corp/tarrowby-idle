@@ -18,9 +18,9 @@ use shuyi_core::made::{ContentHash, Made};
 /// A hearth given, an oven to build, coal and logs to burn, bread and stew.
 const FIRES: &str = r#"(
     items: [
-        (id: "dough", stack: true, weight: "1kg", value: "1c", icon: "dough"),
-        (id: "bread", stack: true, weight: "1kg", value: "2c", icon: "bread"),
-        (id: "coal", stack: true, weight: "1kg", value: "2c", icon: "coal", fuel: (heat: "20%", burns: "1m")),
+        (id: "dough", stack: true, weight: "1kg", value: "0.01c", icon: "dough"),
+        (id: "bread", stack: true, weight: "1kg", value: "0.02c", icon: "bread"),
+        (id: "coal", stack: true, weight: "1kg", value: "0.02c", icon: "coal", fuel: (heat: "20%", burns: "1m")),
     ],
     skills: [
         (id: "stoking", kind: Main, page: "woodland", icon: "s"),

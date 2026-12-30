@@ -1,0 +1,156 @@
+//! What the game's own content is sold for (ticket 0719, ADR-0018): the sizes of a few
+//! bundles, and that nothing a shop offers can be bought and sold back for a gain.
+
+use std::sync::Arc;
+
+use rules::bank_cmd::BankCmd;
+use rules::content::kinds::shop::Give;
+use rules::roads::Laid;
+use rules::shop::total_price;
+use rules::state::{Instance, Rarity, StackKey};
+use rules::{Command, Content, Holding, ItemId, Ql, Sim, bundle, mods, trade};
+use shuyi::core::TurnRules;
+
+const Q50: Ql = Ql(50 * Ql::SCALE);
+
+fn content() -> Arc<Content> {
+    match game::content_files::build(&game::game().bundle()) {
+        Ok(content) => Arc::new(content),
+        Err(errors) => panic!("{errors:?}"),
+    }
+}
+
+/// The value, or a failed test.
+fn there<T>(value: Option<T>) -> T {
+    value.unwrap_or_else(|| panic!("none"))
+}
+
+fn run(sim: &mut Sim, command: &Command) {
+    let done = sim.apply(command);
+    done.unwrap_or_else(|e| panic!("{command:?}: {e:?}"));
+}
+
+/// A world with nothing in its bank, which has room for much.
+fn empty(content: &Arc<Content>) -> Sim {
+    let mut sim = Sim::new(content.clone(), 1);
+    sim.world.bank.slots = u16::MAX;
+    sim.world.bank.stacks.clear();
+    sim.world.bank.instances.clear();
+    sim
+}
+
+/// Keeps the best there can be of `item`, if it is a single thing: that is what is worn
+/// or worked with, on both hands, and any other is free to go.
+fn own(sim: &mut Sim, item: ItemId) {
+    if sim.content.items.get(item).stack {
+        return;
+    }
+    for _ in 0..2 {
+        let id = sim.world.new_instance();
+        let mut best = Instance::new(item, Ql::MAX);
+        best.locked = true;
+        sim.world.bank.instances.insert(id, best);
+    }
+}
+
+/// What asks for the `item` in the bank that isn't [`own`]: a stack each, or any one of the
+/// single things.
+fn free(sim: &Sim, item: ItemId) -> Vec<Holding> {
+    let bank = &sim.world.bank;
+    let stacks = bank.stacks_of(item).map(|(key, _)| Holding::Stack(key));
+    let single = bank.instances.of(item).find(|(_, i)| !i.locked);
+    let single = single.map(|(id, _)| Holding::Instance(id));
+    stacks.chain(single).collect()
+}
+
+/// Sells every one of `item` but [`own`], the cheap ones in bundles, and says what they
+/// paid.
+fn sell_all(sim: &mut Sim, item: ItemId) -> u64 {
+    let before = sim.world.coins.0;
+    for what in free(sim, item) {
+        let count = u64::MAX;
+        for cmd in [
+            BankCmd::Sell { what, count },
+            BankCmd::Bundle { what, count },
+        ] {
+            if sim.check(&Command::Bank(cmd.clone())).is_ok() {
+                run(sim, &Command::Bank(cmd));
+            }
+        }
+    }
+    let bundles: Vec<StackKey> = sim.world.bank.bundles.keys().copied().collect();
+    for key in bundles {
+        let count = u64::MAX;
+        run(sim, &Command::Bank(BankCmd::SellBundles { key, count }));
+    }
+    sim.world.coins.0 - before
+}
+
+#[test]
+fn bundles_of_quality_50_are_as_large_as_was_decided() {
+    let content = content();
+    for (id, size, pays) in [
+        ("nails", 125, 1),
+        ("wool", 32, 1),
+        ("garnet", 12, 1),
+        ("hatchet", 3, 1),
+    ] {
+        let (item, _) = there(content.items.find(id));
+        let mut sim = empty(&content);
+        own(&mut sim, item);
+        // One fewer is too few for a bundle.
+        sim.world.grant(&content, item, size - 1, Q50);
+        let what = free(&sim, item)[0];
+        assert_eq!(there(bundle::offer(&sim, what)).most(), 0, "{id}");
+        sim.world.grant(&content, item, 1, Q50);
+        let offer = there(bundle::offer(&sim, what));
+        assert_eq!((offer.size, offer.most()), (size.into(), 1), "{id}");
+        assert_eq!(offer.pays(&sim, 1).0, pays, "{id}");
+        assert_eq!(sell_all(&mut sim, item), pays, "{id}");
+    }
+    // Worth more than a copper: it sells by itself, and two bring three.
+    let (moonstone, _) = there(content.items.find("moonstone"));
+    let mut sim = empty(&content);
+    sim.world.grant(&content, moonstone, 2, Q50);
+    let what = free(&sim, moonstone)[0];
+    assert_eq!(bundle::offer(&sim, what), None);
+    assert_eq!(sell_all(&mut sim, moonstone), 3);
+}
+
+/// By the best prices there are: every road built whole.
+#[test]
+fn nothing_bought_sells_back_for_a_gain() {
+    let content = content();
+    let mut rich = empty(&content);
+    for (road, def) in content.roads.iter() {
+        let stretches = def.stretches();
+        rich.world
+            .roads
+            .laid
+            .insert(road, Laid { stretches, part: 0 });
+    }
+    assert!(mods::prices(&content, &rich.world) > rules::Mult::ONE);
+    let (mut tried, mut cheap) = (0, 0);
+    for (_, def) in content.shops.iter() {
+        for offer in &def.offers {
+            let Give::Item { item, ql } = offer.give else {
+                continue;
+            };
+            let one = trade::cheap(&content, (item, Rarity::Common), ql);
+            cheap += u32::from(one);
+            let limit = offer.limit.map_or(u32::MAX, u32::from);
+            // Few and many: a bundle's size is fitted to neither.
+            for count in [1, 2, 3, 7, 50, 400].map(|n: u32| n.min(limit)) {
+                let paid = total_price(offer, 0, count).0;
+                let mut sim = rich.clone();
+                own(&mut sim, item);
+                sim.world.grant(&content, item, count * offer.pack, ql);
+                let back = sell_all(&mut sim, item);
+                let id = &content.items.get(item).id;
+                assert!(back <= paid, "{count} times {id}: {paid}c, back {back}c");
+                tried += 1;
+            }
+        }
+    }
+    assert!(tried > 100 && cheap > 10, "{tried} {cheap}");
+}

@@ -12,7 +12,7 @@ use game::skin::laid::{self, What};
 use game::skin::widget;
 use game::view::overlay::{ModalBody, ToastKind};
 use game::view::{PageView, ShellView};
-use rules::save::{SaveFile, SaveMeta};
+use rules::save::{SAVE_VERSION, SaveFile, SaveMeta};
 use rules::state::Until;
 use rules::{Command, Event};
 use shuyi::core::made::{ContentHash, Made};
@@ -97,6 +97,15 @@ fn other_save(h: &H, seed: u64, steps: u32) -> String {
     let mut other = Session::new_game(h.ctx().game.own.clone(), seed);
     other.frame(steps, None);
     other.save_text(None)
+}
+
+/// A game stored by a version of the game that isn't out yet.
+fn of_a_later_game(h: &H) -> String {
+    let version = |n: u32| format!("(version:{n},");
+    let own = other_save(h, 1, 1);
+    let later = own.replacen(&version(SAVE_VERSION), &version(99), 1);
+    assert_ne!(later, own, "its version isn't where it was");
+    later
 }
 
 /// Whether the open world is of `seed`.
@@ -292,7 +301,7 @@ fn skills_that_were_cut_are_named_in_the_log_once() {
 #[test]
 fn a_file_that_is_no_save_is_answered_in_the_world_and_on_the_title() {
     let mut h = in_the_world();
-    let later = other_save(&h, 1, 1).replacen("(version:2,", "(version:99,", 1);
+    let later = of_a_later_game(&h);
     for (name, bytes, key) in [
         ("save.ron", b"no".to_vec(), "import.not_a_save"),
         ("save.ron", vec![0xff, 0xfe], "import.not_a_save"),
@@ -387,7 +396,7 @@ fn a_damaged_save_opens_the_one_before_it_and_says_so() {
 #[test]
 fn each_reason_a_save_cannot_open_is_its_own() {
     let mut h = game::game().harness();
-    let later = other_save(&h, 1, 1).replacen("(version:2,", "(version:99,", 1);
+    let later = of_a_later_game(&h);
     for (stored, key) in [(later.as_str(), "title.newer"), ("no", "title.damaged")] {
         h.ctx_mut().storage.write(saves::AUTO, stored).unwrap();
         h = again(h);

@@ -153,13 +153,13 @@ fn nothing_bought_sells_at_a_gain_with_any_coat() {
 /// What an hour of work sells for by its level, in copper
 /// (`docs/design/economy.md` §2).
 const WORK: [(u32, f64); 7] = [
-    (1, 300.0),
-    (20, 900.0),
-    (35, 2_300.0),
-    (50, 5_700.0),
-    (70, 17_000.0),
-    (90, 50_000.0),
-    (100, 50_000.0),
+    (1, 3.0),
+    (20, 9.0),
+    (35, 23.0),
+    (50, 57.0),
+    (70, 170.0),
+    (90, 500.0),
+    (100, 500.0),
 ];
 
 fn work(level: u32) -> f64 {

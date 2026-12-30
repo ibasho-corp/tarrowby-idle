@@ -84,7 +84,7 @@ fn extended_on(tiny: &str) -> Arc<Content> {
             (id: "picking", kind: Main, fail_gain: "0", icon: "skill_picking"),
         ],
         items: [
-            (id: "bow_saw", tags: ["tool"], material: "oak", weight: "1kg", value: "2s",
+            (id: "bow_saw", tags: ["tool"], material: "oak", weight: "1kg", value: "2.00c",
              icon: "saw", tool: (kind: "saw", skill: "sawing")),
         ],
         actions: [

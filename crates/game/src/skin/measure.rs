@@ -163,12 +163,17 @@ impl<'a> Measure<'a> {
 
     /// How wide `copper` coins are.
     pub fn coins(&self, face: Face, copper: u64) -> i32 {
+        self.coins_by(face, copper, S2)
+    }
+
+    /// The same with `gap` between the metals.
+    pub fn coins_by(&self, face: Face, copper: u64, gap: i32) -> i32 {
         let kinds = purse(copper);
         let gaps = i32::try_from(kinds.len()).unwrap_or(1) - 1;
         let each = kinds
             .iter()
             .map(|(count, metal)| self.width(face, &count.to_string()) + 3 + metal.side());
-        each.sum::<i32>() + gaps * S2
+        each.sum::<i32>() + gaps * gap
     }
 
     /// The width of `label` written `way`.

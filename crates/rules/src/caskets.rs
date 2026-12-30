@@ -30,7 +30,7 @@ use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
 use crate::state::World;
-use crate::units::{Chance, Coins, Mult, Pts, Ql, mul_div};
+use crate::units::{Chance, Coins, Mult, Pts, Ql, Worth, mul_div};
 use crate::veins::VeinEvent;
 
 /// How many successes a step before the last asks for, least and most.
@@ -264,6 +264,18 @@ fn begin(sim: &mut Sim, casket: CasketId, sink: &mut dyn Sink) {
     sink.push(Event::Vein(VeinEvent::Map { casket, now: true }));
 }
 
+/// The whole copper in a casket that holds from `least` to `most`, by raw draw `x`: the
+/// part of a copper over it is one more as often as it is large, so small caskets
+/// hold one now and then and none loses anything over many.
+#[must_use]
+pub fn money(x: u32, (least, most): (Worth, Worth)) -> Coins {
+    let one = Worth::SCALE;
+    // Of each hundredth in the range a copper's worth of places: the draw says both.
+    let at = span(x, least.0 * one, most.0 * one + (one - 1));
+    let (worth, more) = (at / one, at % one);
+    Coins(worth / one + u64::from(more < worth % one))
+}
+
 /// Opens one `casket`: its money, what lies in it and maybe a map.
 ///
 /// # Errors
@@ -279,11 +291,13 @@ pub(crate) fn open(sim: &mut Sim, casket: CasketId, sink: &mut dyn Sink) -> Resu
     let def = content.caskets.get(casket);
     let world = &mut sim.world;
     let (coins, map) = (world.rng.world.next_u32(), world.rng.world.next_u32());
-    let coins = span(coins, def.coins.0.0, def.coins.1.0);
+    let coins = money(coins, def.coins).0;
     world.coins = Coins(world.coins.0.saturating_add(coins));
-    sink.push(Event::Coins {
-        delta: i64::try_from(coins).unwrap_or(i64::MAX),
-    });
+    if coins > 0 {
+        sink.push(Event::Coins {
+            delta: i64::try_from(coins).unwrap_or(i64::MAX),
+        });
+    }
     // A row with no quality of its own is of a middling one.
     let ql = Ql(50 * Ql::SCALE);
     loot::roll(&content, world, def.loot, (Mult::ONE, ql), sink);

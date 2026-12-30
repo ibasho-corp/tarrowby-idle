@@ -14,6 +14,7 @@
 //! (`FAIR`), so that no craft beats its neighbours by far: made goods lie
 //! within `MADE` times it, what is taken from the land within `TAKEN`. An
 //! estimate, to find a price that is off; the pacing bots have the last word.
+//! Every worth is in hundredths of a copper.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -25,7 +26,7 @@ use rules::units::{Mult, Pts};
 use rules::work::ware;
 use rules::{Content, ItemId, Ql};
 
-/// Copper a minute is worth at quality 50, by level.
+/// Hundredths of a copper a minute is worth at quality 50, by level.
 const FAIR: [(f64, f64); 8] = [
     (1.0, 60.0),
     (5.0, 70.0),

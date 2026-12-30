@@ -1900,6 +1900,20 @@ pub fn run(session: &mut Session, id: &str) {
         ranch(&mut session.sim, id);
         return;
     }
+    if id == SELL_TOOLS {
+        // What sells only in bundles just goes: there may be too few for one.
+        let sim = &mut session.sim;
+        let cheap = |i: &rules::state::Instance| {
+            sim.content.items.get(i.item).tool.is_some()
+                && rules::trade::cheap(&sim.content, (i.item, i.rarity), i.ql)
+        };
+        let held = sim.world.bank.instances.iter();
+        let gone = held.filter(|(id, i)| cheap(i) && !rules::bank_cmd::in_use(&sim.world, **id));
+        let gone: Vec<InstanceId> = gone.map(|(id, _)| *id).collect();
+        for id in gone {
+            sim.world.bank.instances.remove(&id);
+        }
+    }
     if id == FIND_ALL {
         let hidden = session.sim.content.kitchen.hidden.iter().copied();
         session.sim.world.kitchen.learned = hidden.collect();

@@ -182,7 +182,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                 sim.world.lessons.learned.insert(skill, n);
             }
             sim.world.lessons.learned.retain(|_, n| *n > 0);
-            sim.world.coins = Coins(if n == 0 { 3_000_000 } else { 100_000 });
+            sim.world.coins = Coins(if n == 0 { 30_000 } else { 1_000 });
             Ok(())
         }
         CheatCmd::Disarm => {

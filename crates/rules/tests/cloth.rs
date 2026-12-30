@@ -23,26 +23,26 @@ use shuyi_core::made::{ContentHash, Made};
 const CLOTH: &str = r#"(
     skills: [(id: "first_aid", kind: Main, icon: "a"), (id: "healing", kind: Main, icon: "h")],
     items: [
-        (id: "wood_apron", weight: "1kg", value: "9c", icon: "a", equip: (slot: "work_body", counts: Points, mods: [
+        (id: "wood_apron", weight: "1kg", value: "0.09c", icon: "a", equip: (slot: "work_body", counts: Points, mods: [
             (target: Speed(Skill("carpentry")), op: Pct("-0.04%")),
             (target: Speed(Skill("woodcutting")), op: Pct("-0.02%"))])),
-        (id: "field_apron", weight: "1kg", value: "9c", icon: "b", equip: (slot: "work_body", counts: Points,
+        (id: "field_apron", weight: "1kg", value: "0.09c", icon: "b", equip: (slot: "work_body", counts: Points,
             mods: [(target: Speed(Skill("woodcutting")), op: Pct("-0.04%"))])),
-        (id: "pack", weight: "1kg", value: "9c", icon: "c", equip: (slot: "back", counts: Points,
+        (id: "pack", weight: "1kg", value: "0.09c", icon: "c", equip: (slot: "back", counts: Points,
             mods: [(target: Double(Group("gathering")), op: Pct("0.5%"))])),
-        (id: "rag", stack: true, weight: "1g", value: "1c", icon: "r", cure: (kind: Dressing, level: "0", heals: "10")),
-        (id: "lint", stack: true, weight: "1g", value: "1c", icon: "l", cure: (kind: Dressing, level: "90", heals: "14")),
-        (id: "balm", stack: true, weight: "1g", value: "1c", icon: "s",
+        (id: "rag", stack: true, weight: "1g", value: "0.01c", icon: "r", cure: (kind: Dressing, level: "0", heals: "10")),
+        (id: "lint", stack: true, weight: "1g", value: "0.01c", icon: "l", cure: (kind: Dressing, level: "90", heals: "14")),
+        (id: "balm", stack: true, weight: "1g", value: "0.01c", icon: "s",
          cure: (kind: Salve, level: "0", lasts: "15m", mods: [(target: Healing, op: Pct("1%"))])),
-        (id: "bitters", stack: true, weight: "1g", value: "1c", icon: "t",
+        (id: "bitters", stack: true, weight: "1g", value: "0.01c", icon: "t",
          cure: (kind: Tonic, level: "0", lasts: "30m", mods: [(target: SwingSpeed, op: Pct("-0.5%"))])),
-        (id: "cordial", stack: true, weight: "1g", value: "1c", icon: "t",
+        (id: "cordial", stack: true, weight: "1g", value: "0.01c", icon: "t",
          cure: (kind: Tonic, level: "0", lasts: "30m", mods: [(target: Defense, op: Add("0.1"))])),
     ],
     shops: [(id: "giver", offers: [
-        (give: Item(item: "wood_apron", ql: "50"), price: "1c"), (give: Item(item: "pack", ql: "50"), price: "1c"),
-        (give: Item(item: "field_apron", ql: "50"), price: "1c")]),
-        (id: "school", lessons: (price: "5g", growth: "135%", most: 10, level: "50", gain: "2%"))],
+        (give: Item(item: "wood_apron", ql: "50"), price: "1.00c"), (give: Item(item: "pack", ql: "50"), price: "1.00c"),
+        (give: Item(item: "field_apron", ql: "50"), price: "1.00c")]),
+        (id: "school", lessons: (price: "500.00c", growth: "135%", most: 10, level: "50", gain: "2%"))],
     tuning: [Medicine((dressing: "first_aid", salve: "healing", busy: "90s"))],
     text: {
         "skill.first_aid": "First aid", "skill.healing": "Healing", "shop.giver": "Giver",
@@ -213,7 +213,7 @@ fn a_pack_finds_double_and_wears_with_the_work_it_helps() {
 fn single_things_that_stack_now_join_one_stack() {
     let extra = |stack: &str| {
         format!(
-            r#"(items: [(id: "fur", {stack}weight: "1g", value: "1c", icon: "f")],
+            r#"(items: [(id: "fur", {stack}weight: "1g", value: "0.01c", icon: "f")],
             text: {{"item.fur": "Fur", "item.fur.about": "A fur."}})"#
         )
     };
@@ -592,7 +592,7 @@ fn a_cure_must_do_something() {
         r#"cure: (kind: Salve, level: "0", mods: [(target: Healing, op: Pct("1%"))])"#,
     ] {
         let text = format!(
-            r#"(items: [(id: "x", stack: true, weight: "1g", value: "1c", icon: "x", {wrong})],
+            r#"(items: [(id: "x", stack: true, weight: "1g", value: "0.01c", icon: "x", {wrong})],
                 text: {{"item.x": "X", "item.x.about": "X."}})"#
         );
         let files = [("tiny.ron", TINY), ("x.ron", text.as_str())];

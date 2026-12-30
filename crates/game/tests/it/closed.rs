@@ -585,10 +585,10 @@ fn the_shop_tells_of_every_lesson_and_teaches_it_on_a_second_click() {
         assert_eq!(offer.icon, row(&h, page).unwrap().icon, "{name}");
     }
     click_hit(&mut h, widget::MODAL, u32::from(game::pages::shop::BUY));
-    assert_eq!(coins(&h), has - 50_000);
+    assert_eq!(coins(&h), has - 500);
     let first = shop(&h).offers[0].clone();
     assert_eq!(first.stock.as_deref(), Some("1 of 10 learned"));
-    assert_eq!(first.copper, 67_500);
+    assert_eq!(first.copper, 675);
     let words = format!(
         "{} skill rises 2% faster. The next makes it 4%.",
         first.name

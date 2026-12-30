@@ -154,6 +154,7 @@ fn offer(def: &LessonsDef, skill: SkillId) -> Offer {
     Offer {
         give: Give::Lesson(skill),
         price: def.price,
+        pack: 1,
         growth: def.growth,
         limit: Some(def.most),
         requires: vec![Req::Skill(skill, def.level)],

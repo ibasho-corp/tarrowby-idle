@@ -9,9 +9,10 @@ use rules::combat::{Foe, swing};
 use rules::content::{Content, ContentFile, fixtures};
 use rules::rarity::worth;
 use rules::state::{Instance, Rarity, StackKey, Until};
+use rules::units::Worth;
 use rules::{
-    ActionId, Chance, Coins, Command, CreatureId, Event, Holding, InstanceId, ItemId, Mult, Pts,
-    Ql, Sim, Steps, buffs, gear,
+    ActionId, Chance, Command, CreatureId, Event, Holding, InstanceId, ItemId, Mult, Pts, Ql, Sim,
+    Steps, buffs, gear,
 };
 use shuyi_core::TurnRules;
 use shuyi_core::timer::Countdown;
@@ -130,11 +131,11 @@ fn a_rare_weapon_deals_more() {
 fn armed() -> Arc<Content> {
     let more = r#"(
         items: [
-            (id: "buckler", weight: "1kg", value: "9c", icon: "buckler",
+            (id: "buckler", weight: "1kg", value: "0.09c", icon: "buckler",
              equip: (slot: "off_hand", shield: "hatchet")),
-            (id: "plate", weight: "1kg", value: "9c", icon: "plate",
+            (id: "plate", weight: "1kg", value: "0.09c", icon: "plate",
              equip: (slot: "torso", armour: (zone: Mid, reduce: {Bite: "20%"}))),
-            (id: "clock", weight: "1kg", value: "90c", icon: "clock", rare_sells: 3),
+            (id: "clock", weight: "1kg", value: "0.90c", icon: "clock", rare_sells: 3),
         ],
         text: {
             "item.buckler": "Buckler", "item.buckler.about": "A shield.",
@@ -236,14 +237,14 @@ fn a_rare_thing_sells_by_its_tier() {
     let content = armed();
     let sim = Sim::new(content.clone(), 7);
     let of = |name: &str, tier| worth(&content, item(&sim, name), tier, Ql(500_000), 5).0;
-    // Five logs of 2c at 40%: 4c; one hatchet 48c; a clock 36c.
+    // In hundredths. Five logs of 2 at 40%: 4; one hatchet 48; a clock 36.
     let sells = |name: &str| TIERS.map(|tier| of(name, tier));
     assert_eq!(sells("log_birch"), [4, 200, 2_000, 20_000]);
     assert_eq!(sells("hatchet"), [240, 2_400, 24_000, 240_000]);
     // Slow to make: its own number, and the same distance above.
     assert_eq!(sells("clock"), [180, 540, 5_400, 54_000]);
     let log = item(&sim, "log_birch");
-    assert_eq!(sale_value(&content, log, Ql(500_000), 5), Coins(4));
+    assert_eq!(sale_value(&content, log, Ql(500_000), 5), Worth(4));
     let food = fixtures::with_food();
     let sim = Sim::new(food.clone(), 7);
     let stew = item(&sim, "stew");
@@ -253,11 +254,11 @@ fn a_rare_thing_sells_by_its_tier() {
 
 #[test]
 fn a_sale_pays_what_the_tier_is_worth() {
-    let mut sim = Sim::new(fixtures::tiny(), 7);
+    let mut sim = Sim::new(fixtures::dear(&[]), 7);
     let log = item(&sim, "log_birch");
     let key = sim.world.bank.put(log, Rarity::Rare, 1, Ql(500_000));
     let id = hold(&mut sim, "hatchet", Rarity::Supreme, 500_000);
-    for (what, paid) in [(Holding::Stack(key), 40), (Holding::Instance(id), 4_800)] {
+    for (what, paid) in [(Holding::Stack(key), 180), (Holding::Instance(id), 48)] {
         let sell = Command::Bank(BankCmd::Sell { what, count: 1 });
         let events = sim.apply(&sell).unwrap();
         assert!(events.contains(&Event::Coins { delta: paid }), "{events:?}");

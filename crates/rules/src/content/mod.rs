@@ -30,7 +30,7 @@ use crate::ids::{
     SkillId, SlotId, SpeciesId, Table, TagId, ToolKind, TrackId, TraitId,
 };
 use crate::state::singles::Uses;
-use crate::units::Coins;
+use crate::units::Worth;
 use cx::{Cx, Origin, Row};
 use kinds::tuning::RawTuning;
 pub use kinds::tuning::Tuning;
@@ -189,7 +189,7 @@ pub struct Content {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoneItem {
     /// What one was worth.
-    pub value: Coins,
+    pub value: Worth,
     /// Whether each was a thing of its own, not one of a stack.
     pub single: bool,
     /// Its own number of times a Rare one sold for, if it had one.
@@ -282,6 +282,7 @@ impl Content {
         content.old_pets = kinds::pet::resolve_old(&raws.pets, &content, &mut cx);
         content.gone = gone(&raws.gone, &content.text, &mut cx);
         content.index();
+        crate::shop::packs(&mut content);
         crate::lessons::offers(&mut content);
         validate::all(&content, &raws, &text_at, options, &mut cx);
         if cx.errors.is_empty() {

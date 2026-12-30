@@ -21,8 +21,8 @@ use shuyi_core::made::{ContentHash, Made};
 use shuyi_core::timer::Countdown;
 
 const GROUND: &str = r#"(
-    caskets: [(id: "crate", icon: "crate", every: "1h", coins: ("1c", "2c"), loot: "hare")],
-    items: [(id: "red_draught", stack: true, weight: "9g", value: "1c", icon: "red",
+    caskets: [(id: "crate", icon: "crate", every: "1h", coins: ("0.01c", "0.02c"), loot: "hare")],
+    items: [(id: "red_draught", stack: true, weight: "9g", value: "0.01c", icon: "red",
              draught: (skill: "woodcutting", lasts: "12h",
                        mods: [(target: Effective(Skill("woodcutting")), op: Add("8"))]))],
     creatures: [

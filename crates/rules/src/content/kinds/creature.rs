@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::{ItemId, LootId, PrefixId};
 use crate::mods::{Modifier, RawModifier};
-use crate::units::{Chance, Coins, Dec, Mult, Pts, Ql, Steps, Wounds};
+use crate::units::{Chance, Coins, Dec, Mult, Pts, Ql, Steps, Worth, Wounds};
 use crate::work::gain::Lesson;
 
 /// A kind of damage.
@@ -106,7 +106,7 @@ pub struct RawCreature {
     /// every creature: that name is read too, and on a creature that is no
     /// great beast it does nothing.
     #[serde(default, alias = "bounty")]
-    pub prize: Option<Dec<Coins>>,
+    pub prize: Option<Dec<Worth>>,
     /// For an area's great beast: what beating it once gives for good.
     #[serde(default)]
     pub mods: Vec<RawModifier>,
@@ -219,7 +219,7 @@ pub fn resolve(raw: &RawCreature, at: &Origin, cx: &mut Cx) -> CreatureDef {
         corpse: cx.opt(at, raw.corpse.as_ref(), Cx::item),
         respawn: steps(raw.respawn),
         prefixes: raw.prefixes.iter().map(|p| cx.prefix(at, p)).collect(),
-        prize: Cx::or(raw.prize.as_ref(), Coins(0)),
+        prize: cx.whole(at, "prize", raw.prize.as_ref()),
         mods: cx.mods(at, &raw.mods),
         role: raw.role,
         match_for: Cx::or(

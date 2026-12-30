@@ -8,21 +8,21 @@ use proptest::prelude::*;
 use rules::content::fixtures::{ROADS, TINY};
 use rules::content::{Content, ContentFile};
 use rules::state::Until;
-use rules::units::{Chance, Coins, Pts, Ql};
+use rules::units::{Chance, Coins, Pts, Ql, Worth};
 use rules::work::pay;
 use rules::{ActionId, Command, Event, Sim, VecSink, bank_cmd, save};
 use shuyi_core::made::{ContentHash, Made};
 
 /// A patient who pays, one who pays little, and one who gives a plank.
 const PATIENTS: &str = r#"(
-    items: [(id: "rag", stack: true, weight: "1g", value: "1c", icon: "r"),
-        (id: "pack", weight: "1kg", value: "9c", icon: "p", equip: (slot: "back", counts: Points,
+    items: [(id: "rag", stack: true, weight: "1g", value: "0.01c", icon: "r"),
+        (id: "pack", weight: "1kg", value: "0.09c", icon: "p", equip: (slot: "back", counts: Points,
             mods: [(target: Double(Group("gathering")), op: Pct("0.5%"))]))],
     actions: [
         (id: "see_cut", skill: "carpentry", kind: Make, tab: "saw", time: "4s", difficulty: "0",
-         base_gain: "0.03", inputs: [Item(item: "rag", count: 1)], pays: ("40c", "80c")),
+         base_gain: "0.03", inputs: [Item(item: "rag", count: 1)], pays: ("40.00c", "80.00c")),
         (id: "see_scratch", skill: "carpentry", kind: Make, tab: "saw", time: "4s", difficulty: "0",
-         base_gain: "0.03", inputs: [Item(item: "rag", count: 1)], pays: ("3c", "3c")),
+         base_gain: "0.03", inputs: [Item(item: "rag", count: 1)], pays: ("0.30c", "0.30c")),
         (id: "see_knee", skill: "carpentry", kind: Make, tab: "saw", time: "4s", difficulty: "0",
          base_gain: "0.03", inputs: [Item(item: "rag", count: 1)],
          outputs: [(item: "plank_oak", count: (1, 2))]),
@@ -192,16 +192,20 @@ fn a_second_one_pays_twice() {
 fn only_a_make_that_gives_nothing_else_pays() {
     for (from, to, words) in [
         (
-            "kind: Make, tab: \"saw\", time: \"4s\", difficulty: \"0\",\n         base_gain: \"0.03\", inputs: [Item(item: \"rag\", count: 1)], pays: (\"40c\"",
-            "kind: Gather, tab: \"saw\", time: \"4s\", difficulty: \"0\",\n         base_gain: \"0.03\", inputs: [Item(item: \"rag\", count: 1)], pays: (\"40c\"",
+            "kind: Make, tab: \"saw\", time: \"4s\", difficulty: \"0\",\n         base_gain: \"0.03\", inputs: [Item(item: \"rag\", count: 1)], pays: (\"40.00c\"",
+            "kind: Gather, tab: \"saw\", time: \"4s\", difficulty: \"0\",\n         base_gain: \"0.03\", inputs: [Item(item: \"rag\", count: 1)], pays: (\"40.00c\"",
             "must be a `Make`",
         ),
         (
-            "pays: (\"3c\", \"3c\")",
-            "outputs: [(item: \"plank_oak\")], pays: (\"3c\", \"3c\")",
+            "pays: (\"0.30c\", \"0.30c\")",
+            "outputs: [(item: \"plank_oak\")], pays: (\"0.30c\", \"0.30c\")",
             "gives nothing else",
         ),
-        ("(\"40c\", \"80c\")", "(\"80c\", \"40c\")", "pays"),
+        (
+            "(\"40.00c\", \"80.00c\")",
+            "(\"80.00c\", \"40.00c\")",
+            "pays",
+        ),
     ] {
         let text = PATIENTS.replacen(from, to, 1);
         assert_ne!(text, PATIENTS);
@@ -252,7 +256,7 @@ fn what_is_no_more_pays_with_the_bonus_to_prices() {
     let mut sim = sim(1, 60, 50);
     market(&mut sim);
     let (rag, def) = there(sim.content.items.find("rag"));
-    let dear = PATIENTS.replacen("value: \"1c\"", "value: \"90c\"", 1);
+    let dear = PATIENTS.replacen("value: \"0.01c\"", "value: \"0.90c\"", 1);
     let content = built(&dear).unwrap_or_else(|e| panic!("{e}"));
     let sells = bank_cmd::sale_value(&content, rag, Ql(50 * Ql::SCALE), 100_000);
     assert_eq!(def.id, "rag");
@@ -261,8 +265,8 @@ fn what_is_no_more_pays_with_the_bonus_to_prices() {
     let gone = PATIENTS
         .replace("item: \"rag\"", "item: \"log_oak\"")
         .replacen(
-            "items: [(id: \"rag\", stack: true, weight: \"1g\", value: \"1c\", icon: \"r\"),",
-            "gone: [(item: \"rag\", value: \"90c\")], items: [",
+            "items: [(id: \"rag\", stack: true, weight: \"1g\", value: \"0.01c\", icon: \"r\"),",
+            "gone: [(item: \"rag\", value: \"0.90c\")], items: [",
             1,
         )
         .replacen(
@@ -276,8 +280,10 @@ fn what_is_no_more_pays_with_the_bonus_to_prices() {
         panic!("{:?}", notes.gone);
     };
     let better = rules::mods::prices(&sim.content, &sim.world);
-    let want = rules::units::apply_mults(sells.0, &[better]);
-    assert!(want > sells.0);
+    let want = Worth(rules::units::apply_mults(sells.0, &[better]))
+        .copper()
+        .0;
+    assert!(want > sells.copper().0);
     assert_eq!((paid.0, back.world.coins.0), (want, want));
     // Once: the next save has the coins and nothing more to pay for.
     let text = save::to_text(&back, &made, &save::SaveMeta::default());

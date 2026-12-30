@@ -21,7 +21,7 @@ use shuyi_core::made::{ContentHash, Made};
 
 /// Beside the tiny content: a casket and a project.
 const MORE: &str = r#"(
-    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("1c", "2c"), loot: "rat")],
+    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("0.01c", "0.02c"), loot: "rat")],
     projects: [(id: "kiln")],
     text: { "casket.chest": "Chest", "project.kiln": "Kiln", "project.kiln.about": "A kiln." },
 )"#;

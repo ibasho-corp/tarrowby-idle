@@ -594,7 +594,7 @@ fn one_more_plot_asks_for_skill_coins_and_wood() {
     give(&mut sim, "shard", 2, 20);
     let coins = sim.world.coins.0;
     run(&mut sim, &clear);
-    assert_eq!(sim.world.coins.0, coins - 200);
+    assert_eq!(sim.world.coins.0, coins - 2);
     assert_eq!(held(&sim, "plank_oak") + held(&sim, "plank_birch"), 2);
     assert_eq!(held(&sim, "shard"), 0);
     let all = plots(&sim);
@@ -647,9 +647,9 @@ fn what_is_refused_changes_nothing() {
 #[test]
 fn growing_faster_is_worked_out_when_it_is_sown() {
     let text = FARM.replace(
-        r#"(id: "shard", stack: true, weight: "1kg", value: "1c", icon: "shard"),"#,
-        r#"(id: "shard", stack: true, weight: "1kg", value: "1c", icon: "shard"),
-           (id: "bell", weight: "1kg", value: "1c", icon: "bell",
+        r#"(id: "shard", stack: true, weight: "1kg", value: "0.01c", icon: "shard"),"#,
+        r#"(id: "shard", stack: true, weight: "1kg", value: "0.01c", icon: "shard"),
+           (id: "bell", weight: "1kg", value: "0.01c", icon: "bell",
             home: (spot: "bell", mods: [(target: Growth, op: Pct("-10%"))])),"#,
     );
     let text = text.replace(

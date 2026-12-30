@@ -143,22 +143,24 @@
         // Ticket 0406: the bank shows the new world's log stack and tools,
         // a right-click on a slot opens its item menu, and its Sell all sells
         // the slot, once the question about an only tool is answered (0511).
+        // The slot is one of what is worth a copper or more apiece (0719).
         (
             name: "the bank opens and its item menu sells a slot",
-            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0"), wait(0.2)],
+            steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__right_slot_17"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "16"),
-                Is("/scene/data/page/Bank/menu/slot", "0"),
+                Is("/scene/data/page/Bank/used/0", "1581"),
+                Is("/scene/data/page/Bank/menu/slot", "17"),
                 Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
             ],
         ),
         (
             name: "selling from the item menu pays",
-            steps: [act("Confirm"), debug("click_sidebar_bank__right_slot_0__modal_1__modal_0"), wait(0.2)],
+            steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__right_slot_17__modal_1"), wait(0.2)],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "15"),
-                Is("/scene/data/header/bank/0", "15"),
+                Is("/scene/data/page/Bank/used/0", "1580"),
+                Is("/scene/data/header/bank/0", "1580"),
+                Is("/scene/data/header/coins", "86c"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
@@ -168,7 +170,7 @@
             steps: [act("Confirm"), debug("click_sidebar_shop__offer_1__modal_4"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "shop"),
-                Is("/scene/data/header/coins", "30s"),
+                Is("/scene/data/header/coins", "30c"),
                 Is("/scene/data/header/bank/1", "72"),
             ],
         ),
@@ -180,7 +182,7 @@
                 debug("click_sidebar_shop__tab_3__offer_0__modal_4"), wait(0.2),
             ],
             expect: [
-                Is("/scene/data/header/coins", "295g"),
+                Is("/scene/data/header/coins", "2g 95s"),
                 Is("/scene/data/page/Shop/offers/0/stock", "1 of 10 learned"),
             ],
         ),

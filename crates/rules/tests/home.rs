@@ -37,25 +37,25 @@ const HOME: &str = r#"(
     actions: [(id: "fire_jug", skill: "carpentry", kind: Burn, tab: "saw", time: "10m", difficulty: "20",
         base_gain: "0.002", station: "kiln", inputs: [Item(item: "log_birch")], outputs: [(item: "jug")])],
     items: [
-        (id: "rack", weight: "9kg", value: "9c", icon: "rack",
+        (id: "rack", weight: "9kg", value: "0.09c", icon: "rack",
          home: (spot: "rack", mods: [(target: Speed(Kind(Gather)), op: Pct("-1%"))])),
-        (id: "chair", weight: "9kg", value: "9c", icon: "chair",
+        (id: "chair", weight: "9kg", value: "0.09c", icon: "chair",
          home: (spot: "seat", mods: [(target: Chance(Kind(Make)), op: Add("1%"))])),
-        (id: "cart", weight: "9kg", value: "9c", icon: "cart",
+        (id: "cart", weight: "9kg", value: "0.09c", icon: "cart",
          home: (spot: "cart", mods: [(target: Double(Kind(Gather)), op: Pct("4%"))])),
-        (id: "clock", weight: "9kg", value: "9c", icon: "clock",
+        (id: "clock", weight: "9kg", value: "0.09c", icon: "clock",
          home: (spot: "clock", mods: [(target: OfflineCap, op: Add("5m"))])),
-        (id: "chest", weight: "9kg", value: "9c", icon: "chest", home: (spot: "chest", holds: 3)),
-        (id: "jug", stack: true, weight: "1kg", value: "9c", icon: "jug",
+        (id: "chest", weight: "9kg", value: "0.09c", icon: "chest", home: (spot: "chest", holds: 3)),
+        (id: "jug", stack: true, weight: "1kg", value: "90.00c", icon: "jug",
          home: (spot: "shelf", mods: [(target: Gain(All), op: Pct("0.1%"))])),
-        (id: "fine_jug", stack: true, weight: "1kg", value: "9c", icon: "jug",
+        (id: "fine_jug", stack: true, weight: "1kg", value: "90.00c", icon: "jug",
          home: (spot: "shelf", mods: [(target: Gain(All), op: Pct("0.2%"))])),
-        (id: "statue", weight: "9kg", value: "9c", icon: "statue",
+        (id: "statue", weight: "9kg", value: "0.09c", icon: "statue",
          home: (spot: "shelf", mods: [(target: Gain(All), op: Pct("0.1%"))])),
     ],
     shops: [(id: "giver", offers: [
-        (give: Item(item: "jug", ql: "50"), price: "1c"), (give: Item(item: "jug", ql: "60"), price: "1c"),
-        (give: Item(item: "fine_jug", ql: "50"), price: "1c"), (give: Item(item: "fine_jug", ql: "70"), price: "1c"),
+        (give: Item(item: "jug", ql: "50"), price: "0.01c"), (give: Item(item: "jug", ql: "60"), price: "0.01c"),
+        (give: Item(item: "fine_jug", ql: "50"), price: "0.01c"), (give: Item(item: "fine_jug", ql: "70"), price: "0.01c"),
     ])],
     text: {
         "project.kiln": "Kiln", "part.wall": "Wall", "action.fire_jug": "Fire a jug",
@@ -473,7 +473,7 @@ fn one_poorer_jug_more_takes_nothing_from_what_the_best_gives() {
     // The good one can't be sold and what it gives kept.
     let coins = sim.world.coins.0;
     run(&mut sim, &sell(jug, Pick::Best, 1));
-    assert_eq!(sim.world.coins.0, coins + value(79).0);
+    assert_eq!(sim.world.coins.0, coins + value(79).copper().0);
     assert_eq!(shelf(&sim), 6);
 }
 

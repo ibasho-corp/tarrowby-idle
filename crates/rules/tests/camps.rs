@@ -23,14 +23,14 @@ const HOUR: u32 = 60 * 60 * 60;
 
 /// The wood's goblins: a camp of 4 to 6 of them and its chests.
 const CAMP: &str = r#"(
-    items: [(id: "banner", weight: "1kg", value: "9c", icon: "banner"),
-            (id: "nut", stack: true, weight: "1kg", value: "1c", icon: "nut")],
+    items: [(id: "banner", weight: "1kg", value: "0.09c", icon: "banner"),
+            (id: "nut", stack: true, weight: "1kg", value: "0.01c", icon: "nut")],
     loot: [(id: "goblin", nothing: 80, entries: [(item: "nut", weight: 20)]),
            (id: "chest", rolls: 2, entries: [(item: "nut", weight: 1), (item: "banner", weight: 1)])],
     caskets: [
-        (id: "chest_small", icon: "chest", every: "1h", coins: ("30c", "60c"), loot: "chest"),
-        (id: "chest_middle", icon: "chest", every: "1h", coins: ("30c", "60c"), loot: "chest"),
-        (id: "chest_big", icon: "chest", every: "1h", coins: ("30c", "60c"), loot: "chest"),
+        (id: "chest_small", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest"),
+        (id: "chest_middle", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest"),
+        (id: "chest_big", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest"),
     ],
     prefixes: [(id: "camp_small", weight: 0), (id: "camp_middle", weight: 0, health: "1.15"),
                (id: "camp_big", weight: 0, health: "1.3")],

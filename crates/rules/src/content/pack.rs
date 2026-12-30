@@ -27,7 +27,7 @@ use super::kinds::skill::RawSkill;
 use super::kinds::track::RawTrack;
 use super::kinds::tuning::RawTuning;
 use crate::buffs::RawBuff;
-use crate::units::{Coins, Dec};
+use crate::units::{Dec, Worth};
 
 /// One content file: every kind optional, merged with the others in path
 /// order.
@@ -104,7 +104,7 @@ pub struct RawRename {
     pub to: String,
 }
 
-/// An item that is no more: `(item: "broom", value: "20c")`. A save that has
+/// An item that is no more: `(item: "broom", value: "0.20c")`. A save that has
 /// some is paid what they sold for; its name is the text `gone.<id>`.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -112,7 +112,7 @@ pub struct RawGone {
     /// The id it had.
     pub item: String,
     /// What one was worth.
-    pub value: Dec<Coins>,
+    pub value: Dec<Worth>,
     /// Whether each was a thing of its own, not one of a stack.
     #[serde(default)]
     pub single: bool,

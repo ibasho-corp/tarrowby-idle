@@ -850,8 +850,8 @@ fn a_night_with_all_of_it_is_the_same_live_away_split_and_saved() {
 const BOW: &str = r#"(
     skills: [(id: "archery", kind: Combat, chars: [("might", "2%")], page: "woodland", icon: "a")],
     items: [
-        (id: "bow", weight: "1kg", value: "9c", icon: "b", shoots: (skill: "archery", damage: ("8", "9"), draw: "1.5s")),
-        (id: "arrow", stack: true, weight: "9g", value: "1c", icon: "r", shoots: (damage: ("1", "1"))),
+        (id: "bow", weight: "1kg", value: "0.09c", icon: "b", shoots: (skill: "archery", damage: ("8", "9"), draw: "1.5s")),
+        (id: "arrow", stack: true, weight: "9g", value: "0.01c", icon: "r", shoots: (damage: ("1", "1"))),
     ],
     actions: [(id: "carve_bow", skill: "woodcutting", kind: Make, tab: "fell", time: "5s", difficulty: "0",
                base_gain: "0.05", inputs: [Item(item: "log_birch")], outputs: [(item: "bow"), (item: "arrow")])],

@@ -2,6 +2,6 @@
 // player switches it on.
 // Stand-in numbers, invented.
 (items: [
-    (id: "charcoal", stack: true, asked: ["fuel"], weight: "1kg", value: "6c", icon: "item.charcoal",
+    (id: "charcoal", stack: true, asked: ["fuel"], weight: "1kg", value: "0.06c", icon: "item.charcoal",
      fuel: (heat: "10%", burns: "8m")),
 ])

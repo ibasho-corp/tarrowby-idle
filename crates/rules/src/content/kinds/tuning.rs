@@ -15,7 +15,7 @@ use crate::pets::{PetsTuning, RawPets};
 use crate::ranch::{RanchTuning, RawRanch};
 use crate::rarity::RarityTuning;
 use crate::tracks::FaithTuning;
-use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Scaled, Steps};
+use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Scaled, Steps, Worth};
 
 /// Every tuning part of the built content.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -247,7 +247,7 @@ pub struct RawStart {
     pub worn: Vec<(String, Dec<Ql>)>,
     /// Money.
     #[serde(default)]
-    pub coins: Option<Dec<Coins>>,
+    pub coins: Option<Dec<Worth>>,
     /// Stations given, not built.
     #[serde(default)]
     pub stations: Vec<String>,
@@ -308,7 +308,7 @@ pub fn resolve_start(raw: &RawStart, at: &Origin, cx: &mut Cx) -> StartTuning {
             .iter()
             .map(|(i, q)| (cx.item(at, i), q.0))
             .collect(),
-        coins: Cx::or(raw.coins.as_ref(), Coins(0)),
+        coins: cx.whole(at, "coins", raw.coins.as_ref()),
         stations: raw.stations.iter().map(|p| cx.project(at, p)).collect(),
         bank_slots: raw.bank_slots.unwrap_or(BANK_SLOTS),
     }

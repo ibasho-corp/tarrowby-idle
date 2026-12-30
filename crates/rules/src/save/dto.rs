@@ -52,10 +52,10 @@ use crate::ranch::{self, Ranch, RanchDto};
 use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
 use crate::state::{
-    Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, PlaySettings, Rarity, Stack, StackKey,
-    Stats, Until, Work, World, is_default,
+    Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, Pile, PlaySettings, Rarity, Stack,
+    StackKey, Stats, Until, Work, World, is_default,
 };
-use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps, apply_mults};
+use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps, Worth, apply_mults};
 use crate::{
     draughts, farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work,
 };
@@ -87,6 +87,8 @@ pub struct Loader<'a> {
     pub orphans: BTreeMap<String, String>,
     /// The instances the bank loaded.
     pub instances: BTreeSet<InstanceId>,
+    /// What the things that are no more are worth, by item id.
+    owed: BTreeMap<String, Worth>,
 }
 
 impl<'a> Loader<'a> {
@@ -98,6 +100,7 @@ impl<'a> Loader<'a> {
             notes: LoadNotes::default(),
             orphans: BTreeMap::new(),
             instances: BTreeSet::new(),
+            owed: BTreeMap::new(),
         }
     }
 
@@ -133,25 +136,27 @@ impl<'a> Loader<'a> {
         let Some(&item) = self.content.gone.get(id) else {
             return false;
         };
-        let coins = rarity::gone_worth(self.content, item, rarity, ql, count);
+        let worth = rarity::gone_worth(self.content, item, rarity, ql, count);
+        let owed = self.owed.entry(id.to_owned()).or_default();
+        owed.0 = owed.0.saturating_add(worth.0);
         let gone = &mut self.notes.gone;
         match gone.iter_mut().find(|(have, ..)| have == id) {
-            Some((_, n, paid)) => {
-                *n = n.saturating_add(count);
-                paid.0 = paid.0.saturating_add(coins.0);
-            }
-            None if count > 0 => gone.push((id.to_owned(), count, coins)),
+            Some((_, n, _)) => *n = n.saturating_add(count),
+            // What it pays is known when all of it is.
+            None if count > 0 => gone.push((id.to_owned(), count, Coins(0))),
             None => {}
         }
         true
     }
 
     /// Gives `world` what the things that are no more sold for, the bonuses to
-    /// prices with it, and what lessons in skills that are one now cost.
+    /// prices with it and the part of a copper made whole, and what lessons in skills that
+    /// are one now cost.
     fn pay_out(&mut self, world: &mut World) {
         let better = mods::prices(self.content, world);
-        for (_, _, paid) in &mut self.notes.gone {
-            paid.0 = apply_mults(paid.0, &[better]);
+        for (id, _, paid) in &mut self.notes.gone {
+            let owed = self.owed.get(id).copied().unwrap_or_default();
+            *paid = Worth(apply_mults(owed.0, &[better])).copper_up();
             world.coins.0 = world.coins.0.saturating_add(paid.0);
         }
         let lessons = self.notes.lessons.0;
@@ -744,6 +749,22 @@ pub struct BankDto {
     pub splits: BTreeMap<String, u32>,
     /// Slots.
     pub slots: u16,
+    /// What is set aside in bundles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bundles: Vec<PileDto>,
+}
+
+/// Bundles of one size, saved: the units or the things in them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PileDto {
+    /// How many units each has.
+    pub size: u64,
+    /// The units, of an item that stacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<StackDto>,
+    /// The things, of an item that doesn't.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub singles: Vec<InstanceDto>,
 }
 
 /// A stack, saved.
@@ -1344,56 +1365,59 @@ impl SavePart for Bank {
 
     fn to_dto(&self, content: &Content) -> BankDto {
         let item = |id: ItemId| content.items.names.name(id).to_owned();
+        let stack = |(key, s): (&StackKey, &Stack)| StackDto {
+            item: item(key.item),
+            rarity: rarity_name(key.rarity).to_owned(),
+            tier: key.tier,
+            count: s.count,
+            ql_sum: s.ql_sum,
+            locked: s.locked,
+            bands: s.rows(),
+            tops: s.tops(),
+        };
+        let single = |(id, i): (&InstanceId, &Instance)| InstanceDto {
+            id: id.0,
+            item: item(i.item),
+            ql: i.ql.0,
+            best: (i.best > i.ql).then_some(i.best.0),
+            used: i.used,
+            rarity: rarity_name(i.rarity).to_owned(),
+            enchants: i
+                .enchants
+                .iter()
+                .map(|(e, p)| (content.enchants.names.name(*e).to_owned(), p.0))
+                .collect(),
+            locked: i.locked,
+            pass: (!i.pass.is_none()).then_some(PassDto {
+                at: i.pass.at,
+                missed: i.pass.missed,
+                gained: i.pass.gained.0,
+            }),
+        };
+        let piles = self.bundles.iter();
+        let piles = piles.flat_map(|(key, piles)| piles.iter().map(move |pile| (key, pile)));
         BankDto {
-            stacks: self
-                .stacks
-                .iter()
-                .map(|(key, s)| StackDto {
-                    item: item(key.item),
-                    rarity: rarity_name(key.rarity).to_owned(),
-                    tier: key.tier,
-                    count: s.count,
-                    ql_sum: s.ql_sum,
-                    locked: s.locked,
-                    bands: s.rows(),
-                    tops: s.tops(),
-                })
-                .collect(),
-            instances: self
-                .instances
-                .iter()
-                .map(|(id, i)| InstanceDto {
-                    id: id.0,
-                    item: item(i.item),
-                    ql: i.ql.0,
-                    best: (i.best > i.ql).then_some(i.best.0),
-                    used: i.used,
-                    rarity: rarity_name(i.rarity).to_owned(),
-                    enchants: i
-                        .enchants
-                        .iter()
-                        .map(|(e, p)| (content.enchants.names.name(*e).to_owned(), p.0))
-                        .collect(),
-                    locked: i.locked,
-                    pass: (!i.pass.is_none()).then_some(PassDto {
-                        at: i.pass.at,
-                        missed: i.pass.missed,
-                        gained: i.pass.gained.0,
-                    }),
-                })
-                .collect(),
+            stacks: self.stacks.iter().map(stack).collect(),
+            instances: self.instances.iter().map(single).collect(),
             splits: self.splits.iter().map(|(i, q)| (item(*i), q.0)).collect(),
             slots: self.slots,
+            bundles: piles
+                .map(|(key, pile)| PileDto {
+                    size: pile.size,
+                    units: (pile.units.count > 0).then(|| stack((key, &pile.units))),
+                    singles: pile.singles.iter().map(single).collect(),
+                })
+                .collect(),
         }
     }
 
-    fn from_dto(dto: BankDto, load: &mut Loader<'_>) -> Bank {
+    fn from_dto(mut dto: BankDto, load: &mut Loader<'_>) -> Bank {
         let mut bank = Bank {
             slots: dto.slots,
             best_known: crate::home::best_known(load.content),
             ..Bank::default()
         };
-        for (name, below) in dto.splits {
+        for (name, below) in std::mem::take(&mut dto.splits) {
             match load.item(&name) {
                 Some(item) => {
                     bank.splits.insert(item, Ql(below));
@@ -1402,6 +1426,7 @@ impl SavePart for Bank {
                 None => load.orphan(format!("split:{name}"), &below),
             }
         }
+        let bundled = read_piles(&mut dto, &mut bank, load);
         for s in dto.stacks {
             let (Some(item), Some(rarity)) = (load.item(&s.item), rarity_of(&s.rarity)) else {
                 let tier = rarity_of(&s.rarity).unwrap_or_default();
@@ -1483,8 +1508,79 @@ impl SavePart for Bank {
             );
             load.instances.insert(id);
         }
+        tie(&mut bank, bundled);
         bank
     }
+}
+
+/// Sets the single things of the bundles [`read_piles`] told of aside.
+fn tie(bank: &mut Bank, bundled: Vec<(StackKey, u64, Vec<InstanceId>)>) {
+    for (key, size, ids) in bundled {
+        let mut pile = Pile {
+            size,
+            ..Pile::default()
+        };
+        for id in ids {
+            pile.singles
+                .extend(bank.instances.remove(&id).map(|i| (id, i)));
+        }
+        bank.set_aside(key, pile);
+    }
+}
+
+/// Reads the bundles of `dto`: those of stacked units into `bank`, and of single things
+/// their stack key, size and numbers, for when the things themselves are read. What is in a
+/// bundle of what is no more, or stacks now, goes to the loose ones of `dto`.
+fn read_piles(
+    dto: &mut BankDto,
+    bank: &mut Bank,
+    load: &mut Loader<'_>,
+) -> Vec<(StackKey, u64, Vec<InstanceId>)> {
+    let mut tied = Vec::new();
+    for pile in std::mem::take(&mut dto.bundles) {
+        let mut whole = |item: &str, rarity: &str, stacks: bool| {
+            let item = load.item(item)?;
+            let rarity = rarity_of(rarity)?;
+            (load.content.items.get(item).stack == stacks).then_some((item, rarity))
+        };
+        if let Some(s) = pile.units {
+            let kind = whole(&s.item, &s.rarity, true);
+            let kind = kind.filter(|_| s.count.checked_rem(pile.size) == Some(0));
+            let Some((item, rarity)) = kind else {
+                dto.stacks.push(s);
+                continue;
+            };
+            let key = StackKey {
+                item,
+                rarity,
+                tier: s.tier,
+            };
+            let units = Stack::of_rows(s.count, s.ql_sum, &s.bands).with_tops(&s.tops);
+            let pile = Pile {
+                size: pile.size,
+                units,
+                ..Pile::default()
+            };
+            bank.set_aside(key, pile);
+            continue;
+        }
+        let first = pile.singles.first();
+        let kind = first.and_then(|i| whole(&i.item, &i.rarity, false));
+        let count = pile.singles.len() as u64;
+        if let Some((item, rarity)) = kind
+            && count.checked_rem(pile.size) == Some(0)
+        {
+            let ids: Vec<_> = pile.singles.iter().map(|i| InstanceId(i.id)).collect();
+            let key = StackKey {
+                item,
+                rarity,
+                tier: 0,
+            };
+            tied.push((key, pile.size, ids));
+        }
+        dto.instances.extend(pile.singles);
+    }
+    tied
 }
 
 impl SavePart for Activity {

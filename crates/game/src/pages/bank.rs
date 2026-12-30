@@ -29,7 +29,7 @@
 
 use std::collections::BTreeSet;
 
-use rules::bank_cmd::{self, BankCmd, sale_of_at, sale_one_at};
+use rules::bank_cmd::{self, BankCmd};
 use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::draughts::DraughtCmd;
@@ -37,9 +37,10 @@ use rules::gear::{GearCmd, Work};
 use rules::in_use::InUse;
 use rules::mods;
 use rules::rarity::RareCmd;
-use rules::state::{Pick, Rarity, StackKey};
-use rules::units::{Band, Mult, Ql};
-use rules::{Command, Holding, ItemId, Sim, wardrobe};
+use rules::state::{Lot, Pick, Rarity, StackKey};
+use rules::trade::{self, Goods, Sale};
+use rules::units::{Band, Mult, Ql, Worth};
+use rules::{Coins, Command, Holding, ItemId, Sim, bundle, wardrobe};
 use serde::Serialize;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
@@ -611,17 +612,50 @@ struct Held {
 }
 
 impl Held {
-    /// What `n` of it sell for, those that go first.
-    fn sells(&self, sim: &Sim, n: u64) -> u64 {
-        self.sells_at(sim, n, mods::prices(&sim.content, &sim.world))
+    /// The sale of all of it: of a single thing with those that go with it.
+    fn sale_of_all(&self, sim: &Sim) -> Sale {
+        let Holding::Instance(id) = self.holding else {
+            return self.sale(sim, u64::MAX);
+        };
+        let all = bank_cmd::like(sim, id);
+        Sale {
+            count: u64::try_from(all.len()).unwrap_or(u64::MAX),
+            pays: bank_cmd::sale_of_singles(sim, &all),
+        }
     }
 
-    /// [`sells`](Self::sells) at `better` times the price.
-    fn sells_at(&self, sim: &Sim, n: u64, better: Mult) -> u64 {
+    /// The sale of up to `n` of it, those that go first: only of what sells one by
+    /// one, not of what sells only in bundles.
+    fn sale(&self, sim: &Sim, n: u64) -> Sale {
+        let kind = (self.item, self.rarity);
         match self.holding {
-            Holding::Stack(key) => sale_of_at(sim, key, (self.pick, n), better).1.0,
-            Holding::Instance(id) => sale_one_at(&sim.content, &sim.world, id, better).0,
+            Holding::Stack(key) => bank_cmd::sale_of(sim, key, self.pick, n),
+            Holding::Instance(_) if trade::cheap(&sim.content, kind, self.ql) => Sale::default(),
+            Holding::Instance(id) => Sale {
+                count: 1,
+                pays: bank_cmd::sale_of_singles(sim, &[id]),
+            },
         }
+    }
+
+    /// Whether it sells only in bundles, all of it.
+    fn only_bundles(&self, sim: &Sim) -> bool {
+        self.count > 0 && self.sale(sim, 1).count == 0
+    }
+
+    /// What all of it is worth at `better` times the price, in bundles or not.
+    fn worth(&self, sim: &Sim, better: Mult) -> Worth {
+        let stack = match self.holding {
+            Holding::Stack(key) => sim.world.bank.stack(key),
+            Holding::Instance(_) => None,
+        };
+        let one = stack.is_none().then(|| Lot {
+            count: 1,
+            ql_sum: self.ql.0.into(),
+        });
+        let bands = stack.into_iter().flat_map(rules::state::Stack::bands);
+        let lots = bands.map(|(_, lot)| lot).chain(one);
+        Goods::new(&sim.content, (self.item, self.rarity), better, lots).worth()
     }
 
     /// Its units of `band` by themselves, if it is a stack that has some and
@@ -728,7 +762,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
                 }
                 Order::Quality => Rank::Much(h.ql.0.into()),
                 Order::Value if !bank_cmd::sold(&sim.content, h.item) => Rank::Much(0),
-                Order::Value => Rank::Much(h.sells_at(sim, h.count, better)),
+                Order::Value => Rank::Much(h.worth(sim, better).0),
                 Order::Amount | Order::Own => Rank::Much(h.count),
             }
         });
@@ -922,8 +956,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let total: u64 = all
         .iter()
         .filter(|h| sellable(sim, h))
-        .map(|h| h.sells_at(sim, h.count, better))
+        .map(|h| h.worth(sim, better).0)
         .fold(0, u64::saturating_add);
+    let total = Worth(total).copper().0;
     let lie = lie(bank_ui, &all);
     let kept: Vec<&Held> = (0..all.len())
         .map(|n| &all[lie.map_or(n, |lie| lie[n])])
@@ -1171,10 +1206,11 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     });
     let asks = losses.map(|loss| loss.is_some());
     let loss = losses.into_iter().flatten().next()?;
-    let copper = [1, h.count].map(|n| h.sells(sim, n));
+    let sales = [h.sale(sim, 1), h.sale_of_all(sim)];
+    let copper = sales.map(|sale| sale.pays.0);
     let ctx = text.ctx();
-    let titles = if h.count > 1 {
-        let count = fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX));
+    let titles = if sales[1].count > 1 {
+        let count = fmt.count(i64::try_from(sales[1].count).unwrap_or(i64::MAX));
         let all = ctx.text_with("bank.sell_title_all", &[("count", &count)]);
         [text.get("bank.sell_title_one"), all]
     } else {
@@ -1249,7 +1285,7 @@ fn sold_out(sim: &Sim, h: &Held, band: Option<Band>) -> bool {
 
 /// Whether one of `h` rounds down to no coin at all.
 fn worthless_alone(sim: &Sim, h: &Held) -> bool {
-    h.count > 1 && h.sells(sim, 1) == 0
+    h.count > 1 && h.sale(sim, 1).pays == Coins(0)
 }
 
 /// The buttons of `h`: Sell one, Sell all, Sell lower quality, Lock; for
@@ -1261,12 +1297,15 @@ fn buttons(
     text: &Text<'_>,
 ) -> Vec<ButtonView> {
     let can_sell = sellable(sim, h);
+    let by_itself = can_sell && !h.only_bundles(sim);
+    // As the rules do: what sells only in bundles stays.
     let below = |o: &Held| match o.holding {
         Holding::Stack(key) => {
             let stack = sim.world.bank.stack(key);
-            stack.is_some_and(|s| s.count_below(h.best) > 0)
+            let goes = |ql| ql < h.best && !trade::cheap(&sim.content, (o.item, o.rarity), ql);
+            stack.is_some_and(|s| s.count_if(goes) > 0)
         }
-        Holding::Instance(_) => o.best < h.best,
+        Holding::Instance(_) => o.best < h.best && !o.only_bundles(sim),
     };
     let lower = all.iter().any(|o| {
         let plain = o.rarity == Rarity::Common;
@@ -1280,8 +1319,9 @@ fn buttons(
         .map(|what| ButtonView {
             label: text.get(do_key(what, h.locked, food == Some(true))),
             enabled: match what {
-                Do::SellOne => can_sell && !worthless_alone(sim, h),
-                Do::SellAll | Do::Use => can_sell,
+                Do::SellOne => by_itself && !worthless_alone(sim, h),
+                Do::SellAll => by_itself,
+                Do::Use => can_sell,
                 Do::SellBelow => lower,
                 Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade | Do::Better | Do::Pick => true,
                 Do::Drink | Do::Raise => !h.locked,
@@ -1337,6 +1377,8 @@ fn detail(
         Some(text.get("bank.never_sold"))
     } else if !sellable(sim, h) {
         Some(text.get("bank.kept_in_use"))
+    } else if h.only_bundles(sim) {
+        Some(text.get("bank.only_bundles"))
     } else {
         None
     };
@@ -1370,20 +1412,14 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let content = &sim.content;
     let def = content.items.get(h.item);
     let many = fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX));
-    let price = |key: &str, n: u64| {
-        let copper = h.sells(sim, n);
-        let label = text.ctx().text_with(key, &[("count", &many)]);
-        Fact::price(label, fmt.coins(copper), copper)
-    };
     let skill = |s| text.get(&format!("skill.{}", content.skills.get(s).id));
     let mut out = Vec::new();
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     match h.holding {
         // A food's sheet is full: its price for all says how many.
-        Holding::Stack(_) if def.food.is_some() && h.count > 1 => {}
+        Holding::Stack(_) if def.food.is_some() && h.sale(sim, h.count).count > 1 => {}
         Holding::Stack(_) => {
-            let count = i64::try_from(h.count).unwrap_or(i64::MAX);
-            say("bank.fact.held", fmt.count(count));
+            say("bank.fact.held", many);
         }
         Holding::Instance(id) => {
             let held = sim.world.bank.instances.get(&id);
@@ -1454,18 +1490,55 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     if !bank_cmd::sold(content, h.item) {
         return out;
     }
-    out.push(if worthless_alone(sim, h) {
+    out.extend(sale_facts(sim, h, text, fmt));
+    out
+}
+
+/// What one of `h` and all of it sell for, and how many of it sell only in bundles.
+fn sale_facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
+    let mut out = Vec::new();
+    // Of the units that sell one by one; of a single thing with those like it.
+    let all = h.sale_of_all(sim);
+    let price = |key: &str, n: u64| {
+        let sale = if n > 1 { all } else { h.sale(sim, n) };
+        let copper = sale.pays.0;
+        let count = fmt.count(i64::try_from(sale.count).unwrap_or(i64::MAX));
+        let label = text.ctx().text_with(key, &[("count", &count)]);
+        Fact::price(label, fmt.coins(copper), copper)
+    };
+    if all.count == 0 {
+        out.extend(bundle_price(sim, h, text, fmt));
+        return out;
+    }
+    // Some of a stack may be too poor to sell one by one.
+    let loose = h.count.saturating_sub(all.count);
+    if worthless_alone(sim, h) {
         let label = text.get("bank.fact.alone");
-        Fact::new(label, text.get("bank.nothing_alone"))
-    } else if h.count > 1 {
-        price("bank.fact.alone", 1)
-    } else {
-        price("bank.fact.each", 1)
-    });
-    if h.count > 1 {
-        out.push(price("bank.fact.all", h.count));
+        out.push(Fact::new(label, text.get("bank.nothing_alone")));
+    } else if h.count.max(all.count) == 1 {
+        out.push(price("bank.fact.each", 1));
+    } else if loose == 0 || sim.content.items.get(h.item).food.is_none() {
+        out.push(price("bank.fact.alone", 1));
+    }
+    if h.count.max(all.count) > 1 {
+        out.push(price("bank.fact.all", u64::MAX));
+    }
+    if loose > 0 {
+        let count = fmt.count(i64::try_from(loose).unwrap_or(i64::MAX));
+        out.push(Fact::new(text.get("bank.fact.loose"), count));
     }
     out
+}
+
+/// What one bundle of `h` holds and pays, if there is enough of it for one.
+fn bundle_price(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<Fact> {
+    let offer = bundle::offer(sim, h.holding).filter(|offer| offer.most() > 0)?;
+    let size = fmt.count(i64::try_from(offer.size).unwrap_or(i64::MAX));
+    let label = text
+        .ctx()
+        .text_with("bank.fact.bundle", &[("count", &size)]);
+    let copper = offer.pays(sim, 1).0;
+    Some(Fact::price(label, fmt.coins(copper), copper))
 }
 
 /// Marks all of `sim`'s bank or pantry seen, if its page is the one shown:

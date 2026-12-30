@@ -9,6 +9,7 @@ use rules::content::kinds::page::PageLayout;
 use rules::content::kinds::shop::Give;
 use rules::content::{BuildOptions, Content, ContentError, ContentFile, RenameKind};
 use rules::mods::Op;
+use rules::units::Worth;
 use rules::{Coins, Grams, Mult, Pts, SkillId};
 
 /// The tiny content with `bad` (named `bad.ron`) laid beside it.
@@ -55,7 +56,7 @@ fn the_tiny_content_builds_with_no_problem() {
     assert_eq!(c.chars.len(), 2);
     assert!(c.warnings.is_empty(), "{:#?}", c.warnings);
     assert_eq!(c.tuning.core.offline_cap, 12 * 3_600);
-    assert_eq!(c.tuning.start.coins, Coins(5_000));
+    assert_eq!(c.tuning.start.coins, Coins(50));
     let (carpentry, skill) = c.skills.find("carpentry").expect("carpentry");
     assert_eq!(skill.parent, c.skills.names.get("woodcutting"));
     assert_eq!(skill.parent_share, Mult(2_000));
@@ -208,7 +209,7 @@ fn a_curve_that_turns_back_is_refused() {
 
 #[test]
 fn a_tuning_part_twice_is_refused() {
-    let bad = "(\n  tuning: [\n    Start((coins: \"1s\")),\n  ],\n)";
+    let bad = "(\n  tuning: [\n    Start((coins: \"1.00c\")),\n  ],\n)";
     assert_problem(&errors(bad), 3, "tuning part `Start` again");
 }
 
@@ -299,11 +300,11 @@ fn template_rows_expand_per_material() {
 
 #[test]
 fn a_template_problem_names_its_line_and_material() {
-    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"teak\"],\n     weight: \"{m.density}\", value: \"1c\", icon: \"x\"),\n  ],\n)";
+    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"teak\"],\n     weight: \"{m.density}\", value: \"0.01c\", icon: \"x\"),\n  ],\n)";
     let found = errors(bad);
     assert_problem(&found, 3, "no material `teak`");
     assert_problem(&found, 3, "`birch` has no `density`");
-    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"oak\"],\n     weight: \"{m.tier}\", value: \"1c\", icon: \"x\"),\n  ],\n)";
+    let bad = "(\n  items: [\n    (id: \"chip_{m}\", over: [\"birch\", \"oak\"],\n     weight: \"{m.tier}\", value: \"0.01c\", icon: \"x\"),\n  ],\n)";
     assert_problem(&errors(bad), 3, "in the copy for material `birch`");
 }
 
@@ -312,7 +313,7 @@ fn reachability_warns_on_stand_ins_and_refuses_a_private_build() {
     let bad = "(\n  actions: [\n    (id: \"glue\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Tag(tag: \"tool\")], outputs: [(item: \"saw\")]),\n    (id: \"burn\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"plank_oak\")], outputs: [(item: \"hatchet\")]),\n  ],\n  text: {\"action.glue\": \"Glue\", \"action.burn\": \"Burn\"},\n)";
     let built = with(bad).expect("warnings only");
     assert!(built.warnings.is_empty(), "{:#?}", built.warnings);
-    let lonely = "(\n  items: [(id: \"gem\", weight: \"1g\", value: \"1c\", icon: \"x\")],\n  actions: [\n    (id: \"cut\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"gem\")], outputs: [(item: \"saw\")]),\n  ],\n  text: {\"action.cut\": \"Cut\", \"item.gem\": \"Gem\", \"item.gem.about\": \"Shiny.\"},\n)";
+    let lonely = "(\n  items: [(id: \"gem\", weight: \"1g\", value: \"0.01c\", icon: \"x\")],\n  actions: [\n    (id: \"cut\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"gem\")], outputs: [(item: \"saw\")]),\n  ],\n  text: {\"action.cut\": \"Cut\", \"item.gem\": \"Gem\", \"item.gem.about\": \"Shiny.\"},\n)";
     let built = with(lonely).expect("warnings only");
     assert!(
         built.warnings.iter().all(|w| w.warning),
@@ -382,7 +383,7 @@ fn items_actions_and_creatures_resolve() {
     ];
     assert_eq!(names, sorted);
     let (_, saw) = c.items.find("saw").expect("saw");
-    assert_eq!((saw.weight, saw.value), (Grams(1_000), Coins(90)));
+    assert_eq!((saw.weight, saw.value), (Grams(1_000), Worth(90)));
     let kind = saw.tool.as_ref().map(|t| c.tool_kinds.name(t.kind));
     assert_eq!(kind, Some("saw"));
     let (wood, profile) = c.improve.find("wood").expect("wood");
@@ -398,7 +399,7 @@ fn items_actions_and_creatures_resolve() {
     let (_, edge) = c.areas.find("edge").expect("edge");
     assert_eq!(edge.foes.len(), 1);
     let (_, trader) = c.shops.find("trader").expect("trader");
-    assert_eq!(trader.offers[0].price, Coins(150));
+    assert_eq!(trader.offers[0].price, Worth(150));
     assert_eq!(trader.offers[1].give, Give::BankSlots(8));
     let (_, fell) = c.actions.find("fell_oak").expect("fell_oak");
     let woodcutting = c.skills.names.get("woodcutting").expect("wc");

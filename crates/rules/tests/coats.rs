@@ -76,11 +76,11 @@ fn told(events: &[Event]) -> Vec<(SpeciesId, u8, bool)> {
 fn a_rare_coat_sells_for_more_and_costs_the_same() {
     let sim = yard();
     let sale = |coat| ranch::sale(&sim.content, &sim.world, &sheep(&sim, true, coat)).0;
-    // 10s x 20% x (50 + 150) / 100.
-    assert_eq!([0, 1, 2, 3].map(sale), [400, 400, 560, 800]);
+    // 10c x 20% x (50 + 150) / 100, to the nearest copper: 4, 4, 5.6, 8.
+    assert_eq!([0, 1, 2, 3].map(sale), [4, 4, 6, 8]);
     let mut young = sheep(&sim, true, 3);
     young.grown = sim.world.now.0 + 1;
-    assert_eq!(ranch::sale(&sim.content, &sim.world, &young).0, 400);
+    assert_eq!(ranch::sale(&sim.content, &sim.world, &young).0, 4);
     // The price is asked before anyone knows the coat.
     let price = |sim: &Sim| ranch::price(&sim.content, &sim.world, species(sim, "sheep"), true);
     let before = price(&sim);
@@ -255,7 +255,7 @@ fn sell(sim: &mut Sim, n: u32) -> u64 {
 fn each_one_sold_brings_the_full_price_however_many_were_sold() {
     let mut sim = flock();
     let paid: Vec<u64> = (0..10).map(|n| sell(&mut sim, n)).collect();
-    assert_eq!(paid, [400; 10]);
+    assert_eq!(paid, [4; 10]);
 }
 
 /// A save from when sales lowered a price: what it noted of them is left out.
@@ -276,5 +276,5 @@ fn a_save_that_notes_sales_still_loads() {
     };
     let mut back = load(&old);
     assert_eq!(back.hash(), load(&text).hash());
-    assert_eq!(sell(&mut back, 0), 400);
+    assert_eq!(sell(&mut back, 0), 4);
 }

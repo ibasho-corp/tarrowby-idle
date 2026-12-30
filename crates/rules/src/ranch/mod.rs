@@ -51,7 +51,7 @@ use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Pick, StackKey, World, is_default};
 use crate::time::Hooks;
-use crate::units::{Coins, Curve, Dec, Mult, Pts, Steps};
+use crate::units::{Coins, Curve, Dec, Mult, Pts, Steps, Worth};
 
 /// Where a tamed beast lives: the den, no pen.
 pub const DEN: u8 = u8::MAX;
@@ -623,18 +623,17 @@ pub fn price(content: &Content, world: &World, species: SpeciesId, female: bool)
             break;
         }
     }
-    rounded(dearer.apply(base.0))
+    rounded(Worth(dearer.apply(base.0)))
 }
 
-/// `copper` up to a round price: a few silver to ten copper, more to a silver,
-/// and gold to five silver.
-fn rounded(copper: u64) -> Coins {
-    let to = match copper {
-        0..1_000 => 10,
-        1_000..10_000 => 100,
-        _ => 500,
-    };
-    Coins(copper.div_ceil(to) * to)
+/// `worth` as a round price: to the nearest copper, and from a silver up to the next
+/// five copper.
+fn rounded(worth: Worth) -> Coins {
+    let near = worth.copper_near();
+    if near.0 < 100 {
+        return near;
+    }
+    Coins(worth.copper_up().0.div_ceil(5) * 5)
 }
 
 /// What `animal` sells for, however many were sold before: a share of its
@@ -649,11 +648,12 @@ pub fn sale(content: &Content, world: &World, animal: &Animal) -> Coins {
     let share = share.unwrap_or(content.tuning.ranch.sale);
     let coat = coats::price(content, animal.coat);
     let whole = coat.apply(share.apply(base.0 * (50 + sum)) / 100);
-    Coins(if herd::is_grown(world, animal) {
+    let worth = Worth(if herd::is_grown(world, animal) {
         whole
     } else {
         whole / 2
-    })
+    });
+    worth.copper_near()
 }
 
 /// Whether `id` can be sold or let go: not one that is kept, carrying, in

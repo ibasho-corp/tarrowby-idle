@@ -8,7 +8,7 @@ use super::creature::DmgKind;
 use crate::content::cx::{Cx, Origin};
 use crate::ids::ItemId;
 use crate::mods::{Modifier, Op, RawModifier, Target};
-use crate::units::{Coins, Dec, Mult, Pts, Ql, Steps};
+use crate::units::{Dec, Mult, Pts, Ql, Steps, Worth};
 
 /// Which animals a trait is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -76,7 +76,7 @@ pub struct RawSpecies {
     pub level: Dec<Pts>,
     /// What a female and a male cost (0 for a beast).
     #[serde(default)]
-    pub price: Option<(Dec<Coins>, Dec<Coins>)>,
+    pub price: Option<(Dec<Worth>, Dec<Worth>)>,
     /// Whether it can be bought.
     #[serde(default)]
     pub sold: bool,
@@ -149,7 +149,7 @@ pub struct SpeciesDef {
     /// The skill level it is kept (or tamed) from.
     pub level: Pts,
     /// What a female and a male cost.
-    pub price: (Coins, Coins),
+    pub price: (Worth, Worth),
     /// Whether it can be bought.
     pub sold: bool,
     /// The trust that brings a wild one home (0: none comes).
@@ -219,7 +219,7 @@ pub fn resolve(raw: &RawSpecies, at: &Origin, cx: &mut Cx) -> SpeciesDef {
         id: raw.id.clone(),
         sort: raw.sort,
         level: raw.level.0,
-        price: price.map_or((Coins(0), Coins(0)), |p| (p.0.0, p.1.0)),
+        price: price.map_or((Worth(0), Worth(0)), |p| (p.0.0, p.1.0)),
         sold: raw.sold,
         trust: raw.trust,
         carries: steps(raw.carries.as_ref()),

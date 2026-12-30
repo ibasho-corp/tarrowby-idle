@@ -23,9 +23,11 @@ use game::title::Title;
 use game::view::header::{MENU, STOP};
 use game::view::sidebar::RowKind;
 use game::view::{ModalBody, PageView, ShellView};
-use rules::Sim;
+use rules::bank_cmd::BankCmd;
 use rules::state::Activity;
 use rules::units::Ql;
+use rules::{Command, Holding, Sim, bundle};
+use shuyi::core::TurnRules;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::WidgetKey;
 use shuyi::ui::profiles::{ProfileId, ProfileStore};
@@ -308,7 +310,7 @@ fn get(p: &mut Player, id: &str, count: u64) {
     panic!("never {count} {id}");
 }
 
-/// Makes a hammer from the ground up, then a crate.
+/// Makes a hammer from the ground up, then crates enough for a bundle.
 fn make_a_hammer_and_a_crate(p: &mut Player) {
     p.gather("woodcutting", "fell_birch");
     // What is made shows as it is made.
@@ -331,14 +333,14 @@ fn make_a_hammer_and_a_crate(p: &mut Player) {
         planks += 6;
     }
     get(p, "nails", 8);
-    get(p, "small_crate", 1);
+    get(p, "small_crate", 8);
     p.gather("woodcutting", "fell_birch");
     p.click(widget::HEADER, STOP);
     let header = &p.view().header;
     assert_eq!((&header.active, &header.stopped), (&None, &None));
 }
 
-/// Sells the crates and buys bank slots.
+/// Sells the crates in a bundle, as one pays less than a copper, and buys bank slots.
 fn sell_and_buy(p: &mut Player) {
     p.open("bank");
     let slot_of = |p: &Player, id: &str| {
@@ -350,9 +352,26 @@ fn sell_and_buy(p: &mut Player) {
     let (x, y) = p.place(widget::SLOT, slot_of(p, "small_crate"));
     p.h.right_click(x, y);
     assert!(p.bank().menu.is_some());
-    // Its Sell all.
+    let sells = |row: usize| p.bank().menu.as_ref().is_some_and(|m| m.rows[row].enabled);
+    assert!(!sells(0) && !sells(1), "crates sell only in bundles");
     p.click(widget::MODAL, 1);
-    assert_eq!(p.held("small_crate"), 0);
+    let (of, _) = some(p.sim().content.items.find("small_crate"), "crate");
+    let one = p.sim().world.bank.instances.of(of).next();
+    let what = Holding::Instance(some(one, "a crate").0);
+    let offer = some(bundle::offer(p.sim(), what), "an offer");
+    assert!(offer.most() > 0, "{offer:?}");
+    // Until the bank has the buttons for it, the commands themselves.
+    let (key, count) = (offer.key, u64::MAX);
+    for cmd in [
+        BankCmd::Bundle { what, count },
+        BankCmd::SellBundles { key, count },
+    ] {
+        let shell = some(p.h.screen_mut::<Shell>(), "shell");
+        let sold = shell.session_mut().sim.apply(&Command::Bank(cmd));
+        assert!(sold.is_ok(), "{sold:?}");
+    }
+    p.h.steps(2);
+    assert_eq!(p.held("small_crate"), offer.loose % offer.size);
     let paid = p.coins() - before;
     assert!(paid > 0, "a crate is worth something");
     let sold = p.coins();

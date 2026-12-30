@@ -17,12 +17,12 @@ use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
 const SCHOOL: &str = r#"(
-    shops: [(id: "school", sort: 5, lessons: (price: "5g", growth: "135%", most: 10, level: "50", gain: "2%"))],
+    shops: [(id: "school", sort: 5, lessons: (price: "500.00c", growth: "135%", most: 10, level: "50", gain: "2%"))],
     text: { "shop.school": "School" },
 )"#;
 
 /// What all ten of a skill cost.
-const ALL: u64 = 2_729_470;
+const ALL: u64 = 27_299;
 
 fn content_of(tiny: &str) -> Arc<Content> {
     let files = [("tiny.ron", tiny), ("school.ron", SCHOOL)];

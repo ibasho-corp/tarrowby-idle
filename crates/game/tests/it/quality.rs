@@ -14,6 +14,7 @@ use rules::state::{Pick, StackKey};
 use rules::units::Band;
 use rules::{ActionId, Holding, Refusal, Sim};
 
+use crate::bank::dear;
 use crate::{H, click_hit, hit_px, in_the_world};
 
 fn shell(h: &H) -> &Shell {
@@ -125,6 +126,8 @@ fn a_click_elsewhere_only_shuts_the_menu() {
 #[test]
 fn the_bank_tells_of_one_band_and_sells_it_alone() {
     let mut h = on("bank");
+    // Goods this cheap sell only in bundles, which are of the whole stack.
+    dear(&mut h);
     let view = bank(&h);
     let at = view.slots.iter().position(|s| {
         matches!(s.holding, Holding::Stack(key) if shell(&h).session().sim.world.bank.stack(key).unwrap().bands().count() > 2)
@@ -157,6 +160,8 @@ fn the_bank_tells_of_one_band_and_sells_it_alone() {
 #[test]
 fn a_band_sold_out_takes_its_buttons_with_it() {
     let mut h = on("bank");
+    // Goods this cheap sell only in bundles, which are of the whole stack.
+    dear(&mut h);
     let mixed = |s: &SlotView| matches!(s.holding, Holding::Stack(key) if shell(&h).session().sim.world.bank.stack(key).unwrap().bands().count() > 2);
     let at = bank(&h).slots.iter().position(mixed).unwrap();
     let slot = u32::try_from(at).unwrap();

@@ -20,13 +20,13 @@ const HOUR: u32 = 216_000;
 
 const BLOOD: &str = r#"(
     items: [
-        (id: "wood_draught", stack: true, tags: ["draught"], weight: "9g", value: "9s", icon: "w",
+        (id: "wood_draught", stack: true, tags: ["draught"], weight: "9g", value: "9.00c", icon: "w",
          draught: (skill: "woodcutting", lasts: "2h",
                    mods: [(target: Effective(Skill("woodcutting")), op: Add("8"))])),
-        (id: "saw_draught", stack: true, tags: ["draught"], weight: "9g", value: "9s", icon: "s",
+        (id: "saw_draught", stack: true, tags: ["draught"], weight: "9g", value: "9.00c", icon: "s",
          draught: (skill: "carpentry", lasts: "2h",
                    mods: [(target: Effective(Skill("carpentry")), op: Add("8"))])),
-        (id: "bone", stack: true, tags: ["wishbone"], weight: "9g", value: "1c", icon: "b"),
+        (id: "bone", stack: true, tags: ["wishbone"], weight: "9g", value: "0.01c", icon: "b"),
     ],
     text: {"item.wood_draught": "Wood", "item.wood_draught.about": "W.",
            "item.saw_draught": "Saw", "item.saw_draught.about": "S.",

@@ -13,26 +13,36 @@ mod save;
 mod sink;
 mod split;
 
-use rules::content::fixtures;
+use std::sync::Arc;
+
+use rules::content::{Content, fixtures};
 use rules::state::{Rarity, Until};
 use rules::{ActionId, Command, Ql, Sim};
 use shuyi_core::TurnRules;
 
-/// A world on the tiny content with `logs` birch and `logs` oak logs, as
-/// many birch planks, slabs and grit to lay roads with, and up to five saw
+/// The content of [`working`].
+fn content() -> Arc<Content> {
+    fixtures::dear(&[
+        ("parts.ron", fixtures::PARTS),
+        ("roads.ron", fixtures::ROADS),
+    ])
+}
+
+/// A world on the tiny content with `logs` birch and `logs` oak logs dear enough to sell
+/// one by one, as many birch planks and slabs, twenty times the grit to lay roads with
+/// (enough for a bundle or two), and up to five saw
 /// blades (parts that don't stack, each of its own quality) in the bank,
 /// working action number `action` (wrapped to the content's actions) when it
 /// can start.
 pub fn working(seed: u64, logs: u32, action: u16) -> Sim {
-    let mut sim = Sim::new(fixtures::with_roads(), seed);
+    let mut sim = Sim::new(content(), seed);
     if logs > 0 {
         for name in ["log_birch", "log_oak", "plank_birch", "grit", "slab"] {
             let Some((item, _)) = sim.content.items.find(name) else {
                 panic!("no item {name}");
             };
-            sim.world
-                .bank
-                .put(item, Rarity::Common, u64::from(logs), Ql(250_000));
+            let n = u64::from(logs) * if name == "grit" { 20 } else { 1 };
+            sim.world.bank.put(item, Rarity::Common, n, Ql(250_000));
         }
         let Some((blade, _)) = sim.content.items.find("saw_blade") else {
             panic!("no item saw_blade");

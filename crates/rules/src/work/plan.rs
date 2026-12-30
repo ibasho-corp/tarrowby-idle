@@ -417,6 +417,7 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
             held.map(|(id, i)| (id, i.clone())).collect()
         },
         splits: BTreeMap::new(),
+        bundles: BTreeMap::new(),
         slots: bank.slots,
         // Nothing is put in it.
         best_known: BTreeSet::new(),

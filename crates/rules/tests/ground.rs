@@ -26,18 +26,18 @@ use shuyi_core::timer::Countdown;
 /// A shed, a kiln of two grades, a rack and a chest, mitts and a helm.
 const GROUND: &str = r#"(
     items: [
-        (id: "clay", stack: true, tags: ["earth"], weight: "1kg", value: "1c", icon: "clay"),
-        (id: "mud", stack: true, tags: ["earth"], weight: "1kg", value: "2c", icon: "mud"),
-        (id: "brick", stack: true, weight: "1kg", value: "3c", icon: "brick"),
-        (id: "tile", stack: true, weight: "1kg", value: "3c", icon: "tile"),
-        (id: "urn", weight: "1kg", value: "9c", icon: "urn"),
-        (id: "rack", weight: "9kg", value: "9c", icon: "rack",
+        (id: "clay", stack: true, tags: ["earth"], weight: "1kg", value: "0.01c", icon: "clay"),
+        (id: "mud", stack: true, tags: ["earth"], weight: "1kg", value: "0.02c", icon: "mud"),
+        (id: "brick", stack: true, weight: "1kg", value: "0.03c", icon: "brick"),
+        (id: "tile", stack: true, weight: "1kg", value: "0.03c", icon: "tile"),
+        (id: "urn", weight: "1kg", value: "0.09c", icon: "urn"),
+        (id: "rack", weight: "9kg", value: "0.09c", icon: "rack",
          home: (spot: "rack", mods: [(target: Speed(Kind(Gather)), op: Pct("-1%"))])),
-        (id: "chest", weight: "9kg", value: "9c", icon: "chest", home: (spot: "chest", holds: 3)),
-        (id: "box", weight: "9kg", value: "9c", icon: "box", home: (spot: "box", holds: 5)),
-        (id: "helm", weight: "2kg", value: "9c", icon: "helm",
+        (id: "chest", weight: "9kg", value: "9.00c", icon: "chest", home: (spot: "chest", holds: 3)),
+        (id: "box", weight: "9kg", value: "0.09c", icon: "box", home: (spot: "box", holds: 5)),
+        (id: "helm", weight: "2kg", value: "0.09c", icon: "helm",
          equip: (slot: "head", armour: (zone: High, reduce: {Bite: "40%"}))),
-        (id: "ring", weight: "9g", value: "9c", icon: "ring",
+        (id: "ring", weight: "9g", value: "0.09c", icon: "ring",
          equip: (slot: "ring", counts: Every(10), mods: [
             (target: Double(Kind(Gather)), op: Pct("2%")),
             (target: Refund(Kind(Make)), op: Pct("3%")),
@@ -79,9 +79,9 @@ const GROUND: &str = r#"(
          inputs: [Tag(tag: "earth", count: 1), Item(item: "clay", count: 1)], outputs: [(item: "tile")]),
     ],
     shops: [(id: "giver", offers: [
-        (give: Item(item: "rack", ql: "50"), price: "1c"), (give: Item(item: "chest", ql: "50"), price: "1c"),
-        (give: Item(item: "box", ql: "50"), price: "1c"), (give: Item(item: "helm", ql: "50"), price: "1c"),
-        (give: Item(item: "ring", ql: "50"), price: "1c"),
+        (give: Item(item: "rack", ql: "50"), price: "9.00c"), (give: Item(item: "chest", ql: "50"), price: "9.00c"),
+        (give: Item(item: "box", ql: "50"), price: "9.00c"), (give: Item(item: "helm", ql: "50"), price: "9.00c"),
+        (give: Item(item: "ring", ql: "50"), price: "9.00c"),
     ])],
     text: {
         "item.clay": "Clay", "item.clay.about": "Clay.", "item.mud": "Mud", "item.mud.about": "Mud.",

@@ -184,9 +184,28 @@ fn what_was_new_is_seen_once_the_bank_is_left() {
     assert_eq!(new(&h), 0);
 }
 
+/// Makes every thing in `h`'s world dear enough to sell one by one, not only in bundles.
+pub fn dear(h: &mut H) {
+    let sim = &mut h
+        .screen_mut::<Shell>()
+        .unwrap_or_else(|| panic!("no shell"))
+        .session_mut()
+        .sim;
+    let mut content = (*sim.content).clone();
+    let items = content.items.iter().map(|(id, item)| {
+        let mut item = item.clone();
+        item.value.0 *= 1_000;
+        (content.items.names.name(id).to_owned(), item)
+    });
+    content.items = rules::ids::Table::new(items.collect::<Vec<_>>());
+    sim.content = std::sync::Arc::new(content);
+    h.steps(2);
+}
+
 #[test]
 fn sell_all_in_the_detail_sells_the_slot() {
     let mut h = on(&PageRef::Bank);
+    dear(&mut h);
     let before = bank(&h);
     let n = a_tool(&before);
     let gone = before.slots[n].holding;
@@ -585,6 +604,7 @@ fn a_full_pantry_shows_a_window_and_sells_what_is_out_of_it() {
         let (x, y) = centre(&h, widget::SCROLL, down);
         h.click(x, y);
     }
+    dear(&mut h);
     let view = bank(&h);
     assert_eq!(view.first, 3 * u16::from(view.cols));
     assert_eq!(view.slots.len(), sight);
@@ -999,7 +1019,7 @@ fn the_total_keeps_its_name_in_every_order() {
     let stacks = items.filter(|(id, def)| def.stack && !session.sim.content.in_pantry(*id));
     let (_, dear) = stacks.max_by_key(|(_, def)| def.value).unwrap();
     let dear = dear.id.clone();
-    grant(&mut h, &[&dear], 200_000);
+    grant(&mut h, &[&dear], 20_000_000);
     assert!(bank(&h).worth > 100_000_000, "{}", bank(&h).worth);
     for row in 0..5 {
         order(&mut h, row);

@@ -20,9 +20,9 @@ use crate::ids::{ActionId, ProjectId};
 use crate::refusal::Refusal;
 use crate::state::{Activity, Until, World};
 use crate::{
-    away, bank_cmd, body, combat, draughts, farm, gear, ghosts, grove, hunt, in_use, kitchen,
-    medicine, pets, projects, queue, ranch, rarity, settings, shelf, shop, tales, time, tracks,
-    work,
+    away, bank_cmd, body, bundle, combat, draughts, farm, gear, ghosts, grove, hunt, in_use,
+    kitchen, medicine, pets, projects, queue, ranch, rarity, settings, shelf, shop, tales, time,
+    tracks, work,
 };
 
 /// The live game: the built content and the world it moves.
@@ -199,8 +199,9 @@ impl TurnRules for Sim {
     /// of each known action that can start now, other than the one being
     /// worked, then of upgrading each thing that can be; `Engage` of each area the character can fight in now (any
     /// of its creatures); what the farm waits for (`farm::legal`); `Advance`
-    /// of ten minutes; selling half of each
-    /// unlocked stack of two or more. While an away run is open, only
+    /// of ten minutes; of each unlocked stack of two or more, selling half of what sells
+    /// by itself, and making half the bundles there can be of the rest; selling one bundle
+    /// of each kind, and breaking one up. While an away run is open, only
     /// `CatchUp`.
     fn legal_commands(&self) -> Vec<Command> {
         if self.world.away.is_some() {
@@ -252,12 +253,28 @@ impl TurnRules for Sim {
             steps: Self::LEGAL_ADVANCE,
         });
         for (key, stack) in &self.world.bank.stacks {
-            if !stack.locked && stack.count >= 2 {
-                legal.push(Command::Bank(bank_cmd::BankCmd::Sell {
-                    what: crate::command::Holding::Stack(*key),
-                    count: stack.count / 2,
-                }));
+            if stack.locked || stack.count < 2 {
+                continue;
             }
+            let what = crate::command::Holding::Stack(*key);
+            let loose = bank_cmd::loose(self, *key);
+            if loose < stack.count {
+                let count = stack.count / 2;
+                legal.push(Command::Bank(bank_cmd::BankCmd::Sell { what, count }));
+            }
+            let offer = bundle::offer(self, what).filter(|_| loose > 0);
+            if let Some(most) = offer.map(|offer| offer.most()).filter(|most| *most > 0) {
+                let count = most.div_ceil(2);
+                legal.push(Command::Bank(bank_cmd::BankCmd::Bundle { what, count }));
+            }
+        }
+        for key in self.world.bank.bundles.keys().copied() {
+            if self.world.bank.stack(key).is_none_or(|stack| !stack.locked) {
+                let one = bank_cmd::BankCmd::SellBundles { key, count: 1 };
+                legal.push(Command::Bank(one));
+            }
+            let apart = bank_cmd::BankCmd::BreakUp { key, count: 1 };
+            legal.push(Command::Bank(apart));
         }
         legal
     }

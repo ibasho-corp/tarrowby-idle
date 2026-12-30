@@ -532,15 +532,15 @@ fn a_pen_says_how_animals_come_to_it_and_how_room_is_made() {
 }
 
 /// The guide leads to a pen, to a hen and a rooster, and to a pair of them, and
-/// has nothing more to say to one who has bred already.
+/// goes on to something else once one has bred.
 #[test]
 fn the_guide_leads_to_a_first_pair() {
     use game::shell::guide;
-    let last = guide::CHAINS.len() - 1;
-    assert_eq!(guide::CHAINS[last][0].id, "pen");
+    let pens = guide::CHAINS.iter().position(|c| c[0].id == "pen");
+    let pens = pens.unwrap_or_else(|| panic!("no such chain"));
     let mut h = ranch(cheats::RANCH_NEW);
     let ui = there(h.screen_mut::<Shell>()).ui_mut();
-    ui.guide.kept.chain = last;
+    ui.guide.kept.chain = pens;
     let asks = |h: &mut H, id: &str| {
         h.steps(guide::DONE_TICKS + 5);
         let goal = shell(h).view().guide.as_ref().map(|g| g.id.clone());
@@ -559,7 +559,8 @@ fn the_guide_leads_to_a_first_pair() {
     press_on(&mut h, "Pair");
     press_on(&mut h, "Pair");
     h.steps(guide::DONE_TICKS + 5);
-    assert!(shell(&h).view().guide.is_none());
+    let next = shell(&h).view().guide.as_ref().map(|g| g.id.clone());
+    assert_eq!(next.as_deref(), Some("crates"), "nothing more of the ranch");
 }
 
 /// Every name an animal of either sex can have is written, each once, and there

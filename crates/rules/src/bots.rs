@@ -60,6 +60,7 @@ use shuyi_core::TurnRules;
 use crate::allow::{self, Taker};
 use crate::bank_cmd::{self, BankCmd};
 use crate::buffs;
+use crate::bundle;
 use crate::combat::{self, CombatEvent, FightCmd};
 use crate::command::{Command, Holding};
 use crate::content::Content;
@@ -93,7 +94,7 @@ use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
 use crate::state::{Activity, ImproveStep, Rarity, Until};
-use crate::units::{Chance, Coins, Pts, Ql, Steps};
+use crate::units::{Chance, Coins, Pts, Ql, Steps, Worth};
 use crate::veins;
 use crate::wardrobe;
 use crate::work;
@@ -1078,12 +1079,14 @@ impl Bot {
 
     /// Buys what one plot of `crop` is sown with.
     fn seed(&self, crop: CropId) -> Option<Command> {
-        let def = self.sim.content.crops.get(crop);
+        let content = &self.sim.content;
+        let def = content.crops.get(crop);
         let buy = self.buy(|give| matches!(give, Give::Item { item, .. } if *item == def.plant))?;
         let Command::Shop(ShopCmd::Buy { shop, offer, .. }) = buy else {
             return None;
         };
-        let count = def.seed;
+        let pack = content.shops.get(shop).offers.get(usize::from(offer))?.pack;
+        let count = def.seed.div_ceil(pack.max(1));
         let buy = Command::Shop(ShopCmd::Buy { shop, offer, count });
         self.sim.check(&buy).is_ok().then_some(buy)
     }
@@ -1147,15 +1150,25 @@ impl Bot {
             let good = Ql(i.best.0.saturating_add(more.0));
             piles.entry(pile).or_default().push((good, *id));
         }
-        let sale = |what, count| Command::Bank(BankCmd::Sell { what, count });
-        if let Some(what) = self.spare_rare() {
-            return Some(sale(what, u64::MAX));
+        let sale = self.spare_rare().into_iter().find_map(|what| {
+            let all = matches!(what, Holding::Stack(_));
+            self.sell(what, if all { u64::MAX } else { 1 })
+        });
+        if sale.is_some() {
+            return sale;
         }
         for owned in piles.values_mut() {
             owned.sort_unstable();
-            if owned.len() > 2 {
-                return Some(sale(Holding::Instance(owned[0].1), 1));
+            if owned.len() > 2
+                && let Some(sale) = self.sell(Holding::Instance(owned[0].1), 1)
+            {
+                return Some(sale);
             }
+        }
+        // What was bundled goes, room or not: it is of no other use.
+        if let Some(key) = bank.bundles.keys().next() {
+            let (key, count) = (*key, u64::MAX);
+            return Some(Command::Bank(BankCmd::SellBundles { key, count }));
         }
         if bank.free(content) > 3 {
             return None;
@@ -1165,9 +1178,24 @@ impl Bot {
                 // What the pantry keeps takes no slot: selling it frees none.
                 let stacks = bank.stacks.iter();
                 let held = stacks.filter(|(key, _)| !content.in_pantry(key.item));
-                let (key, stack) = held.max_by_key(|(_, s)| s.count)?;
-                Some(sale(Holding::Stack(*key), stack.count))
+                let mut held: Vec<_> = held.map(|(key, s)| (Reverse(s.count), *key)).collect();
+                held.sort_unstable();
+                let mut held = held.into_iter();
+                held.find_map(|(_, key)| self.sell(Holding::Stack(key), u64::MAX))
             })
+    }
+
+    /// The next step to sell `count` of `what`, or as many bundles: those there are, else
+    /// what sells by itself, else bundles made of it. None when there is too little.
+    fn sell(&self, what: Holding, count: u64) -> Option<Command> {
+        let key = bundle::key_of(&self.sim, what)?;
+        let steps = [
+            BankCmd::SellBundles { key, count },
+            BankCmd::Sell { what, count },
+            BankCmd::Bundle { what, count },
+        ];
+        let mut steps = steps.into_iter().map(Command::Bank);
+        steps.find(|step| self.sim.check(step).is_ok())
     }
 
     /// The pile `item` is kept in, and the quality its metal counts for there.
@@ -1192,16 +1220,14 @@ impl Bot {
         pile.map_or((Pile::Item(item), Ql::ZERO), |pile| (pile, more))
     }
 
-    /// A rare thing the bot has no use for: every one but what it works,
+    /// The rare things the bot has no use for: every one but what it works,
     /// fights and sleeps with.
-    fn spare_rare(&self) -> Option<Holding> {
+    fn spare_rare(&self) -> Vec<Holding> {
         let (content, world) = (&self.sim.content, &self.sim.world);
         let bank = &world.bank;
-        let mut stacks = bank.stacks.iter();
-        let stack = stacks.find(|(key, s)| !key.is_plain() && !s.locked && s.count > 0);
-        if let Some((key, _)) = stack {
-            return Some(Holding::Stack(*key));
-        }
+        let stacks = bank.stacks.iter();
+        let stacks = stacks.filter(|(key, s)| !key.is_plain() && !s.locked && s.count > 0);
+        let mut spare: Vec<Holding> = stacks.map(|(key, _)| Holding::Stack(*key)).collect();
         let armed = gear::fights_with(content, world);
         let bed = buffs::bed(content, world).map(|(id, _)| id);
         let in_use = InUse::of(&self.sim);
@@ -1213,9 +1239,10 @@ impl Bot {
                 || bank_cmd::in_use(world, id)
         };
         let rare = bank.instances.iter();
-        let mut rare = rare.filter(|(_, i)| i.rarity > Rarity::Common && !i.locked);
-        let spare = rare.find(|(id, i)| !used(**id, i.item));
-        spare.map(|(id, _)| Holding::Instance(*id))
+        let rare = rare.filter(|(_, i)| i.rarity > Rarity::Common && !i.locked);
+        let rare = rare.filter(|(id, i)| !used(**id, i.item));
+        spare.extend(rare.map(|(id, _)| Holding::Instance(*id)));
+        spare
     }
 
     /// The tool of `kind` it uses: it picks none by hand.
@@ -1259,12 +1286,13 @@ impl Bot {
         let stacks = stacks.filter(|(key, s)| key.item != item && !s.locked && key.is_plain());
         let worth = stacks.map(|(key, s)| {
             let worth = bank_cmd::sale_value(content, key.item, s.ql(), s.count);
-            (!taken(key.item), worth, *key, s.count)
+            (!taken(key.item), worth, *key)
         });
         // Less buys nothing.
-        let (_, _, key, count) = worth.filter(|w| w.1 >= Coins(100)).max()?;
-        let what = Holding::Stack(key);
-        Some(Command::Bank(BankCmd::Sell { what, count }))
+        let mut worth: Vec<_> = worth.filter(|w| w.1 >= Worth(100)).collect();
+        worth.sort_unstable();
+        let mut worth = worth.into_iter().rev();
+        worth.find_map(|(_, _, key)| self.sell(Holding::Stack(key), u64::MAX))
     }
 
     /// The first kind of tool it uses that it has none of, got; or whose best
@@ -2065,7 +2093,7 @@ mod tests {
 
     #[test]
     fn a_bot_never_asks_to_sell_what_it_wears() {
-        let content = fixtures::tiny();
+        let content = fixtures::dear(&[]);
         let mut sim = Sim::new(Arc::clone(&content), 7);
         let (saw, _) = content.items.find("saw").unwrap();
         sim.world.grant(&content, saw, 1, Ql(50_000));
@@ -2091,14 +2119,14 @@ mod tests {
              tool: (counts: "6", mods: [(target: Speed(All), op: Pct("-5%"))])),
         ],
         items: [
-            (id: "blade_{m}", over: ["tin", "steel"], tags: ["tool_head"], material: "{m}", weight: "1kg", value: "1c",
+            (id: "blade_{m}", over: ["tin", "steel"], tags: ["tool_head"], material: "{m}", weight: "1kg", value: "9.00c",
              icon: "x"),
-            (id: "saw_{m}", over: ["tin", "steel"], material: "{m}", weight: "1kg", value: "1c", icon: "x",
+            (id: "saw_{m}", over: ["tin", "steel"], material: "{m}", weight: "1kg", value: "9.00c", icon: "x",
              tool: (kind: "saw"), keeps_rarity_of: "blade_{m}"),
         ],
         shops: [(id: "smith", offers: [
-            (give: Item(item: "blade_tin", ql: "20"), price: "1c"), (give: Item(item: "blade_steel", ql: "20"), price: "1c"),
-            (give: Item(item: "saw_tin", ql: "20"), price: "1c"), (give: Item(item: "saw_steel", ql: "20"), price: "1c"),
+            (give: Item(item: "blade_tin", ql: "20"), price: "20.00c"), (give: Item(item: "blade_steel", ql: "20"), price: "20.00c"),
+            (give: Item(item: "saw_tin", ql: "20"), price: "20.00c"), (give: Item(item: "saw_steel", ql: "20"), price: "20.00c"),
         ])],
         text: {
             "material.tin": "Tin", "material.steel": "Steel", "shop.smith": "Smith",
@@ -2149,12 +2177,13 @@ mod tests {
             item
         };
         hold("thyme", 900);
-        let twig = hold("twig", 5);
+        // Enough for a bundle: one twig is worth next to nothing.
+        let twig = hold("twig", 600);
         sim.world.bank.slots = sim.world.bank.used(&content);
         sim.world.coins = crate::Coins(0);
         let bot = at_screen(sim);
-        let Some(Command::Bank(BankCmd::Sell { what, .. })) = bot.tidy() else {
-            panic!("a full bank sells something");
+        let Some(Command::Bank(BankCmd::Bundle { what, .. })) = bot.tidy() else {
+            panic!("a full bank makes something to sell");
         };
         assert_eq!(what, Holding::Stack(crate::state::StackKey::common(twig)));
     }

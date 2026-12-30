@@ -51,8 +51,9 @@ use crate::units::Coins;
 /// `#[serde(default)]` that means "nothing yet" does not raise it.
 ///
 /// Version 2 is version 1 with more in it: builds of version 1 would drop
-/// what they don't know, so they are to refuse it.
-pub const SAVE_VERSION: u32 = 2;
+/// what they don't know, so they are to refuse it. Version 3 (ticket 0719) has all
+/// money at a hundredth of what it was.
+pub const SAVE_VERSION: u32 = 3;
 
 /// A save, as its text holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

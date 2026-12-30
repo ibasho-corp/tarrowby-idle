@@ -3,7 +3,7 @@
 //! orphans, `edited`, a missing skill and a vanished action; and a maxed
 //! save's size.
 //!
-//! The fixtures (`v1_*.ron`, read with `include_str!`: the rules read no
+//! The fixtures (`v3_*.ron`, read with `include_str!`: the rules read no
 //! files) are unfrozen until the first kept playtest build (ticket 0006):
 //! while they are, a change to a saved shape rewrites them. To write them
 //! again, run `cargo test -p tarrowby-idle-rules --test saves -- --ignored
@@ -14,12 +14,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::content::{Content, ContentFile, fixtures};
-use rules::save::dto::{BankDto, InstanceDto, PassDto, SavePart, StackDto, WorldDto};
+use rules::save::dto::{BankDto, InstanceDto, PassDto, PileDto, SavePart, StackDto, WorldDto};
 use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
 use rules::state::Until;
-use rules::{Command, InstanceId, Mult, Pts, Ql, Sim, World};
+use rules::{Coins, Command, InstanceId, Mult, Pts, Ql, Sim, World};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -109,24 +109,24 @@ fn in_combat() -> Sim {
 /// Each fixture: its name, its text and the hash it loads to.
 const FIXTURES: [(&str, &str, u64); 4] = [
     (
-        "v2_fresh",
-        include_str!("v2_fresh.ron"),
-        0xc617_cc61_ab8b_2932,
+        "v3_fresh",
+        include_str!("v3_fresh.ron"),
+        0xc5be_7309_e902_2081,
     ),
     (
-        "v2_mid_gather",
-        include_str!("v2_mid_gather.ron"),
-        0xd609_45cf_a069_6f64,
+        "v3_mid_gather",
+        include_str!("v3_mid_gather.ron"),
+        0x07f3_074d_5d75_72cf,
     ),
     (
-        "v2_mid_away",
-        include_str!("v2_mid_away.ron"),
-        0xda7f_4843_ec8c_2203,
+        "v3_mid_away",
+        include_str!("v3_mid_away.ron"),
+        0x2d53_3267_0a13_a236,
     ),
     (
-        "v2_in_combat",
-        include_str!("v2_in_combat.ron"),
-        0xdeb4_9f2f_ef00_ccee,
+        "v3_in_combat",
+        include_str!("v3_in_combat.ron"),
+        0xbb64_846a_00e5_caa3,
     ),
 ];
 
@@ -144,27 +144,36 @@ fn body(text: &str) -> String {
 #[ignore = "writes the fixtures' text, to paste when a saved shape changes"]
 fn print_fixtures() {
     for (name, sim) in [
-        ("v2_fresh", fresh()),
-        ("v2_mid_gather", mid_gather()),
-        ("v2_mid_away", mid_away()),
-        ("v2_in_combat", in_combat()),
+        ("v3_fresh", fresh()),
+        ("v3_mid_gather", mid_gather()),
+        ("v3_mid_away", mid_away()),
+        ("v3_in_combat", in_combat()),
     ] {
         eprintln!("{name} {:#x}\n{}\n", sim.hash().0, save(&sim));
     }
 }
 
-/// Saves of version 1, which every demo up to the 14th wrote, come back whole:
+/// The saves of the demos: of version 1, which every one up to the 14th wrote, and of
+/// version 2, by the version, what they were doing and the text.
+const DEMOS: [(u32, &str, &str); 8] = [
+    (1, "fresh", include_str!("v1_fresh.ron")),
+    (1, "mid_gather", include_str!("v1_mid_gather.ron")),
+    (1, "mid_away", include_str!("v1_mid_away.ron")),
+    (1, "in_combat", include_str!("v1_in_combat.ron")),
+    (2, "fresh", include_str!("v2_fresh.ron")),
+    (2, "mid_gather", include_str!("v2_mid_gather.ron")),
+    (2, "mid_away", include_str!("v2_mid_away.ron")),
+    (2, "in_combat", include_str!("v2_in_combat.ron")),
+];
+
+/// Saves of the older versions come back whole:
 /// what was going on goes on, and nothing waits for content or is dropped.
 #[test]
 fn a_demos_save_comes_back_whole() {
     let content = fixtures::tiny();
-    for (name, text) in [
-        ("fresh", include_str!("v1_fresh.ron")),
-        ("mid_gather", include_str!("v1_mid_gather.ron")),
-        ("mid_away", include_str!("v1_mid_away.ron")),
-        ("in_combat", include_str!("v1_in_combat.ron")),
-    ] {
-        assert!(body(text).starts_with("(version:1,"), "{name}");
+    for (version, name, text) in DEMOS {
+        let begins = format!("(version:{version},");
+        assert!(body(text).starts_with(&begins), "{name}");
         let (mut sim, meta, notes) = load(&content, text);
         // Another build wrote it: its hash says nothing here.
         let notes = LoadNotes {
@@ -181,7 +190,63 @@ fn a_demos_save_comes_back_whole() {
             Command::Advance { steps: 3_600 }
         };
         assert!(sim.apply(&on).is_ok(), "{name}");
-        assert!(save(&sim).starts_with("(version:2,"), "{name}");
+        assert!(save(&sim).starts_with("(version:3,"), "{name}");
+    }
+}
+
+/// Ticket 0719: money is at a hundredth from version 3 on. An older save's moves when it
+/// is read, a part of a copper made whole, and never again.
+#[test]
+fn an_old_saves_money_moves_once_and_rounds_up() {
+    let content = fixtures::tiny();
+    for (version, name, text) in DEMOS {
+        assert_eq!(text.matches("coins:5000").count(), 1, "{version} {name}");
+        for (had, has) in [
+            (0, 0),
+            (1, 1),
+            (99, 1),
+            (100, 1),
+            (101, 2),
+            (5_000, 50),
+            (u64::MAX, u64::MAX / 100 + 1),
+        ] {
+            let old = text.replace("coins:5000", &format!("coins:{had}"));
+            let (sim, ..) = load(&content, &old);
+            assert_eq!(sim.world.coins, Coins(has), "{version} {name}: {had}");
+            let again = save(&sim);
+            assert!(again.starts_with("(version:3,"), "{version} {name}");
+            let (back, ..) = load(&content, &again);
+            assert_eq!(back.world, sim.world, "{version} {name}: {had}");
+        }
+    }
+}
+
+/// The report of a time away moves with it: what patients paid and the rest, neither
+/// taking from the other.
+#[test]
+fn an_old_reports_money_moves_once_and_rounds_up() {
+    let content = fixtures::tiny();
+    let text = include_str!("v2_mid_away.ron");
+    assert_eq!(text.matches("coins:0,").count(), 1);
+    // Any work's name does for the test.
+    let (by, other) = ("fell_birch", "fell_oak");
+    for (coins, paid, earned) in [
+        ((50 + 50), (50, 50), (2, 0)),
+        ((250 + 100 + 49), (250, 100), (4, 1)),
+        ((250 + 100 - 149), (250, 100), (4, -1)),
+        ((1 + 1 - 7_000), (1, 1), (2, -70)),
+        (-7_099, (0, 0), (0, -70)),
+    ] {
+        let new = format!(
+            "coins:{coins},paid:{{\"{by}\":{},\"{other}\":{}}},",
+            paid.0, paid.1
+        );
+        let (sim, ..) = load(&content, &text.replace("coins:0,", &new));
+        let report = &sim.world.away.as_ref().unwrap().report;
+        assert_eq!(report.earned(), earned, "{new}");
+        assert_eq!(report.coins, earned.0.cast_signed() + earned.1, "{new}");
+        let (back, ..) = load(&content, &save(&sim));
+        assert_eq!(back.world, sim.world, "{new}");
     }
 }
 
@@ -198,7 +263,7 @@ fn an_old_saves_small_bank_grows_to_a_new_worlds() {
         assert_eq!(sim.world.bank.slots, has);
     }
     // One of this version keeps what it has.
-    let text = include_str!("v2_fresh.ron");
+    let text = include_str!("v3_fresh.ron");
     let old = text.replace(&format!("slots:{slots}"), "slots:9");
     assert_eq!(load(&content, &old).0.world.bank.slots, 9);
 }
@@ -207,7 +272,7 @@ fn an_old_saves_small_bank_grows_to_a_new_worlds() {
 fn a_save_from_before_the_records_is_the_world_it_was() {
     let text = include_str!("before_0309_no_records.ron");
     let (sim, _, notes) = load(&fixtures::tiny(), text);
-    assert_eq!(sim.hash().0, 0x72b9_afe4_4fd2_7b3c);
+    assert_eq!(sim.hash().0, 0x3134_8f69_c47f_ae1d);
     assert_eq!(notes, LoadNotes::default());
     assert_eq!(sim.world.records, rules::records::Records::default());
     assert_eq!(sim.world.roads, rules::roads::Roads::default());
@@ -217,7 +282,7 @@ fn a_save_from_before_the_records_is_the_world_it_was() {
 fn a_save_from_before_lucky_moments_is_the_world_it_was() {
     let text = include_str!("before_0232_no_clock.ron");
     let (mut sim, _, notes) = load(&fixtures::tiny(), text);
-    assert_eq!(sim.hash().0, 0x2d64_efdb_64f2_4366);
+    assert_eq!(sim.hash().0, 0xeca4_151d_d2c2_b9f5);
     assert_eq!(notes, LoadNotes::default());
     assert_eq!(sim.world.rarity, rules::rarity::RarityClock::default());
     // Its first wait starts as it goes on.
@@ -353,6 +418,11 @@ fn the_fixtures_are_the_worlds_they_name() {
             .zip([fresh(), mid_gather(), mid_away(), in_combat()])
     {
         assert_eq!(load(&content, text).0.world, sim.world, "{name}");
+        // The last version's too.
+        let what = name.trim_start_matches("v3_");
+        let old = DEMOS.iter().find(|old| (old.0, old.1) == (2, what));
+        let (.., old) = old.unwrap();
+        assert_eq!(load(&content, old).0.world, sim.world, "v2_{what}");
     }
 }
 
@@ -410,10 +480,10 @@ fn a_save_reads_through_a_value_as_migrations_will() {
 
 #[test]
 fn a_newer_save_is_refused_untouched() {
-    let text = save(&fresh()).replacen("(version:2,", "(version:3,", 1);
+    let text = save(&fresh()).replacen("(version:3,", "(version:4,", 1);
     let before = text.clone();
     let refused = from_text(fixtures::tiny(), &text).map(|_| ());
-    assert_eq!(refused, Err(SaveError::Newer { version: 3 }));
+    assert_eq!(refused, Err(SaveError::Newer { version: 4 }));
     assert_eq!(text, before);
     // Even one whose other fields no longer parse.
     let odd = "(world:\"a shape from the future\",version:9)";
@@ -423,7 +493,7 @@ fn a_newer_save_is_refused_untouched() {
 
 #[test]
 fn old_and_damaged_saves_are_refused() {
-    let text = save(&fresh()).replacen("(version:2,", "(version:0,", 1);
+    let text = save(&fresh()).replacen("(version:3,", "(version:0,", 1);
     let refused = from_text(fixtures::tiny(), &text).map(|_| ());
     assert_eq!(refused, Err(SaveError::TooOld { version: 0 }));
     for bad in ["", "not a save", "(version:1)", "(version:1,made:3)"] {
@@ -712,6 +782,14 @@ fn a_maxed_save_stays_under_512_kb() {
                 .map(|i| (format!("item_{i:03}_lump_of_seryll"), 500_000))
                 .collect(),
             slots: u16::MAX,
+            // Of two stacks in five.
+            bundles: (0..200)
+                .map(|i| PileDto {
+                    size: 1 << 20,
+                    units: Some(maxed_stack(i)),
+                    singles: Vec::new(),
+                })
+                .collect(),
         },
         equipped: (0..16)
             .map(|i| (format!("slot_{i:02}_left_hand"), u32::MAX - i))
@@ -820,8 +898,8 @@ fn an_old_save_over_full_of_food_gets_its_slots_back() {
 fn joined() -> Arc<Content> {
     let add = "    renames: [(kind: Skill, from: \"carving\", to: \"woodcutting\"),\n\
                (kind: Skill, from: \"whittling\", to: \"woodcutting\")],\n\
-               gone: [(item: \"broom\", value: \"20c\"),\n\
-               (item: \"box\", value: \"3s\", single: true, rare_sells: 40)],\n    tuning: [";
+               gone: [(item: \"broom\", value: \"0.20c\"),\n\
+               (item: \"box\", value: \"3.00c\", single: true, rare_sells: 40)],\n    tuning: [";
     let text = fixtures::TINY.replacen("    tuning: [", add, 1).replacen(
         "text: {",
         "text: { \"gone.broom\": \"Broom\", \"gone.box\": \"Box\",",
@@ -897,13 +975,41 @@ fn an_item_that_is_no_more_is_paid_for_once() {
         let common = rules::state::Rarity::Common;
         rules::rarity::gone_worth(&content, broom, common, Ql(ql * Ql::SCALE), count).0
     };
-    assert_eq!(paid.0, sold(10, 50) + sold(2, 20));
+    // Whole copper, the part of one made whole.
+    assert_eq!(paid.0, (sold(10, 50) + sold(2, 20)).div_ceil(100));
     assert!(paid.0 > 0);
     assert_eq!(sim.world.coins.0, had + paid.0);
     // Never again.
     let (again, _, notes) = load(&content, &save(&sim));
     assert_eq!(again.world.coins, sim.world.coins);
     assert_eq!(notes.gone.len(), 0);
+}
+
+/// Bundles come apart when what is in them is no more: it is paid for as loose ones are,
+/// and what the content doesn't know waits for it.
+#[test]
+fn bundles_of_what_is_no_more_are_paid_for() {
+    let content = joined();
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+    let had = file.world.coins;
+    let of = |item: &str| PileDto {
+        size: 20,
+        units: Some(StackDto {
+            item: item.to_owned(),
+            rarity: "common".to_owned(),
+            count: 40,
+            ql_sum: 40 * 500_000,
+            ..StackDto::default()
+        }),
+        singles: Vec::new(),
+    };
+    file.world.bank.bundles = vec![of("broom"), of("comet")];
+    let (sim, meta, notes) = load(&content, &file.to_text());
+    // 40 of 0.20c at 40% are 3.2c, the part of a copper made whole.
+    assert_eq!(notes.gone, [("broom".to_owned(), 40, Coins(4))]);
+    assert_eq!(sim.world.coins.0, had + 4);
+    assert!(sim.world.bank.bundles.is_empty());
+    assert_eq!(meta.orphans.len(), 1, "{:?}", meta.orphans);
 }
 
 /// A thing that didn't stack, and one that sold for more when it was Rare, is paid for
@@ -924,10 +1030,8 @@ fn a_rare_thing_that_is_no_more_is_paid_for_as_such() {
     let core = &content.tuning.core;
     let by_ql = core.price_by_ql.at(500_000);
     let want = rules::units::apply_mults(300, &[by_ql, core.sell_ratio, Mult(40 * Mult::SCALE)]);
-    assert_eq!(
-        notes.gone,
-        [("box".to_owned(), 1, rules::units::Coins(want))]
-    );
+    let want = want.div_ceil(100);
+    assert_eq!(notes.gone, [("box".to_owned(), 1, Coins(want))]);
     assert_eq!(sim.world.coins.0, had + want);
 }
 

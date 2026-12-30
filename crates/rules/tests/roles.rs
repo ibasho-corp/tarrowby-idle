@@ -16,12 +16,12 @@ use shuyi_core::TurnRules;
 use shuyi_core::timer::Countdown;
 
 const CAMP: &str = r#"(
-    items: [(id: "cleaver", weight: "1kg", value: "9c", icon: "cleaver"),
-            (id: "nut", stack: true, weight: "1kg", value: "1c", icon: "nut")],
+    items: [(id: "cleaver", weight: "1kg", value: "0.09c", icon: "cleaver"),
+            (id: "nut", stack: true, weight: "1kg", value: "0.01c", icon: "nut")],
     loot: [(id: "goblin", nothing: 1), (id: "chest", entries: [(item: "nut", weight: 1)]),
            (id: "only", entries: [(item: "cleaver", weight: 1)])],
-    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("30c", "60c"), loot: "chest"),
-              (id: "great", icon: "chest", every: "1h", coins: ("30c", "60c"), loot: "chest",
+    caskets: [(id: "chest", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest"),
+              (id: "great", icon: "chest", every: "1h", coins: ("0.30c", "0.60c"), loot: "chest",
                only: ("100%", "only"))],
     prefixes: [(id: "camp_small", weight: 0)],
     creatures: [
