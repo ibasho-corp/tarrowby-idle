@@ -682,6 +682,21 @@
             ],
         ),
         (
+            name: "the Almanac leads from a thing to what it is made of",
+            steps: [act("Confirm"), debug("click_sidebar_almanac__type_planter__almanac_stone_planter__almanac_stone_block"), wait(0.3)],
+            expect: [
+                Is("/scene/data/header/page", "almanac"),
+                Is("/scene/data/page/Almanac/trail/2", "Stone planter"),
+                Is("/scene/data/page/Almanac/trail/3", "Stone block"),
+                Is("/scene/data/page/Almanac/leaf/Page/name", "Stone block"),
+            ],
+        ),
+        (
+            name: "the Almanac goes back to where it was",
+            steps: [act("Confirm"), debug("click_sidebar_almanac__type_planter__almanac_stone_planter__almanac_stone_block__button_1"), wait(0.3)],
+            expect: [Is("/scene/data/page/Almanac/leaf/Page/name", "Stone planter")],
+        ),
+        (
             name: "a pet put away is seen no more",
             steps: [act("Confirm"), debug("cheat_pet"), debug("click_sidebar_collection__button_0"), wait(0.2)],
             expect: [

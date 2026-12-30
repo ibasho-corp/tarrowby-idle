@@ -16,6 +16,7 @@
     // The pets: one mark for all, and for the page that shows them.
     "pet": ('♣', "ochre"),
     "page.collection": ('♣', "ochre"),
+    "page.almanac": ('¶', "copper"),
     "page.log": ('≡', "parchment"),
     "page.settings": ('☼', "iron"),
 

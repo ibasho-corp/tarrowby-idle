@@ -86,6 +86,19 @@
             ),
             (
                 kind: Fixed,
+                id: "almanac",
+                icon: (
+                    id: "page.almanac",
+                    ink: None,
+                ),
+                name: "Almanac",
+                level: None,
+                open: None,
+                current: false,
+                active: false,
+            ),
+            (
+                kind: Fixed,
                 id: "log",
                 icon: (
                     id: "page.log",
@@ -114,7 +127,7 @@
         scroll: (
             first: 0,
             shown: 24,
-            of: 8,
+            of: 9,
         ),
         chars: [
             (

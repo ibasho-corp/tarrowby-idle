@@ -17,7 +17,7 @@ use crate::view::scroll::ScrollView;
 pub const BAR_COLS: i32 = 2;
 /// The window on `page`'s list or grid from row `at`, the page laid out by
 /// `layout`; a page with no list is all shown.
-pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
+pub fn window(page: &PageView, at: u16, layout: &ShellLayout, measure: Measure<'_>) -> ScrollView {
     let body = layout.page.framed();
     let (shown, of) = match page {
         PageView::Cards(view) => super::cards::rows(view, &body),
@@ -32,6 +32,7 @@ pub fn window(page: &PageView, at: u16, layout: &ShellLayout) -> ScrollView {
         PageView::Character(view) => super::character::rows(view, &body),
         PageView::Gear(view) => super::gear::rows(view, &body),
         PageView::Collection(view) => super::collection::rows(view, &body),
+        PageView::Almanac(view) => return super::almanac::window(view, at, &body, measure),
         PageView::Log(view) => super::toasts::log_rows(view, &layout.page),
         _ => (0, 0),
     };

@@ -89,6 +89,10 @@ fn kept(h: &H) -> Option<UiState> {
     ui.ends = <_>::default();
     // The last number given to a thing, which work that goes on makes higher.
     (ui.bank.follow, ui.pantry.follow, ui.upgrade.follow) = <_>::default();
+    // The open page of the Almanac is written again every second.
+    let typing = ui.almanac.search.typing.clone();
+    ui.almanac.stale();
+    ui.almanac.search.typing = typing;
     Some(ui)
 }
 

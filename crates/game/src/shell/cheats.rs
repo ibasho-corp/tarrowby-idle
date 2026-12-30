@@ -30,6 +30,7 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::{Hit, WidgetKey};
 use shuyi::ui::input::PointerInput;
 
+use crate::pages::almanac::Row;
 use crate::pages::collection;
 use crate::session::Session;
 use crate::skin::widget;
@@ -555,7 +556,7 @@ fn farm_short(sim: &mut Sim) {
 
 /// The widgets a click channel names.
 // check-text: not player text, the click channels' names of widgets
-const WIDGETS: [(&str, WidgetKey); 23] = [
+const WIDGETS: [(&str, WidgetKey); 24] = [
     ("ranch", widget::RANCH),
     ("pet", widget::PET),
     ("find", widget::FIND),
@@ -578,6 +579,7 @@ const WIDGETS: [(&str, WidgetKey); 23] = [
     ("yard", widget::YARD),
     ("cloth", widget::CLOTH),
     ("need", widget::NEED),
+    ("almanac", widget::ALMANAC),
     ("guide", widget::GUIDE),
 ];
 
@@ -607,6 +609,13 @@ impl Click {
             if self.widget == widget::TAB {
                 let mut tabs = view.page.tabs().iter();
                 return u32::try_from(tabs.position(|t| t.id == self.item)?).ok();
+            }
+            if let (widget::ALMANAC, PageView::Almanac(book)) = (self.widget, &view.page) {
+                // The first thing named so, whatever its number is.
+                let mut links = book.links();
+                // check-text: not a data name, the view's words
+                let named = |row: &&Row| row.name.to_lowercase().replace(' ', "_") == self.item;
+                return Some(links.find(named)?.leads.hit(0));
             }
             if self.widget == widget::NEED {
                 // The tool at the page's head, by its kind.

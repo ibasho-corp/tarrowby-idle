@@ -500,6 +500,9 @@ pub mod widget {
     /// Something needed, on any page: its item says what
     /// (`pages::need::Want::hit`), and the shell goes to where it is had.
     pub const NEED: WidgetKey = WidgetKey(28);
+    /// A thing's name that leads to its page of the Almanac
+    /// (`pages::almanac::Entry::hit`).
+    pub const ALMANAC: WidgetKey = WidgetKey(29);
 }
 
 /// The cells an icon painted at a cell ([`Skin::icon`]) may cover: two

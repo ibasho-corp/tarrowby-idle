@@ -17,6 +17,7 @@
 
 pub mod alike;
 pub mod allow;
+pub mod almanac;
 pub mod bag;
 pub mod bank;
 pub mod bank_sort;

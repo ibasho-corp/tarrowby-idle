@@ -5,6 +5,7 @@
 //! page's painter (tickets 0403 on) lives beside this file and paints its
 //! view with these.
 
+pub mod almanac;
 pub mod bag;
 pub mod bank;
 pub mod camps;

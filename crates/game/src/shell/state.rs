@@ -10,6 +10,7 @@ use rules::event::StopReason;
 use rules::ids::SkillId;
 use shuyi::ui::frame::WidgetKey;
 
+use crate::pages::almanac::book::{self, BookUi};
 use crate::pages::bank::BankUi;
 use crate::pages::bank::SlotId;
 use crate::pages::bench_list::{BenchMenu, BenchUi};
@@ -107,6 +108,8 @@ pub struct UiState {
     pub shop: ShopUi,
     /// The station picked on the homestead page (ticket 0335).
     pub homestead: HomesteadUi,
+    /// Where the Almanac is open, and the way there (ticket 0731).
+    pub almanac: BookUi,
     /// The last kill and its drops, for the combat page.
     pub loot: LootLine,
     /// The place picked on the combat page's path; none follows the fight.
@@ -145,6 +148,8 @@ pub struct Shown {
     /// The farm's list of crops, the grove's of woods, what is being done with
     /// an animal.
     lists: (bool, Option<u8>, Mode),
+    /// How often the Almanac was turned to another page.
+    turns: u32,
 }
 
 /// Which window lies over the page: two of them are shown over any other.
@@ -167,6 +172,10 @@ impl Shown {
             && match WidgetKey(on.widget) {
                 widget::SIDEBAR | widget::HEADER => true,
                 widget::TAB => self.page == next.page,
+                widget::BUTTON => {
+                    (&self.page, &next.page) == (&PageRef::Almanac, &PageRef::Almanac)
+                        && book::stays(on.item)
+                }
                 _ => false,
             }
     }
@@ -216,6 +225,7 @@ impl UiState {
             ranch: RanchUi::default(),
             shop: ShopUi::default(),
             homestead: HomesteadUi::default(),
+            almanac: BookUi::default(),
             loot: LootLine::default(),
             place: None,
             notice: None,
@@ -298,6 +308,7 @@ impl UiState {
                 self.bench.menu,
             ),
             lists: (self.farm.choosing, self.grove.picking, self.ranch.mode),
+            turns: self.almanac.turns,
         }
     }
 

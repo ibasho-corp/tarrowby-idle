@@ -404,6 +404,7 @@ impl Sounds {
                 Intent::Open(_)
                     | Intent::Tab(_)
                     | Intent::Fold(_)
+                    | Intent::Almanac(_)
                     | Intent::Pet(_)
                     | Intent::OldPet(_)
                     | Intent::Coats(_)

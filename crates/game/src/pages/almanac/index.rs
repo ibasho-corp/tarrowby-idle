@@ -1,0 +1,545 @@
+//! What the Almanac's pages are made from (ticket 0729): every page there
+//! is, what each gives and what each takes, worked out once from the
+//! content. `from` and `into` are those two turned round, so whatever leads
+//! to a page is led back to from it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rules::allow;
+use rules::content::Content;
+use rules::content::givers::{Giver, ONE};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input};
+use rules::content::kinds::page::PageLayout;
+use rules::ids::{
+    ActionId, AreaId, CasketId, CreatureId, CropId, ItemId, PageId, ProjectId, ShopId, SkillId,
+    SpeciesId, TagId, ToolKind,
+};
+use rules::state::ImproveStep;
+use rules::{farm, fires, improve, in_use};
+use serde::{Serialize, Serializer};
+
+use crate::pages::{LATER, needs_level};
+
+/// A page of the Almanac.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Entry {
+    /// An item.
+    Item(ItemId),
+    /// A piece of work.
+    Recipe(ActionId),
+    /// Any of what has a tag.
+    Kind(TagId),
+    /// The tools of a kind.
+    Tool(ToolKind),
+    /// A skill.
+    Skill(SkillId),
+    /// A page of the game.
+    System(PageId),
+    /// A station or a project.
+    Project(ProjectId),
+    /// A crop.
+    Crop(CropId),
+    /// A kind of animal.
+    Animal(SpeciesId),
+    /// A creature.
+    Creature(CreatureId),
+    /// A place where creatures are.
+    Area(AreaId),
+    /// A shop.
+    Shop(ShopId),
+    /// A casket or a chest.
+    Casket(CasketId),
+}
+
+impl Serialize for Entry {
+    // check-text: not player text, a number
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let (kind, id) = self.parts();
+        to.serialize_str(&format!("{kind}:{id}"))
+    }
+}
+
+#[cfg(feature = "tools")]
+impl schemars::JsonSchema for Entry {
+    // check-text: not player text, a schema's name
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Entry".into()
+    }
+
+    fn json_schema(of: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(of)
+    }
+}
+
+/// The bits of a hit that say which of a frame's links to the same page it
+/// is, the sort of page and its place.
+const NTH: u32 = 20;
+const SORT: u32 = 16;
+
+impl Entry {
+    /// Its `ALMANAC` hit, the `nth` to it in its frame: each lights alone.
+    pub fn hit(self, nth: u32) -> u32 {
+        let sort = match self {
+            Entry::Item(_) => 0,
+            Entry::Recipe(_) => 1,
+            Entry::Kind(_) => 2,
+            Entry::Tool(_) => 3,
+            Entry::Skill(_) => 4,
+            Entry::System(_) => 5,
+            Entry::Project(_) => 6,
+            Entry::Crop(_) => 7,
+            Entry::Animal(_) => 8,
+            Entry::Creature(_) => 9,
+            Entry::Area(_) => 10,
+            Entry::Shop(_) => 11,
+            Entry::Casket(_) => 12_u32,
+        };
+        (nth << NTH) | (sort << SORT) | u32::from(self.parts().1)
+    }
+
+    /// The page of an `ALMANAC` hit.
+    pub fn from_hit(hit: u32) -> Option<Entry> {
+        let id = u16::try_from(hit & 0xffff).ok()?;
+        Some(match (hit >> SORT) & 0xf {
+            0 => Entry::Item(ItemId(id)),
+            1 => Entry::Recipe(ActionId(id)),
+            2 => Entry::Kind(TagId(id)),
+            3 => Entry::Tool(ToolKind(id)),
+            4 => Entry::Skill(SkillId(id)),
+            5 => Entry::System(PageId(id)),
+            6 => Entry::Project(ProjectId(id)),
+            7 => Entry::Crop(CropId(id)),
+            8 => Entry::Animal(SpeciesId(id)),
+            9 => Entry::Creature(CreatureId(id)),
+            10 => Entry::Area(AreaId(id)),
+            11 => Entry::Shop(ShopId(id)),
+            12 => Entry::Casket(CasketId(id)),
+            _ => return None,
+        })
+    }
+    /// The name of its sort and its place among them.
+    // check-text: not player text, ids
+    pub const fn parts(self) -> (&'static str, u16) {
+        match self {
+            Entry::Item(id) => ("item", id.0),
+            Entry::Recipe(id) => ("recipe", id.0),
+            Entry::Kind(id) => ("kind", id.0),
+            Entry::Tool(id) => ("tool", id.0),
+            Entry::Skill(id) => ("skill", id.0),
+            Entry::System(id) => ("system", id.0),
+            Entry::Project(id) => ("project", id.0),
+            Entry::Crop(id) => ("crop", id.0),
+            Entry::Animal(id) => ("animal", id.0),
+            Entry::Creature(id) => ("creature", id.0),
+            Entry::Area(id) => ("area", id.0),
+            Entry::Shop(id) => ("shop", id.0),
+            Entry::Casket(id) => ("casket", id.0),
+        }
+    }
+}
+
+/// What a thing is taken for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Role {
+    /// What something is made or built of.
+    Material,
+    /// What upgrading or repair uses up.
+    Upgrade,
+    /// The tool of some work.
+    Tool,
+    /// What makes some work better while it is held.
+    Ware,
+    /// What a hearth burns.
+    Fuel,
+    /// What the character eats.
+    Food,
+    /// What an animal eats.
+    Feed,
+    /// What a bow shoots.
+    Arrow,
+    /// What a crop grows from.
+    Seed,
+    /// What a field, a bed or a pen is made of.
+    Ground,
+    /// What the soil is bettered with.
+    Compost,
+}
+
+/// Something taken or given at a page: what it is, or by whom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Need {
+    /// The thing, or in a list turned round the page that takes it.
+    pub at: Entry,
+    /// What for.
+    pub role: Role,
+    /// How many; 0 where no number is asked.
+    pub count: u32,
+}
+
+/// Something given at a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gift {
+    /// The thing, or in a list turned round the page that gives it.
+    pub at: Entry,
+    /// How many one success brings on average, in thousandths; 0 where that
+    /// is for the skill to say.
+    pub milli: u64,
+}
+
+/// Everything the Almanac knows of the content.
+#[derive(Clone, Debug, Default)]
+pub struct Index {
+    /// Every page, items first.
+    pub entries: Vec<Entry>,
+    /// What each page gives.
+    pub gives: BTreeMap<Entry, Vec<Gift>>,
+    /// What each page takes.
+    pub needs: BTreeMap<Entry, Vec<Need>>,
+    /// What gives each item.
+    pub from: BTreeMap<ItemId, Vec<Gift>>,
+    /// What takes each item, kind and kind of tool.
+    pub into: BTreeMap<Entry, Vec<Need>>,
+    /// The work that builds each project.
+    pub builders: BTreeMap<ProjectId, ActionId>,
+    /// The dishes to discover and the recipes of each.
+    pub dishes: BTreeMap<ItemId, Vec<ActionId>>,
+    /// The tools of each kind.
+    pub tools: BTreeMap<ToolKind, Vec<ItemId>>,
+    /// The items like each other: the same thing of other materials.
+    families: BTreeMap<String, Vec<ItemId>>,
+}
+
+/// One, in thousandths ([`Gift::milli`]).
+pub const ONE_MILLI: u64 = ONE;
+/// The most related items a page names.
+const RELATED: usize = 8;
+
+impl Index {
+    /// The index of `content`.
+    pub fn of(content: &Content) -> Index {
+        let mut index = Index::default();
+        index.takes(content);
+        index.gifts(content);
+        index.dishes = dishes(content);
+        for (id, def) in content.items.iter() {
+            if let Some(tool) = &def.tool {
+                index.tools.entry(tool.kind).or_default().push(id);
+            }
+            let own = index.families.entry(family(content, id)).or_default();
+            own.push(id);
+        }
+        index.entries = index.every(content);
+        index
+    }
+
+    /// Whether `action` is work the player can be told of: one of a system
+    /// that has landed.
+    pub fn is_work(def: &ActionDef) -> bool {
+        !LATER.contains(&def.kind)
+    }
+
+    fn need(&mut self, by: Entry, what: Entry, role: Role, count: u32) {
+        let own = self.needs.entry(by).or_default();
+        // A project asks for one thing in several of its parts.
+        if let Some(there) = own.iter_mut().find(|n| n.at == what && n.role == role) {
+            there.count += count;
+            return;
+        }
+        let at = what;
+        own.push(Need { at, role, count });
+    }
+
+    fn inputs(&mut self, by: Entry, inputs: &[Input], (role, times): (Role, u32)) {
+        for input in inputs {
+            let (what, count) = match input {
+                Input::Item { item, count, .. } => (Entry::Item(*item), *count),
+                Input::Tag { tag, count, .. } => (Entry::Kind(*tag), *count),
+            };
+            self.need(by, what, role, count * times);
+        }
+    }
+
+    /// Whatever takes something.
+    fn takes(&mut self, content: &Content) {
+        for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
+            let by = Entry::Recipe(id);
+            self.inputs(by, &def.inputs, (Role::Material, 1));
+            if let Some(project) = def.project {
+                self.builders.entry(project).or_insert(id);
+                for part in &content.projects.get(project).parts {
+                    self.inputs(by, &part.inputs, (Role::Material, part.pieces));
+                }
+            }
+            if let Some(ware) = def.ware {
+                self.need(by, Entry::Item(ware), Role::Ware, 0);
+            }
+            if def.kind == ActionKind::Improve {
+                for tag in improve::every_material(content, id) {
+                    self.need(by, Entry::Kind(tag), Role::Upgrade, 0);
+                }
+                for kind in upgrade_tools(content, def) {
+                    self.need(by, Entry::Tool(kind), Role::Tool, 0);
+                }
+            }
+            for kind in content.tool_kinds.ids() {
+                if in_use::works_with(content, id, kind) {
+                    self.need(by, Entry::Tool(kind), Role::Tool, 0);
+                }
+            }
+        }
+        for (id, crop) in content.crops.iter() {
+            let by = Entry::Crop(id);
+            self.need(by, Entry::Item(crop.plant), Role::Seed, crop.seed);
+            if let Some(kind) = crop.tool {
+                self.need(by, Entry::Tool(kind), Role::Tool, 0);
+            }
+        }
+        for garden in [false, true] {
+            let Some(skill) = farm::skill_of(content, garden) else {
+                continue;
+            };
+            let by = Entry::Skill(skill);
+            for more in &content.tuning.farm.ground(garden).more {
+                self.inputs(by, &more.inputs, (Role::Ground, 0));
+            }
+            if let Some((tag, _)) = content.tuning.farm.compost {
+                self.need(by, Entry::Kind(tag), Role::Compost, 0);
+            }
+        }
+        self.at_home(content);
+    }
+
+    /// What is taken at home and by who fights: fuel, feed, food and arrows.
+    fn at_home(&mut self, content: &Content) {
+        let burns = |id: &ItemId| fires::fuel(content, *id).is_some();
+        let fuels: Vec<ItemId> = content.items.names.ids().filter(burns).collect();
+        for (id, project) in content.projects.iter() {
+            let hearth = |s: &rules::content::kinds::project::StationDef| s.heat.0 > 0;
+            if project.station.as_ref().is_some_and(hearth) {
+                for &fuel in &fuels {
+                    self.need(Entry::Project(id), Entry::Item(fuel), Role::Fuel, 0);
+                }
+                if let Some(log) = fires::basic(content).filter(|_| fires::needs(content, id)) {
+                    self.need(Entry::Project(id), Entry::Kind(log), Role::Fuel, 0);
+                }
+            }
+        }
+        if let Some(hay) = allow::hay(content) {
+            for (id, species) in content.species.iter().filter(|(_, s)| s.eats > 0) {
+                let count = u32::from(species.eats);
+                self.need(Entry::Animal(id), Entry::Kind(hay), Role::Feed, count);
+            }
+        }
+        if let Some(arrow) = allow::arrow(content) {
+            let draws = |d: &rules::content::kinds::item::ItemDef| {
+                d.shoots.as_ref().is_some_and(|s| s.draw.is_some())
+            };
+            for (id, _) in content.items.iter().filter(|(_, d)| draws(d)) {
+                self.need(Entry::Item(id), Entry::Kind(arrow), Role::Arrow, 0);
+            }
+        }
+        if let Some((planks, nails, shafts)) = content.tuning.ranch.built_of
+            && let Some(page) = laid_out(content, PageLayout::Pens)
+        {
+            let by = Entry::System(page);
+            let all = [Entry::Kind(planks), Entry::Item(nails), Entry::Kind(shafts)];
+            for what in all {
+                self.need(by, what, Role::Ground, 0);
+            }
+        }
+        if let Some(page) = laid_out(content, PageLayout::Character) {
+            for (id, _) in content.items.iter().filter(|(_, d)| d.food.is_some()) {
+                self.need(Entry::System(page), Entry::Item(id), Role::Food, 0);
+            }
+        }
+        for (by, needs) in &self.needs {
+            for need in needs {
+                let own = self.into.entry(need.at).or_default();
+                own.push(Need { at: *by, ..*need });
+            }
+        }
+    }
+
+    /// Whatever gives something: what the game's pages go by
+    /// ([`Content::givers`]), and what the animals and the grove bring.
+    fn gifts(&mut self, content: &Content) {
+        let mut out: BTreeMap<ItemId, Vec<Gift>> = BTreeMap::new();
+        let mut add = |item: ItemId, at: Entry, milli: u64| {
+            let own = out.entry(item).or_default();
+            // A creature of several places gives most in one of them.
+            match own.iter_mut().find(|g| g.at == at) {
+                Some(there) => there.milli = there.milli.max(milli),
+                None => own.push(Gift { at, milli }),
+            }
+        };
+        for (&item, all) in &content.givers {
+            for gives in all {
+                let at = match gives.by {
+                    Giver::Work { action, .. } | Giver::Tree(action) => Entry::Recipe(action),
+                    Giver::Crop(crop) => Entry::Crop(crop),
+                    Giver::Offer(shop, _) => Entry::Shop(shop),
+                    Giver::Foe(_, foe) | Giver::Beast(_, foe) => Entry::Creature(foe),
+                    Giver::Casket(casket) => Entry::Casket(casket),
+                };
+                let work = |a| Index::is_work(content.actions.get(a));
+                if !matches!(at, Entry::Recipe(a) if !work(a)) {
+                    add(item, at, gives.milli);
+                }
+            }
+        }
+        for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
+            if let Some(store) = def.herd.as_ref().and_then(|herd| herd.store) {
+                add(store, Entry::Recipe(id), 0);
+            }
+            if let Some(tree) = &def.tree {
+                add(tree.log, Entry::Recipe(id), 0);
+            }
+        }
+        for (id, species) in content.species.iter() {
+            for product in &species.gives {
+                add(product.item, Entry::Animal(id), ONE);
+            }
+        }
+        for (&item, all) in &out {
+            for gift in all {
+                let own = self.gives.entry(gift.at).or_default();
+                let at = Entry::Item(item);
+                own.push(Gift { at, ..*gift });
+            }
+        }
+        self.from = out;
+    }
+
+    /// Every page there is: each item, and whatever else has something on it.
+    fn every(&self, content: &Content) -> Vec<Entry> {
+        let mut out: BTreeSet<Entry> = BTreeSet::new();
+        out.extend(content.items.names.ids().map(Entry::Item));
+        out.extend(self.needs.keys().chain(self.gives.keys()));
+        out.extend(self.into.keys());
+        let work = content.actions.iter().filter(|(_, d)| Index::is_work(d));
+        out.extend(work.map(|(id, _)| Entry::Recipe(id)));
+        out.extend(content.skills.names.ids().map(Entry::Skill));
+        out.extend(content.pages.names.ids().map(Entry::System));
+        out.extend(content.projects.names.ids().map(Entry::Project));
+        out.extend(content.tool_kinds.ids().map(Entry::Tool));
+        out.extend(content.areas.names.ids().map(Entry::Area));
+        out.extend(content.crops.names.ids().map(Entry::Crop));
+        out.extend(content.species.names.ids().map(Entry::Animal));
+        for (_, area) in content.areas.iter() {
+            let foes = area.foes.iter().map(|(foe, _)| foe);
+            let all = foes.chain(area.beasts.iter().map(|(foe, _)| foe));
+            out.extend(all.map(|foe| Entry::Creature(*foe)));
+        }
+        out.into_iter().collect()
+    }
+
+    /// Whatever takes `item`: by itself, by its kinds, or as a tool.
+    pub fn takers(&self, content: &Content, item: ItemId) -> Vec<(Entry, Need)> {
+        let def = content.items.get(item);
+        let tool = def.tool.as_ref().map(|t| Entry::Tool(t.kind));
+        let kinds = def.tags.iter().map(|tag| Entry::Kind(*tag));
+        let as_what = std::iter::once(Entry::Item(item)).chain(kinds).chain(tool);
+        let mut out = Vec::new();
+        for what in as_what {
+            let own = self.into.get(&what).into_iter().flatten();
+            out.extend(own.map(|need| (what, *need)));
+        }
+        out
+    }
+
+    /// The items like `item`: first the same thing of other materials, then
+    /// what the same skill makes on the same tab, the nearest in level first.
+    pub fn related(&self, content: &Content, item: ItemId) -> Vec<ItemId> {
+        let same = self.families.get(&family(content, item));
+        let mut out: Vec<ItemId> = same.into_iter().flatten().copied().collect();
+        out.retain(|other| *other != item);
+        let first = |def: &ActionDef| def.outputs.first().map(|o| o.item);
+        let from = self.from.get(&item).into_iter().flatten();
+        let makes = from.filter_map(|gift| match gift.at {
+            Entry::Recipe(a) => Some(content.actions.get(a)),
+            _ => None,
+        });
+        let made = makes.clone().find(|def| first(def) == Some(item));
+        if let Some(own) = made {
+            let level = i64::from(needs_level(own).0);
+            let all = content.actions_of_skill.get(&own.skill);
+            let all = all.into_iter().flatten().map(|a| content.actions.get(*a));
+            let mut near: Vec<(i64, ItemId)> = all
+                .filter(|def| def.tab == own.tab && def.kind == own.kind)
+                .filter_map(|def| {
+                    let off = (i64::from(needs_level(def).0) - level).abs();
+                    first(def).filter(|i| *i != item).map(|i| (off, i))
+                })
+                .collect();
+            near.sort_unstable();
+            let mut there: BTreeSet<ItemId> = out.iter().copied().collect();
+            for (_, other) in near {
+                if there.insert(other) {
+                    out.push(other);
+                }
+            }
+        }
+        out
+    }
+
+    /// The most of [`Index::related`] a page names.
+    pub const fn most_related() -> usize {
+        RELATED
+    }
+}
+
+/// The first page laid out as `layout`, by itself or on one of its tabs.
+pub fn laid_out(content: &Content, layout: PageLayout) -> Option<PageId> {
+    let mut pages = content.pages.iter();
+    let own = pages.find(|(_, page)| {
+        page.layout == layout || page.tabs.iter().any(|tab| tab.layout == Some(layout))
+    });
+    own.map(|(id, _)| id)
+}
+
+/// The kinds of tool the steps of the upgrade `def` ask for.
+fn upgrade_tools(content: &Content, def: &ActionDef) -> BTreeSet<ToolKind> {
+    let items = content.items.names.ids();
+    let profiles = items.filter_map(|item| improve::profile(content, def, item));
+    let steps = profiles.flat_map(|profile| &profile.steps);
+    let tools = steps.filter_map(|step| match step.uses {
+        ImproveStep::Tool(kind) => Some(kind),
+        ImproveStep::Material(_) => None,
+    });
+    tools.collect()
+}
+
+/// The dishes to discover, each with its recipes: what only such recipes are
+/// for.
+fn dishes(content: &Content) -> BTreeMap<ItemId, Vec<ActionId>> {
+    let mut out: BTreeMap<ItemId, Vec<ActionId>> = BTreeMap::new();
+    for &id in &content.kitchen.hidden {
+        if let Some(first) = content.actions.get(id).outputs.first() {
+            out.entry(first.item).or_default().push(id);
+        }
+    }
+    for (_, def) in content.actions.iter().filter(|(_, d)| !d.hidden) {
+        if let Some(first) = def.outputs.first() {
+            out.remove(&first.item);
+        }
+    }
+    out
+}
+
+/// What the same thing of another material shares with `item`: its id without
+/// its material's.
+// check-text: not player text, ids
+fn family(content: &Content, item: ItemId) -> String {
+    let def = content.items.get(item);
+    let Some(material) = def.material else {
+        return def.id.clone();
+    };
+    let own = content.materials.names.name(material);
+    let parts: Vec<&str> = def.id.split('_').collect();
+    let of: Vec<&str> = own.split('_').collect();
+    let at = parts.windows(of.len()).position(|w| w == of);
+    match at {
+        Some(at) => [&parts[..at], &parts[at + of.len()..]].concat().join("_"),
+        None => def.id.clone(),
+    }
+}

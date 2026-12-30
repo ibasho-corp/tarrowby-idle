@@ -47,6 +47,10 @@ const DAY: u64 = 86_400;
 const LONG: &str = "click_card_0__sidebar_cooking__tab_0";
 const LONG_CAN_MAKE: &str = "click_card_0__sidebar_cooking__tab_0__button_51";
 const LONG_SEARCH: &str = "click_card_0__sidebar_cooking__tab_0__type_onion";
+/// The Almanac at a page with a list shown whole, and at a long chapter.
+const ALMANAC_PAGE: &str =
+    "click_card_0__sidebar_almanac__type_birch__almanac_birch_log__button_201";
+const ALMANAC_LIST: &str = "click_card_0__sidebar_almanac__button_100";
 /// The bank with bundles beside its stacks.
 const BUNDLED: &str = "a frame, a full bank, bundled";
 /// The bank, some work running.
@@ -307,54 +311,59 @@ fn bundle_all(h: &mut Harness<game::Data>) {
     }
 }
 
+/// The pages whose frames are timed, and the clicks that lead to each.
+const FRAMES: [(&str, &str); 20] = [
+    ("a frame, woodcutting", "click_card_0"),
+    ("a frame, a workbench", "click_card_0__sidebar_smithing"),
+    ("a frame, a full bank", "click_card_0__sidebar_bank"),
+    ("a frame, a full pantry", "click_card_0__sidebar_pantry"),
+    (
+        "a frame, a full bank by name",
+        "click_card_0__sidebar_bank__button_60__modal_1",
+    ),
+    (
+        "a frame, a full bank by quality",
+        "click_card_0__sidebar_bank__button_60__modal_2",
+    ),
+    (
+        "a frame, a full bank by amount",
+        "click_card_0__sidebar_bank__button_60__modal_3",
+    ),
+    (
+        "a frame, a full bank by value",
+        "click_card_0__sidebar_bank__button_60__modal_4",
+    ),
+    (BUNDLED, "click_card_0__sidebar_bank__button_60__modal_4"),
+    (
+        "a frame, a full pantry by name",
+        "click_card_0__sidebar_pantry__button_60__modal_1",
+    ),
+    (
+        "a frame, a full pantry by quality",
+        "click_card_0__sidebar_pantry__button_60__modal_2",
+    ),
+    (
+        "a frame, a full pantry by amount",
+        "click_card_0__sidebar_pantry__button_60__modal_3",
+    ),
+    (
+        "a frame, a full pantry by value",
+        "click_card_0__sidebar_pantry__button_60__modal_4",
+    ),
+    ("a frame, a fight", "click_sidebar_combat__creature_1"),
+    ("a frame, the Almanac, a page", ALMANAC_PAGE),
+    ("a frame, the Almanac, a list", ALMANAC_LIST),
+    ("a frame, 350 recipes", LONG),
+    ("a frame, 350, can make", LONG_CAN_MAKE),
+    ("a frame, 350, a search", LONG_SEARCH),
+    ("a frame, finding a dish", DISCOVER),
+];
+
 /// Two seconds of frames of each page, the work running, on the ground they
 /// stand on in the game, told to `say` with the `most` a frame may take.
 fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
     turn_on(Ground::new(SETTLE).reading_aside());
-    for (what, page) in [
-        ("a frame, woodcutting", "click_card_0"),
-        ("a frame, a workbench", "click_card_0__sidebar_smithing"),
-        ("a frame, a full bank", "click_card_0__sidebar_bank"),
-        ("a frame, a full pantry", "click_card_0__sidebar_pantry"),
-        (
-            "a frame, a full bank by name",
-            "click_card_0__sidebar_bank__button_60__modal_1",
-        ),
-        (
-            "a frame, a full bank by quality",
-            "click_card_0__sidebar_bank__button_60__modal_2",
-        ),
-        (
-            "a frame, a full bank by amount",
-            "click_card_0__sidebar_bank__button_60__modal_3",
-        ),
-        (
-            "a frame, a full bank by value",
-            "click_card_0__sidebar_bank__button_60__modal_4",
-        ),
-        (BUNDLED, "click_card_0__sidebar_bank__button_60__modal_4"),
-        (
-            "a frame, a full pantry by name",
-            "click_card_0__sidebar_pantry__button_60__modal_1",
-        ),
-        (
-            "a frame, a full pantry by quality",
-            "click_card_0__sidebar_pantry__button_60__modal_2",
-        ),
-        (
-            "a frame, a full pantry by amount",
-            "click_card_0__sidebar_pantry__button_60__modal_3",
-        ),
-        (
-            "a frame, a full pantry by value",
-            "click_card_0__sidebar_pantry__button_60__modal_4",
-        ),
-        ("a frame, a fight", "click_sidebar_combat__creature_1"),
-        ("a frame, 350 recipes", LONG),
-        ("a frame, 350, can make", LONG_CAN_MAKE),
-        ("a frame, 350, a search", LONG_SEARCH),
-        ("a frame, finding a dish", DISCOVER),
-    ] {
+    for (what, page) in FRAMES {
         let mut h: Harness<game::Data> = game::game().harness();
         h.keys("Enter");
         if what.contains("a full") {

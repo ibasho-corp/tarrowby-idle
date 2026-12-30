@@ -323,7 +323,7 @@ fn grove(sim: &Sim) -> Option<Place> {
 }
 
 /// The tab of the farm's page where `crop` is grown.
-fn field(sim: &Sim, crop: CropId) -> Option<Place> {
+pub fn field(sim: &Sim, crop: CropId) -> Option<Place> {
     let garden = sim.content.crops.get(crop).garden;
     place_of_work(sim, rules::farm::work_of(&sim.content, garden)?)
 }
