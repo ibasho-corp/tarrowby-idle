@@ -2,7 +2,9 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-19
-- **Related tickets:** 0100
+- **Related tickets:** 0100, 0752
+- **Amended:** 2026-12-30 (0752): the SonarCloud job is gone, since it only
+  ever skipped; ticket 0105 says what bringing it back takes.
 
 ## Context
 
