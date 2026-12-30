@@ -758,7 +758,7 @@ impl Toasts {
     pub fn away(&mut self, report: &AwayReport, what: Option<String>, sim: &Sim, text: &Text<'_>) {
         let short = away_steps(report) < AWAY_CARD_STEPS;
         let lacks = report.stopped.as_ref();
-        let lacks = lacks.and_then(|(why, _)| need::way(sim, Want::of_stop(why)?));
+        let lacks = lacks.and_then(|(why, _)| need::way(sim, Want::of_stop(why)?.lacking(sim)));
         for (part, icon) in away_parts(report, what, sim, text) {
             self.log.push_front(Entry {
                 part: part.clone(),
@@ -1026,7 +1026,7 @@ impl Toasts {
             if logged || (spoils && matches!(part, Part::Got { .. })) {
                 self.note(&part, &icon);
             } else {
-                let way = want.and_then(|want| need::way(sim, want));
+                let way = want.and_then(|want| need::way(sim, want.lacking(sim)));
                 self.add_for(part, icon, way);
             }
         }

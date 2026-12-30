@@ -71,6 +71,16 @@ pub enum BankCmd {
         /// How many bundles.
         count: u64,
     },
+    /// Turns units of a stack into `count` bundles (at most all that can be made), only
+    /// those `pick` may take: of one quality band, or the best or the worst first.
+    BundleOf {
+        /// The stack.
+        key: StackKey,
+        /// Which of its units.
+        pick: Pick,
+        /// How many bundles.
+        count: u64,
+    },
     /// Sells `count` bundles (at most all of them).
     SellBundles {
         /// The stack they are of; of single things, their item and rarity.
@@ -181,8 +191,15 @@ pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Sale {
 /// How many units of the stack of `key` sell only in bundles.
 #[must_use]
 pub fn loose(sim: &Sim, key: StackKey) -> u64 {
+    loose_of(sim, key, Pick::Worst)
+}
+
+/// [`loose`] of the units `pick` may take.
+#[must_use]
+pub fn loose_of(sim: &Sim, key: StackKey, pick: Pick) -> u64 {
     let cheap = |ql| trade::cheap(&sim.content, (key.item, key.rarity), ql);
-    sim.world.bank.stack(key).map_or(0, |s| s.count_if(cheap))
+    let stack = sim.world.bank.stack(key);
+    stack.map_or(0, |s| s.count_where(pick, cheap))
 }
 
 /// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
@@ -231,7 +248,10 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
             }
             Ok(())
         }
-        BankCmd::Bundle { what, count } => bundle::make(sim, what, count),
+        BankCmd::Bundle { what, count } => bundle::make(sim, what, Pick::Worst, count),
+        BankCmd::BundleOf { key, pick, count } => {
+            bundle::make(sim, Holding::Stack(key), pick, count)
+        }
         BankCmd::SellBundles { key, count } => bundle::sell(sim, key, count, sink),
         BankCmd::BreakUp { key, count } => bundle::break_up(sim, key, count),
         BankCmd::Open(casket) => caskets::open(sim, casket, sink),

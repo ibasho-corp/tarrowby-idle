@@ -4,7 +4,7 @@
 //! to a New game nor passed over in silence.
 
 use game::session::run::Run;
-use game::session::{Session, saves};
+use game::session::{Session, pack, saves};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::shell::pause::PauseChoice;
@@ -20,6 +20,9 @@ use shuyi::prelude::SystemEvent;
 use shuyi::prelude::test::Harness;
 use shuyi::ui::profiles::ProfileStore;
 use shuyi::ui::storage::{MemoryStorage, Storage, StorageError};
+
+#[path = "../../../rules/tests/saves/maxed.rs"]
+mod maxed;
 
 use crate::{choose_in_menu, click_hit, click_key, in_the_world, played, title_view};
 
@@ -535,4 +538,19 @@ fn shell_page(h: &mut H, id: &str) {
         shell.ui_mut().page = PageRef::from_id(id);
     }
     h.steps(1);
+}
+
+/// ADR-0020: a site keeps a few of them in about 5 MB (architecture §12), of the text
+/// that is stored: packed.
+#[test]
+fn a_maxed_save_stays_under_512_kb() {
+    let made = Made::new("tests", ContentHash(1));
+    let plain = maxed::save(made).to_text();
+    let stored = pack::pack(&plain);
+    let sizes = format!("{} bytes stored, {} plain", stored.len(), plain.len());
+    eprintln!("{sizes}");
+    assert!(stored.len() < 512 * 1024, "{sizes}");
+    // Far from what is too much to unpack.
+    assert!(plain.len() < pack::MOST / 3, "{sizes}");
+    assert_eq!(pack::unpack(&stored).as_deref(), Ok(&*plain));
 }

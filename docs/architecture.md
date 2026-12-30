@@ -35,7 +35,7 @@ Nick may change ([`plan/build-plan.md`](plan/build-plan.md) §1).
 | 3 | **Time unit: engine steps** (60/s). `World.now: Steps(u64)`; per-clock `u32` (`Countdown`, `Every`). Content writes durations as text (`"6s"`, `"12h"`), converted once at load (rounded up, as `steps_from_ms`). |
 | 4 | **One time path.** Live: `Advance { steps }` per frame. Missed or offline: `Away { seconds }` (rules cap it, bank the excess as Rested) then `CatchUp { steps }` slices. All go through one event-to-event `advance_by`. Law: any split of the same span gives the same `state_hash`, and away equals live up to the cap. |
 | 5 | **No per-step drift and no batch luck.** Every completion, swing and tick is simulated and rolls its own fixed number of draws. 24 h of the fastest action is ~50k events, sliced over frames behind a progress card. |
-| 6 | **Decimal fixed-point units**: `Pts` (skill, 1e-6), `Ql` (1e-4), `Power`, `Chance` (ppb), `Mult` (1e-4), `Steps`, `Grams`, `Coins`. Content writes decimals as text (`"23.5"`, `"62%"`); a RON float is a load error. No float in the rules. |
+| 6 | **Decimal fixed-point units**: `Pts` (skill, 1e-6), `Ql` (1e-4), `Power`, `Chance` (ppb), `Mult` (1e-4), `Steps`, `Grams`, `Worth` (hundredths of a copper: what a thing is worth), `Coins` (whole copper: what is paid; ADR-0018). Content writes decimals as text (`"23.5"`, `"62%"`); a RON float is a load error. No float in the rules. |
 | 7 | **Content is data.** Every `.ron` under `files/content/` has one shape, `Pack` (all lists optional), merged in path order; material templates (`{m}`); every problem reported with file and line. Rules hold **dense `u16` ids**; content, text keys and saves hold **string ids**. |
 | 8 | **Luck**: five `SimRng` streams (`work`, `rarity`, `loot`, `combat`, `world`) in the state; each event kind draws a **fixed count** of raw `next_u32`s, compared in parts per billion. |
 | 9 | **Bank**: one stack per `(item, rarity, tier)`, its units by quality band, each band with `count` and `ql_sum` (exact average, no drift); tools, gear and corpses are **instances**. |
@@ -116,8 +116,8 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | File | Responsibility | Owner ticket |
 |---|---|---|
 | `lib.rs` | module list, re-exports (`Sim`, `Command`, `Event`, `Refusal`, `Content`, units, ids) | 0201 |
-| `units/mod.rs` | `Pts`, `Ql`, `Power`, `Chance`, `Mult`, `Steps`, `Grams`, `Coins`; `mul_div`, `apply_mults` | 0202 |
-| `units/dec.rs` | `Scaled` trait, `Dec<T>` serde (text and whole numbers, never floats), `parse_scaled`, `parse_duration`, `parse_coins`, `parse_weight`, `parse_chance` | 0202 |
+| `units/mod.rs` | `Pts`, `Ql`, `Power`, `Chance`, `Mult`, `Steps`, `Grams`, `Worth`, `Coins`; `mul_div`, `apply_mults` | 0202, 0719 (`Worth`) |
+| `units/dec.rs` | `Scaled` trait, `Dec<T>` serde (text and whole numbers, never floats), `parse_scaled`, `parse_duration`, `parse_weight`, `parse_chance`; a `Worth` is written `"0.15c"` or `"15%c"` | 0202, 0719 |
 | `units/curve.rs` | `Curve<X, Y>`: sorted points, linear between, flat outside, one floor (i128) | 0202 |
 | `luck.rs` | `Rngs` (5 streams), `Draws<const N>`, `draws`, `ppb_hit`, `span`, `pick_weighted` (fixed-count helpers), frozen-draw goldens | 0202 |
 | `ids.rs` | dense id newtypes, `InstanceId`, `Names<I>`, `Table<I, T>` | 0203 |
@@ -142,8 +142,11 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `work/check.rs`, `gain.rs`, `quality.rs`, `tools.rs`, `familiarity.rs` | the formulas of §9 | 0205 |
 | `mods.rs` | `Mods`, `Target`, `Sel`, `Op`, `Source`, `Mods::of`, `value`, `mult`, `blocks`, `why` | T18 (stub returns identity in 0201) |
 | `away.rs` | `AwayRun`, `AwayReport` (a `Sink`), `Away`/`CatchUp` handling | 0206 |
-| `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Lock`, `Split`), coins | 0210 (split from 0406) |
-| `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots) | 0210 (split from 0406) |
+| `bank_cmd.rs` | `BankCmd` (`Sell`, `SellBelow`, `Bundle`, `BundleOf`, `SellBundles`, `BreakUp`, `Lock`, `Split`), coins | 0210 (split from 0406), 0719 |
+| `trade.rs` | what goods bring sold together, what is cheap (`cheap`), how many go in a bundle (`Goods::bundle`) | 0719 |
+| `bundle.rs` | what a stack or single things can be bundled into (`offer`, of one quality band `offer_of`), making, selling and breaking up | 0719 |
+| `state/bundles.rs` | the bundles in the bank: piles of one size, with their units, by stack key | 0719 |
+| `shop.rs` | `ShopCmd` (`Buy`), upgrades (bank slots), packs of what costs less than a copper | 0210 (split from 0406), 0719 |
 | `in_use.rs` | `InUse`: whether a thing is in use, for what, and what is used in its place; `Event::TookOver` | 0651 |
 | `gear.rs` | `GearCmd` (`Wear`, `TakeOff`), slots, armour, sets, two hands | 0205 (tools), 0219 (hands), T24 (armour) |
 | `gear/metal.rs` | what a tool's metal gives (`MaterialDef.tool`): `tool_mods`, `more_ql`, `wear_every`, `second`, `helps`, `tool_rank` | 0663 |
@@ -181,6 +184,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 | `content_files.rs` | read every `content/**/*.ron` from the `Bundle` (bytes → UTF-8), hand them to `Content::build`, map errors | 0203 |
 | `clock.rs` | `WallClock`, `MiniquadClock`, `FixedClock`; `install`, `now_ms()` | 0402 |
 | `session/mod.rs` | `Session`: the live `Sim`, `frame()`, `apply()`, owed wall time, catch-up driving, held ticks, autosave timer | 0402 |
+| `session/pack.rs` | `pack`, `unpack`: a save's text as it is stored (ADR-0020) | 0723 |
 | `session/saves.rs` | storage keys, write with rotation, load, export/import through player files | 0402 |
 | `session/ring.rs` | `RecentLog`: checkpoint + commands since, merged `Advance`s; crash record | 0402 |
 | `session/system.rs` | the `on_system` hook (save on Suspend/Quit/LowBattery, note wall time) | 0402 |
@@ -378,7 +382,9 @@ pub struct Steps(pub u64);
 impl Steps { pub const PER_SECOND: u64 = 60; pub const fn secs(s: u64) -> Steps; pub fn plus(self, n: u64) -> Steps;
              pub fn clamp_u32(self) -> u32; }
 pub struct Grams(pub u32);
-/// Money in the smallest coin: 100 copper = 1 silver, 100 silver = 1 gold.
+/// What a thing is worth, in hundredths of a copper. `copper()` rounds down, `copper_up()` up.
+pub struct Worth(pub u64);
+/// Money in whole copper: 100 copper = 1 silver, 100 silver = 1 gold.
 pub struct Coins(pub u64);
 
 /// floor(a * b / d) through u128; saturates at u64::MAX; d == 0 gives 0.
@@ -408,7 +414,7 @@ pub enum DecError { Empty, Float, TooManyDigits { max: u32 }, OutOfRange, BadSuf
 pub fn parse_scaled(text: &str, digits: u32, max_raw: u64) -> Result<u64, DecError>;   // "62%" = 0.62
 pub fn parse_duration(text: &str) -> Result<u32, DecError>;   // steps, rounded up; "0s" refused
 pub fn parse_chance(text: &str) -> Result<Chance, DecError>;   // "62%", "0.5", "1/1000"
-pub fn parse_coins(text: &str) -> Result<Coins, DecError>;     // "1g 20s 5c", "120"
+// a Worth: "0.15c" (two decimals), "15%c" (hundredths) or "0"; any other form is refused
 pub fn parse_weight(text: &str) -> Result<Grams, DecError>;    // "18kg", "500g"
 ```
 
@@ -526,7 +532,7 @@ pub struct MaterialDef { pub id: String, pub class: MaterialClass, pub tier: u8,
 
 pub struct ItemDef {
     pub id: String, pub stack: bool, pub tags: Vec<TagId>, pub material: Option<MaterialId>,
-    pub weight: Grams, pub value: Coins /* at QL 50 */, pub icon: String,
+    pub weight: Grams, pub value: Worth /* at QL 50 */, pub icon: String,
     pub tool: Option<ToolDef>, pub equip: Option<EquipDef>, pub food: Option<FoodDef>,
     pub improve: Option<(ImproveId, SkillId)>, pub corpse_of: Option<CreatureId>,
     pub keeps_rarity_of: Option<ItemId>,  // a head or blade's rarity carries to the finished tool
@@ -573,7 +579,7 @@ pub struct AreaDef { pub id: String, pub requires: Vec<Req>, pub foes: Vec<(Crea
 pub struct PrefixDef { pub id: String, pub weight: u32, pub mods: Vec<Modifier>, pub loot_bonus: Mult }
 
 pub struct ShopDef { pub id: String, pub offers: Vec<Offer> }
-pub struct Offer { pub give: Give, pub price: Coins, pub growth: Mult, pub limit: Option<u16>, pub requires: Vec<Req> }
+pub struct Offer { pub give: Give, pub price: Worth /* of one */, pub pack: u32 /* units a purchase */, pub growth: Mult, pub limit: Option<u16>, pub requires: Vec<Req> }
 pub enum Give { Item { item: ItemId, ql: Ql }, BankSlots(u16), Upgrade(String) }
 
 pub struct ProjectDef { pub id: String, pub parts: Vec<(ActionId, u16)>, pub mods: Vec<Modifier>, pub fuel: Option<FuelDef>, pub icon: String }
@@ -702,7 +708,7 @@ pub enum Command {
     CatchUp { steps: u32 },
     Start { action: ActionId, target: Option<InstanceId>, until: Until },
     Stop,
-    Bank(bank_cmd::BankCmd),     // Sell { what: Holding, count: u64 }, SellBelow { item: Option<ItemId>, below: Ql }, Lock { what, on }, Split { item, below: Option<Ql> }
+    Bank(bank_cmd::BankCmd),     // Sell { what: Holding, count: u64 }, SellBelow { item: Option<ItemId>, below: Ql }, Bundle { what, count }, BundleOf { key, pick, count }, SellBundles { key, count }, BreakUp { key, count }, Lock { what, on }, Split { item, below: Option<Ql> }
     Gear(gear::GearCmd),         // Wear(instance), in its item's slot
     Shop(shop::ShopCmd),         // Buy { shop, offer: u16, count: u32 }
     Body(body::BodyCmd),         // Eat { item: ItemId, count: u32 }, SetLarder(LarderRules)
@@ -1049,7 +1055,7 @@ pub fn for_work(content, world, def) -> ...;                                 // 
 pub fn faster(content, world, def, steps) -> u32;                            // steps x (1 + slower) / (1 + faster)
 pub fn faster_swing(content, world, steps) -> u32;
 pub fn again(content, world, def, |t| ..) -> Chance;                         // Double, Refund: at most half
-pub fn prices(content, world) -> Mult;                                       // Prices, in bank_cmd::lots_value's one floor
+pub fn prices(content, world) -> Mult;                                       // Prices, in trade::Goods' one floor
 ```
 
 `lasting` is the one list (ADR-0015): a system chains one line there. `Pct("-2%")` on a time is
@@ -1387,8 +1393,8 @@ Files merge in sorted path order. A duplicate id within a kind is an error. Text
 // shops.ron
 (shops: [
     (id: "trader", offers: [
-        (give: Item(item: "hatchet", ql: "20"), price: "1s 50c"),
-        (give: BankSlots(8), price: "20s", growth: "150%", limit: 20),
+        (give: Item(item: "hatchet", ql: "20"), price: "1.50c"),
+        (give: BankSlots(8), price: "20.00c", growth: "150%", limit: 20),
     ]),
 ])
 
@@ -1434,7 +1440,7 @@ material.
 
 ```rust
 // rules/src/save/mod.rs
-pub const SAVE_VERSION: u32 = 1;
+pub const SAVE_VERSION: u32 = 3;
 #[derive(Serialize, Deserialize)]
 pub struct SaveFile {
     pub version: u32,
@@ -1474,22 +1480,28 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
   DTO field, with `#[serde(default)]`, when it has.
 - `SAVE_VERSION` rises when a saved shape or meaning changes, including `ORDER` and the per-event
   draw counts. A `#[serde(default)]` field meaning "nothing yet" does not raise it; a golden
-  fixture of the old version proves it. Version 1 is frozen at the first playtest build Nick keeps;
+  fixture of the old version proves it. Version 3 (ticket 0719) has money at a hundredth and the bundles:
+  the step from 2 divides the purse and an away report by a hundred, rounded up, once. Version 1 is frozen at the first playtest build Nick keeps;
   before that there is no compatibility.
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
 - Size: a late save (52 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
-  compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
+  compact RON, about a third of that packed; a test asserts a maxed fixture stays under 512 KB
+  as it is stored, packed (`localStorage` is ~5 MB; ADR-0020).
 
-Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
+Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`). `save_auto`,
+`save_prev` and `save_kept` hold the text packed (ADR-0020, `session/pack.rs`):
+`packed1:<check><body>`, the body raw deflate in base 85. Every reader takes a plain one too. The
+save a player exports is plain, and `cargo run -p tarrowby-idle --example unpack -- <file>` writes a
+stored one out plain.
 
 | Key | Holds |
 |---|---|
 | `save_auto` | the live `SaveFile` |
 | `save_prev` | the previous good save: at a session's first write, every 10 min of play and whenever it is missing, the save being replaced becomes it if it reads |
 | `save_kept` | the last save replaced that this build couldn't read (a later version's, or a damaged one), as it was |
-| `save_head` | `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner, run, page }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241). `run` says how that world stands, played or left and how, and `page` what was shown: the next start logs a run that ended without closing (`session/run.rs`, 0655) |
+| `save_head` | plain: `SaveHead { version, saved_at_ms, played_steps, doing, edited, owner, run, page }` for the title's Continue row (`doing`: the action's id; the title writes the line). `owner` is the open window that has the save: another writes nothing (0241). `run` says how that world stands, played or left and how, and `page` what was shown: the next start logs a run that ended without closing (`session/run.rs`, 0655) |
 | `screens` | the player's, for every world: notifications off, groups folded, less movement |
 
 When it saves: every 20 s of play (counted in ticks), when an away run closes, after `Buy`,
@@ -1742,7 +1754,7 @@ pub use shuyi::prelude::UiAction as Action;
 |---|---|
 | Open a page | click a sidebar row |
 | Start/stop | click a card or Start |
-| Bank select / sell / bulk | click / Sell one / Sell all (the detail's buttons or the item menu; shift-click waits for the engine, `engine-notes.md`) |
+| Bank select / sell / bulk | click / Sell one / Sell all, or Turn into bundle for what brings less than a copper (`pages/bundles.rs`: the questions; a slot of bundles sells or breaks up) (the detail's buttons or the item menu; shift-click waits for the engine, `engine-notes.md`) |
 | Item menu | right-click (any other mouse button's press) |
 | Scroll | wheel over a list or grid, or its scroll bar: an arrow, the track, or drag the thumb |
 | Close / back | click outside, or the close mark |

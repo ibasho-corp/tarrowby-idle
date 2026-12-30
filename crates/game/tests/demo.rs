@@ -9,7 +9,7 @@
 use std::sync::atomic::Ordering;
 
 use game::clock::{self, FixedClock, WallClock};
-use game::pages::bank::BankView;
+use game::pages::bank::{BankView, SlotView};
 use game::pages::cards::CardView;
 use game::pages::shop::BUY;
 use game::pages::workbench::RecipeDetail;
@@ -23,11 +23,9 @@ use game::title::Title;
 use game::view::header::{MENU, STOP};
 use game::view::sidebar::RowKind;
 use game::view::{ModalBody, PageView, ShellView};
-use rules::bank_cmd::BankCmd;
 use rules::state::Activity;
 use rules::units::Ql;
-use rules::{Command, Holding, Sim, bundle};
-use shuyi::core::TurnRules;
+use rules::{Holding, Sim, bundle};
 use shuyi::prelude::test::Harness;
 use shuyi::ui::frame::WidgetKey;
 use shuyi::ui::profiles::{ProfileId, ProfileStore};
@@ -352,25 +350,22 @@ fn sell_and_buy(p: &mut Player) {
     let (x, y) = p.place(widget::SLOT, slot_of(p, "small_crate"));
     p.h.right_click(x, y);
     assert!(p.bank().menu.is_some());
-    let sells = |row: usize| p.bank().menu.as_ref().is_some_and(|m| m.rows[row].enabled);
-    assert!(!sells(0) && !sells(1), "crates sell only in bundles");
-    p.click(widget::MODAL, 1);
     let (of, _) = some(p.sim().content.items.find("small_crate"), "crate");
     let one = p.sim().world.bank.instances.of(of).next();
     let what = Holding::Instance(some(one, "a crate").0);
     let offer = some(bundle::offer(p.sim(), what), "an offer");
     assert!(offer.most() > 0, "{offer:?}");
-    // Until the bank has the buttons for it, the commands themselves.
-    let (key, count) = (offer.key, u64::MAX);
-    for cmd in [
-        BankCmd::Bundle { what, count },
-        BankCmd::SellBundles { key, count },
-    ] {
-        let shell = some(p.h.screen_mut::<Shell>(), "shell");
-        let sold = shell.session_mut().sim.apply(&Command::Bank(cmd));
-        assert!(sold.is_ok(), "{sold:?}");
-    }
-    p.h.steps(2);
+    // Turn into bundle asks how many, all of them at first.
+    p.click(widget::MODAL, 0);
+    p.click(widget::MODAL, 5);
+    assert_eq!(p.held("small_crate"), offer.loose % offer.size);
+    let made = p.sim().world.bank.bundled(offer.key);
+    assert_eq!(made, (offer.most(), offer.most() * offer.size));
+    let packed = |s: &SlotView| s.bundles.is_some();
+    let at = p.bank().slots.iter().position(packed);
+    p.click(widget::SLOT, item(at, "the bundles"));
+    // Sell all.
+    p.click(widget::BUTTON, 2);
     assert_eq!(p.held("small_crate"), offer.loose % offer.size);
     let paid = p.coins() - before;
     assert!(paid > 0, "a crate is worth something");

@@ -104,6 +104,7 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
             BankCmd::Lock { .. }
             | BankCmd::Split { .. }
             | BankCmd::Bundle { .. }
+            | BankCmd::BundleOf { .. }
             | BankCmd::BreakUp { .. },
         )
         | Command::Body(BodyCmd::AutoEat { .. })

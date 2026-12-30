@@ -93,7 +93,7 @@ use crate::roads::RoadEvent;
 use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
-use crate::state::{Activity, ImproveStep, Rarity, Until};
+use crate::state::{Activity, ImproveStep, Pick, Rarity, StackKey, Until};
 use crate::units::{Chance, Coins, Pts, Ql, Steps, Worth};
 use crate::veins;
 use crate::wardrobe;
@@ -380,6 +380,14 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
         bot.leave(Steps::secs(away).0);
     }
     bot.log.report
+}
+
+/// Whether work of `def` takes `item`.
+fn takes(content: &Content, def: &ActionDef, item: ItemId) -> bool {
+    def.inputs.iter().any(|i| match *i {
+        Input::Item { item: own, .. } => own == item,
+        Input::Tag { tag, .. } => content.items.get(item).tags.contains(&tag),
+    })
 }
 
 /// Whether the rules run `def` yet, as work to go on with.
@@ -1180,9 +1188,35 @@ impl Bot {
                 let held = stacks.filter(|(key, _)| !content.in_pantry(key.item));
                 let mut held: Vec<_> = held.map(|(key, s)| (Reverse(s.count), *key)).collect();
                 held.sort_unstable();
-                let mut held = held.into_iter();
-                held.find_map(|(_, key)| self.sell(Holding::Stack(key), u64::MAX))
+                let goes = |key: &StackKey| self.sells_out(*key);
+                let spare = |key: &StackKey| !self.is_for_its_skill(key.item);
+                let mut all = held.iter().map(|(_, key)| key);
+                let first = all.clone().filter(|key| goes(key));
+                // What leaves some behind frees no slot: it is sold for the coins that
+                // buy more, and never what its own skill works with.
+                let mut first = first.chain(all.by_ref().filter(|key| spare(key)));
+                first.find_map(|key| self.sell(Holding::Stack(*key), u64::MAX))
             })
+    }
+
+    /// Whether the stack of `key` can be sold to the last unit, one by one or in bundles.
+    fn sells_out(&self, key: StackKey) -> bool {
+        let sim = &self.sim;
+        let singly = bank_cmd::sale_of(sim, key, Pick::Worst, u64::MAX).count;
+        let offer = bundle::offer(sim, Holding::Stack(key));
+        let bundled = offer.map_or(0, |offer| offer.most() * offer.size);
+        singly + bundled >= sim.world.bank.count(key)
+    }
+
+    /// Whether work of the one skill it raises takes `item`.
+    fn is_for_its_skill(&self, item: ItemId) -> bool {
+        let content = &self.sim.content;
+        let Style::Focused(skill) = self.style else {
+            return false;
+        };
+        let work = content.actions_of_skill.get(&skill).into_iter().flatten();
+        work.map(|&a| content.actions.get(a))
+            .any(|def| takes(content, def, item))
     }
 
     /// The next step to sell `count` of `what`, or as many bundles: those there are, else
@@ -1275,15 +1309,9 @@ impl Bot {
         if !offers.any(|o| matches!(o.give, Give::Item { item: i, .. } if i == item)) {
             return None;
         }
-        let taken = |own: ItemId| {
-            let mut inputs = content.actions.iter().flat_map(|(_, d)| &d.inputs);
-            inputs.any(|i| match *i {
-                Input::Item { item, .. } => item == own,
-                Input::Tag { tag, .. } => content.items.get(own).tags.contains(&tag),
-            })
-        };
         let stacks = self.sim.world.bank.stacks.iter();
         let stacks = stacks.filter(|(key, s)| key.item != item && !s.locked && key.is_plain());
+        let taken = |own| content.actions.iter().any(|(_, d)| takes(content, d, own));
         let worth = stacks.map(|(key, s)| {
             let worth = bank_cmd::sale_value(content, key.item, s.ql(), s.count);
             (!taken(key.item), worth, *key)
@@ -2185,7 +2213,47 @@ mod tests {
         let Some(Command::Bank(BankCmd::Bundle { what, .. })) = bot.tidy() else {
             panic!("a full bank makes something to sell");
         };
-        assert_eq!(what, Holding::Stack(crate::state::StackKey::common(twig)));
+        assert_eq!(what, Holding::Stack(StackKey::common(twig)));
+    }
+
+    /// Bundles of a cheap stack leave some behind, so its slot stays taken: a bot that sold
+    /// what its own skill works with for room would sell it again at every look, and do
+    /// nothing else.
+    #[test]
+    fn a_bot_short_of_slots_never_sells_what_its_skill_takes_for_no_room() {
+        let content = fixtures::tiny();
+        let good = Ql(500_000);
+        let cheap = |item| crate::trade::cheap(&content, (item, Rarity::Common), good);
+        let mut works = content.actions.iter().flat_map(|(_, def)| {
+            let items = content.items.iter().filter(|(_, d)| d.stack);
+            let items = items.filter(|(id, _)| !content.in_pantry(*id) && cheap(*id));
+            let own = items.filter(|(id, _)| takes(&content, def, *id));
+            own.map(|(id, _)| (def.skill, id))
+        });
+        let (skill, item) = works.next().unwrap();
+        let tidy = |more: u32, style: Style| {
+            let mut sim = Sim::new(Arc::clone(&content), 7);
+            sim.world.bank.stacks.clear();
+            let key = sim.world.bank.put(item, Rarity::Common, 1, good);
+            let size = bundle::offer(&sim, Holding::Stack(key)).unwrap().size;
+            sim.world.bank.put(item, Rarity::Common, 2 * size - 1, good);
+            sim.world.grant(&content, item, more, good);
+            sim.world.bank.slots = sim.world.bank.used(&content);
+            sim.world.coins = Coins(0);
+            let bot = Bot {
+                style,
+                ..at_screen(sim)
+            };
+            let made = Command::Bank(BankCmd::Bundle {
+                what: Holding::Stack(key),
+                count: u64::MAX,
+            });
+            assert!(bot.tidy().is_none_or(|step| step == made));
+            bot.tidy().is_some()
+        };
+        assert!(tidy(0, Style::Focused(skill)), "all of it goes");
+        assert!(!tidy(1, Style::Focused(skill)), "one stays, and its slot");
+        assert!(tidy(1, Style::Chain), "of no use to its own work");
     }
 
     #[test]

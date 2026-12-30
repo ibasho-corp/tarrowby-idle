@@ -569,8 +569,9 @@ fn the_bank_says_the_best_and_opens_the_tab_on_the_thing() {
         let buttons = bank(h).detail.unwrap().buttons;
         buttons.into_iter().map(|b| b.label).collect()
     };
-    assert_eq!(labels(&h)[4..], ["Upgrade"], "one button for it");
-    click_hit(&mut h, widget::BUTTON, 5);
+    // Before it are the bundle's, which stands for the two sales, Sell lower and Lock.
+    assert_eq!(labels(&h)[3..], ["Upgrade"], "one button for it");
+    click_hit(&mut h, widget::BUTTON, 4);
     assert_eq!(detail(&h).name, "Iron saw");
     // At its best the sheet has no such line; what nothing wears, no button.
     open(&mut h, "bank");
@@ -579,7 +580,7 @@ fn the_bank_says_the_best_and_opens_the_tab_on_the_thing() {
     assert_eq!(best(&h), None);
     let at = slot(&h, "log_birch");
     click_hit(&mut h, widget::SLOT, at);
-    assert_eq!(labels(&h).len(), 4);
+    assert_eq!(labels(&h).len(), 3);
 }
 
 #[test]

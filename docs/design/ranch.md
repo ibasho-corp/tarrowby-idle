@@ -25,16 +25,17 @@ made wide for the same again.
 
 | Animal | Ranching | Price, female and male | Gives |
 |---|---|---|---|
-| Hen | 1 | 4s, 3s | an egg in 45 min |
-| Goat | 9 | 18s, 13s | milk in 24 min |
-| Goose | 13 | 24s, 18s | a feather in 30 min |
-| Sheep | 20 | 36s, 30s | wool in 60 min; a ewe milk in 40 min |
-| Cow | 28 | 1g 20s, 1g | milk in 15 min |
-| Pig | 33 | 1g 30s, 1g | a truffle in 8 h |
-| Horse | 48 | 4g, 3g 50s | nothing: the harness (§7) |
+| Hen | 1 | 4c, 3c | an egg in 45 min |
+| Goat | 9 | 18c, 13c | milk in 24 min |
+| Goose | 13 | 24c, 18c | a feather in 30 min |
+| Sheep | 20 | 36c, 30c | wool in 60 min; a ewe milk in 40 min |
+| Cow | 28 | 1s 20c, 1s | milk in 15 min |
+| Pig | 33 | 1s 30c, 1s | a truffle in 8 h |
+| Horse | 48 | 4s, 3s 50c | nothing: the harness (§7) |
 | Bison | 60 | not sold, caught | milk in 12 min, wool in 40 min |
 
-Each of a kind bought makes the next 10% dearer, up to three times. A sale gives back a
+Each of a kind bought makes the next 10% dearer, up to three times. Animals are bought and sold for
+whole copper, to the nearest one; a price of 1s or more goes up to the next 5c. A sale gives back a
 part of the price, more for a well-bred animal and for a rare coat, and always the full
 sum, however many were sold before. How much is each kind's own: about a quarter for an
 average hen or goat as it was bought, less for the kinds that would earn too much (§5).
@@ -113,24 +114,25 @@ animals. Buying to sell again never gains, on average and for the rarest coat al
 
 A perfect ranch has every pen wide and full, the highest numbers its Ranching allows, the traits
 that bring more young and grow them sooner, and every female paired again at once. What the animals
-give is not counted. Each kind is measured at the level where it does best against work: hens and
-goats at 12, geese and sheep at 20, cows at 30, pigs at 33, horses at 48, bison at 60. Well bred
+give is not counted. Each kind is measured at the level where it does best against work: hens at 12, goats, geese and
+sheep at 20, cows at 30, pigs at 33, horses at 48, bison at 60. For the rarest coat that is 20 for hens and 13 for geese. Well bred
 means all three numbers at 95, the limit of Ranching 80.
 
 | Kind | Share of its price | Plain coat, times a job | Rarest coat, times a job | A female costs | An average one bought sells for | A well-bred one | A well-bred one of the rarest coat |
 |---|---|---|---|---|---|---|---|
-| Hen | 20% | 0.59 | 1.12 | 4s | 1s 08c | 2s 68c | 5s 36c |
-| Goat | 20% | 1.06 | 2.00 | 18s | 4s 85c | 12s 06c | 24s 12c |
-| Goose | 5.6% | 0.96 | 1.82 | 24s | 1s 81c | 4s 50c | 9s |
-| Sheep | 10% | 0.97 | 1.84 | 36s | 4s 85c | 12s 06c | 24s 12c |
-| Cow | 6.8% | 0.98 | 1.85 | 1g 20s | 11s | 27s 33c | 54s 66c |
-| Pig | 2.4% | 1.00 | 1.88 | 1g 30s | 4s 20c | 10s 45c | 20s 90c |
-| Horse | 5.2% | 0.98 | 1.85 | 4g | 28s 03c | 69s 68c | 1g 39s 36c |
-| Bison | 6.2% | 0.97 | 1.84 | not sold | 50s 13c | 1g 24s 62c | 2g 49s 24c |
+| Hen | 23% | 0.70 | 1.35 | 4c | 1c | 3c | 6c |
+| Goat | 19% | 0.99 | 1.88 | 18c | 4c | 11c | 23c |
+| Goose | 5.6% | 1.02 | 1.85 | 24c | 2c | 5c | 9c |
+| Sheep | 10% | 0.96 | 1.81 | 36c | 5c | 12c | 24c |
+| Cow | 6.8% | 0.96 | 1.85 | 1s 20c | 11c | 27c | 55c |
+| Pig | 2.4% | 1.02 | 1.86 | 1s 30c | 4c | 10c | 21c |
+| Horse | 5.2% | 0.98 | 1.85 | 4s | 28c | 70c | 1s 39c |
+| Bison | 6.2% | 0.97 | 1.84 | not sold | 51c | 1s 25c | 2s 49c |
 
 Hens bring less on purpose: they are the first kind and cost next to nothing. For the others the
 share is set so that plain coats earn 0.8 to 1.1 times a job. A ranch played by the rules for two
-weeks brings the same within a tenth: a horse ranch 0.90 in each week, a goat ranch 1.02 and 1.07.
+weeks brings about the same: a horse ranch 0.90 in each week, a sheep ranch 0.99 and 1.01. Whole copper
+shows most for the cheap kinds: a hen ranch brings 0.94 when played, a goat or a goose ranch 0.82.
 
 `crates/game/tests/coats.rs` holds both bands for every kind, from below and from above: 0.8 to 1.1
 for plain coats and 1.5 to 2.1 for the rarest, seven tenths of the lowest for hens. It works the numbers

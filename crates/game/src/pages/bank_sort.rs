@@ -11,7 +11,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use rules::Holding;
+use super::bank::SlotId;
 use serde::Serialize;
 
 use super::workbench::MenuView;
@@ -120,7 +120,7 @@ pub enum Rank {
 pub struct Laid {
     sort: Sort,
     /// Each slot in the rules' order, with what it was sorted by.
-    rows: Vec<(Holding, Rank)>,
+    rows: Vec<(SlotId, Rank)>,
     /// The places in the rules' order, as the slots lie.
     order: Vec<usize>,
 }
@@ -128,15 +128,15 @@ pub struct Laid {
 impl Laid {
     /// The places of `all`, the slots in the rules' order, as they lie sorted
     /// by `sort`, if they are laid out so.
-    pub fn order(&self, sort: Sort, all: impl Iterator<Item = Holding>) -> Option<&[usize]> {
+    pub fn order(&self, sort: Sort, all: impl Iterator<Item = SlotId>) -> Option<&[usize]> {
         let own = self.rows.iter().map(|(holding, _)| *holding);
         (self.sort == sort && own.eq(all)).then_some(&self.order)
     }
 
     /// Lays `all` out by `sort`: a slot that is there already keeps what it was
     /// sorted by, `key` says that of any other by its place in `all`.
-    pub fn lay(&mut self, sort: Sort, all: &[Holding], key: impl Fn(usize) -> Rank) {
-        let mut had: BTreeMap<Holding, Rank> = if self.sort == sort {
+    pub fn lay(&mut self, sort: Sort, all: &[SlotId], key: impl Fn(usize) -> Rank) {
+        let mut had: BTreeMap<SlotId, Rank> = if self.sort == sort {
             std::mem::take(&mut self.rows).into_iter().collect()
         } else {
             BTreeMap::new()
@@ -145,7 +145,7 @@ impl Laid {
             let own = had.remove(holding);
             (*holding, own.unwrap_or_else(|| key(at)))
         });
-        let rows: Vec<(Holding, Rank)> = rows.collect();
+        let rows: Vec<(SlotId, Rank)> = rows.collect();
         let way = |a: usize, b: usize| -> Ordering {
             let up = rows[a].1.cmp(&rows[b].1);
             // Names go up from A, all else down from the most.
@@ -210,17 +210,18 @@ impl SortView {
 
 #[cfg(test)]
 mod tests {
-    use rules::InstanceId;
+    use rules::{Holding, InstanceId};
 
     use super::*;
 
-    fn slots(ids: &[u32]) -> Vec<Holding> {
+    fn slots(ids: &[u32]) -> Vec<SlotId> {
         let ids = ids.iter();
-        ids.map(|&id| Holding::Instance(InstanceId(id))).collect()
+        ids.map(|&id| SlotId::from(Holding::Instance(InstanceId(id))))
+            .collect()
     }
 
     /// The slots as they lie, by their ids.
-    fn lie(laid: &Laid, sort: Sort, all: &[Holding]) -> Vec<Holding> {
+    fn lie(laid: &Laid, sort: Sort, all: &[SlotId]) -> Vec<SlotId> {
         let order = laid.order(sort, all.iter().copied()).unwrap();
         order.iter().map(|&at| all[at]).collect()
     }

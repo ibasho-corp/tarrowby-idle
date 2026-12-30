@@ -101,7 +101,7 @@ pub fn paint(
                 let item = u32::try_from(n).unwrap_or(u32::MAX);
                 kit.buf.hit(at, widget::SLOT, item);
             }
-            None if view.used.is_some_and(|(_, of)| n >= of.into()) => kit.shutter(at.x, at.y),
+            None if view.used.is_some() && n >= view.shut.into() => kit.shutter(at.x, at.y),
             None => kit.tray(at, Rim::Empty),
         }
     }
@@ -211,7 +211,11 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
         }
     }
     // Low and to the left, clear of the count; the band is the mark's alone.
-    kit.icon(&slot.icon.id, false, Rect::new(at.x + 6, at.y + 6, 48, 48));
+    let icon = Rect::new(at.x + 6, at.y + 6, 48, 48);
+    kit.icon(&slot.icon.id, false, icon);
+    if slot.bundles.is_some() {
+        cord(kit, icon);
+    }
     let low = (at.x + 4, at.y + 50);
     kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
     if !slot.count.is_empty() {
@@ -227,6 +231,33 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     if slot.has(SlotMark::New) {
         kit.fold(at.x + 4, at.y + 4);
     }
+}
+
+/// Where the cord goes on a sheet `r` whose tray is `side` wide, `top` from its top.
+fn corded(r: PxRect, (side, top): (i32, i32)) -> PxRect {
+    let wide = side - 2 * S2;
+    Rect::new(r.x + (r.w - wide) / 2, r.y + top + S2, wide, wide)
+}
+
+/// The cord round a bundle, over its picture `r`: across and down, with a knot where
+/// they meet. Nothing loose has one.
+fn cord(kit: &mut Kit<'_>, r: PxRect) {
+    let wide = (r.w / 24 * 2).max(2);
+    let (x, y) = (r.x + r.w / 4 * 2, r.y + r.h / 4 * 2);
+    let lines = [
+        Rect::new(x - wide / 2, r.y, wide, r.h),
+        Rect::new(r.x, y - wide / 2, r.w, wide),
+    ];
+    let knot = Rect::new(x - wide, y - wide, 2 * wide, 2 * wide);
+    let round = |r: PxRect| Rect::new(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
+    for line in lines {
+        kit.fill(round(line), Ink::Well);
+    }
+    kit.fill(round(knot), Ink::Well);
+    for line in lines {
+        kit.fill(line, Ink::Tan);
+    }
+    kit.fill(knot, Ink::Ochre);
 }
 
 /// How far from a sheet's top its tray is, under the ring it hangs by.
@@ -319,7 +350,8 @@ pub fn facts(kit: &mut Kit<'_>, facts: &[Fact], r: PxRect, y: i32, foot: i32) ->
 // check-text: not a data name, the view's words in the player's language
 fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let icon = (picked.icon.id.as_str(), Rim::of_rarity(picked.rarity));
-    let rows = i32::try_from(picked.buttons.len().div_ceil(2)).unwrap_or(2);
+    let cells = picked.buttons.len() + usize::from(picked.wide.is_some());
+    let rows = i32::try_from(cells.div_ceil(2)).unwrap_or(2);
     let buttons = r.y + r.h - rows * BUTTON - (rows - 1) * S2 - S3;
     let wide = r.w - 2 * PAD - USED - S2;
     let used = picked.used.as_ref();
@@ -351,6 +383,9 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
         picked.about.as_str(),
     );
     let y = sheet_head(kit, icon, words, r, side);
+    if picked.packed {
+        cord(kit, corded(r, side));
+    }
     // The quality first, struck beside its number.
     let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
     let at = kit.middle(Face::Note, line);
@@ -374,16 +409,19 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
         );
     }
     // Two by two, the third pair first: eating is what food is for.
-    let w = (r.w - 2 * PAD - S2) / 4 * 2;
-    for (i, b) in (0..).zip(&picked.buttons) {
+    let half = (r.w - 2 * PAD - S2) / 4 * 2;
+    let wide = picked.wide.map(i32::from);
+    for (n, button) in (0..).zip(&picked.buttons) {
+        // The wide one has its row for itself.
+        let i = n + i32::from(wide.is_some_and(|wide| n > wide));
         let at = Rect::new(
-            r.x + PAD + (i % 2) * (w + S2),
+            r.x + PAD + (i % 2) * (half + S2),
             buttons + (i / 2 + rows - 2) % rows * (BUTTON + S2),
-            w,
+            if wide == Some(n) { 2 * half + S2 } else { half },
             BUTTON,
         );
-        let item = 1 + u32::try_from(i).unwrap_or(0);
-        kit.button(&b.label, at, press(b), (widget::BUTTON, item));
+        let item = 1 + u32::try_from(n).unwrap_or(0);
+        kit.button(&button.label, at, press(button), (widget::BUTTON, item));
     }
 }
 

@@ -5,6 +5,7 @@
 
 mod bank;
 mod bench;
+mod bundles;
 mod camps;
 mod closed;
 mod cloth;

@@ -59,8 +59,8 @@ use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
-    self, bank, bank_sort, bench_list, collection, combat, ends, kitchen, need, roads, upgrade,
-    workbench, yard,
+    self, bank, bank_sort, bench_list, bundles, collection, combat, ends, kitchen, need, roads,
+    upgrade, workbench, yard,
 };
 use crate::pointing::{self, Gate};
 use crate::session::run::{self as ended, Run};
@@ -645,6 +645,7 @@ impl Shell {
                             self.ui.opened = Some((*casket, events.clone()));
                         }
                         self.show_events(ctx, &events);
+                        self.stayed(ctx, &command);
                     }
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
@@ -653,6 +654,7 @@ impl Shell {
                 | Intent::Go(_)
                 | Intent::Upgrade(_)
                 | Intent::See(_)
+                | Intent::Bundles(_)
                 | Intent::Thing(_)
                 | Intent::Kit(_)
                 | Intent::Road(_)
@@ -806,13 +808,21 @@ impl Shell {
                 self.ui.scrolls.remove(&page);
                 self.ui.selection.insert(page, row);
             }
-            Intent::See(holding) => {
+            Intent::See(_) | Intent::Bundles(_) => {
+                let slot = match intent {
+                    Intent::See(holding) => bank::SlotId::from(holding),
+                    Intent::Bundles(key) => bank::SlotId {
+                        holding: rules::Holding::Stack(key),
+                        packed: true,
+                    },
+                    _ => return,
+                };
                 self.leave_bank();
                 let page = Self::layout(ctx, Head::Plain).page;
                 let cols = bank::BankLayout::of(&page).cols();
                 let Shell { session, ui, .. } = self;
                 let text = Text::over(ctx, &session.sim.content.text);
-                bank::show(ui, &session.sim, holding, cols, &text);
+                bank::show(ui, &session.sim, slot, cols, &text);
             }
             Intent::UseIn(action, holding) => {
                 self.leave_bank();
@@ -1046,6 +1056,15 @@ impl Shell {
         }
     }
 
+    /// Says what a sale of all left behind because it sells only in bundles.
+    fn stayed(&mut self, ctx: &Ctx<Data>, command: &Command) {
+        let sim = &self.session.sim;
+        let text = Text::over(ctx, &sim.content.text);
+        if let Some(words) = bundles::stayed(sim, command, &text, &Fmt::of(ctx)) {
+            self.ui.toasts.add(toasts::Part::Told(words, true));
+        }
+    }
+
     /// Shows why a command was refused: a toast, and for a full bank its
     /// notice.
     fn refused(&mut self, ctx: &Ctx<Data>, refusal: &Refusal) {
@@ -1055,7 +1074,7 @@ impl Shell {
         let text = Text::over(ctx, &sim.content.text);
         let why = toasts::refusal_words(refusal, sim, &text);
         let icon = toasts::refusal_icon(refusal, sim);
-        let way = need::Want::of(refusal).and_then(|want| need::way(sim, want));
+        let way = need::Want::of(refusal).and_then(|want| need::way(sim, want.lacking(sim)));
         ui.toasts.add_for(toasts::Part::Refused(why), icon, way);
         if *refusal == Refusal::BankFull && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);

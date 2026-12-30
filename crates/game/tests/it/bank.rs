@@ -26,7 +26,7 @@ use shuyi::ui::frame::WidgetKey;
 type H = Harness<game::Data>;
 
 /// A Harness past the title's New game, on `page`.
-fn on(page: &PageRef) -> H {
+pub fn on(page: &PageRef) -> H {
     let mut h = crate::in_the_world();
     let rows = shell(&h).view().sidebar.rows.clone();
     let Some(row) = rows.iter().position(|r| r.id == page.id()) else {
@@ -42,7 +42,7 @@ fn on(page: &PageRef) -> H {
 }
 
 /// The shell in `h`.
-fn shell(h: &H) -> &Shell {
+pub fn shell(h: &H) -> &Shell {
     h.screen::<Shell>()
         .unwrap_or_else(|| panic!("no shell: {:?}", h.screens()))
 }
@@ -61,7 +61,7 @@ fn centre(h: &H, widget: WidgetKey, item: usize) -> (i32, i32) {
 }
 
 /// The bank's view in `h`.
-fn bank(h: &H) -> BankView {
+pub fn bank(h: &H) -> BankView {
     match &shell(h).view().page {
         PageView::Bank(view) => (**view).clone(),
         other => panic!("not the bank: {other:?}"),
@@ -77,7 +77,7 @@ fn shop(h: &H) -> ShopView {
 }
 
 /// The world's coins in `h`.
-fn coins(h: &H) -> u64 {
+pub fn coins(h: &H) -> u64 {
     shell(h).session().sim.world.coins.0
 }
 
@@ -101,8 +101,10 @@ fn a_click_picks_a_slot_and_shows_its_detail() {
     assert!(view.slots[0].has(SlotMark::Selected));
     let detail = view.detail.expect("the picked slot's detail");
     assert!(detail.ql.contains(&view.slots[0].ql), "{detail:?}");
-    // A tool: it is upgraded from here too.
-    assert_eq!(detail.buttons.len(), 5);
+    // A tool: it is upgraded from here too. It sells only in bundles, so one
+    // button stands for Sell one and Sell all.
+    assert_eq!(detail.buttons.len(), 4);
+    assert_eq!(detail.wide, Some(0));
 }
 
 #[test]
@@ -113,19 +115,21 @@ fn a_right_click_opens_the_item_menu_and_its_rows_act() {
     h.right_click(x, y);
     let menu = bank(&h).menu.expect("the item menu");
     assert_eq!(usize::from(menu.slot), n);
-    assert_eq!(menu.rows.len(), 5);
-    // Lock, its fourth row: the slot is locked and the menu closes.
-    let (x, y) = centre(&h, widget::MODAL, 3);
+    assert_eq!(menu.rows.len(), 4);
+    // Lock, its third row: the slot is locked and the menu closes.
+    let (x, y) = centre(&h, widget::MODAL, 2);
     h.click(x, y);
     let view = bank(&h);
     assert!(view.menu.is_none());
     assert!(view.slots[n].has(SlotMark::Locked));
-    // A locked slot doesn't sell: its Sell all is spent.
+    // A locked slot goes in no bundle: the button for it is spent.
     let held = view.slots.len();
     let (x, y) = centre(&h, widget::SLOT, n);
     h.right_click(x, y);
-    let (row_x, row_y) = centre(&h, widget::MODAL, 1);
+    assert!(!bank(&h).menu.unwrap().rows[0].enabled);
+    let (row_x, row_y) = centre(&h, widget::MODAL, 0);
     h.click(row_x, row_y);
+    assert!(shell(&h).view().modal.is_none());
     assert_eq!(bank(&h).slots.len(), held);
     // A click outside an open menu closes it, on something or on nothing,
     // and so does its close mark.
@@ -533,7 +537,8 @@ fn food_is_eaten_from_its_sheet_and_shows_in_the_header() {
     };
     let (x, y) = centre(&h, widget::SLOT, at(&h));
     h.click(x, y);
-    assert_eq!(bank(&h).detail.unwrap().buttons.len(), 6);
+    // Turn into bundle, Sell lower, Lock, Eat and Auto-eat.
+    assert_eq!(bank(&h).detail.unwrap().buttons.len(), 5);
     assert!(shell(&h).view().header.meal.is_none());
     press(&mut h, Do::Eat);
     let meal = shell(&h).view().header.meal.clone().expect("a meal");
@@ -571,7 +576,7 @@ fn grant(h: &mut H, ids: &[&str], n: u32) {
 }
 
 /// Clicks the sidebar's row of `page`.
-fn go(h: &mut H, page: &PageRef) {
+pub fn go(h: &mut H, page: &PageRef) {
     let rows = &shell(h).view().sidebar.rows;
     let row = rows.iter().position(|r| r.id == page.id());
     let row = row.unwrap_or_else(|| panic!("no sidebar row {page:?}"));
@@ -580,7 +585,7 @@ fn go(h: &mut H, page: &PageRef) {
 }
 
 /// The items on the page shown, in order.
-fn items(h: &H) -> Vec<String> {
+pub fn items(h: &H) -> Vec<String> {
     bank(h).slots.into_iter().map(|s| s.item).collect()
 }
 
@@ -945,13 +950,13 @@ fn a_sheet_says_what_a_thing_takes_and_what_cant_be_sold() {
 }
 
 /// Clicks `widget`'s hit `item`.
-fn press(h: &mut H, widget: WidgetKey, item: usize) {
+pub fn press(h: &mut H, widget: WidgetKey, item: usize) {
     let (x, y) = centre(h, widget, item);
     h.click(x, y);
 }
 
 /// Opens the menu of orders and picks its row `row`.
-fn order(h: &mut H, row: usize) {
+pub fn order(h: &mut H, row: usize) {
     press(h, widget::BUTTON, bank_sort::SORT as usize);
     assert!(bank(h).sort.menu.is_some());
     press(h, widget::MODAL, row);

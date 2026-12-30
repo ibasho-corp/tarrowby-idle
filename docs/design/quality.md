@@ -101,8 +101,9 @@ result = 60%-100% of target, the low end rising with Familiarity
   ("any fuel", "any plank", "any meat"). See below.
 - What feeds a gathering or a prayer (bait, candles) and what brings a worn
   thing back to its best takes the worst first: its QL changes nothing there.
-- A sale of part of a stack takes the worst first; the bank can sell one band
-  by itself. A meal eats the best first.
+- A sale of part of a stack takes the worst first, and so does a bundle; the bank can sell or
+  bundle one band by itself. A better band is worth more, so what sells only in bundles
+  at low quality may sell one by one at high quality (`economy.md` §3). A meal eats the best first.
 - **Split stack** (an option on any stackable): choose a QL line, say 40.
   Units at or above it go to a second stack, so you can keep good lumps for
   upgrading while cheap ones feed bulk work. One split per item, so the bank
@@ -373,7 +374,7 @@ hour.
 | Meal: all it gives | ×1.5 | ×2 | ×3 |
 | Meal: lasts | 6 h | 12 h | 48 h |
 | Elixir: lasts | ×1.5 | ×2 | ×3 |
-| Sells for: what stacks | ×50 | ×500 | ×5,000 |
+| Sells for: what stacks (a rare thing worth less than 1c sells in bundles too) | ×50 | ×500 | ×5,000 |
 | Sells for: single things and food | ×10 | ×100 | ×1,000 |
 
 **Nothing takes a rare thing by itself**: no work, no meal eaten alone, no

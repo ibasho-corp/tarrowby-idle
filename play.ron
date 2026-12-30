@@ -143,24 +143,29 @@
         // Ticket 0406: the bank shows the new world's log stack and tools,
         // a right-click on a slot opens its item menu, and its Sell all sells
         // the slot, once the question about an only tool is answered (0511).
-        // The slot is one of what is worth a copper or more apiece (0719).
         (
-            name: "the bank opens and its item menu sells a slot",
-            steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__right_slot_17"), wait(0.2)],
+            name: "the bank opens and its item menu makes bundles of a slot",
+            steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__tab_1__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
                 Is("/scene/data/page/Bank/used/0", "1581"),
-                Is("/scene/data/page/Bank/menu/slot", "17"),
-                Is("/scene/data/page/Bank/menu/rows/1/enabled", "true"),
+                Is("/scene/data/page/Bank/menu/slot", "0"),
+                Is("/scene/data/page/Bank/menu/rows/0/enabled", "true"),
             ],
         ),
+        // Ticket 0719: what is worth under a copper sells in bundles. All of the
+        // first material goes in some, whose item menu sells them.
         (
-            name: "selling from the item menu pays",
-            steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__right_slot_17__modal_1"), wait(0.2)],
+            name: "selling bundles from the item menu pays",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_bank__tab_1__slot_0__button_1__modal_5"), wait(0.2),
+                debug("click_right_slot_0__modal_1"), wait(0.2),
+            ],
             expect: [
                 Is("/scene/data/page/Bank/used/0", "1580"),
                 Is("/scene/data/header/bank/0", "1580"),
-                Is("/scene/data/header/coins", "86c"),
+                Is("/scene/data/header/coins", "55c"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its

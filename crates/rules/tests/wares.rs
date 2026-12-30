@@ -10,7 +10,7 @@ use rules::content::fixtures::TINY;
 use rules::content::{Content, ContentFile};
 use rules::in_use::{InUse, Role, Than};
 use rules::projects::{ProjectCmd, ProjectEvent};
-use rules::state::{Instance, Rarity, StackKey, Until};
+use rules::state::{Instance, Pick, Rarity, StackKey, Until};
 use rules::units::Ql;
 use rules::work::{Plan, ware};
 use rules::{ActionId, Command, Event, Holding, ItemId, Pts, Sim, VecSink, save};
@@ -243,10 +243,19 @@ fn selling_the_poor_ones_leaves_the_best() {
 fn bundling_the_jars_leaves_one_to_use() {
     let mut sim = world();
     give(&mut sim, "jar", 200, 30);
-    let mut stacks = sim.world.bank.stacks_of(item(&sim, "jar"));
-    let key = stacks.next().unwrap_or_else(|| panic!("no jars")).0;
+    let key = {
+        let mut stacks = sim.world.bank.stacks_of(item(&sim, "jar"));
+        stacks.next().unwrap_or_else(|| panic!("no jars")).0
+    };
     let offer = bundle::offer(&sim, Holding::Stack(key)).unwrap_or_else(|| panic!("no offer"));
     assert_eq!(offer.loose, 199);
+    // One quality band of them may go whole, unless the best is in it.
+    give(&mut sim, "jar", 50, 45);
+    let of = |ql: u32| {
+        let band = Pick::Only(Ql(ql * Ql::SCALE).band());
+        bundle::offer_of(&sim, Holding::Stack(key), band).map(|offer| offer.loose)
+    };
+    assert_eq!((of(30), of(45), of(70)), (Some(200), Some(49), None));
 }
 
 /// One of each does for good: 100,000 tries, a third of them misses, and hundreds of

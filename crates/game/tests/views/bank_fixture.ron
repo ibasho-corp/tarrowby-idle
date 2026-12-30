@@ -52,8 +52,7 @@
             auto_eat: None,
             eat_ask: None,
             does: [
-                SellOne,
-                SellAll,
+                Bundle,
                 SellBelow,
                 Lock,
             ],
@@ -81,8 +80,7 @@
             auto_eat: None,
             eat_ask: None,
             does: [
-                SellOne,
-                SellAll,
+                Bundle,
                 SellBelow,
                 Lock,
             ],
@@ -112,8 +110,7 @@
             auto_eat: None,
             eat_ask: None,
             does: [
-                SellOne,
-                SellAll,
+                Bundle,
                 SellBelow,
                 Lock,
             ],
@@ -144,8 +141,7 @@
             auto_eat: None,
             eat_ask: None,
             does: [
-                SellOne,
-                SellAll,
+                Bundle,
                 SellBelow,
                 Lock,
             ],
@@ -179,8 +175,7 @@
         auto_eat: None,
         eat_ask: None,
         does: [
-            SellOne,
-            SellAll,
+            Bundle,
             SellBelow,
             Lock,
         ],
@@ -274,14 +269,9 @@
         kept: Some("Sells only in bundles"),
         buttons: [
             (
-                label: "Sell one",
+                label: "Turn into bundle",
                 enabled: false,
-                lit: false,
-            ),
-            (
-                label: "Sell all",
-                enabled: false,
-                lit: false,
+                lit: true,
             ),
             (
                 label: "Sell lower",
@@ -294,6 +284,7 @@
                 lit: false,
             ),
         ],
+        wide: Some(0),
     )),
     menu: None,
     ask: (
@@ -302,5 +293,6 @@
         eat: "Eat it now?",
         eat_yes: "Eat",
         eat_no: "Not now",
+        bundles: ("How many bundles?", "Sell how many bundles?", "Break up how many bundles?"),
     ),
 )

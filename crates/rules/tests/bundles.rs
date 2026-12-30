@@ -10,7 +10,7 @@ use rules::content::fixtures::{self, ROADS, TINY};
 use rules::roads::Laid;
 use rules::save::{SaveMeta, from_text, to_text};
 use rules::shop::ShopCmd;
-use rules::state::{Instance, Lot, Rarity, StackKey};
+use rules::state::{Instance, Lot, Pick, Rarity, StackKey};
 use rules::trade::Goods;
 use rules::units::{Coins, Ql};
 use rules::{Command, Content, Holding, InstanceId, ItemId, Refusal, Sim, bundle, mods};
@@ -92,6 +92,28 @@ fn a_cheap_thing_sells_only_in_a_bundle() {
     assert_eq!(sold(&mut sim, key, 9), 1, "at most what there is");
     assert_eq!(sim.world.bank.count(key), 50);
     assert_eq!(sim.world.bank.bundled(key), (0, 0));
+}
+
+#[test]
+fn one_quality_band_is_bundled_alone() {
+    let mut sim = sim();
+    let poor = Pick::Only(Ql(200_000).band());
+    let key = logs(&mut sim, 1_000, Ql(200_000));
+    logs(&mut sim, 300, Q50);
+    let what = Holding::Stack(key);
+    let whole = there(bundle::offer(&sim, what)).size;
+    let pick = Pick::Only(Q50.band());
+    let offer = there(bundle::offer_of(&sim, what, pick));
+    assert_eq!((offer.size, offer.most(), offer.loose), (125, 2, 300));
+    assert!(whole > offer.size, "the poorest settle it: {whole}");
+    let pays = offer.pays(&sim, 2).0;
+    let count = 9;
+    done(bank(&mut sim, BankCmd::BundleOf { key, pick, count }));
+    let left = sim.world.bank.stacks[&key];
+    assert_eq!((left.count_of(poor), left.count_of(pick)), (1_000, 50));
+    assert_eq!(sold(&mut sim, key, 2), pays);
+    let few = Err(Refusal::Rule(bundle::REFUSED_TOO_FEW));
+    assert_eq!(bank(&mut sim, BankCmd::BundleOf { key, pick, count }), few);
 }
 
 #[test]

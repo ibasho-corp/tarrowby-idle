@@ -67,6 +67,8 @@ miniquad.workspace = true
 # engine's RON reader.
 serde.workspace = true
 ron.workspace = true
+# The stored save, packed (`src/session/pack.rs`).
+miniz_oxide.workspace = true
 # The shapes of the shell's views, for the tools' scene (`tools` only).
 schemars = { workspace = true, optional = true }
 
@@ -77,6 +79,8 @@ schemars = { workspace = true, optional = true }
 ignored = ["shuyi-app", "shuyi-assets", "rules"]
 
 [dev-dependencies]
+# Any world packs and unpacks to the same save (`src/session/pack.rs`).
+proptest.workspace = true
 # The Harness and the tools, for the tests in tests/.
 "tarrowby-idle" = { path = ".", features = ["tools"] }
 # The views as plain values, to walk every one alike (tests/links.rs).

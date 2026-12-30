@@ -7,7 +7,8 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 > "yes"
 
 (2026-12-22, to: "drop the iron coin and use just copper, silver and gold ...
-Prices stay the same, only the names shift up one." §1, ticket 0224.)
+Prices stay the same, only the names shift up one." §1, ticket 0224. The prices
+themselves went to a hundredth later: §1, ticket 0719.)
 
 (On the pantry in §3 and the free tools in §4 too. The rest is an agent
 proposal.)
@@ -30,17 +31,26 @@ QL and rarity set every price.
 | Silver (s) | 100 copper |
 | Gold (g) | 100 silver |
 
-Prices are written like `1g 20s 5c`. The iron coin there was before is gone:
-what cost 5 iron costs 5 copper, and so on up.
+Prices are written like `1g 20s 5c`. There is no iron coin.
+
+**Every price is a hundredth of what it was** (ticket 0719), so that a purse is a number a player can
+read. What took so many hours to afford still takes as many. Two things follow:
+
+- **A worth is counted in hundredths of a copper, and paid in whole copper** (ADR-0018). Goods sold
+  together are added up and rounded down once. What is bought is rounded up. What costs less than a
+  copper is sold in packs, such as "50 for 1c".
+- **What brings less than 1c apiece sells only in bundles** (§3, *Bundles*).
+
+A save from before is moved over once, its coins divided by a hundred and rounded up.
 
 Income targets [tune]:
 
 | When | Typical income |
 |---|---|
-| First hour | about 10s an hour selling made goods |
-| Day 3 | about 1g an hour |
-| Week 2 | about 10g an hour |
-| Month 2 | 100g a day from contracts and high-QL goods |
+| First hour | about 10c an hour selling made goods |
+| Day 3 | about 1s an hour |
+| Week 2 | about 10s an hour |
+| Month 2 | 1g a day from contracts and high-QL goods |
 
 ## 2. Sale value
 
@@ -59,7 +69,7 @@ price = base value of the item
 Rarity: Rare ×50, Masterwork ×500, Fabled ×5,000 for what stacks; ×10, ×100 and
 ×1,000 for single things and food (`quality.md` §7). Selling all luck brings adds at
 most a tenth to what any work earns. Base values are written at QL 50
-(a birch log 2c, an iron lump 15c, a hatchet 1s 20c [tune]).
+(a birch log 0.02c, an iron lump 0.05c, a hatchet 1.20c [tune]).
 
 So **raising QL pays more than making more**: one QL 90 hatchet is worth
 about 7 QL 20 ones. That is pillar 1 in the economy.
@@ -70,10 +80,10 @@ the same hands, is worth about the same in every craft of a level, at quality
 
 | Level | 1 | 5 | 10 | 20 | 35 | 50 | 70 | 90 |
 |---|---|---|---|---|---|---|---|---|
-| Copper a minute [tune] | 60 | 70 | 80 | 100 | 160 | 290 | 510 | 920 |
+| Hundredths of a copper a minute [tune] | 60 | 70 | 80 | 100 | 160 | 290 | 510 | 920 |
 
-Sold to the Trader at the quality of its level, an hour of work brings about 3s at level
-1, 9s at 20, 23s at 35, 57s at 50, 1g 70s at 70 and 5g at 90. Breeding
+Sold to the Trader at the quality of its level, an hour of work brings about 3c at level
+1, 9c at 20, 23c at 35, 57c at 50, 1s 70c at 70 and 5s at 90. Breeding
 animals to sell is good money on top of that work: a perfect ranch of one kind earns about as much
 as a second job of the same level, and about twice that with the rarest coats (`ranch.md` §5). An
 animal's price never falls, however many are sold, and buying one to sell again never gains. The
@@ -95,13 +105,13 @@ such as antlers and amber.
 |---|---|
 | Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools and gear take one slot each |
 | Start | **64 slots** |
-| Buy more | +8 slots from the Trader, **20s** for the first, ×1.5 each time, up to 20 times (192) |
+| Buy more | +8 slots from the Trader, **20c** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
 | Chests | an oak chest 4 slots, a cedar chest 8; the best eight owned count (`wood.md` §4) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
 | Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 
-Built: search, sorting, tabs by kind, lock, sell one or all, sell worse. Planned:
+Built: search, sorting, tabs by kind, lock, sell one or all, sell worse, bundles (below). Planned:
 tabs of the player's own, placeholders, filters by quality and
 rarity, splitting a stack, links to the Almanac.
 
@@ -127,6 +137,28 @@ The whole list of bank tools (meeting what Melvor Idle 2 added):
   and "what uses it" links to the Almanac.
 - Badges: QL as a coloured bar under the icon (grey under 20, green 20-40,
   blue 40-60, purple 60-80, orange 80-95, gold 95+); rarity as the frame.
+
+### Bundles
+
+Decided: 2026-12-26. Source: ticket 0719. How it is counted: ADR-0018.
+
+- What brings less than 1c apiece sells only in **bundles**. A bundle pays whole copper. How many go in
+  one is by the item, its rarity and its quality: the better they are, the fewer it takes. At quality 50
+  it is 125 nails or 3 hatchets for 1c.
+- Making one is a step of its own in the bank. "Turn into bundle (125)" asks how many, and shows the
+  bundles, the items used, the items left over and what they sell for. With too few it is off and says how
+  many more are needed.
+- The worst go in first. With a quality band picked, only that band goes in, and the size, the most there
+  can be and the pay are the band's. The size is set when the bundle is made and no bonus to prices changes it. What
+  it pays goes by the prices on the day it is sold.
+- Goods in a bundle are only for sale: no recipe, meal, fire, quiver or "sell worse" takes them. Work that
+  lacks one says that it is in a bundle, on the material's line and beside Start, and a click shows it. A bundle **breaks up** again at any time and
+  gives back the very same items.
+- A locked thing is neither bundled nor sold.
+- Bundles have a slot of their own in the grid, with a cord over the icon and a count such as `11x3`. A stack
+  and its bundles share one bank slot. Single things, such as tools, take a slot each, in a bundle or not.
+- What sells one by one keeps Sell one and Sell all. A stack with both kinds in it has all the buttons.
+- Selling a bundle of rare things asks first, as any rare sale does.
 
 ### The pantry
 
@@ -157,7 +189,7 @@ about 700 foods, and the bank opened with 32 slots then.
 
 Always available from the Shop row in the sidebar.
 
-**Buys**: anything not locked, at 40% of its value above. Bulk sell with a
+**Buys**: anything not locked, at 40% of its value above, what is cheap in bundles (§3). Bulk sell with a
 quantity box, "all", "all but 1".
 
 **Gives away** a stone or wooden tool of each kind that work needs (hatchet, pickaxe,
@@ -168,7 +200,7 @@ without a tool. Better tools are made. Decided: 2026-12-22. Source: ticket 0214
 Nick's words: "just make them uniform across the board in QL and being free".
 They are worse than any made one ([`quality.md`](quality.md) §4, *The free tools*).
 
-**Sells** (at the prices in `shops.ron`):
+**Sells** (at the prices in `shops.ron`, whole copper a purchase; what is cheaper comes in a pack):
 
 | Stock | Notes |
 |---|---|
@@ -216,10 +248,10 @@ a skill, which is 20%.
 
 - Every skill that rises by itself has a row, tool, weapon and parent skills too. A row below level 50 has a
   padlock and says what it needs. At 100 there is nothing more to learn.
-- The first costs 5g and each next 1.35 times the last: 5g, 6g 75s, 9g 11s 25c, up to 74g 46s 74c. All ten cost
-  272g 94s 70c.
-- At 5g an hour, what a player at 90 earns by selling all they make (an estimate), one skill takes about 55 hours
-  of selling and ten about 550. At 1g 70s, at level 70, one takes about 160.
+- The first costs 5s and each next 1.35 times the last: 5s, 6s 75c, 9s 12c, up to 74s 47c. All ten cost
+  2g 72s 99c.
+- At 5s an hour, what a player at 90 earns by selling all they make (an estimate), one skill takes about 55 hours
+  of selling and ten about 550. At 1s 70c, at level 70, one takes about 160.
 - All ten take a sixth off the hours a skill needs. From 50 to 90 a skill takes 66 hours of its best work (mean of 30
   skills, Farming left out), 55 with all ten from the start, and 60 when each is bought as soon as the skill's own
   work could have paid for it. From 90 to 99: 172, 143 and 144.

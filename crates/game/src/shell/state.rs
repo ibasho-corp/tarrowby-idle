@@ -4,13 +4,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use rules::ItemId;
 use rules::away::AwayReport;
 use rules::event::StopReason;
 use rules::ids::SkillId;
-use rules::{Holding, ItemId};
 use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::bank::BankUi;
+use crate::pages::bank::SlotId;
 use crate::pages::bench_list::{BenchMenu, BenchUi};
 use crate::pages::combat::LootLine;
 use crate::pages::ends::EndsUi;
@@ -140,7 +141,7 @@ pub struct Shown {
     /// The window over the page.
     window: Option<Window>,
     /// The bank's item menu and its menu of orders, the shop's picker and the workbench's menu.
-    menus: (Option<Holding>, bool, Option<u16>, Option<BenchMenu>),
+    menus: (Option<SlotId>, bool, Option<u16>, Option<BenchMenu>),
     /// The farm's list of crops, the grove's of woods, what is being done with
     /// an animal.
     lists: (bool, Option<u8>, Mode),
