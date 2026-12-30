@@ -113,7 +113,7 @@ impl Forecast {
 /// Takes a unit of `take` from `bank`, a forecast's copy.
 fn take_from(bank: &mut Bank, take: &Take) {
     if let Source::Stack(key) = take.from {
-        bank.take_as(key, 1, take.pick);
+        bank.take_as(key, 1, take.way);
     }
 }
 
@@ -574,6 +574,7 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
         stacks: used
             .into_iter()
             .flat_map(|&i| sim.world.bank.stacks_of(i))
+            .map(|(key, stack)| (key, stack.clone()))
             .collect(),
         instances: sim.world.bank.instances.clone(),
         ..Bank::default()

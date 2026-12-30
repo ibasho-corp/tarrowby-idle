@@ -53,8 +53,7 @@ impl Pile {
     /// Its first `n` units as lots, the worst first.
     #[must_use]
     pub fn first(&self, n: u64) -> Vec<Lot> {
-        let mut units = self.units;
-        let mut lots = units.take_lots(n, Pick::Worst);
+        let mut lots = self.units.first(n, Pick::Worst, |_| true);
         let singles = first(self.in_order(), n).into_iter();
         lots.extend(singles.filter_map(|(id, n)| Some(Lot::of(n, self.singles.get(&id)?.ql))));
         lots
@@ -109,9 +108,7 @@ impl Bank {
             piles.push(pile);
             return;
         };
-        for (band, units) in pile.units.bands() {
-            own.units.put_known(units, pile.units.best_of(band));
-        }
+        own.units.join_known(&pile.units);
     }
 
     /// Takes the first `n` bundles of `key` out, pile by pile.

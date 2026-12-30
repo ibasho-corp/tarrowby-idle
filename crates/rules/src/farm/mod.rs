@@ -776,8 +776,9 @@ pub fn clearable(sim: &Sim, garden: bool) -> Result<&More, Refusal> {
     }
     for input in &more.inputs {
         let by = (Taker::Plot, input);
-        let stacks = projects::stacks(content, world, by, Pick::Worst);
-        if stacks.iter().map(|(_, _, n)| n).sum::<u64>() < projects::asks(input) {
+        let asks = projects::asks(input);
+        let stacks = projects::stacks(content, world, by, Pick::Worst, asks);
+        if stacks.iter().map(|(_, _, n)| n).sum::<u64>() < asks {
             return Err(projects::lacking(content, world, by, Pick::Worst));
         }
     }
@@ -792,10 +793,10 @@ fn clear(sim: &mut Sim, garden: bool, sink: &mut dyn Sink) -> Result<(), Refusal
     for input in &more.inputs {
         let mut left = projects::asks(input);
         let by = (Taker::Plot, input);
-        for (key, band, held) in projects::stacks(&content, world, by, Pick::Worst) {
+        for (key, band, held) in projects::stacks(&content, world, by, Pick::Worst, left) {
             let count = held.min(left);
             if count > 0 {
-                world.bank.take_as(key, count, Pick::Only(band));
+                world.bank.take_as(key, count, band);
                 sink.push(Event::Used { key, count });
                 left -= count;
             }

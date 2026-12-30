@@ -14,19 +14,19 @@
 //! What is asked for is the stack, or any one of the single things of a kind and rarity:
 //! those go together.
 
-use crate::bank_cmd::{REFUSED_ITEM_LOCKED, REFUSED_NOT_SOLD, copies, free, pay, sold};
+use crate::bank_cmd::{REFUSED_ITEM_LOCKED, REFUSED_NOT_SOLD, Tray, free_of, pay, sold};
 use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
-use crate::ids::InstanceId;
+use crate::ids::{InstanceId, ItemId};
 use crate::in_use::{InUse, Role};
 use crate::mods;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::bundles::first;
-use crate::state::{Lot, Pick, Pile, Stack, StackKey};
-use crate::trade::{Goods, Sale, cheap};
-use crate::units::{Coins, Mult, Ql};
+use crate::state::{Lot, Pick, Pile, Rarity, Stack, StackKey};
+use crate::trade::{Goods, Sale, cheap_ones};
+use crate::units::{Coins, Mult};
 
 /// The text key of a bundling refused because there is too little for one.
 // check-text: not player text, a text key
@@ -64,42 +64,34 @@ impl Offer {
         first(self.singles.clone(), bundles.saturating_mul(self.size))
     }
 
-    /// The first `bundles`, set aside as they would be.
-    fn pile(&self, sim: &Sim, bundles: u64) -> Pile {
+    /// The units of the first `bundles`, as they would be set aside.
+    fn units(&self, bundles: u64) -> Vec<Lot> {
+        let mut left = bundles.saturating_mul(self.size);
+        let taken = self.lots.iter().map(|&(mut lot)| {
+            let lot = lot.take(left);
+            left -= lot.count;
+            lot
+        });
+        let taken = taken.filter(|lot| lot.count > 0);
+        if !self.singles.is_empty() {
+            return taken.collect();
+        }
         let mut pile = Pile {
             size: self.size,
             ..Pile::default()
         };
-        if self.singles.is_empty() {
-            let mut left = bundles.saturating_mul(self.size);
-            for lot in &self.lots {
-                let mut lot = *lot;
-                let lot = lot.take(left);
-                left -= lot.count;
-                pile.put(lot);
-            }
-        } else {
-            let mut bank = sim
-                .world
-                .bank
-                .instances
-                .only(std::iter::once(&self.key.item));
-            pile.singles = bank.split(&self.takes(bundles));
+        for lot in taken {
+            pile.put(lot);
         }
-        pile
+        pile.first(u64::MAX)
     }
 
     /// What `bundles` of them would sell for now.
     #[must_use]
     pub fn pays(&self, sim: &Sim, bundles: u64) -> Coins {
         let better = mods::prices(&sim.content, &sim.world);
-        worth(
-            &sim.content,
-            self.key,
-            &self.pile(sim, bundles),
-            bundles,
-            better,
-        )
+        let kind = (self.key.item, self.key.rarity);
+        worth(&sim.content, kind, self.units(bundles), bundles, better)
     }
 }
 
@@ -132,32 +124,29 @@ pub fn offer_of(sim: &Sim, what: Holding, pick: Pick) -> Option<Offer> {
     if !sold(&sim.content, key.item) {
         return None;
     }
-    let poor = |ql: Ql| cheap(&sim.content, kind, ql);
+    let poor = cheap_ones(&sim.content, kind);
     let mut singles = Vec::new();
     let lots: Vec<Lot> = match what {
         Holding::Stack(key) if sim.world.bank.stack(key).is_none() => {
-            let mut all = copies(sim, key, pick);
-            all.retain(|&(_, ql, _)| poor(ql));
-            singles.extend(all.iter().map(|&(id, _, n)| (id, n)));
-            all.iter().map(|&(_, ql, n)| Lot::of(n, ql)).collect()
+            return offer_in(sim, &Tray::of(sim, key, pick));
         }
         Holding::Stack(key) => {
-            let mut stack = *sim.world.bank.stack(key)?;
+            let stack = sim.world.bank.stack(key)?;
             if stack.locked {
                 return None;
             }
             // The best one stays: a band under it may go whole.
-            let kept = one_stays(&InUse::of(sim), key) && holds_best(&stack, pick);
+            let kept = one_stays(&InUse::of(sim), key) && holds_best(stack, pick);
             let most = stack.count_of(pick);
-            stack.take_lots_of(most.saturating_sub(kept.into()), pick, poor)
+            stack.first(most.saturating_sub(kept.into()), pick, poor)
         }
         Holding::Instance(_) => {
-            let used = InUse::of(sim);
             let world = &sim.world;
+            let free = free_of(world, &InUse::of(sim), key.item);
             let all = world.bank.instances.of_with(key.item);
             let mut all: Vec<_> = all
                 .filter(|(_, i, _)| i.rarity == key.rarity && !i.locked && poor(i.ql))
-                .map(|(id, i, n)| (i.ql, id, free(world, &used, (id, n))))
+                .map(|(id, i, n)| (i.ql, id, free((id, n))))
                 .filter(|&(_, _, n)| n > 0)
                 .collect();
             all.sort_unstable();
@@ -165,6 +154,28 @@ pub fn offer_of(sim: &Sim, what: Holding, pick: Pick) -> Option<Offer> {
             all.iter().map(|&(ql, _, n)| Lot::of(n, ql)).collect()
         }
     };
+    offer_with(sim, key, singles, lots)
+}
+
+/// [`offer_of`] of the plain copies in `tray`.
+#[must_use]
+pub fn offer_in(sim: &Sim, tray: &Tray) -> Option<Offer> {
+    if !sold(&sim.content, tray.key.item) {
+        return None;
+    }
+    let singles = tray.cheap.iter().map(|&(id, _, n)| (id, n));
+    let lots = tray.cheap.iter().map(|&(_, ql, n)| Lot::of(n, ql));
+    offer_with(sim, tray.key, singles.collect(), lots.collect())
+}
+
+/// The offer of `singles` of `key`, or of units of its stack, which are `lots`.
+fn offer_with(
+    sim: &Sim,
+    key: StackKey,
+    singles: Vec<(InstanceId, u64)>,
+    lots: Vec<Lot>,
+) -> Option<Offer> {
+    let kind = (key.item, key.rarity);
     let goods = Goods::new(&sim.content, kind, Mult::ONE, lots.iter().copied());
     Some(Offer {
         key,
@@ -191,10 +202,14 @@ pub(crate) fn one_stays(used: &InUse, key: StackKey) -> bool {
         .any(|role| matches!(role, Role::Home(_) | Role::Ware(_)))
 }
 
-/// What the `bundles` of `pile` pay at `better` times the price.
-fn worth(content: &Content, key: StackKey, pile: &Pile, bundles: u64, better: Mult) -> Coins {
-    let kind = (key.item, key.rarity);
-    let units = pile.first(bundles.saturating_mul(pile.size));
+/// What `bundles` of `units` of `kind` pay at `better` times the price.
+fn worth(
+    content: &Content,
+    kind: (ItemId, Rarity),
+    units: Vec<Lot>,
+    bundles: u64,
+    better: Mult,
+) -> Coins {
     let paid = Goods::new(content, kind, better, units).pays();
     paid.max(Coins(bundles))
 }
@@ -208,7 +223,8 @@ pub fn sale(sim: &Sim, key: StackKey, bundles: u64) -> Sale {
         let n = left.min(pile.bundles());
         left -= n;
         sale.count += n * pile.size;
-        sale.pays.0 += worth(&sim.content, key, pile, n, better).0;
+        let units = pile.first(n.saturating_mul(pile.size));
+        sale.pays.0 += worth(&sim.content, (key.item, key.rarity), units, n, better).0;
     }
     sale
 }
@@ -248,7 +264,7 @@ pub(crate) fn make(sim: &mut Sim, what: Holding, pick: Pick, bundles: u64) -> Re
     if let Holding::Stack(key) = what
         && bank.stack(key).is_some()
     {
-        let poor = |ql: Ql| cheap(&content, (key.item, key.rarity), ql);
+        let poor = cheap_ones(&content, (key.item, key.rarity));
         for lot in bank.take_lots_of(key, bundles * offer.size, pick, poor) {
             pile.put(lot);
         }

@@ -157,7 +157,7 @@ fn quality(sim: &Sim, item: ItemId) -> Option<Ql> {
     let mut all = Stack::default();
     let stacks = sim.world.bank.stacks_of(item);
     for (_, stack) in stacks.filter(|(key, s)| key.is_plain() && !s.locked) {
-        all.join(&stack);
+        all.join(stack);
     }
     (all.count > 0).then(|| all.ql())
 }

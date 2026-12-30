@@ -99,7 +99,7 @@ fn does(content: &Content, bow: &Bow<'_>, ql: Ql) -> u64 {
 fn quiver<'a>(
     content: &'a Content,
     world: &'a World,
-) -> impl Iterator<Item = (StackKey, Stack, &'a ShootsDef)> {
+) -> impl Iterator<Item = (StackKey, &'a Stack, &'a ShootsDef)> {
     let rule = allow::arrow(content).map(|tag| allow::rule(content, world, Taker::Bow, tag));
     let on = move |item| rule.is_none_or(|rule| !rule.fits(item) || rule.may(item));
     let stacks = world.bank.stacks_of_all(&content.uses.arrows);

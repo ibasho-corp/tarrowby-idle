@@ -5,6 +5,7 @@
 
 use game::pages::sheet::{UPGRADE, UPKEEP};
 use game::pages::upgrade::{Aim, StepState, UpgradeDetail, UpgradeView, item};
+use game::pointing;
 use game::shell::scroll::{self, Bar, Part};
 use game::shell::{Shell, cheats, guide};
 use game::skin::widget;
@@ -801,4 +802,53 @@ fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     }
     // Then only that work goes on while the player is away.
     assert_eq!(note(&h).unwrap().id, "leave");
+}
+
+/// Of a list of hundreds only the rows in sight get their words: wherever it is
+/// scrolled to, each of those has all of them, and a click picks the thing named.
+#[test]
+fn a_long_list_has_the_words_of_all_that_is_in_sight() {
+    let mut h = in_the_world();
+    skilled(&mut h, 50);
+    let content = sim(&mut h).content.clone();
+    let tools = content.items.iter().filter(|(_, d)| d.tool.is_some());
+    for (item, _) in tools {
+        sim(&mut h)
+            .world
+            .grant(&content, item, 1, Ql(20 * Ql::SCALE));
+    }
+    open(&mut h, "smithing");
+    let tab = upgrade_tab(&h);
+    click_hit(&mut h, widget::TAB, tab);
+    let count = view(&h).things.len();
+    assert!(count > 100, "{count}");
+    let mut named = 0;
+    let mut first = 0;
+    while first < count {
+        if let Some(shell) = h.screen_mut::<Shell>() {
+            let ui = shell.ui_mut();
+            let at = u16::try_from(first).unwrap_or(u16::MAX);
+            ui.scrolls.insert(ui.page.clone(), at);
+        }
+        // A click where the last one was, on another thing now, counts only after a while.
+        h.steps(2 * pointing::WAIT);
+        let window = shell(&h).view().scroll;
+        let (from, shown) = (usize::from(window.first), usize::from(window.shown));
+        assert!(shown > 3, "{window:?}");
+        let things = view(&h).things;
+        assert_eq!(things.len(), count);
+        for row in &things[from..(from + shown).min(count)] {
+            let id = there(row.instance);
+            let item = there(sim(&mut h).world.bank.instances.get(&id)).item;
+            let name = &content.text[&format!("item.{}", content.items.get(item).id)];
+            assert_eq!(row.name, *name);
+            assert!(!row.ql.is_empty() && !row.note.is_empty(), "{row:?}");
+            named += 1;
+        }
+        let last = (from + shown).min(count) - 1;
+        click_hit(&mut h, widget::RECIPE, nth(last));
+        assert_eq!(detail(&h).name, things[last].name);
+        first += shown;
+    }
+    assert!(named >= count, "{named} of {count}");
 }

@@ -460,7 +460,7 @@ fn cheats_grant_items_and_set_skills() {
         .unwrap();
     // Both, and the first in the place of the poorer saw there was.
     let [
-        Event::Made { .. },
+        Event::Made { instance, .. },
         Event::Made { .. },
         Event::TookOver { from, to, .. },
     ] = &events[..]
@@ -468,6 +468,7 @@ fn cheats_grant_items_and_set_skills() {
         panic!("{events:?}");
     };
     assert_eq!((from.item, from.ql), (saw, Ql(200_000)));
+    assert!(!sim.world.bank.instances.own().contains_key(instance));
     // Two alike are counted, by one number.
     let Holding::Instance(now) = to.what else {
         panic!("{to:?}");

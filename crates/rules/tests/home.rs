@@ -14,7 +14,7 @@ use rules::home::{self, AtHome};
 use rules::in_use::{InUse, Role};
 use rules::projects::ProjectCmd;
 use rules::shop::ShopCmd;
-use rules::state::{Activity, Instance, Pick, Rarity, Stack, StackKey, Until};
+use rules::state::{Activity, Instance, Lot, Pick, Rarity, Stack, StackKey, Until};
 use rules::units::{Chance, Pts, Ql};
 use rules::work::Plan;
 use rules::{
@@ -519,7 +519,7 @@ fn the_best_unit_of_a_load_is_known() {
                 &Command::Project(ProjectCmd::Take { station: kiln }),
             );
         }
-        sim.world.bank.stack(jug).copied().unwrap()
+        sim.world.bank.stack(jug).cloned().unwrap()
     };
     let mut better = 0;
     for seed in 0..40 {
@@ -527,7 +527,7 @@ fn the_best_unit_of_a_load_is_known() {
         assert_eq!(fired(&content, seed, true), stack, "{seed}");
         let plain = fired(&bare, seed, false);
         assert_eq!((stack.count, stack.ql_sum), (8, plain.ql_sum), "{seed}");
-        assert_eq!(stack.rows(), plain.rows(), "{seed}");
+        assert_eq!(stack.lots(), plain.lots(), "{seed}");
         let (band, all) = stack.bands().last().unwrap();
         // No two of these come out alike.
         assert_eq!(stack.best_of(band) > all.ql(), all.count > 1, "{seed}");
@@ -592,32 +592,39 @@ fn a_split_and_its_end_keep_the_best_known() {
 }
 
 /// A stack of a save from before ticket 0702 says no more than its average: it
-/// counts as it did, and no poorer one lowers it from then on.
+/// counts as it did, all of it one lot, and no poorer one lowers it from then on.
 #[test]
 fn an_old_stack_counts_by_its_average_and_falls_no_more() {
     let content = content();
-    let mut was = sim(&content);
-    was.world.bank.best_known.clear();
-    // What it gives, in the game as it is now.
-    let shelf = |sim: &Sim| {
-        let mut sim = sim.clone();
-        sim.world.bank.best_known = home::stacks(&content);
-        shelf(&sim)
-    };
-    let jug = put(&mut was, "jug", Rarity::Common, 1, 79);
-    put(&mut was, "jug", Rarity::Common, 1, 63);
-    assert_eq!(shelf(&was), 7, "71 on average");
+    let was = sim(&content);
     let made = Made::new("tests", ContentHash(content.fingerprint));
-    let text = save::to_text(&was, &made, &save::SaveMeta::default());
-    assert!(!text.contains("tops"), "as a save was written before");
-    let mut now = saved(&was, &content);
-    assert_eq!(now.world.bank.stacks, was.world.bank.stacks);
+    let mut file = save::SaveFile::of(&was, &made, &save::SaveMeta::default());
+    // One of 79 and one of 63, as they were written then.
+    file.world.bank.stacks = vec![save::dto::StackDto {
+        item: "jug".to_owned(),
+        rarity: "common".to_owned(),
+        count: 2,
+        ql_sum: 1_420_000,
+        ..save::dto::StackDto::default()
+    }];
+    let text = file.to_text();
+    assert!(
+        !text.contains(",tops:") && !text.contains(",lots:"),
+        "as before"
+    );
+    let (mut now, ..) = save::from_text(content.clone(), &text).unwrap();
+    let jug = StackKey::common(item(&now, "jug"));
+    assert_eq!(
+        now.world.bank.stacks[&jug].lots(),
+        [Lot::of(2, Ql(710_000))]
+    );
+    assert_eq!(shelf(&now), 7, "71 on average");
+    // Poorer ones, and one of its own fine band.
+    put(&mut now, "jug", Rarity::Common, 5, 60);
+    now.world.bank.put(jug.item, jug.rarity, 9, Ql(710_050));
+    now.world.bank.put(jug.item, jug.rarity, 9, Ql(710_010));
     assert_eq!(shelf(&now), 7);
-    for sim in [&mut was, &mut now] {
-        put(sim, "jug", Rarity::Common, 5, 60);
-    }
-    assert_eq!((shelf(&was), shelf(&now)), (6, 7));
-    assert_eq!(now.world.bank.peek(jug, 1, Pick::Best), Ql(710_000));
+    assert_eq!(now.world.bank.peek(jug, 1, Pick::Best), Ql(710_050));
 }
 
 /// What a stack says of its best unit is believed only where it can be so.
@@ -625,30 +632,25 @@ fn an_old_stack_counts_by_its_average_and_falls_no_more() {
 fn a_best_unit_that_can_not_be_is_not_read() {
     let content = content();
     let mut sim = sim(&content);
-    let jug = put(&mut sim, "jug", Rarity::Common, 1, 79);
-    put(&mut sim, "jug", Rarity::Common, 1, 61);
-    let stack = sim.world.bank.stacks[&jug];
-    let plain = Stack::of_rows(stack.count, stack.ql_sum, &stack.rows());
-    assert_eq!(plain.with_tops(&stack.tops()), stack);
-    // Above its band, under the average, or more than leaves the other in its
-    // band; and of a band with no units or that isn't.
-    for rows in [
-        (3, 990_000),
-        (3, 610_000),
-        (3, 799_999),
-        (4, 850_000),
-        (9, 1),
-    ] {
-        let read = plain.with_tops(&[rows]);
-        let fits = rows.1 == 799_999;
-        assert_eq!(read == plain, !fits, "{rows:?}");
+    let item = item(&sim, "jug");
+    let bank = &mut sim.world.bank;
+    let jug = bank.put(item, Rarity::Common, 1, Ql(790_600));
+    bank.put(item, Rarity::Common, 1, Ql(790_000));
+    bank.put(item, Rarity::Common, 3, Ql(610_000));
+    let stack = bank.stacks[&jug].clone();
+    assert_eq!(stack.top(), Some(Ql(790_600)));
+    let read = |top: u32| Stack::of_lots(stack.all(), stack.lots(), Ql(top));
+    assert_eq!(read(790_600), stack);
+    // Above its fine band, under the average, or more than leaves the other in its
+    // band; and of a band with no units.
+    for top in [990_000, 791_000, 790_100, 790_700, 610_500, 850_000, 1] {
+        assert_eq!(read(top), read(0), "{top}");
     }
-    let thin = Stack::of_rows(2, 1_390_000, &[]);
-    assert_eq!(
-        thin.with_tops(&[(3, 795_000)]),
-        thin,
-        "59.5 is no unit of it"
-    );
+    assert_eq!((read(0).top(), read(0).all()), (None, stack.all()));
+    // What doesn't add up is one lot at the average of all.
+    let thin = Lot::of(2, Ql(695_000));
+    let read = Stack::of_lots(thin, stack.lots(), Ql(790_600));
+    assert_eq!((read.lots(), read.top()), (&[thin][..], None));
 }
 
 /// Something done to the jugs.
@@ -733,7 +735,7 @@ proptest! {
             }
             units.retain(|_, own| !own.is_empty());
             for (key, own) in &units {
-                let stack = sim.world.bank.stacks[key];
+                let stack = &sim.world.bank.stacks[key];
                 prop_assert_eq!(stack.count, own.len() as u64);
                 prop_assert_eq!(stack.peek(1, Pick::Best), own.last().map(|&ql| Ql(ql)));
                 let real: u64 = own.iter().map(|&ql| u64::from(ql)).sum();
@@ -823,14 +825,15 @@ proptest! {
                 }
                 Moved::Save => {
                     let back = saved(&sim, &content);
-                    let was = sim.world.bank.stack(jug).copied().unwrap_or_default();
-                    let is = back.world.bank.stack(jug).copied().unwrap_or_default();
+                    let was = sim.world.bank.stack(jug).cloned().unwrap_or_default();
+                    let is = back.world.bank.stack(jug).cloned().unwrap_or_default();
                     prop_assert_eq!((is.count, is.ql_sum), (was.count, was.ql_sum));
-                    prop_assert_eq!((is.rows(), is.tops()), (was.rows(), was.tops()));
+                    prop_assert_eq!((is.lots(), is.top()), (was.lots(), was.top()));
+                    prop_assert_eq!(is, was);
                     sim = back;
                 }
             }
-            let stack = sim.world.bank.stack(jug).copied().unwrap_or_default();
+            let stack = sim.world.bank.stack(jug).cloned().unwrap_or_default();
             prop_assert_eq!((stack.count, stack.ql_sum), held);
             let bands = stack.bands().map(|(_, lot)| (lot.count, lot.ql_sum));
             let bands = bands.fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));

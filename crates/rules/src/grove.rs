@@ -280,7 +280,7 @@ pub fn cutting(content: &Content, wood: ActionId) -> Option<ItemId> {
 
 /// Whether the grove may plant from a stack: a rare or locked one stays in the
 /// bank.
-fn plain((key, stack): &(StackKey, Stack)) -> bool {
+fn plain((key, stack): &(StackKey, &Stack)) -> bool {
     key.is_plain() && !stack.locked
 }
 

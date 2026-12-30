@@ -301,10 +301,18 @@ fn rarity_name(r: Rarity) -> &'static str {
     }
 }
 
+/// [`rarity_name`], and nothing for the common one: where many are saved.
+fn rarity_said(r: Rarity) -> String {
+    match r {
+        Rarity::Common => String::new(),
+        _ => rarity_name(r).to_owned(),
+    }
+}
+
 /// The rarity of a saved name.
 fn rarity_of(name: &str) -> Option<Rarity> {
     match name {
-        "common" => Some(Rarity::Common),
+        "" | "common" => Some(Rarity::Common),
         "rare" => Some(Rarity::Rare),
         "supreme" => Some(Rarity::Supreme),
         "fantastic" => Some(Rarity::Fantastic),
@@ -746,6 +754,11 @@ pub struct CountDto {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BankDto {
     /// The stacks.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub held: HeldDto,
+    /// The stacks of a save from before the fine bands (ticket 0725), and those that
+    /// were orphans.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stacks: Vec<StackDto>,
     /// The single things with something to remember.
     pub instances: Vec<InstanceDto>,
@@ -756,9 +769,178 @@ pub struct BankDto {
     pub splits: BTreeMap<String, u32>,
     /// Slots.
     pub slots: u16,
-    /// What is set aside in bundles.
+    /// What is set aside in bundles, of the items that stack.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub bundled: HeldDto,
+    /// What is set aside in bundles, of those that don't; of a save from before the
+    /// fine bands, all of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bundles: Vec<PileDto>,
+}
+
+/// Many stacks, saved side by side: like beside like is the smallest, as text and
+/// compressed (ADR-0021).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldDto {
+    /// Which each is: the item's id, then `:rare` (or another rarity) if it isn't
+    /// common, `:1` if that is its tier, and `!` if it is locked.
+    pub of: Vec<String>,
+    /// The units of each ([`lots`]), with a space between two.
+    pub units: String,
+    /// Of bundles, how many units one has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sizes: Vec<u64>,
+}
+
+impl HeldDto {
+    /// Adds a stack.
+    pub fn push(&mut self, stack: &StackDto) {
+        let mut of = stack.item.clone();
+        if stack.rarity != rarity_name(Rarity::Common) {
+            of = format!("{of}:{}", stack.rarity);
+        }
+        if stack.tier > 0 {
+            of = format!("{of}:{}", stack.tier);
+        }
+        if stack.locked {
+            of.push('!');
+        }
+        if !self.of.is_empty() {
+            self.units.push(' ');
+        }
+        self.of.push(of);
+        self.units.push_str(&stack.lots);
+    }
+
+    /// The stacks, one by one. One with no units written has none.
+    fn stacks(self) -> impl Iterator<Item = StackDto> {
+        let units = self.units;
+        let mut at = 0;
+        self.of.into_iter().map(move |of| {
+            let rest = units.get(at..).unwrap_or_default();
+            let lots = rest.split(' ').next().unwrap_or_default();
+            at += lots.len() + 1;
+            let (of, locked) = match of.strip_suffix('!') {
+                Some(of) => (of, true),
+                None => (&*of, false),
+            };
+            let mut parts = of.split(':');
+            let item = parts.next().unwrap_or_default().to_owned();
+            let (mut rarity, mut tier) = (rarity_name(Rarity::Common), 0);
+            for part in parts {
+                match part.parse() {
+                    Ok(n) => tier = n,
+                    Err(_) => rarity = part,
+                }
+            }
+            let all = read_lots(lots).map(|(lots, _)| whole(&lots));
+            let all = all.unwrap_or_default();
+            StackDto {
+                item,
+                rarity: rarity.to_owned(),
+                tier,
+                count: all.count,
+                ql_sum: all.ql_sum,
+                locked,
+                lots: lots.to_owned(),
+                ..StackDto::default()
+            }
+        })
+    }
+}
+
+/// All the units of `lots`.
+fn whole(lots: &[Lot]) -> Lot {
+    let mut all = Lot::default();
+    for lot in lots {
+        all.put(*lot);
+    }
+    all
+}
+
+/// Says the units of a stack in the digits of [`qualities`]: how many lots it has, and
+/// then of each lot, the worst first, one thing after another (like beside like packs
+/// the smallest): how many whole points ([`POINT`]) its average is above the last one's;
+/// how many more than one it has; what its average has over those points; and, of a lot
+/// of more than one, what its sum has over so many times the average. After them `^`
+/// and what the best unit has over the last average, where it is known.
+#[must_use]
+pub fn lots(stack: &Stack) -> String {
+    let all = stack.lots();
+    let mut out = String::new();
+    if all.is_empty() {
+        return out;
+    }
+    number(&mut out, all.len() as u64);
+    let average = |lot: &Lot| u64::from(lot.ql().0);
+    let mut last = 0;
+    for lot in all {
+        let at = average(lot) / POINT;
+        number(&mut out, at - last);
+        last = at;
+    }
+    for lot in all {
+        number(&mut out, lot.count - 1);
+    }
+    for lot in all {
+        number(&mut out, average(lot) % POINT);
+    }
+    for lot in all.iter().filter(|lot| lot.count > 1) {
+        number(&mut out, lot.ql_sum - average(lot) * lot.count);
+    }
+    if let (Some(top), Some(lot)) = (stack.top(), all.last()) {
+        out.push('^');
+        number(&mut out, u64::from(top.0 - lot.ql().0));
+    }
+    out
+}
+
+/// What [`lots`] counts qualities in, raw. Of the save alone: no matter how fine the
+/// bands are, it stays.
+const POINT: u64 = Ql::SCALE as u64;
+
+/// Reads [`lots`]: them, and the best unit known; `None` for nonsense.
+fn read_lots(text: &str) -> Option<(Vec<Lot>, Ql)> {
+    let mut signs = text.bytes().peekable();
+    if signs.peek().is_none() {
+        return Some((Vec::new(), Ql::ZERO));
+    }
+    let many = read_number(&mut signs)?;
+    // Each takes three signs or more, so no text makes room for more than it has.
+    if many == 0 || many > text.len() as u64 / 3 {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut at = 0_u64;
+    for _ in 0..many {
+        at = at.checked_add(read_number(&mut signs)?)?;
+        let ql_sum = at.checked_mul(POINT)?;
+        out.push(Lot { count: 1, ql_sum });
+    }
+    for lot in &mut out {
+        lot.count = read_number(&mut signs)?.checked_add(1)?;
+    }
+    for lot in &mut out {
+        let over = read_number(&mut signs)?;
+        let average = lot.ql_sum.checked_add(over)?;
+        if over >= POINT || average > u64::from(Ql::MAX.0) {
+            return None;
+        }
+        lot.ql_sum = average.checked_mul(lot.count)?;
+    }
+    for lot in out.iter_mut().filter(|lot| lot.count > 1) {
+        let rest = read_number(&mut signs)?;
+        if rest >= lot.count {
+            return None;
+        }
+        lot.ql_sum = lot.ql_sum.checked_add(rest)?;
+    }
+    let Some(sign) = signs.next() else {
+        return Some((out, Ql::ZERO));
+    };
+    let over = u32::try_from(read_number(&mut signs)?).ok()?;
+    let top = Ql(out.last()?.ql().0.checked_add(over)?);
+    (sign == b'^' && signs.next().is_none()).then_some((out, top))
 }
 
 /// Bundles of one size, saved: the units or the things in them.
@@ -792,12 +974,15 @@ pub struct StackDto {
     pub ql_sum: u64,
     /// Locked.
     pub locked: bool,
-    /// Its units by quality band, `(band, count, ql_sum)`: none written when
-    /// all are in the band of the average.
+    /// Its units ([`lots`]); none in a save from before the fine bands.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lots: String,
+    /// Of a save from before the fine bands: its units by the six bands, `(band, count,
+    /// ql_sum)`, none when all are in the band of the average.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bands: Vec<(u8, u64, u64)>,
-    /// The best unit of a band, `(band, quality)`, in ten-thousandths: only of a
-    /// thing that helps at home, where it is known to be better than the average.
+    /// Of such a save: the best unit of a band, `(band, quality)`, in ten-thousandths:
+    /// only of a thing that helps at home, where it is known to be better than the average.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tops: Vec<(u8, u32)>,
 }
@@ -806,6 +991,20 @@ impl StackDto {
     /// Its orphan key.
     fn key(&self) -> String {
         format!("stack:{}:{}:{}", self.item, self.rarity, self.tier)
+    }
+
+    /// It, as the bank keeps it.
+    fn stack(&self) -> Stack {
+        let whole = Lot {
+            count: self.count,
+            ql_sum: self.ql_sum,
+        };
+        let mut stack = match read_lots(&self.lots) {
+            Some((lots, top)) if !lots.is_empty() => Stack::of_lots(whole, &lots, top),
+            _ => Stack::of_bands(whole, &self.bands, &self.tops),
+        };
+        stack.locked = self.locked;
+        stack
     }
 }
 
@@ -825,21 +1024,40 @@ pub struct CopiesDto {
 /// 32 more on each but the last.
 const DIGITS: &[u8; 64] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-";
 
+/// Writes `n` in the digits.
+fn number(out: &mut String, mut n: u64) {
+    let digit = |n: u64| {
+        let n = usize::try_from(n).unwrap_or(0);
+        char::from(DIGITS.get(n).copied().unwrap_or(b'0'))
+    };
+    while n >= 32 {
+        out.push(digit(n % 32 + 32));
+        n /= 32;
+    }
+    out.push(digit(n));
+}
+
+/// Reads a [`number`].
+fn read_number(signs: &mut impl Iterator<Item = u8>) -> Option<u64> {
+    let (mut n, mut shift) = (0_u64, 0_u32);
+    loop {
+        let sign = signs.next()?;
+        let digit = DIGITS.iter().position(|&own| own == sign)? as u64;
+        let more = (digit % 32).checked_shl(shift)?;
+        n = n
+            .checked_add(more)
+            .filter(|_| more >> shift == digit % 32)?;
+        shift += 5;
+        if digit < 32 {
+            return Some(n);
+        }
+    }
+}
+
 /// Says each quality in hundredths, the lowest first, as its step from the one before;
 /// `*` and a number after it are that many more of it.
 #[must_use]
 pub fn qualities(copies: impl Iterator<Item = (Ql, u64)>) -> String {
-    fn digit(n: u64) -> char {
-        let n = usize::try_from(n).unwrap_or(0);
-        char::from(DIGITS.get(n).copied().unwrap_or(b'0'))
-    }
-    fn number(out: &mut String, mut n: u64) {
-        while n >= 32 {
-            out.push(digit(n % 32 + 32));
-            n /= 32;
-        }
-        out.push(digit(n));
-    }
     let (mut out, mut last) = (String::new(), 0);
     for (ql, count) in copies {
         let at = ql.0 / Ql::HUNDREDTH;
@@ -873,16 +1091,7 @@ fn steps_of(text: &str) -> Option<Vec<(Ql, u64)>> {
         if more {
             signs.next();
         }
-        let (mut n, mut shift) = (0_u64, 0_u32);
-        loop {
-            let sign = signs.next()?;
-            let digit = DIGITS.iter().position(|&own| own == sign)? as u64;
-            n = n.checked_add((digit % 32).checked_shl(shift)?)?;
-            shift += 5;
-            if digit < 32 {
-                break;
-            }
-        }
+        let n = read_number(&mut signs)?;
         if more {
             let last = out.last_mut()?;
             last.1 = last.1.checked_add(n)?;
@@ -899,10 +1108,7 @@ fn steps_of(text: &str) -> Option<Vec<(Ql, u64)>> {
 fn copies_of(singles: &Singles, content: &Content) -> Vec<CopiesDto> {
     let kinds = singles.copies().map(|((item, rarity), all)| CopiesDto {
         item: content.items.names.name(item).to_owned(),
-        rarity: match rarity {
-            Rarity::Common => String::new(),
-            _ => rarity_name(rarity).to_owned(),
-        },
+        rarity: rarity_said(rarity),
         of: qualities(all.values().map(|copies| (copies.thing.ql, copies.count))),
     });
     kinds.collect()
@@ -912,12 +1118,8 @@ fn copies_of(singles: &Singles, content: &Content) -> Vec<CopiesDto> {
 /// of one that stacks by now go to its stack.
 fn read_copies(saved: Vec<CopiesDto>, into: &mut Singles, bank: &mut Bank, load: &mut Loader<'_>) {
     for own in saved {
-        let rarity = match &*own.rarity {
-            "" => Some(Rarity::Common),
-            name => rarity_of(name),
-        };
         let all = read_qualities(&own.of);
-        let (Some(rarity), Some(all)) = (rarity, all) else {
+        let (Some(rarity), Some(all)) = (rarity_of(&own.rarity), all) else {
             load.orphan(format!("copies:{}:{}", own.item, own.rarity), &own);
             continue;
         };
@@ -959,11 +1161,14 @@ pub struct InstanceDto {
     /// Its use since it last lost quality, in steps.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub used: u32,
-    /// Its rarity.
+    /// Its rarity; nothing for a common one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub rarity: String,
     /// Enchant power in ten-thousandths, by enchant id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub enchants: BTreeMap<String, u32>,
     /// Locked.
+    #[serde(default, skip_serializing_if = "is_default")]
     pub locked: bool,
     /// The upgrade pass under way on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1519,8 +1724,8 @@ impl SavePart for Bank {
             count: s.count,
             ql_sum: s.ql_sum,
             locked: s.locked,
-            bands: s.rows(),
-            tops: s.tops(),
+            lots: lots(s),
+            ..StackDto::default()
         };
         let single = |(id, i): (&InstanceId, &Instance)| InstanceDto {
             id: id.0,
@@ -1528,7 +1733,7 @@ impl SavePart for Bank {
             ql: i.ql.0,
             best: (i.best > i.ql).then_some(i.best.0),
             used: i.used,
-            rarity: rarity_name(i.rarity).to_owned(),
+            rarity: rarity_said(i.rarity),
             enchants: i
                 .enchants
                 .iter()
@@ -1543,16 +1748,29 @@ impl SavePart for Bank {
         };
         let piles = self.bundles.iter();
         let piles = piles.flat_map(|(key, piles)| piles.iter().map(move |pile| (key, pile)));
+        let (mut held, mut bundled) = (HeldDto::default(), HeldDto::default());
+        for own in &self.stacks {
+            held.push(&stack(own));
+        }
+        let (stacked, single_things): (Vec<_>, Vec<_>) =
+            piles.partition(|(_, pile)| pile.units.count > 0);
+        for (key, pile) in stacked {
+            bundled.push(&stack((key, &pile.units)));
+            bundled.sizes.push(pile.size);
+        }
         BankDto {
-            stacks: self.stacks.iter().map(stack).collect(),
+            held,
+            stacks: Vec::new(),
             instances: self.instances.own().iter().map(single).collect(),
             copies: copies_of(&self.instances, content),
             splits: self.splits.iter().map(|(i, q)| (item(*i), q.0)).collect(),
             slots: self.slots,
-            bundles: piles
-                .map(|(key, pile)| PileDto {
+            bundled,
+            bundles: single_things
+                .into_iter()
+                .map(|(_, pile)| PileDto {
                     size: pile.size,
-                    units: (pile.units.count > 0).then(|| stack((key, &pile.units))),
+                    units: None,
                     singles: pile.singles.own().iter().map(single).collect(),
                     copies: copies_of(&pile.singles, content),
                 })
@@ -1576,7 +1794,11 @@ impl SavePart for Bank {
             }
         }
         let bundled = read_piles(&mut dto, &mut bank, load);
-        for s in dto.stacks {
+        for s in dto.held.stacks().chain(dto.stacks) {
+            if !s.lots.is_empty() && read_lots(&s.lots).is_none() {
+                load.orphan(s.key(), &s);
+                continue;
+            }
             let (Some(item), Some(rarity)) = (load.item(&s.item), rarity_of(&s.rarity)) else {
                 let tier = rarity_of(&s.rarity).unwrap_or_default();
                 let lot = Lot {
@@ -1594,9 +1816,7 @@ impl SavePart for Bank {
                 tier: s.tier,
             };
             // A renamed id can meet its new one: the two stacks join.
-            let mut stack = Stack::of_rows(s.count, s.ql_sum, &s.bands).with_tops(&s.tops);
-            stack.locked = s.locked;
-            bank.join(key, &stack);
+            bank.join(key, &s.stack());
         }
         let mut copies = Singles::default();
         read_copies(dto.copies, &mut copies, &mut bank, load);
@@ -1690,7 +1910,15 @@ type Tied = (StackKey, u64, Vec<InstanceId>, Singles);
 /// bundle of what is no more, or stacks now, goes to the loose ones of `dto`.
 fn read_piles(dto: &mut BankDto, bank: &mut Bank, load: &mut Loader<'_>) -> Vec<Tied> {
     let mut tied = Vec::new();
-    for pile in std::mem::take(&mut dto.bundles) {
+    let mut stacked = std::mem::take(&mut dto.bundled);
+    let sizes = std::mem::take(&mut stacked.sizes);
+    let stacked = sizes.into_iter().zip(stacked.stacks());
+    let stacked = stacked.map(|(size, units)| PileDto {
+        size,
+        units: Some(units),
+        ..PileDto::default()
+    });
+    for pile in stacked.chain(std::mem::take(&mut dto.bundles)) {
         let mut whole = |item: &str, rarity: &str, stacks: bool| {
             let item = load.item(item)?;
             let rarity = rarity_of(rarity)?;
@@ -1698,7 +1926,8 @@ fn read_piles(dto: &mut BankDto, bank: &mut Bank, load: &mut Loader<'_>) -> Vec<
         };
         if let Some(s) = pile.units {
             let kind = whole(&s.item, &s.rarity, true);
-            let kind = kind.filter(|_| s.count.checked_rem(pile.size) == Some(0));
+            let whole = s.count > 0 && s.count.checked_rem(pile.size) == Some(0);
+            let kind = kind.filter(|_| whole);
             let Some((item, rarity)) = kind else {
                 dto.stacks.push(s);
                 continue;
@@ -1708,7 +1937,7 @@ fn read_piles(dto: &mut BankDto, bank: &mut Bank, load: &mut Loader<'_>) -> Vec<
                 rarity,
                 tier: s.tier,
             };
-            let units = Stack::of_rows(s.count, s.ql_sum, &s.bands).with_tops(&s.tops);
+            let units = s.stack();
             let pile = Pile {
                 size: pile.size,
                 units,
@@ -1719,15 +1948,7 @@ fn read_piles(dto: &mut BankDto, bank: &mut Bank, load: &mut Loader<'_>) -> Vec<
         }
         let first = pile.singles.first().map(|i| (&i.item, &i.rarity));
         let first = first.or_else(|| pile.copies.first().map(|c| (&c.item, &c.rarity)));
-        let common = rarity_name(Rarity::Common);
-        let name = |rarity: &str| {
-            if rarity.is_empty() {
-                common.to_owned()
-            } else {
-                rarity.to_owned()
-            }
-        };
-        let kind = first.and_then(|(item, rarity)| whole(item, &name(rarity), false));
+        let kind = first.and_then(|(item, rarity)| whole(item, rarity, false));
         let mut copies = Singles::default();
         if kind.is_some() {
             read_copies(pile.copies, &mut copies, bank, load);
@@ -2530,6 +2751,64 @@ mod tests {
             "5*------------v",
         ] {
             assert_eq!(read_qualities(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn units_come_back_and_nonsense_is_refused() {
+        let stack = |puts: &[(u64, u32)]| {
+            let mut stack = Stack::default();
+            for &(n, ql) in puts {
+                stack.put(n, Ql(ql));
+            }
+            stack
+        };
+        let all = [
+            stack(&[]),
+            stack(&[(1, 0)]),
+            stack(&[(1, 500_000)]),
+            stack(&[(3, 499_999), (1, 500_000), (70, 1_000_000)]),
+            stack(&[(1_000_000_000, 123_456), (1, 123_457), (31, 987_654)]),
+            Stack::of_lots(Lot::of(4, Ql(4_000)), &[], Ql(4_900)),
+        ];
+        assert_eq!(all[5].top(), Some(Ql(4_900)));
+        for one in all {
+            let text = lots(&one);
+            let (read, top) = read_lots(&text).expect("it is ours");
+            assert_eq!(Stack::of_lots(one.all(), &read, top), one, "{text}");
+            // Cut anywhere it is refused, but where only the best is cut off.
+            for at in 1..text.len() {
+                let whole = text.get(at..=at) == Some("^");
+                assert_eq!(read_lots(&text[..at]).is_some(), whole, "{text} to {at}");
+            }
+        }
+        let one = |count, ql_sum| Some((vec![Lot { count, ql_sum }], Ql::ZERO));
+        assert_eq!(read_lots("1500"), one(1, 50_000));
+        assert_eq!(read_lots("15101"), one(2, 100_001));
+        assert_eq!(read_lots("1A300"), one(1, 1_000_000));
+        // No such sign; no lots, or more than there are; a number cut short, or that
+        // isn't there; the best of none; something after it; more over a point than a
+        // point, or over the average than there are units; a quality past 100; more
+        // than there is room for.
+        for text in [
+            "1500 ",
+            "é",
+            "0",
+            "25000",
+            "----------v000",
+            "15",
+            "150W",
+            "^5",
+            "1500^",
+            "1500^500",
+            "15000",
+            "150MU9",
+            "15102",
+            "1A301",
+            "15------------v00",
+            "15-----------v00",
+        ] {
+            assert_eq!(read_lots(text), None, "{text}");
         }
     }
 

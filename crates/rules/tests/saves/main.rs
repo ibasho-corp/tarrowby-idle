@@ -20,7 +20,7 @@ use rules::save::dto::{InstanceDto, PileDto, StackDto};
 use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
-use rules::state::Until;
+use rules::state::{Lot, Stack, StackKey, Until};
 use rules::{Coins, Command, InstanceId, Mult, Pts, Ql, Sim, World};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
@@ -118,17 +118,17 @@ const FIXTURES: [(&str, &str, u64); 4] = [
     (
         "v3_mid_gather",
         include_str!("v3_mid_gather.ron"),
-        0x07f3_074d_5d75_72cf,
+        0x3516_d38e_a59e_8024,
     ),
     (
         "v3_mid_away",
         include_str!("v3_mid_away.ron"),
-        0x2d53_3267_0a13_a236,
+        0x06f4_9f21_2d3e_1263,
     ),
     (
         "v3_in_combat",
         include_str!("v3_in_combat.ron"),
-        0xbb64_846a_00e5_caa3,
+        0xb7db_da7f_13d2_34c4,
     ),
 ];
 
@@ -397,7 +397,7 @@ fn a_save_with_damaged_and_broken_things_has_them_whole() {
     let run = sim.world.away.as_ref().unwrap();
     assert_eq!(run.report.stopped, None, "a reason there is no more");
     assert!(meta.orphans.contains_key("skill:repairing"), "{meta:?}");
-    assert!(!text.contains("best:") && save(&sim).contains("ql:200000,rarity"));
+    assert!(!text.contains("best:") && save(&sim).contains("ql:200000,)"));
 }
 
 /// Ticket 0235: a save from before the pets starts to count its hours now.
@@ -419,14 +419,30 @@ fn the_fixtures_are_the_worlds_they_name() {
             .into_iter()
             .zip([fresh(), mid_gather(), mid_away(), in_combat()])
     {
-        let world = stepped(sim);
+        let world = stepped(sim.clone());
         assert_eq!(stepped(load(&content, text).0), world, "{name}");
         // The last version's too.
         let what = name.trim_start_matches("v3_");
         let old = DEMOS.iter().find(|old| (old.0, old.1) == (2, what));
         let (.., old) = old.unwrap();
-        assert_eq!(stepped(load(&content, old).0), world, "v2_{what}");
+        // It has each stack by six bands: so has the other, for this.
+        let both = [load(&content, old).0, sim].map(by_six_bands).map(stepped);
+        assert_eq!(both[0], both[1], "v2_{what}");
     }
+}
+
+/// `sim` with its stacks as they come out of a save from before the fine bands.
+fn by_six_bands(mut sim: Sim) -> Sim {
+    for stack in sim.world.bank.stacks.values_mut() {
+        let rows = stack
+            .bands()
+            .map(|(band, of)| (band.0, of.count, of.ql_sum));
+        let rows: Vec<_> = rows.collect();
+        let locked = stack.locked;
+        *stack = Stack::of_bands(stack.all(), &rows, &[]);
+        stack.locked = locked;
+    }
+    sim
 }
 
 /// `sim` a step on, with its plain things counted (ticket 0722): these saves have each
@@ -725,8 +741,8 @@ fn a_save_of_another_build_is_never_marked_edited() {
     assert_eq!(edited(Some(&later)), Ok(false));
 }
 
-/// Under a fifth of what a stored save may unpack to (`session/pack.rs`). What is stored
-/// of it is judged by the game's own test of the same save.
+/// ADR-0021: under a fifth of what a stored save may unpack to (`session/pack.rs`). What is
+/// stored of it is judged by the game's own test of the same save.
 #[test]
 fn a_maxed_save_is_far_from_too_much_to_unpack() {
     let file = maxed::save(made(&fixtures::tiny()));
@@ -751,7 +767,7 @@ fn purchases_save_and_an_unknown_shop_is_an_orphan() {
     assert_eq!(back.world.shops.count(rules::ShopId(0), 1), 3);
     assert_eq!(back.hash(), sim.hash());
     // A shop this content lacks is kept as an orphan, and comes back.
-    let text = save(&sim).replace("\"trader\":{1:3}", "\"tinker\":{1:3}");
+    let text = save(&sim).replace("\"trader\":{1:3,}", "\"tinker\":{1:3,}");
     let (lost, meta, notes) = load(&content, &text);
     assert_eq!(notes.orphaned, ["shop:tinker:1"]);
     assert!(lost.world.shops.is_empty());
@@ -880,6 +896,150 @@ fn an_item_that_is_no_more_is_paid_for_once() {
     let (again, _, notes) = load(&content, &save(&sim));
     assert_eq!(again.world.coins, sim.world.coins);
     assert_eq!(notes.gone.len(), 0);
+}
+
+/// `content`'s fresh save of version 2 with `rows` as its bank's stacks, as 0.6.2 wrote
+/// them.
+fn of_0_6_2(rows: &str) -> String {
+    let text = include_str!("v2_fresh.ron");
+    let bank = text.split_once("bank:(stacks:[");
+    let rest = bank.and_then(|(before, rest)| Some((before, rest.split_once("],instances:")?)));
+    let Some((before, (_, after))) = rest else {
+        panic!("no stacks in {text}");
+    };
+    format!("{before}bank:(stacks:[{rows}],instances:{after}")
+}
+
+/// Ticket 0725: the six bands of a save of 0.6.2 become a lot each, at its average, and
+/// a best unit known one of its own. Nothing is lost, gained or worth more or less.
+#[test]
+fn a_stack_of_six_bands_is_all_there_and_worth_the_same() {
+    let content = fixtures::tiny();
+    // 7 of 10, 40 of 45.5 on average whose best was 58, 3 of 97.
+    let text = of_0_6_2(
+        "(item:\"log_birch\",rarity:\"common\",tier:0,count:50,ql_sum:21810003,locked:true,\
+         bands:[(0,7,700000),(2,40,18200003),(5,3,2910000)],tops:[(2,580000)]),\
+         (item:\"log_oak\",rarity:\"rare\",tier:0,count:9,ql_sum:4000004,locked:false)",
+    );
+    let (sim, _, notes) = load(&content, &text);
+    assert!(notes.orphaned.is_empty() && notes.gone.is_empty());
+    let (birch, _) = content.items.find("log_birch").expect("birch");
+    let (oak, _) = content.items.find("log_oak").expect("oak");
+    let key = StackKey::common(birch);
+    let logs = sim.world.bank.stack(key).expect("the birch");
+    assert_eq!(
+        (logs.count, logs.ql_sum, logs.locked),
+        (50, 21_810_003, true)
+    );
+    let rows = [(0, 7, 700_000), (2, 40, 18_200_003), (5, 3, 2_910_000)];
+    let bands = logs.bands().map(|(band, of)| (band.0, of.count, of.ql_sum));
+    assert_eq!(bands.collect::<Vec<_>>(), rows);
+    assert_eq!(logs.lots().len(), 4, "the best of 58 is by itself");
+    assert_eq!(logs.best_of(Ql(500_000).band()), Ql(580_000));
+    let rare = StackKey {
+        rarity: rules::state::Rarity::Rare,
+        ..StackKey::common(oak)
+    };
+    let oaks = sim.world.bank.stack(rare).expect("the oak");
+    assert_eq!((oaks.count, oaks.ql_sum), (9, 4_000_004));
+    // The shop pays by quality, along a line between two marks: within a coin.
+    let pays = |lots: Vec<Lot>| {
+        let better = rules::mods::prices(&content, &sim.world);
+        let kind = (birch, rules::state::Rarity::Common);
+        rules::trade::Goods::new(&content, kind, better, lots)
+            .pays()
+            .0
+    };
+    let before = rows.map(|(_, count, ql_sum)| Lot { count, ql_sum });
+    let (before, now) = (pays(before.to_vec()), pays(logs.lots().to_vec()));
+    assert!(before.abs_diff(now) <= 1, "{before} then, {now} now");
+    // Loaded a second time it is the same.
+    let (again, _, notes) = load(&content, &save(&sim));
+    assert_eq!(again.world, sim.world);
+    assert_eq!(again.hash(), sim.hash());
+    assert_eq!(notes, LoadNotes::default());
+}
+
+/// Every unit of every older version's save is there, at its quality, and loading what
+/// is saved then changes nothing.
+#[test]
+fn every_older_bank_is_all_there() {
+    let content = fixtures::tiny();
+    for (version, name, text) in DEMOS {
+        let (file, _) = SaveFile::read(text).expect("it reads");
+        let (sim, ..) = load(&content, text);
+        let old: BTreeMap<_, _> = file
+            .world
+            .bank
+            .stacks
+            .iter()
+            .map(|s| {
+                assert_eq!(s.rarity, "common", "{version} {name}");
+                ((s.item.clone(), s.tier), (s.count, s.ql_sum, s.locked))
+            })
+            .collect();
+        let now = sim.world.bank.stacks.iter().map(|(key, s)| {
+            let item = content.items.names.name(key.item).to_owned();
+            ((item, key.tier), (s.count, s.ql_sum, s.locked))
+        });
+        assert_eq!(now.collect::<BTreeMap<_, _>>(), old, "{version} {name}");
+        let (again, ..) = load(&content, &save(&sim));
+        assert_eq!(again.world, sim.world, "{version} {name}");
+    }
+}
+
+/// Of a stack of many fine bands that this build has no item for, what is no more is paid
+/// for, and what it doesn't know waits with all its units, as do the plain copies.
+#[test]
+fn units_of_many_qualities_wait_for_what_isnt_known() {
+    let mut units = Stack::default();
+    for ql in [100_000, 104_000, 105_000, 420_000, 1_000_000] {
+        units.put(10, Ql(ql));
+    }
+    let of = |item: &str| StackDto {
+        item: item.to_owned(),
+        rarity: "common".to_owned(),
+        lots: rules::save::dto::lots(&units),
+        ..StackDto::default()
+    };
+    let content = joined();
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta());
+    let had = file.world.coins;
+    file.world.bank.held.push(&of("broom"));
+    file.world.bank.held.push(&of("axe"));
+    file.world.bank.copies.push(rules::save::dto::CopiesDto {
+        item: "comet".to_owned(),
+        rarity: String::new(),
+        of: "50*3".to_owned(),
+    });
+    let mut odd = of("log_oak");
+    odd.rarity = "rare".to_owned();
+    odd.lots.push('W');
+    file.world.bank.held.push(&odd);
+    let (sim, meta, notes) = load(&content, &file.to_text());
+    let [(item, count, paid)] = &notes.gone[..] else {
+        panic!("{:?}", notes.gone);
+    };
+    assert_eq!((item.as_str(), *count), ("broom", 50));
+    assert_eq!(sim.world.coins.0, had + paid.0);
+    let waits = [
+        "copies:comet:",
+        "stack:axe:common:0",
+        "stack:log_oak:rare:0",
+    ];
+    assert_eq!(notes.orphaned, waits);
+    // It waits through a save, and is back where the item is.
+    let again = to_text(&sim, &made(&content), &meta);
+    let (_, meta, notes) = load(&content, &again);
+    assert_eq!(notes.orphaned, waits);
+    let mut file = SaveFile::of(&fresh(), &made(&content), &meta);
+    let axe = file.orphans.remove("stack:axe:common:0").expect("it waits");
+    let birch = axe.replace("\"axe\"", "\"log_birch\"");
+    file.orphans = BTreeMap::from([("stack:log_birch:common:0".to_owned(), birch)]);
+    let (back, ..) = load(&content, &file.to_text());
+    let (birch, _) = content.items.find("log_birch").expect("birch");
+    let all = back.world.bank.stacks_of(birch).map(|(_, s)| s.lots());
+    assert!(all.into_iter().any(|lots| lots == units.lots()));
 }
 
 /// Bundles come apart when what is in them is no more: it is paid for as loose ones are,

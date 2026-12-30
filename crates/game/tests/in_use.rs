@@ -5,6 +5,7 @@
 //! once, live and away alike. The kinds, the pages and the works are walked, not
 //! listed.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -23,19 +24,22 @@ use game::text::Text;
 use game::view::PageView;
 use game::view::overlay::ModalBody;
 use rules::away::AwayReport;
-use rules::bank_cmd::BankCmd;
+use rules::bank_cmd::{self, BankCmd};
 use rules::cheat::CheatCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::shop::Give;
-use rules::gear::{GearCmd, ToolPick};
-use rules::ids::Table;
-use rules::in_use::{InUse, Role, Than, roles};
+use rules::gear::{self, GearCmd, ToolPick, Work};
+use rules::ids::{Table, ToolKind};
+use rules::in_use::{InUse, Role, Than, roles, works};
 use rules::rarity::RareCmd;
 use rules::settings::SettingCmd;
 use rules::shop::ShopCmd;
-use rules::state::{Rarity, StackKey, Until};
+use rules::state::singles::FIRST_COPY;
+use rules::state::{Pick, Rarity, StackKey, Until};
 use rules::units::Coins;
-use rules::{Command, Content, Event, Holding, InstanceId, ItemId, Pts, Ql, Sim, Steps};
+use rules::{
+    Command, Content, Event, Holding, InstanceId, ItemId, Pts, Ql, Sim, Steps, bundle, trade,
+};
 use shuyi::core::TurnRules;
 use shuyi::prelude::Ctx;
 
@@ -522,7 +526,7 @@ fn a_tool_picked_for_a_skill_is_named_everywhere() {
         let best = the(&sim, good, 70);
         grant(&mut sim, poor, 10);
         let picked = the(&sim, poor, 10);
-        for skill in rules::in_use::works(content, &Role::Tool(kind)) {
+        for skill in works(content, &Role::Tool(kind)) {
             let mut sim = sim.clone();
             let pick = |skill| {
                 let pick = Some(ToolPick::Item(poor));
@@ -636,7 +640,7 @@ fn the_discover_tab_shows_the_cooks_own_pan_and_pot() {
         skills.sort_unstable();
         let count = |skill| skills.iter().filter(|&&s| s == skill).count();
         let cook = *skills.iter().max_by_key(|&&s| count(s)).unwrap();
-        for skill in rules::in_use::works(content, &Role::Tool(kind)) {
+        for skill in works(content, &Role::Tool(kind)) {
             let mut sim = sim.clone();
             let pick = Some(ToolPick::Item(poor));
             let skill_only = Some(skill);
@@ -1163,5 +1167,264 @@ fn a_click_on_what_is_in_use_shows_that_very_thing() {
             other => panic!("{id}: {other:?}"),
         };
         assert_eq!(shown, name, "{id}");
+    }
+}
+
+/// Numbers from 0 up to one given, the same ones after the same `seed`.
+fn any(mut seed: u64) -> impl FnMut(usize) -> usize {
+    move |most| {
+        // splitmix64.
+        seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut n = seed;
+        n = (n ^ (n >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        usize::try_from((n ^ (n >> 31)) % most as u64).unwrap_or(0)
+    }
+}
+
+/// A bank of any things, some many times, some worn, locked or rare, with any picks.
+fn any_bank(content: &Arc<Content>, seed: u64) -> Sim {
+    let mut any = any(seed);
+    let mut sim = bare(content);
+    let single = content.items.iter().filter(|(_, d)| !d.stack);
+    let single: Vec<ItemId> = single.map(|(item, _)| item).collect();
+    // A third of them, so that some have none that is used in their place.
+    let some: Vec<ItemId> = (0..single.len() / 3)
+        .map(|_| single[any(single.len())])
+        .collect();
+    let rarities = [
+        Rarity::Common,
+        Rarity::Common,
+        Rarity::Rare,
+        Rarity::Fantastic,
+    ];
+    for _ in 0..400 {
+        let ql = Ql(u32::try_from(any(10_001)).unwrap_or(0) * Ql::HUNDREDTH);
+        let worn = any(5) == 0;
+        let stock = CheatCmd::Stock {
+            item: some[any(some.len())],
+            rarity: rarities[any(rarities.len())],
+            count: [1, 1, 3][any(3)],
+            ql,
+            best: if worn { Ql::MAX } else { ql },
+        };
+        let _ = sim.apply(&Command::Cheat(stock));
+    }
+    let held: Vec<InstanceId> = sim.world.bank.instances.entries().map(|e| e.0).collect();
+    for _ in 0..12 {
+        let id = held[any(held.len())];
+        let what = Holding::Instance(id);
+        let _ = sim.apply(&match any(3) {
+            0 => Command::Bank(BankCmd::Lock { what, on: true }),
+            _ => Command::Gear(GearCmd::Wear(id)),
+        });
+    }
+    let kinds: Vec<ToolKind> = content.uses.tools.keys().copied().collect();
+    for _ in 0..12 {
+        let kind = kinds[any(kinds.len())];
+        let items = &content.uses.tools[&kind];
+        let skills = works(content, &Role::Tool(kind));
+        let skill = (!skills.is_empty() && any(3) > 0).then(|| skills[any(skills.len())]);
+        let pick = Some(ToolPick::Item(items[any(items.len())]));
+        let _ = sim.apply(&Command::Setting(SettingCmd::Tool { kind, skill, pick }));
+    }
+    sim
+}
+
+/// The tool of `kind` that `work` uses, by a walk over everything there is.
+fn walked(sim: &Sim, kind: ToolKind, work: Work) -> Option<Holding> {
+    let content = &sim.content;
+    let skill = match work {
+        Work::All => None,
+        Work::Of(skill) => Some(skill),
+        Work::At(action) => Some(content.actions.get(action).skill),
+    };
+    let picked = sim.world.settings.tools.item(kind, skill);
+    let best = |is: &dyn Fn(ItemId) -> bool| {
+        let all = sim.world.bank.instances.entries();
+        let all = all.filter(|(_, i, _)| {
+            let tool = content.items.get(i.item).tool.as_ref();
+            tool.is_some_and(|t| t.kind == kind) && is(i.item)
+        });
+        let ranked = all.map(|(id, i, _)| (gear::tool_rank(content, i, work), Reverse(id)));
+        ranked.max().map(|(_, Reverse(id))| Holding::Instance(id))
+    };
+    best(&|item| Some(item) == picked).or_else(|| best(&|_| true))
+}
+
+/// What is in use is worked out for a whole bank at once, and says the same as a walk
+/// over the bank for each question, and as each thing asked about alone.
+#[test]
+fn what_is_in_use_is_as_a_walk_over_the_bank_finds_it() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let (mut own, mut used) = (0, 0);
+    for (item, _) in content.items.iter() {
+        assert_eq!(
+            content.uses.roles[usize::from(item.0)],
+            roles(content, item)
+        );
+    }
+    for seed in 0..12 {
+        let sim = any_bank(content, seed);
+        let all = InUse::of(&sim);
+        for (&kind, skills) in &content.uses.tool_skills {
+            assert_eq!(*skills, works(content, &Role::Tool(kind)));
+            let one = walked(&sim, kind, Work::All);
+            assert_eq!(*all.filling(&Role::Tool(kind)), Vec::from_iter(one));
+            for &skill in skills {
+                let pieces = gear::sampled(content, kind, Work::Of(skill)).into_iter();
+                let mut wanted = Vec::new();
+                for work in std::iter::once(Work::Of(skill)).chain(pieces.map(Work::At)) {
+                    let one = walked(&sim, kind, work);
+                    wanted.extend(one.filter(|one| !wanted.contains(one)));
+                }
+                assert_eq!(*all.filling(&Role::ToolFor(kind, skill)), wanted);
+                own += usize::from(Vec::from_iter(one) != wanted);
+            }
+        }
+        for (id, _, count) in sim.world.bank.instances.entries() {
+            let what = Holding::Instance(id);
+            let alone = InUse::of(&sim);
+            assert_eq!(all.about(what), alone.about(what), "seed {seed}, {id:?}");
+            assert_eq!(all.uses(what), !alone.about(what).used.is_empty());
+            // Only chests count together.
+            let taken = alone.taken(what);
+            assert_eq!(taken > 0, all.uses(what));
+            assert!(taken <= count.max(1), "{taken} of {count}");
+            used += u32::from(taken > 0);
+        }
+    }
+    assert!(own > 5 && used > 100, "{own} {used}");
+}
+
+/// What a tray says it sells for, or in bundles, is what a walk over it finds and what
+/// is paid.
+#[test]
+fn a_tray_sells_as_a_walk_over_it_finds() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let (mut sold, mut bundled) = (0, 0);
+    for seed in 0..12 {
+        let sim = any_bank(content, seed);
+        let in_use = InUse::of(&sim);
+        let kinds: Vec<_> = sim.world.bank.instances.copies().map(|(k, _)| k).collect();
+        for (item, rarity) in kinds {
+            let key = StackKey {
+                rarity,
+                ..StackKey::common(item)
+            };
+            for pick in [Pick::Worst, Pick::Best, Pick::Only(Ql(500_000).band())] {
+                let there = sim.world.bank.instances.of_with(item);
+                let there = there.filter(|(id, i, _)| id.0 >= FIRST_COPY && i.rarity == rarity);
+                let there = there.filter(|(_, i, _)| match pick {
+                    Pick::Only(band) => i.ql.band() == band,
+                    _ => true,
+                });
+                let (mut dear, mut cheap) = (0, 0);
+                for (id, i, n) in there {
+                    let worn = bank_cmd::in_use(&sim.world, id);
+                    let free = n - in_use.taken(Holding::Instance(id)).max(worn.into()).min(n);
+                    let loose = trade::cheap(content, (item, rarity), i.ql);
+                    *(if loose { &mut cheap } else { &mut dear }) += free;
+                }
+                let sale = bank_cmd::sale_of(&sim, key, pick, u64::MAX);
+                assert_eq!(
+                    (sale.count, bank_cmd::loose_of(&sim, key, pick)),
+                    (dear, cheap)
+                );
+                let paid = |cmds: &[BankCmd]| {
+                    let mut sim = sim.clone();
+                    for cmd in cmds {
+                        let done = sim.apply(&Command::Bank(cmd.clone()));
+                        done.unwrap_or_else(|why| panic!("{cmd:?}: {why:?}"));
+                    }
+                    Coins(sim.world.coins.0 - 1_000_000_000)
+                };
+                if dear > 0 {
+                    let count = u64::MAX;
+                    assert_eq!(paid(&[BankCmd::SellOf { key, pick, count }]), sale.pays);
+                    sold += 1;
+                }
+                let offer = bundle::offer_of(&sim, Holding::Stack(key), pick);
+                let Some(offer) = offer.filter(|offer| offer.most() > 0) else {
+                    continue;
+                };
+                assert_eq!(offer.loose, cheap);
+                for count in [1, offer.most()] {
+                    let make = BankCmd::BundleOf { key, pick, count };
+                    let sell = BankCmd::SellBundles { key, count };
+                    assert_eq!(paid(&[make, sell]), offer.pays(&sim, count));
+                }
+                bundled += 1;
+            }
+        }
+    }
+    assert!(sold > 50 && bundled > 5, "{sold} {bundled}");
+}
+
+/// Selling a whole tray leaves only what sells in bundles and the one in use.
+#[test]
+fn a_tray_sold_keeps_only_what_is_too_cheap_and_the_one_in_use() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let mut sim = bare(content);
+    let item = content.items.names.get("hatchet");
+    let item = item.unwrap_or_else(|| panic!("no hatchet"));
+    for n in 0..10_000 {
+        sim.world.grant(content, item, 1, Ql(n * Ql::HUNDREDTH));
+    }
+    let _ = sim.apply(&Command::Advance { steps: 1 });
+    let key = StackKey::common(item);
+    let cheap = bank_cmd::loose_of(&sim, key, Pick::Worst);
+    let sell = BankCmd::SellOf {
+        key,
+        pick: Pick::Worst,
+        count: u64::MAX,
+    };
+    let done = sim.apply(&Command::Bank(sell));
+    assert!(done.is_ok(), "{done:?}");
+    let left = sim.world.bank.instances.of_with(item);
+    let (loose, dear): (Vec<_>, Vec<_>) =
+        left.partition(|(_, i, _)| trade::cheap(content, (item, i.rarity), i.ql));
+    assert_eq!(loose.iter().map(|l| l.2).sum::<u64>(), cheap);
+    assert!((1..10_000).contains(&cheap), "{cheap}");
+    let [(id, best, 1)] = dear[..] else {
+        panic!("{dear:?}");
+    };
+    assert_eq!(best.ql, Ql(9_999 * Ql::HUNDREDTH));
+    assert!(InUse::of(&sim).uses(Holding::Instance(id)));
+}
+
+/// What came in is found without going through what nothing happened to.
+#[test]
+fn what_came_in_is_found_as_a_walk_finds_it() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    for seed in 0..6 {
+        let before = any_bank(content, seed);
+        let mut sim = before.clone();
+        let mut any = any(seed + 100);
+        let kinds: Vec<_> = before
+            .world
+            .bank
+            .instances
+            .copies()
+            .map(|(k, _)| k)
+            .collect();
+        for _ in 0..20 {
+            let (item, _) = kinds[any(kinds.len())];
+            let ql = u32::try_from(any(10_001)).unwrap_or(0) * Ql::HUNDREDTH;
+            sim.world.grant(content, item, 1, Ql(ql));
+        }
+        let _ = sim.apply(&Command::Advance { steps: 1 });
+        let (was, is) = (&before.world.bank.instances, &sim.world.bank.instances);
+        let walk = is
+            .entries()
+            .filter(|(id, ..)| id.0 < FIRST_COPY || was.get(id).is_none());
+        let walk: Vec<InstanceId> = walk.map(|(id, ..)| id).collect();
+        assert_eq!(is.since(was).map(|(id, _)| id).collect::<Vec<_>>(), walk);
+        assert!(walk.iter().any(|id| id.0 >= FIRST_COPY));
+        assert_eq!(is.since(is).filter(|(id, _)| id.0 >= FIRST_COPY).count(), 0);
     }
 }

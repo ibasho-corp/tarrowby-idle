@@ -16,7 +16,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use super::{Instance, Rarity};
 use crate::content::Content;
-use crate::ids::{InstanceId, ItemId, ToolKind};
+use crate::ids::{InstanceId, ItemId, SkillId, ToolKind};
+use crate::in_use::{self, Role};
 use crate::units::Ql;
 use crate::{buffs, wardrobe};
 
@@ -387,6 +388,30 @@ impl Singles {
         own.chain(copies.map(|(&id, copies)| (id, &copies.thing, copies.count)))
     }
 
+    /// Of [`Singles::entries`], what may not have been in `before`: all things of their
+    /// own, and the plain copies of a quality there were none of. More where there were
+    /// some are nothing new.
+    pub fn since<'a>(
+        &'a self,
+        before: &'a Singles,
+    ) -> impl Iterator<Item = (InstanceId, &'a Instance)> {
+        let own = self.own.iter().map(|(&id, thing)| (id, thing));
+        let changed = self.copies.iter().filter_map(|(kind, all)| {
+            let old = before.copies.get(kind);
+            // What nothing happened to is still the same place.
+            let same = old.is_some_and(|old| Arc::ptr_eq(old, all));
+            (!same).then_some((all, old))
+        });
+        let copies = changed.flat_map(|(all, old)| {
+            let mut old = old.into_iter().flat_map(|old| old.keys()).peekable();
+            all.iter().filter(move |&(id, _)| {
+                while old.next_if(|&old| old < id).is_some() {}
+                old.peek() != Some(&id)
+            })
+        });
+        own.chain(copies.map(|(&id, copies)| (id, &copies.thing)))
+    }
+
     /// What a list shows a row of: each thing of its own, and of the plain copies of an
     /// item and rarity the best, with how many they are.
     pub fn rows(&self) -> impl Iterator<Item = (InstanceId, &Instance, u64)> {
@@ -441,7 +466,7 @@ impl Singles {
     /// The things of any of `items` (in ascending order) to pick one from, the
     /// lowest number first: of plain copies of one rarity only the best.
     #[must_use]
-    pub fn of_items(&self, items: &[ItemId]) -> Vec<(InstanceId, &Instance)> {
+    pub fn of_items<'a>(&'a self, items: &[ItemId]) -> Vec<(InstanceId, &'a Instance)> {
         debug_assert!(items.is_sorted(), "{items:?}");
         let mut found = Vec::new();
         let mut left = items;
@@ -460,10 +485,19 @@ impl Singles {
             }
         }
         found.sort_unstable_by_key(|&(id, _)| id);
-        for (kind, all) in &self.copies {
-            if items.binary_search(&kind.0).is_ok() {
-                found.extend(all.last_key_value().map(|(&id, c)| (id, &c.thing)));
-            }
+        let best = |all: &'a Arc<BTreeMap<InstanceId, Copies>>| {
+            all.last_key_value().map(|(&id, c)| (id, &c.thing))
+        };
+        // By whichever there are fewer of: a full bank has hundreds of kinds, and most
+        // uses a few items.
+        if self.copies.len() < items.len() {
+            let kinds = self.copies.iter();
+            let kinds = kinds.filter(|(kind, _)| items.binary_search(&kind.0).is_ok());
+            found.extend(kinds.filter_map(|(_, all)| best(all)));
+        } else {
+            let kinds = |&item| (item, Rarity::Common)..=(item, Rarity::Fantastic);
+            let all = items.iter().flat_map(|item| self.copies.range(kinds(item)));
+            found.extend(all.filter_map(|(_, all)| best(all)));
         }
         found
     }
@@ -547,6 +581,10 @@ impl<'de> Deserialize<'de> for Singles {
 pub struct Uses {
     /// The tools of each kind.
     pub tools: BTreeMap<ToolKind, Vec<ItemId>>,
+    /// The skills whose work takes each kind of tool ([`in_use::works`]).
+    pub tool_skills: BTreeMap<ToolKind, Vec<SkillId>>,
+    /// What each item is for ([`in_use::roles`]), by its number.
+    pub roles: Vec<Vec<Role>>,
     /// Weapons, tools that are one too.
     pub weapons: Vec<ItemId>,
     /// Shields.
@@ -594,6 +632,11 @@ impl Uses {
                     list.push(item);
                 }
             }
+            uses.roles.push(in_use::roles(content, item));
+        }
+        for &kind in uses.tools.keys() {
+            let skills = in_use::works(content, &Role::Tool(kind));
+            uses.tool_skills.insert(kind, skills);
         }
         uses
     }

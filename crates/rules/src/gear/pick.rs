@@ -16,14 +16,15 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::metal::{Work, tool_rank};
+use super::metal::{Work, metal_counts};
 use crate::content::Content;
 use crate::ids::{InstanceId, ItemId, SkillId, ToolKind};
 use crate::in_use::{self, Role};
+use crate::rarity;
 use crate::refusal::Refusal;
 use crate::save::dto::Loader;
 use crate::sim::Sim;
-use crate::state::{Bank, World};
+use crate::state::{Bank, Instance, World};
 use crate::units::Ql;
 
 /// Which tool of a kind is used.
@@ -128,14 +129,7 @@ pub fn best_tool(
     bank: &Bank,
     (kind, work): (ToolKind, impl Into<Work>),
 ) -> Option<(InstanceId, Ql)> {
-    let work = work.into();
-    let skill = match work {
-        Work::All => None,
-        Work::Of(skill) => Some(skill),
-        Work::At(action) => Some(content.actions.get(action).skill),
-    };
-    let picked = world.settings.tools.item(kind, skill);
-    tool_of(content, bank, (kind, picked), work)
+    Rack::of(content, bank, kind).used(world, work.into())
 }
 
 /// The best tool of `kind` in `bank` for `work`, or of the item `picked` while
@@ -147,18 +141,65 @@ pub fn tool_of(
     (kind, picked): (ToolKind, Option<ItemId>),
     work: Work,
 ) -> Option<(InstanceId, Ql)> {
-    let best_of = |item: Option<ItemId>| {
-        let all = content.uses.tools.get(&kind).map_or(&[][..], |all| all);
-        let item = item.filter(|&item| is_a(content, item, kind));
-        let items = item.as_ref().map_or(all, std::slice::from_ref);
+    Rack::of(content, bank, kind).best(picked, work)
+}
+
+/// The tools of one kind in a bank, gathered once for all the work that is asked about:
+/// of each item only the best, since its metal gives the same to all of them.
+pub(crate) struct Rack<'a> {
+    content: &'a Content,
+    kind: ToolKind,
+    /// In ascending id order, each with how good it is without its metal.
+    best: Vec<(InstanceId, &'a Instance, Ql)>,
+}
+
+impl<'a> Rack<'a> {
+    /// Those of `kind` in `bank`.
+    pub(crate) fn of(content: &'a Content, bank: &'a Bank, kind: ToolKind) -> Rack<'a> {
+        let items = content.uses.tools.get(&kind).map_or(&[][..], |all| all);
+        let mut best: Vec<(InstanceId, &Instance, Ql)> = Vec::new();
         // They come in ascending id order: only a strictly better one replaces
         // the one found first.
-        let held = bank.instances.of_items(items).into_iter();
-        held.map(|(id, i)| (id, i.ql, tool_rank(content, i, work)))
-            .reduce(|best, next| if next.2 > best.2 { next } else { best })
-    };
-    let picked = picked.and_then(|item| best_of(Some(item)));
-    picked.or_else(|| best_of(None)).map(|(id, ql, _)| (id, ql))
+        for (id, held) in bank.instances.of_items(items) {
+            let rank = rarity::rank(content, held);
+            match best.iter().position(|(_, own, _)| own.item == held.item) {
+                Some(at) if rank > best[at].2 => best[at] = (id, held, rank),
+                Some(_) => {}
+                None => best.push((id, held, rank)),
+            }
+        }
+        best.sort_unstable_by_key(|&(id, ..)| id);
+        Rack {
+            content,
+            kind,
+            best,
+        }
+    }
+
+    /// The one that `work` uses in `world`, by what the player picked there.
+    pub(crate) fn used(&self, world: &World, work: Work) -> Option<(InstanceId, Ql)> {
+        let skill = match work {
+            Work::All => None,
+            Work::Of(skill) => Some(skill),
+            Work::At(action) => Some(self.content.actions.get(action).skill),
+        };
+        self.best(world.settings.tools.item(self.kind, skill), work)
+    }
+
+    /// The best one for `work`, or that of the item `picked` while there is one.
+    fn best(&self, picked: Option<ItemId>, work: Work) -> Option<(InstanceId, Ql)> {
+        let picked = picked.and_then(|item| self.best.iter().find(|(_, i, _)| i.item == item));
+        let ranked = |own: &&(InstanceId, &Instance, Ql)| {
+            let metal = metal_counts(self.content, own.1.item, work);
+            own.2.0.saturating_add(metal.0)
+        };
+        let best = || {
+            let all = self.best.iter().map(|own| (own, ranked(&own)));
+            let best = all.reduce(|best, next| if next.1 > best.1 { next } else { best });
+            best.map(|(own, _)| own)
+        };
+        picked.or_else(best).map(|&(id, held, _)| (id, held.ql))
+    }
 }
 
 /// Has `pick` hold for tools of `kind` at the work of `skill`, or with none at

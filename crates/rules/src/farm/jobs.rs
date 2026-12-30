@@ -393,7 +393,8 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef, until: Until) -
                 min_ql: None,
             });
             let by = Taker::Compost;
-            let stacks = one.map(|one| projects::stacks(content, world, (by, &one), Pick::Worst));
+            let stacks =
+                one.map(|one| projects::stacks(content, world, (by, &one), Pick::Worst, 1));
             let plainest = stacks.and_then(|all| all.first().copied());
             let take = plainest.map(|(key, ..)| of_stack(&world.bank, key, 1, Pick::Worst));
             plan.takes.extend(take);

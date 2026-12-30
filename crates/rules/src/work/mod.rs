@@ -912,7 +912,7 @@ fn is_rare(world: &World, from: &Source) -> bool {
 pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink) {
     match &take.from {
         Source::Stack(key) => {
-            world.bank.take_as(*key, n, take.pick);
+            world.bank.take_as(*key, n, take.way);
             sink.push(Event::Used {
                 key: *key,
                 count: n,

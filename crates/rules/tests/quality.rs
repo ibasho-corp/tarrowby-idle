@@ -206,6 +206,7 @@ fn a_stack_of_an_older_save_goes_in_the_band_of_its_average() {
     };
     let text = ron::to_string(&old).unwrap();
     assert!(!text.contains("bands"), "{text}");
-    let stack = rules::state::Stack::of_rows(old.count, old.ql_sum, &old.bands);
+    let whole = rules::state::Lot::of(4, Ql(450_000));
+    let stack = rules::state::Stack::of_bands(whole, &old.bands, &old.tops);
     assert_eq!(stack.band(Band(2)).count, 4);
 }

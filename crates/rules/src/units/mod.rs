@@ -170,8 +170,8 @@ impl Ql {
 /// How many quality bands there are.
 pub const BANDS: usize = 6;
 
-/// A quality band, 0 to 5: the steps quality is told apart by, in colour on
-/// the screens and in a stack of the bank.
+/// A quality band, 0 to 5: the steps quality is told apart by in color on
+/// the screens and in what a player picks of a stack.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -203,6 +203,24 @@ impl Band {
         let next = Band::FROM.get(self.index() + 1);
         let to = next.map_or(100, |ql| ql.0 / Ql::SCALE - 1);
         (Band::FROM[self.index()].0 / Ql::SCALE, to)
+    }
+}
+
+/// A fine band of quality, by its number from 0 up: what a stack of the bank tells its
+/// units apart by. A [`Band`] is many of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Fine(pub u32);
+
+impl Fine {
+    /// How much quality one spans, raw (ADR-0021). It divides a whole point.
+    pub const STEP: u32 = Ql::SCALE;
+}
+
+impl Ql {
+    /// The fine band it is in.
+    #[must_use]
+    pub const fn fine(self) -> Fine {
+        Fine(self.0 / Fine::STEP)
     }
 }
 

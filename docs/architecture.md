@@ -994,14 +994,14 @@ never pooled (Melvor's pool is not ours).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct StackKey { pub item: ItemId, pub rarity: Rarity, pub tier: u8 /* 0, or 1 = "below the split" */ }
 pub enum Rarity { Common, Rare, Supreme, Fantastic }
-pub struct Lot { pub count: u64, pub ql_sum: u64 }        // units of one band; ql_sum = Σ ql_raw x count
+pub struct Lot { pub count: u64, pub ql_sum: u64 }        // units of one fine band; ql_sum = Σ ql_raw x count
 pub enum Pick { Best, Worst, Only(Band) }                 // which units go first
-pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, bands: [Lot; 6], tops: [Ql; 6] }   // the sums of the bands'
+pub struct Stack { pub count: u64, pub ql_sum: u64, pub locked: bool, lots: Arc<Vec<Lot>>, top: Ql }   // the sums of the lots'
 impl Stack {
     pub fn ql(&self) -> Ql;                   // ql_sum / count, floor; Ql(0) when empty
     pub fn put(&mut self, n: u64, ql: Ql);    // Wurm combines by weight; every unit of an item weighs the same
     pub fn take(&mut self, n: u64) -> Ql;     // the best first; returns the average taken
-    pub fn take_as(&mut self, n: u64, pick: Pick) -> Lot;   // in a band proportional: ql_sum -= ql_sum x n / count (one floor)
+    pub fn take_as(&mut self, n: u64, pick: Pick) -> Lot;   // in a lot proportional: ql_sum -= ql_sum x n / count (one floor)
     pub fn peek(&self, n: u64, pick: Pick) -> Option<Ql>;   // what take_as would, changing nothing
 }
 pub struct Instance { pub item: ItemId, pub ql: Ql, pub best: Ql, pub used: u32, pub rarity: Rarity,
@@ -1020,12 +1020,13 @@ never goes over all that is held: with metal tools and their parts that is over 
 The pantry (0217) is no second store: its stacks are in `stacks` too, and only take no slot.
 `Content::in_pantry(item)` says which those are, from the content and never from a save.
 
-A save writes a stack's bands only when its units aren't all in the band of its average, so one from
-before ticket 0380 loads with each stack in that band and hashes as it did.
+A stack keeps a `Lot` for each whole point of quality it has units of (`Fine`), the worst first: ADR-0021. The six
+colored `Band`s are ranges over them. A save writes the lots of a stack as one text, in columns (`save::dto::lots`).
+One from before ticket 0725 has six bands or none: each becomes the lot of its average.
 
 A stack of an item in `best_known` (what stacks and helps at home, `home::stacks`; from the content, never saved)
-knows the best unit of each band, `tops`, where it is better than the band's average (ticket 0702). That unit is one of the
-band's: it goes first with `Best`, else last, at its own quality, and the others at the average of the rest. So a
+knows its best unit, `top`, where it is better than the last lot's average (ticket 0702). That unit is one of the
+lot's: it goes first with `Best`, else last, at its own quality, and the others at the average of the rest. So a
 poorer unit put in never lowers what `peek(1, Best)` says. Everything goes in through `Bank::put_lot` and `Bank::join`.
 
 `PlaySettings.picks` keeps, by action, which units it takes (`SettingCmd::Pick`; `Best` where nothing
@@ -1493,7 +1494,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
   the chain when it lands; the fixtures stay.
 - Size: a late save (52 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON, about a third of that packed; a test asserts a maxed fixture stays under 512 KB
-  as it is stored, packed (`localStorage` is ~5 MB; ADR-0020).
+  as it is stored, packed (`localStorage` is ~5 MB; ADR-0021).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`). `save_auto`,
 `save_prev` and `save_kept` hold the text packed (ADR-0020, `session/pack.rs`):

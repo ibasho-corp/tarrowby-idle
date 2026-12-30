@@ -166,7 +166,7 @@
                     value: "Bites",
                 ),
                 (
-                    label: "Damage it takes",
+                    label: "Resistance",
                     value: "",
                 ),
                 (

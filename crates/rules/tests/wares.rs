@@ -275,7 +275,10 @@ fn none_is_ever_used_up() {
             sim.world.bank.stacks.get_mut(&key).unwrap().locked = locked;
         }
         let wares = |sim: &Sim| {
-            let of = |id| -> Vec<_> { sim.world.bank.stacks_of(item(sim, id)).collect() };
+            let of = |id| -> Vec<_> {
+                let all = sim.world.bank.stacks_of(item(sim, id));
+                all.map(|(key, stack)| (key, stack.clone())).collect()
+            };
             [of("bowl"), of("jar")]
         };
         let before = wares(&sim);
@@ -308,7 +311,7 @@ fn one_jar_does_for_every_unit_of_a_load() {
         run(&mut sim, &Command::Advance { steps: 36_000 });
         assert_eq!(held(&sim, "jar"), u64::from(jars));
         let key = StackKey::common(item(&sim, "tonic"));
-        let made = sim.world.bank.stack(key).copied().unwrap();
+        let made = sim.world.bank.stack(key).cloned().unwrap();
         assert_eq!(made.count, 8);
         made.ql_sum
     };
@@ -552,7 +555,7 @@ fn an_old_save_that_counts_what_broke_loads() {
     run(&mut sim, &Command::CatchUp { steps: 1_000 });
     assert!(sim.world.away.is_some(), "still catching up");
     let now = saved(&sim);
-    let new = r#"wares_used:["bowl"],"#;
+    let new = r#"wares_used:["bowl",],"#;
     assert_eq!(now.matches(new).count(), 1, "{now}");
     let old = now.replace(new, &format!(r#"{new}wares_broke:{{"bowl":3}},"#));
     let load = |text: &str| {

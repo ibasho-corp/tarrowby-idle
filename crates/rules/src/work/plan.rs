@@ -29,7 +29,7 @@ use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
 use crate::roads;
 use crate::sim::Sim;
-use crate::state::{Bank, Pick, Rarity, StackKey, Until};
+use crate::state::{Bank, Pick, Rarity, StackKey, Until, Way};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::veins::{self, Vein};
 
@@ -129,7 +129,7 @@ pub struct Take {
     /// Their average quality.
     pub ql: Ql,
     /// Which units of a stack they are.
-    pub pick: Pick,
+    pub way: Way,
 }
 
 /// Where an input's units come from.
@@ -430,6 +430,7 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
         stacks: items
             .clone()
             .flat_map(|&item| bank.stacks_of(item))
+            .map(|(key, stack)| (key, stack.clone()))
             .collect(),
         instances: bank.instances.only(items),
         splits: BTreeMap::new(),
@@ -520,7 +521,7 @@ fn take_inputs(
                 let plain = plain && pin.is_none() && min_ql.is_none();
                 let found = if plain {
                     let key = bank.pick_plainest(&sim.content, &rule, u64::from(count));
-                    key.map(|key| (key, Pick::Worst))
+                    key.map(|key| (key, Pick::Worst.into()))
                 } else {
                     let asks = (u64::from(count), min_ql);
                     bank.pick_tag_as(&rule, asks, pin, pick)
@@ -539,8 +540,8 @@ fn take_inputs(
                     .into_iter()
                     .chain(instances)
                     .reduce(|best, t| match pick {
-                        Pick::Worst if t.ql < best.ql => t,
-                        Pick::Best | Pick::Only(_) if t.ql > best.ql => t,
+                        Pick::Worst | Pick::Only(_) if t.ql < best.ql => t,
+                        Pick::Best if t.ql > best.ql => t,
                         _ => best,
                     });
                 // Looking for why goes over the bank: only where there is too little.
@@ -557,7 +558,7 @@ fn take_inputs(
         };
         match &take.from {
             Source::Stack(key) => {
-                bank.take_as(*key, u64::from(take.count), take.pick);
+                bank.take_as(*key, u64::from(take.count), take.way);
             }
             Source::Instances(ids) => {
                 for id in ids {
@@ -588,7 +589,7 @@ fn of_rare(bank: &mut Bank, what: Holding, count: u32) -> Option<Take> {
                 from: Source::Instances(vec![id]),
                 count: 1,
                 ql: one.ql,
-                pick: Pick::Best,
+                way: Pick::Best.into(),
             })
         }
     }
@@ -596,18 +597,19 @@ fn of_rare(bank: &mut Bank, what: Holding, count: u32) -> Option<Take> {
 
 /// `count` units of the stack of `key`, which holds them, as `pick` takes
 /// them.
-pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32, pick: Pick) -> Take {
-    let ql = bank.peek(key, u64::from(count), pick);
+pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32, way: impl Into<Way>) -> Take {
+    let way = way.into();
+    let ql = bank.peek(key, u64::from(count), way);
     Take {
         item: key.item,
         from: Source::Stack(key),
         count,
         ql,
-        pick,
+        way,
     }
 }
 
-/// The instances of `item` in `bank` at or above `min_ql` that `pick` may
+/// The instances of `item` in `bank` at or above `min_ql` that `way` may
 /// take, the first taken first: by quality, then the lowest `InstanceId`. Never one that is
 /// `kept`, locked, worn or worked on, and never a rare one. With how many each is.
 pub(crate) fn free_instances(
@@ -615,12 +617,9 @@ pub(crate) fn free_instances(
     (bank, kept): (&Bank, &[InstanceId]),
     item: ItemId,
     min_ql: Option<Ql>,
-    pick: Pick,
+    way: Way,
 ) -> Vec<(Ql, InstanceId, u64)> {
-    let may = |ql: Ql| {
-        let fits = !matches!(pick, Pick::Only(only) if only != ql.band());
-        fits && min_ql.is_none_or(|min| ql >= min)
-    };
+    let may = |ql: Ql| way.holds(ql) && min_ql.is_none_or(|min| ql >= min);
     let held = bank.instances.of_with(item);
     let mut free: Vec<(Ql, InstanceId, u64)> = held
         .filter(|(_, i, _)| !i.locked && may(i.ql) && i.rarity == Rarity::Common)
@@ -628,9 +627,13 @@ pub(crate) fn free_instances(
         .map(|(id, i, n)| (i.ql, id, n - u64::from(kept.contains(&id))))
         .filter(|&(_, _, n)| n > 0)
         .collect();
-    free.sort_unstable_by_key(|&(ql, id, _)| match pick {
-        Pick::Worst => (ql.0, id),
-        _ => (u32::MAX - ql.0, id),
+    free.sort_unstable_by_key(|&(ql, id, _)| {
+        let place = if way.best_first {
+            u32::MAX - ql.0
+        } else {
+            ql.0
+        };
+        (place, id)
     });
     free
 }
@@ -643,7 +646,8 @@ fn instances_of(
     (count, min_ql): (u32, Option<Ql>),
     pick: Pick,
 ) -> Option<Take> {
-    let free = free_instances(sim, from, item, min_ql, pick);
+    let way = Way::from(pick);
+    let free = free_instances(sim, from, item, min_ql, way);
     let units = free.iter().flat_map(|&(ql, id, n)| {
         std::iter::repeat_n((ql, id), usize::try_from(n).unwrap_or(usize::MAX))
     });
@@ -658,7 +662,7 @@ fn instances_of(
         from: Source::Instances(picked.iter().map(|(_, id)| *id).collect()),
         count,
         ql: Ql(u32::try_from(avg).unwrap_or(u32::MAX)),
-        pick,
+        way,
     })
 }
 

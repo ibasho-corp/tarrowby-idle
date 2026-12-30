@@ -35,6 +35,7 @@ use super::follow::{self, Follow, Now};
 use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
 use super::rough::{self, BetterView};
+use super::workbench::list_cells;
 use super::{gear_facts, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
 use crate::pages::almanac::links;
@@ -42,7 +43,7 @@ use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef, Motion, TabView};
+use crate::view::{ButtonView, IconRef, Motion, ScrollView, TabView};
 
 /// The tab's `BUTTON` items; Start is 0, as on every workbench.
 pub mod item {
@@ -139,7 +140,18 @@ pub struct UpgradeUi {
     forecast: Option<(Basis, Forecast)>,
 }
 
-/// A thing in the list.
+/// As many things all get their words, in sight or not.
+const WORDED: usize = 60;
+/// The rows of cells a thing's row has.
+pub const ROW_CELLS: i32 = 3;
+
+/// How many things `cells` rows of cells under the page's tabs list at once.
+pub fn rows_in(cells: i32) -> usize {
+    usize::try_from(cells / ROW_CELLS).unwrap_or(0)
+}
+
+/// A thing in the list. One of a long list that is out of sight has no words, only what
+/// it is and whether it is picked.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct ThingRow {
@@ -324,18 +336,29 @@ fn trades(sim: &Sim, ui: &UiState) -> Vec<ActionId> {
 /// The upgrading action of the tab `ui` shows, if it is an Upgrade tab: the
 /// one that works on the thing told of.
 pub fn shown(sim: &Sim, ui: &UiState) -> Option<ActionId> {
+    look(sim, ui).0
+}
+
+/// The action the Upgrade tab `ui` shows works by, and the thing it tells of.
+fn look(sim: &Sim, ui: &UiState) -> (Option<ActionId>, Option<InstanceId>) {
     let trades = trades(sim, ui);
-    let thing = subject(sim, &ui.upgrade, &things(sim, &ui.upgrade, &trades));
+    if trades.is_empty() {
+        return (None, None);
+    }
+    let thing = subject(
+        sim,
+        &ui.upgrade,
+        &things(sim, &InUse::of(sim), &ui.upgrade, &trades),
+    );
     let held = thing.and_then(|id| sim.world.bank.instances.get(&id));
     let own = held.and_then(|i| trade(sim, &trades, i.item));
-    own.or_else(|| trades.first().copied())
+    (own.or_else(|| trades.first().copied()), thing)
 }
 
 /// The thing the Upgrade tab `ui` shows tells of, and the action that works on it.
 pub fn told(sim: &Sim, ui: &UiState) -> Option<(ActionId, InstanceId)> {
-    let trades = trades(sim, ui);
-    let thing = subject(sim, &ui.upgrade, &things(sim, &ui.upgrade, &trades))?;
-    Some((shown(sim, ui)?, thing))
+    let (action, thing) = look(sim, ui);
+    Some((action?, thing?))
 }
 
 /// The one of `trades` that works on `item`.
@@ -348,9 +371,13 @@ fn trade(sim: &Sim, trades: &[ActionId], item: ItemId) -> Option<ActionId> {
 /// What `trades` work on: what is in use, then the rest; each in the content's order, so nothing moves as it gets better.
 /// The plain copies of one item and rarity are a row or two, each with how many they are:
 /// the one in use with those just like it, and the others, by the one picked or the best.
-fn things(sim: &Sim, ui: &UpgradeUi, trades: &[ActionId]) -> Vec<(InstanceId, u64)> {
+fn things(
+    sim: &Sim,
+    in_use: &InUse<'_>,
+    ui: &UpgradeUi,
+    trades: &[ActionId],
+) -> Vec<(InstanceId, u64)> {
     let bank = &sim.world.bank.instances;
-    let in_use = InUse::of(sim);
     let used = |id: InstanceId| in_use.uses(Holding::Instance(id));
     let works = |item: ItemId| trade(sim, trades, item).is_some();
     let own = bank.own().iter().filter(|(_, i)| works(i.item));
@@ -455,15 +482,10 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
             ui.upgrade.picked = Some(id);
         }
     }
-    let Some(action) = shown(sim, ui) else {
+    let (Some(action), thing) = look(sim, ui) else {
         ui.upgrade.forecast = None;
         return;
     };
-    let thing = subject(
-        sim,
-        &ui.upgrade,
-        &things(sim, &ui.upgrade, &trades(sim, ui)),
-    );
     let held = thing.and_then(|id| Some((id, sim.world.bank.instances.get(&id)?)));
     let Some((thing, held)) = held else {
         ui.upgrade.forecast = None;
@@ -536,11 +558,24 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
     let tabs = super::tabs(sim, page);
     let shown = super::shown_tab(ui, tabs.len());
     let trades = trades(sim, ui);
-    let things = things(sim, &ui.upgrade, &trades);
+    let in_use = InUse::of(sim);
+    let things = things(sim, &in_use, &ui.upgrade, &trades);
     let picked = subject(sim, &ui.upgrade, &things);
     let limit = improve::limit(&sim.content, &sim.world, action);
-    let in_use = InUse::of(sim);
-    let row = |&(id, count): &(InstanceId, u64)| {
+    // Of a long list only the rows in sight, as the shell's scroll bar will have it,
+    // get their words.
+    let shown_rows = rows_in(list_cells(text));
+    let window = ScrollView::new(ui.scroll(), shown_rows, things.len());
+    let first = usize::from(window.first);
+    let in_sight = |n: usize| things.len() <= WORDED || (first..first + shown_rows).contains(&n);
+    let row = |(n, &(id, count)): (usize, &(InstanceId, u64))| {
+        if !in_sight(n) {
+            return Some(ThingRow {
+                instance: Some(id),
+                selected: Some(id) == picked,
+                ..ThingRow::default()
+            });
+        }
         let held = sim.world.bank.instances.get(&id)?;
         let own = trade(sim, &trades, held.item)?;
         let def = sim.content.actions.get(own);
@@ -585,7 +620,7 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
     UpgradeView {
         tabs: super::tab_views(sim, page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
-        things: things.iter().filter_map(row).collect(),
+        things: things.iter().enumerate().filter_map(row).collect(),
         empty: things.is_empty().then(|| text.get("upgrade.none")),
         quality: text.get("bank.fact.quality"),
         detail: picked.and_then(|id| maker.detail(id, ui)).map(Box::new),

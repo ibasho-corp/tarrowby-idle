@@ -42,6 +42,8 @@ creature, a crop or a place was nearly empty.
 - [x] A skill's page has only its own work, and says the level alone; work that asks for
       some of another skill says so on its own page.
 - [x] An animal's work is what the rules do with it, tested for every kind.
+- [x] Work that needs a fire (0730) names any log as its fuel, and the page of any log lists
+      that work under Fuel For.
 - [x] A creature's lines say whose damage and against what, its weakness first.
 - [x] A skill has the menu's picture everywhere.
 - [x] No number is alone on a line, and no time has an empty second unit.

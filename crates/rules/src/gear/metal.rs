@@ -190,9 +190,14 @@ pub fn helps_at(content: &Content, item: ItemId, work: Work) -> bool {
 /// for the work.
 #[must_use]
 pub fn tool_rank(content: &Content, held: &Instance, work: Work) -> Ql {
-    let gives = metal(content, held.item).filter(|_| helps_at(content, held.item, work));
-    let counts = gives.map_or(Ql::ZERO, |g| g.counts);
+    let counts = metal_counts(content, held.item, work);
     Ql(rarity::rank(content, held).0.saturating_add(counts.0))
+}
+
+/// The part of [`tool_rank`] that is the metal's.
+pub(super) fn metal_counts(content: &Content, item: ItemId, work: Work) -> Ql {
+    let gives = metal(content, item).filter(|_| helps_at(content, item, work));
+    gives.map_or(Ql::ZERO, |g| g.counts)
 }
 
 /// The quality the tool `held` adds to what it makes or gathers, and to its own

@@ -1523,6 +1523,9 @@
     "combat.fact.its_kind": "Its Damage Type",
     "combat.fact.its_hits": "Its Hit Chance",
     "combat.fact.its_blocks": "Its Block Chance",
+    // The same in a fighter's column.
+    "combat.fact.weakness": "Weakness",
+    "combat.fact.resistance": "Resistance",
     "combat.fact.you_deal": "You deal",
     "combat.fact.quiver": "Arrows",
     "combat.range": "{least}-{most}",

@@ -4,7 +4,10 @@
 //! window that picks another ([`super::tool_pick`]). A kind none of whose work
 //! is open has a padlock and what opens it.
 
+use std::cell::RefCell;
 use std::cmp::Reverse;
+use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use rules::content::Content;
 use rules::content::kinds::action::ActionKind;
@@ -106,13 +109,69 @@ pub struct KitView {
     pub upkeep: UpkeepView,
 }
 
-/// A kind of tool, and the work done with it.
-struct Kind {
+/// What the content says of a kind of tool: the work done with it.
+#[derive(Clone)]
+struct KindWork {
     tool: ToolKind,
     /// The first of it asks for the lowest level; none for one that only
     /// upgrades.
-    actions: Vec<ActionId>,
+    actions: Rc<Vec<ActionId>>,
+    /// The skills it is for.
+    skills: Rc<Vec<SkillId>>,
     /// The first of the works that make one; none for one that isn't made.
+    maker: Option<ActionId>,
+}
+
+/// The kinds' work, and the content it is of.
+type Works = (Weak<Content>, Rc<Vec<KindWork>>);
+
+thread_local! {
+    /// [`kind_works`] of the content it was last asked of.
+    static WORKS: RefCell<Option<Works>> = const { RefCell::new(None) };
+}
+
+/// Every kind of tool with a use, worked out once: the head of each page of work asks
+/// for them in every frame.
+fn kind_works(content: &Arc<Content>) -> Rc<Vec<KindWork>> {
+    WORKS.with_borrow_mut(|known| {
+        // While it is held its place is no other's, and a change moves the content.
+        let same = |own: &Weak<Content>| std::ptr::eq(own.as_ptr(), Arc::as_ptr(content));
+        if let Some((_, all)) = known.as_ref().filter(|(own, _)| same(own)) {
+            return all.clone();
+        }
+        let all = Rc::new(work_out(content));
+        *known = Some((Arc::downgrade(content), all.clone()));
+        all
+    })
+}
+
+/// [`kind_works`], worked out.
+fn work_out(content: &Content) -> Vec<KindWork> {
+    let of = |kind: ToolKind| {
+        let mut all = content.items.iter();
+        all.any(|(id, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind) && has_use(content, id))
+    };
+    let kinds = content.tool_kinds.ids().filter(|&kind| of(kind));
+    let all = kinds.map(|tool| {
+        let all = content.actions.iter().map(|(id, _)| id);
+        let mut actions: Vec<_> = all.filter(|&id| works_with(content, id, tool)).collect();
+        actions.sort_by_key(|&id| (super::needs_level(content.actions.get(id)), id));
+        KindWork {
+            tool,
+            actions: Rc::new(actions),
+            skills: Rc::new(in_use::works(content, &Role::Tool(tool))),
+            maker: maker(content, tool),
+        }
+    });
+    all.collect()
+}
+
+/// A kind of tool, and how it stands in a world.
+struct Kind {
+    tool: ToolKind,
+    /// As [`KindWork`] has it.
+    actions: Rc<Vec<ActionId>>,
+    /// As [`KindWork`] has it.
     maker: Option<ActionId>,
     /// Whether none of it is open, and no such tool is held or can be made.
     locked: bool,
@@ -141,37 +200,30 @@ fn maker(content: &Content, kind: ToolKind) -> Option<ActionId> {
 /// open, then the rest, each by the level its work begins at.
 fn kinds(sim: &Sim) -> Vec<Kind> {
     let content = &sim.content;
-    let of = |kind: ToolKind| {
-        let mut all = content.items.iter();
-        all.any(|(id, d)| d.tool.as_ref().is_some_and(|t| t.kind == kind) && has_use(content, id))
-    };
     let first = |own: &Kind| own.actions.first().map(|&a| content.actions.get(a));
-    let all = content
-        .tool_kinds
-        .ids()
-        .filter(|&kind| of(kind))
-        .map(|kind| {
-            let all = content.actions.iter().map(|(id, _)| id);
-            let mut actions: Vec<_> = all.filter(|&id| works_with(content, id, kind)).collect();
-            actions.sort_by_key(|&id| (super::needs_level(content.actions.get(id)), id));
-            let mut work = actions.iter();
-            let opens = if actions.is_empty() {
-                let mut skills = in_use::works(content, &Role::Tool(kind)).into_iter();
-                skills.any(|skill| begins(sim, skill))
-            } else {
-                work.any(|&a| sim.unlocked(a))
-            };
-            let held = !tool_pick::held(sim, kind, Work::All).is_empty();
-            let maker = maker(content, kind);
-            let made = maker.is_some_and(|a| sim.unlocked(a));
-            Kind {
-                tool: kind,
-                actions,
-                maker,
-                locked: !opens && !held && !made,
-                held,
-            }
-        });
+    let works = kind_works(content);
+    let all = works.iter().cloned().map(|own| {
+        let KindWork {
+            tool: kind,
+            actions,
+            skills,
+            maker,
+        } = own;
+        let opens = if actions.is_empty() {
+            skills.iter().any(|&skill| begins(sim, skill))
+        } else {
+            actions.iter().any(|&a| sim.unlocked(a))
+        };
+        let held = tool_pick::holds(sim, kind);
+        let made = maker.is_some_and(|a| sim.unlocked(a));
+        Kind {
+            tool: kind,
+            actions,
+            maker,
+            locked: !opens && !held && !made,
+            held,
+        }
+    });
     let mut all: Vec<Kind> = all.collect();
     all.sort_by_key(|own| {
         let level = first(own).map(super::needs_level);

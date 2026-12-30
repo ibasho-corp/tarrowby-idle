@@ -89,12 +89,16 @@ result = 60%-100% of target, the low end rising with Familiarity
 ## 4. Stacks, quality bands and which units a craft uses
 
 - Stackable things (ore, lumps, logs, planks, grain, meat, cloth, herbs...)
-  sit in **one bank slot per item**. Inside it the units are kept in the six
-  quality bands (0, 20, 40, 60, 80, 95), each with its **exact average QL**.
-  The slot shows the average of all.
+  sit in **one bank slot per item**. Inside it the units are kept apart by
+  **whole quality** (all of 37 to 38 together, ticket 0725), each with its count and its
+  **exact average QL**. Only those there are any of are kept. The slot shows the average of all.
+- What the player sees and picks are the **six colored bands** (from 0, 20, 40, 60, 80 and 95), each a
+  range of whole qualities.
+- **Best** and **worst** go by the whole qualities: of a band's units the best (or the worst) go first. A unit
+  taken has the average of its whole quality, so it is less than one point from its own.
 - **Which units a craft uses** is the player's choice, kept for each craft
   (ticket 0380): **Best first** (unless told), **Worst first**, or **Only**
-  one band. The chance, the quality and the count shown follow it. With one
+  one band, the worst of it first. The chance, the quality and the count shown follow it. With one
   band only the work stops when that band runs out and says so. It holds for
   crafts, upgrades, building and loads, and for loose tool heads too.
 - **What may be used** is the player's choice too, wherever any of a kind will do

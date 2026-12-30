@@ -44,6 +44,7 @@ pub use metal::{
     Samples, Second, Work, helps, helps_at, metal, more_ql, rough, sample_of, sampled, second,
     tool_mods, tool_rank,
 };
+pub(crate) use pick::Rack;
 pub use pick::{ToolPick, ToolPicks, best_tool, tool_of};
 
 /// The slot a weapon is held in.

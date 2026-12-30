@@ -41,6 +41,26 @@ pub fn cheap(content: &Content, kind: (ItemId, Rarity), ql: Ql) -> bool {
     one < COPPER && content.items.get(kind.0).value > Worth(0)
 }
 
+/// [`cheap`] of `kind`, to ask of many qualities: a price never falls as quality rises, so
+/// the lowest that isn't cheap is looked for once.
+pub fn cheap_ones(content: &Content, kind: (ItemId, Rarity)) -> impl Fn(Ql) -> bool + Copy {
+    let (mut low, mut high) = (0, Ql::MAX.0 + 1);
+    if !cheap(content, kind, Ql::ZERO) {
+        high = 0;
+    } else if cheap(content, kind, Ql::MAX) {
+        low = high;
+    }
+    while low < high {
+        let mid = low.midpoint(high);
+        if cheap(content, kind, Ql(mid)) {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
+    move |ql| ql.0 < low
+}
+
 /// Units of one item and rarity, in the order they are sold.
 #[derive(Clone, Debug)]
 pub struct Goods<'a> {
@@ -81,6 +101,10 @@ impl<'a> Goods<'a> {
     fn parts(&self, n: u64) -> u64 {
         let (mut left, mut sum) = (n, 0_u64);
         for (i, &(count, ql)) in self.lots.iter().enumerate() {
+            // There may be thousands more after them.
+            if left == 0 {
+                break;
+            }
             let last = i + 1 == self.lots.len();
             let take = if last { left } else { left.min(count) };
             left -= take;

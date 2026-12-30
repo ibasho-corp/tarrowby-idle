@@ -984,7 +984,7 @@ const READS_TAGS: [(&str, &str); 14] = [
     ("cheat.rs", "the tools give things"),
     (
         "bots.rs",
-        "what a bot goes and gets; what it uses is the work's to take",
+        "what a bot goes and gets, and what it only sells; what it uses is the work's to take",
     ),
     ("buffs.rs", "the best bed is slept in, not used up"),
     (
@@ -1021,7 +1021,7 @@ const READS_TAGS: [(&str, &str); 14] = [
 /// How many times a file on that list may, so that a new place there is looked at too.
 const TIMES: [(&str, usize); 10] = [
     ("body.rs", 1),
-    ("bots.rs", 3),
+    ("bots.rs", 4),
     ("buffs.rs", 1),
     ("fires.rs", 1),
     ("improve.rs", 1),

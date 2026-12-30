@@ -154,3 +154,18 @@ fn nothing_bought_sells_back_for_a_gain() {
     }
     assert!(tried > 100 && cheap > 10, "{tried} {cheap}");
 }
+
+/// What sells only in bundles is told by one quality, below which all of it does.
+#[test]
+fn a_price_never_falls_as_quality_rises() {
+    let content = content();
+    for (item, def) in content.items.iter() {
+        for rarity in [Rarity::Common, Rarity::Rare, Rarity::Supreme] {
+            let cheap = trade::cheap_ones(&content, (item, rarity));
+            for ql in (0..=Ql::MAX.0).step_by(3_333).map(Ql) {
+                let one = trade::cheap(&content, (item, rarity), ql);
+                assert_eq!(cheap(ql), one, "{} {rarity:?} at {ql:?}", def.id);
+            }
+        }
+    }
+}

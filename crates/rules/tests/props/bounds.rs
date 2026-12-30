@@ -82,7 +82,7 @@ proptest! {
             };
             let may = stack.count_of(pick);
             let n = u64::from(rng.next_u32()) % (may + 1);
-            let before = stack;
+            let before = stack.clone();
             let said = stack.peek(n, pick);
             let lot = stack.take_as(n, pick);
             taken += lot.ql_sum;
@@ -95,6 +95,12 @@ proptest! {
                 prop_assert!(pair[0].1.count == 0 || pair[1].0 == pair[1].1, "{:?}", pair);
             }
             prop_assert_eq!(taken + stack.ql_sum, put, "the sum drifted");
+            // Of the lots, too, the last to go is the only one that keeps some.
+            let mut kept = stack.lots().iter().filter(|lot| !before.lots().contains(lot));
+            prop_assert!(kept.next().is_none() || kept.next().is_none());
+            prop_assert!(stack.lots().is_sorted_by(|a, b| a.ql().fine() < b.ql().fine()));
+            prop_assert!(stack.lots().iter().all(|lot| lot.count > 0));
+            prop_assert!(stack.lots().len() <= (Ql::MAX.fine().0 + 1) as usize);
             let (mut count, mut sum) = (0, 0);
             for (band, lot) in stack.bands() {
                 prop_assert_eq!(lot.ql().band(), band, "a band left its place");
@@ -102,7 +108,8 @@ proptest! {
                 sum += lot.ql_sum;
             }
             prop_assert_eq!((count, sum), (stack.count, stack.ql_sum));
-            prop_assert_eq!(Stack::of_rows(count, sum, &stack.rows()), stack);
+            let again = Stack::of_lots(stack.all(), stack.lots(), stack.top().unwrap_or_default());
+            prop_assert_eq!(again, stack.clone());
         }
     }
 }

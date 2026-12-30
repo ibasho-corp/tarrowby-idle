@@ -540,7 +540,7 @@ fn shell_page(h: &mut H, id: &str) {
     h.steps(1);
 }
 
-/// ADR-0020: a site keeps a few of them in about 5 MB (architecture §12), of the text
+/// ADR-0021: a site keeps a few of them in about 5 MB (architecture §12), of the text
 /// that is stored: packed.
 #[test]
 fn a_maxed_save_stays_under_512_kb() {

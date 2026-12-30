@@ -37,7 +37,7 @@ use crate::refusal::Refusal;
 use crate::roads;
 use crate::save::dto::Loader;
 use crate::sim::Sim;
-use crate::state::{Bank, Pick, PlaySettings, Rarity, World};
+use crate::state::{Bank, Pick, PlaySettings, Rarity, Way, World};
 use crate::work::plan::lacking_in;
 
 /// The tag of what fills a trough.
@@ -322,7 +322,7 @@ pub fn free(bank: &Bank, item: ItemId, pick: Pick) -> u64 {
     let stacks = bank.stacks_of(item);
     let stacks = stacks.filter(|(key, s)| key.is_plain() && !s.locked);
     let units: u64 = stacks.map(|(_, s)| s.count_of(pick)).sum();
-    let fits = |ql: crate::units::Ql| !matches!(pick, Pick::Only(only) if only != ql.band());
+    let fits = |ql: crate::units::Ql| Way::from(pick).holds(ql);
     let singles = bank.instances.of_with(item);
     let singles = singles.filter(|(_, i, _)| !i.locked && i.rarity == Rarity::Common && fits(i.ql));
     units.saturating_add(singles.map(|(_, _, n)| n).sum())
