@@ -347,6 +347,40 @@ pub struct ButtonView {
     pub lit: bool,
 }
 
+/// A number that a click lets the player type (`shell/amount.rs`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct NumberView {
+    /// What the field shows: the number, in whole digits, or what is typed.
+    pub words: String,
+    /// The number it is now.
+    pub now: u32,
+    /// The most it can be.
+    pub most: u32,
+    /// How many come at once: the number is some times that.
+    #[serde(skip)]
+    pub pack: u32,
+    /// Whether the player types it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub typing: bool,
+    /// Whether all of it is marked: the next digit takes its place.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
+}
+
+impl NumberView {
+    /// The number `now` of `most`, not typed.
+    pub fn new(now: u32, most: u32) -> NumberView {
+        NumberView {
+            words: now.to_string(),
+            now,
+            most,
+            pack: 1,
+            ..NumberView::default()
+        }
+    }
+}
+
 /// A tab of a page.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]

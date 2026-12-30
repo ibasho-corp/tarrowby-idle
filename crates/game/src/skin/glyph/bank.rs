@@ -9,18 +9,18 @@
 //!
 //! A slot is a tray: its rim is the item's rarity, and the pick a line of
 //! light round it, so one never hides the other; in it the icon, the count
-//! at its top right and the quality at its foot; its top left corner turned down for what is new, a padlock for a
+//! at its top right, and at its foot the name, or the quality; its top left corner turned down for what is new, a padlock for a
 //! lock. While the player selects, a box to tick there, and the sheet is that of what
 //! is chosen ([`super::bank_select`]).
 
 use shuyi::prelude::{GlyphBuffer, Rect};
-use shuyi::ui::frame::PxRect;
+use shuyi::ui::frame::{PxRect, WidgetKey};
 
 use super::modal::close_mark;
 use super::workbench::{paint_menu, strap};
 use crate::pages::bank::{
     BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, OTHER, SEARCH_BOX,
-    SlotMark, SlotView,
+    SHOW, Says, SlotMark, SlotView,
 };
 use crate::pages::bank_select::SELECT;
 use crate::pages::bank_sort::{SORT, WAY};
@@ -31,10 +31,13 @@ use crate::shell::scroll::Bar;
 use crate::skin::space::{BUTTON, LINE, METER, PAD, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
 use crate::view::header::price_item;
-use crate::view::{ButtonView, ScrollView};
+use crate::view::{ButtonView, NumberView, ScrollView};
 
-/// A tray's side: a slot's 80 pixels and the gap to the next.
-const TRAY: i32 = 72;
+/// A tray's width and height: a slot's 80 pixels without the gaps to the next ones.
+const TRAY: i32 = 76;
+const TALL: i32 = 74;
+/// How far it begins before its slot, whose cells are where a board shuts it.
+const OUT: i32 = 2;
 /// The item menu's width.
 const MENU_W: i32 = 272;
 /// The item menu's name and close mark.
@@ -57,7 +60,7 @@ fn menu_rect(menu: &BankMenuView, first: usize, layout: &BankLayout) -> Option<P
     let slot = layout.slot(i32::try_from(n).ok()?).px();
     let rows = i32::try_from(menu.rows.len()).unwrap_or(0);
     let h = MENU_HEAD + rows * (BUTTON + S1) + S3;
-    let right = slot.x + TRAY + S2;
+    let right = slot.x + TRAY - OUT + S2;
     let x = if right + MENU_W <= layout.sheet.x + layout.sheet.w {
         right
     } else {
@@ -99,27 +102,33 @@ pub fn paint(
         press(select),
         (widget::BUTTON, SELECT),
     );
+    strap(&mut kit, (&view.show, &[]), layout.show, SHOW, false);
     let first = usize::from(scroll.first) * usize::from(view.cols);
     let shown = usize::from(view.rows) * usize::from(view.cols);
+    let mut slots = Vec::with_capacity(shown);
     for n in first..first + shown {
         let at = layout.slot(i32::try_from(n - first).unwrap_or(0)).px();
-        let at = Rect::new(at.x, at.y, TRAY, TRAY);
+        let at = Rect::new(at.x - OUT, at.y - OUT, TRAY, TALL);
         match u16::try_from(n).ok().and_then(|n| view.slot(n)) {
             Some(slot) => {
-                paint_slot(&mut kit, slot, at);
+                back(&mut kit, slot, at);
+                slots.push((slot, at));
                 let item = u32::try_from(n).unwrap_or(u32::MAX);
                 kit.buf.hit(at, widget::SLOT, item);
             }
-            None if view.used.is_some() && n >= view.shut.into() => kit.shutter(at.x, at.y),
+            None if view.used.is_some() && n >= view.shut.into() => {
+                kit.shutter(at.x + OUT, at.y + OUT);
+            }
             None => kit.tray(at, Rim::Empty),
         }
     }
+    fill_slots(&mut kit, &slots, view.says == Says::Quality);
     if let Some(empty) = &view.empty {
         let g = layout.grid.px();
         let w = kit.width(Face::Name, empty) + 2 * PAD;
-        let trays = i32::from(view.cols) * (TRAY + S2) - S2;
+        let trays = i32::from(view.cols) * (TRAY + S1) - S2;
         let x = g.x + (trays - w) / 4 * 2;
-        let label = Rect::new(x, g.y + 2 * TRAY - S1, w, BUTTON + S2);
+        let label = Rect::new(x, g.y + 2 * TALL - S2, w, BUTTON + S2);
         kit.tag(label, false);
         let y = kit.middle(Face::Name, label) - 1;
         kit.text_center(Face::Name, empty, label, y, Ink::Tan);
@@ -144,6 +153,43 @@ pub fn paint(
     }
 }
 
+/// The number `view` in the box `r`, the `hit` that lets the player type it: its digits, all
+/// marked at first and with a caret behind them while it takes typing. `band` is the
+/// quality's that it stands for at rest.
+pub fn number(
+    kit: &mut Kit<'_>,
+    (view, band): (&NumberView, Option<u8>),
+    (face, ink): (Face, Ink),
+    r: PxRect,
+    hit: (WidgetKey, u32),
+) {
+    kit.tray(r, if view.typing { Rim::Picked } else { Rim::Empty });
+    let wide = kit.width(face, &view.words);
+    let (x, y) = (r.x + (r.w - wide) / 2, kit.middle(face, r));
+    let marked = view.typing && view.all;
+    if marked {
+        let under = Rect::new(x - 2, r.y + S1, wide + 4, r.h - 2 * S1);
+        kit.fill(under, Ink::Copper);
+    }
+    if let Some(band) = band.filter(|_| !view.typing) {
+        kit.quality(face, band, &view.words, r.x + S2, y);
+    } else {
+        let own = if marked { Ink::Well } else { ink };
+        let end = kit.text(face, &view.words, x, y, own);
+        if view.typing {
+            kit.text(face, CARET, end, y, ink);
+        }
+    }
+    kit.buf.hit(r, hit.0, hit.1);
+}
+
+/// How wide the box of [`number`] is for any up to `most`.
+pub fn number_width(kit: &Kit<'_>, face: Face, most: u32) -> i32 {
+    // The widest digit in each place, and the caret on both sides: the number is centered.
+    let digits = "0".repeat(most.to_string().len());
+    kit.width(face, &digits) + 2 * kit.width(face, CARET) + 2 * S2
+}
+
 /// The search box over `at`, the `BUTTON` hit `item`: its words, a caret
 /// while it takes typing, and at its end the mark that clears it.
 pub fn search(
@@ -160,8 +206,9 @@ pub fn search(
     kit.tray(at, rim);
     let caret = if typing { CARET } else { "" };
     let words = format!("{words}{caret}");
-    let mark = if clear.is_some() { at.h } else { 0 };
-    let words = kit.fitted(Face::Note, &words, at.w - 2 * S3 - mark);
+    // The mark has room about it of its own.
+    let end = if clear.is_some() { at.h } else { S3 };
+    let words = kit.fitted(Face::Note, &words, at.w - S3 - end);
     let y = kit.middle(Face::Note, at);
     kit.text(Face::Note, &words, at.x + S3, y, ink);
     kit.buf.hit(at, widget::BUTTON, item);
@@ -207,36 +254,99 @@ const USED: i32 = 16;
 /// Between the slots used and their meter.
 const GAP_BAR: i32 = 12;
 
-/// One slot over `at`: its tray, its rim the item's rarity, a line of
-/// light round it when it is the pick; the icon, the count over its top
-/// and the quality along its foot; its marks.
-fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
+/// Between a tray's side and its name.
+const SIDE: i32 = 3;
+/// From a tray's top to the first line of its name, and from that to the second.
+const NAME: i32 = 42;
+const NAME_LINE: i32 = 13;
+
+/// A line of a tray's name, and where it goes.
+type NameLine = (String, PxRect);
+
+/// The lines of `name` along the foot of the tray `at`, one or two: what fits in the first,
+/// and all the rest in the second, which slides if that is more. The first of two lies on a
+/// plate, over the picture's foot.
+fn name_lines(kit: &mut Kit<'_>, name: &str, at: PxRect) -> [Option<NameLine>; 2] {
+    let line = |n: i32| {
+        let (y, h) = (at.y + NAME + n * NAME_LINE, kit.line_height(Face::Small));
+        Rect::new(at.x + SIDE, y, at.w - 2 * SIDE, h)
+    };
+    let (over, foot) = (line(0), line(1));
+    let mut lines = kit.lines(Face::Small, name, over.w).into_iter();
+    let first = lines.next().unwrap_or_default();
+    let rest = lines.collect::<Vec<_>>().join(" ");
+    if rest.is_empty() {
+        return [Some((first, foot)), None];
+    }
+    let w = kit.width(Face::Small, &first).min(over.w);
+    let plate = Rect::new(over.x + (over.w - w) / 2, over.y + 3, w, NAME_LINE);
+    kit.dark(plate);
+    [Some((first, over)), Some((rest, foot))]
+}
+
+/// The back of `slot` over `at`: its tray, its rim the item's rarity, and a line of light
+/// round it when it is the pick.
+fn back(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     kit.tray(at, Rim::of_rarity(slot.rarity));
     if slot.has(SlotMark::Selected) {
-        kit.glow(at.x + TRAY / 2, at.y + TRAY / 2, TRAY * 3 / 2, 150);
+        kit.glow(at.x + TRAY / 2, at.y + TALL / 2, TRAY * 3 / 2, 150);
         for (x, y, w, h) in [
             (-4, -4, TRAY + 8, 2),
-            (-4, TRAY + 2, TRAY + 8, 2),
-            (-4, -2, 2, TRAY + 4),
-            (TRAY + 2, -2, 2, TRAY + 4),
+            (-4, TALL + 2, TRAY + 8, 2),
+            (-4, -2, 2, TALL + 4),
+            (TRAY + 2, -2, 2, TALL + 4),
         ] {
             kit.fill(Rect::new(at.x + x, at.y + y, w, h), Ink::Lit);
         }
     }
+}
+
+/// What lies on the backs of `slots`, each over its place: the icon, the count over its top
+/// and its name or, for `quality`, that along its foot; its marks. All icons come first, then
+/// all plates, and so on: each change of picture is a draw call of the graphics chip, five
+/// for each tray if they were filled one by one.
+// check-text: not a data name, the view's words in the player's language
+fn fill_slots(kit: &mut Kit<'_>, slots: &[(&SlotView, PxRect)], quality: bool) {
     // Low and to the left, clear of the count; the band is the mark's alone.
-    let icon = Rect::new(at.x + 6, at.y + 6, 48, 48);
-    kit.icon(&slot.icon.id, false, icon);
-    if slot.bundles.is_some() {
-        crate_front(kit, icon);
+    let icon = |at: PxRect| Rect::new(at.x + 8, at.y + if quality { 8 } else { 2 }, 48, 48);
+    for (slot, at) in slots {
+        kit.icon(&slot.icon.id, false, icon(*at));
     }
-    let low = (at.x + 4, at.y + 50);
-    kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
-    if !slot.count.is_empty() {
-        kit.count(&slot.count, at.x + TRAY - 4, at.y + 4);
+    for (slot, at) in slots {
+        if slot.bundles.is_some() {
+            crate_front(kit, icon(*at));
+        }
     }
+    if quality {
+        for (slot, at) in slots {
+            let low = (at.x + 6, at.y + 52);
+            kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
+        }
+    } else {
+        let names = slots.iter();
+        let names: Vec<_> = names.map(|(s, at)| name_lines(kit, &s.name, *at)).collect();
+        for (line, r) in names.iter().flatten().flatten() {
+            kit.text_sliding(Face::Small, line, *r, Ink::Parchment);
+        }
+    }
+    let counted = slots.iter().filter(|(slot, _)| !slot.count.is_empty());
+    let counts = counted.map(|(slot, at)| {
+        let plate = kit.count_plate(&slot.count, at.x + TRAY - 4, at.y + 4);
+        (&slot.count, plate)
+    });
+    for (count, plate) in counts.collect::<Vec<_>>() {
+        kit.count_on(count, plate);
+    }
+    for (slot, at) in slots {
+        marks(kit, slot, *at);
+    }
+}
+
+/// The marks of `slot` on its tray `at`.
+fn marks(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     if slot.has(SlotMark::InUse) {
         // Beside the picture, not over its edge.
-        kit.in_use(Rect::new(at.x + TRAY - 18, at.y + 28, 14, USED));
+        kit.in_use(Rect::new(at.x + TRAY - 20, at.y + 28, 14, USED));
     }
     if slot.has(SlotMark::Locked) {
         kit.padlock(at.x + 6, at.y + 28, 1);

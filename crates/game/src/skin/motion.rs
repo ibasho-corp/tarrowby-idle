@@ -37,6 +37,20 @@ pub fn flicker(now: u64) -> u8 {
     STEPS[step]
 }
 
+/// How far to the left words `over` pixels too wide for their box stand at `now`: at
+/// their start for a good while, slowly to their end, a rest there, and back.
+pub fn slide(now: u64, over: i32) -> i32 {
+    // Six seconds, two, and fifteen pixels a second.
+    const START: u64 = 360;
+    const END: u64 = 120;
+    const EACH: u64 = 4;
+    let way = u64::try_from(over.max(0)).unwrap_or(0) * EACH;
+    let at = now % (START + END + 2 * way);
+    let out = at.saturating_sub(START).min(way);
+    let back = at.saturating_sub(START + way + END);
+    px((out - back) / EACH)
+}
+
 /// From 0 up to `to` and back, once every `period` ticks.
 pub fn pulse(now: u64, period: u64, to: i32) -> i32 {
     let half = (period / 2).max(1);
@@ -49,6 +63,16 @@ pub fn pulse(now: u64, period: u64, to: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_too_wide_slide_to_their_end_and_back() {
+        // 40 pixels: 160 ticks each way, between a rest of 360 and one of 120.
+        let at = [0, 359, 440, 520, 639, 720, 800].map(|now| slide(now, 40));
+        assert_eq!(at, [0, 0, 20, 40, 40, 20, 0]);
+        let all: Vec<i32> = (0..800).map(|now| slide(now, 40)).collect();
+        assert!(all.windows(2).all(|w| (w[0] - w[1]).abs() <= 1), "{all:?}");
+        assert!((0..800).all(|now| slide(now, 0) == 0 && slide(now, -3) == 0));
+    }
 
     #[test]
     fn what_eases_out_starts_fast_and_ends_there() {

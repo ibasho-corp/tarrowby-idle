@@ -238,6 +238,8 @@ forge-no-logs|cheat_skill_50,cheat_kit_slice,cheat_homestead,cheat_no_logs,click
 auto-sell|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0__button_62__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_54__modal_0__button_0__button_62|24
 auto-sell-off|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0__button_62|0.2
 auto-sell-on|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0__button_62__modal_54__modal_0|0.2
+auto-sell-typed|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0__button_62__modal_54__modal_40__type_45|0.2
+auto-sell-set|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0__button_62__modal_54__modal_40__type_45__modal_53|0.2
 forge-new|click_sidebar_smithing__tab_1__recipe_0|0.2
 forge-bare|cheat_no_logs,click_sidebar_smithing__tab_1__recipe_0|0.2
 smelt-bare|cheat_no_logs,click_sidebar_smithing__recipe_0|0.2
@@ -297,6 +299,7 @@ pantry|cheat_kit_slice,click_sidebar_pantry|0.2
 pantry-empty|click_sidebar_pantry|0.2
 pantry-few|click_sidebar_foraging__card_0__sidebar_pantry|30
 pantry-full|cheat_hoard,click_sidebar_pantry|0.2
+pantry-quality|cheat_hoard,click_sidebar_pantry__button_62|0.2
 pantry-sort-menu|cheat_hoard,click_sidebar_pantry__button_60|0.2
 pantry-sorted|cheat_hoard,click_sidebar_pantry__button_60__modal_3|0.2
 pantry-dishes|cheat_hoard,click_sidebar_pantry__tab_1__slot_3|0.2
@@ -336,6 +339,8 @@ bank-sort-menu|cheat_kit_slice,click_sidebar_bank__button_60|0.2
 bank-sorted|cheat_hoard,click_sidebar_bank__button_60__modal_2|0.2
 bank-sorted-back|cheat_kit_slice,click_sidebar_bank__button_60__modal_4__button_61,look_over_button_61|0.2
 bank-bundle-ask|cheat_kit_slice,click_sidebar_bank__tab_1__slot_0__button_1|0.2
+bank-bundle-marked|cheat_kit_slice,click_sidebar_bank__tab_1__slot_0__button_1__modal_40|0.2
+bank-bundle-typed|cheat_kit_slice,click_sidebar_bank__tab_1__slot_0__button_1__modal_40__type_7|0.2
 bank-bundles|cheat_hoard,click_sidebar_bank__tab_1__slot_1__button_1__modal_0__modal_5__slot_2|0.2
 bank-bundles-sell|cheat_hoard,click_sidebar_bank__tab_1__slot_1__button_1__modal_0__modal_5__slot_2__button_3|0.2
 bank-bundles-break|cheat_hoard,click_sidebar_bank__tab_1__slot_1__button_1__modal_0__modal_5__slot_2__button_4|0.2
@@ -351,6 +356,9 @@ bank-sword|click_sidebar_bank__tab_3__slot_0|0.2
 bank-shield|click_sidebar_bank__tab_3__slot_1|0.2
 bank-search|cheat_hoard,click_sidebar_bank__button_0|0.2
 bank-hoard|cheat_hoard,click_sidebar_bank|0.2
+bank-quality|cheat_hoard,click_sidebar_bank__button_62|0.2
+bank-names-slid|cheat_hoard,click_sidebar_bank__tab_3,look_over_slot_20|7.2
+bank-names-still|cheat_hoard,click_sidebar_settings__button_5__sidebar_bank__tab_3|0.2
 bank-hoard-item|cheat_hoard,click_sidebar_bank__slot_9|0.2
 bank-hoard-tool|cheat_hoard,click_sidebar_bank__slot_19|0.2
 bank-fresh|click_sidebar_bank__slot_1__button_4|0.2
@@ -358,8 +366,10 @@ bank-new|click_sidebar_mining__card_0__sidebar_bank|12
 bank-empty-tab|cheat_sell_tools,click_sidebar_bank__tab_2|0.2
 bank-select|cheat_hoard,click_sidebar_bank__button_70|0.2
 bank-select-few|cheat_hoard,click_sidebar_bank__button_70__slot_0__slot_3__slot_9__slot_17|0.2
+bank-select-quality|cheat_hoard,click_sidebar_bank__button_62__button_70__slot_0__slot_3__slot_9__slot_17|0.2
 bank-select-all|cheat_hoard,click_sidebar_bank__button_70__button_71|0.2
 bank-select-below|cheat_spares,click_sidebar_bank__button_70__tab_2__button_73__modal_1__button_79__button_71|0.2
+bank-select-typed|cheat_spares,click_sidebar_bank__button_70__tab_2__button_73__modal_1__button_83__type_45|0.2
 bank-select-partly|cheat_spares,click_sidebar_bank__button_70__tab_2__button_73__modal_1__button_79__button_71__button_73__modal_0|0.2
 bank-select-rarity|cheat_hoard,click_sidebar_bank__button_70__button_80|0.2
 bank-select-use|cheat_hoard,click_sidebar_bank__button_70__button_74|0.2
@@ -370,6 +380,7 @@ bank-select-sources|cheat_hoard,click_sidebar_bank__button_70__button_75__modal_
 bank-select-pages|cheat_hoard,click_sidebar_bank__button_70__button_75__modal_1__modal_3__modal_12__button_75|0.2
 bank-select-none|cheat_hoard,click_sidebar_bank__button_70__button_73__modal_1__button_76__button_76__button_77|0.2
 bank-select-sell|cheat_hoard,click_sidebar_bank__button_70__button_71__button_81|0.2
+bank-select-loose|cheat_hoard,click_sidebar_bank__button_70__button_74__modal_1__button_71__button_81__modal_0|0.5
 bank-select-bundles|cheat_hoard,click_sidebar_bank__button_70__button_71__button_82|0.2
 bank-select-pantry|cheat_mixed,click_sidebar_pantry__button_70__button_71|0.2
 bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
@@ -420,6 +431,7 @@ link-many|cheat_long_list,cheat_skill_50,click_sidebar_cooking__type_feast__reci
 tools-knife|click_sidebar_tools__recipe_3|0.2
 shop|click_sidebar_shop|0.2
 shop-buying|click_sidebar_shop__offer_0|0.2
+shop-buying-typed|click_sidebar_shop__offer_0__modal_40__type_36|0.2
 shop-free|cheat_sell_tools,cheat_disarm,click_sidebar_shop|0.2
 shop-disarmed|cheat_disarm,click_sidebar_shop|0.2
 shop-free-taking|cheat_sell_tools,click_sidebar_shop__offer_0|0.2
@@ -576,6 +588,10 @@ almanac-planter|click_sidebar_almanac__type_planter__almanac_stone_planter|0.3
 almanac-birch|click_sidebar_almanac__type_birch__almanac_birch_log|0.3
 almanac-birch-all|click_sidebar_almanac__type_birch__almanac_birch_log__button_201|0.3
 almanac-hatchet|click_sidebar_almanac__type_hatchet__almanac_iron_hatchet|0.3
+almanac-bludgeon|click_sidebar_almanac__type_bludgeon__almanac_sky_steel_bludgeon|0.3
+almanac-steel-hatchet|click_sidebar_almanac__type_hatchet__almanac_steel_hatchet|0.3
+almanac-armor|click_sidebar_almanac__type_mail__almanac_steel_mail_shirt|0.3
+almanac-lump|click_sidebar_almanac__type_sky__almanac_sky_steel_lump__scroll_4__scroll_4__scroll_4|0.3
 almanac-nettles|click_sidebar_almanac__type_nettle__almanac_nettles|0.3
 almanac-trail|click_sidebar_almanac__type_planter__almanac_stone_planter__almanac_stone_block__almanac_masonry|0.3
 almanac-dish|cheat_find_all,click_sidebar_almanac__type_apple__almanac_apple_pie|0.3

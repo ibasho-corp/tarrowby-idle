@@ -1,5 +1,5 @@
 //! What the player set about the screens themselves: the notifications turned
-//! off, the sidebar's groups folded, less movement. It is the
+//! off, the sidebar's groups folded, less movement, what the bank's trays say. It is the
 //! player's and not a world's: it is kept beside the save, for every world,
 //! and changes nothing in one.
 //!
@@ -12,6 +12,7 @@ use shuyi::prelude::Ctx;
 use shuyi::ui::storage::Storage;
 
 use crate::Data;
+use crate::pages::bank::Says;
 use crate::pages::bank_sort::Sort;
 use crate::view::overlay::ToastKind;
 
@@ -37,6 +38,8 @@ pub struct Prefs {
     pub bank_sort: String,
     /// The pantry's.
     pub pantry_sort: String,
+    /// Whether the trays of both say the quality, not the name.
+    pub qualities: bool,
 }
 
 impl Prefs {
@@ -50,6 +53,7 @@ impl Prefs {
             still: ui.still,
             bank_sort: ui.bank.sort.text(),
             pantry_sort: ui.pantry.sort.text(),
+            qualities: ui.says == Says::Quality,
         }
     }
 
@@ -63,6 +67,11 @@ impl Prefs {
         ui.still = self.still;
         ui.bank.sort = Sort::parse(&self.bank_sort);
         ui.pantry.sort = Sort::parse(&self.pantry_sort);
+        ui.says = if self.qualities {
+            Says::Quality
+        } else {
+            Says::Name
+        };
     }
 
     /// What `ctx`'s storage keeps; the defaults, for nothing or for what
@@ -96,13 +105,14 @@ mod tests {
         ui.fold("refining", true);
         ui.still = true;
         ui.pantry.sort = Sort::parse("-quality");
+        ui.says = Says::Quality;
         Prefs::of(&ui).write(&mut ctx);
         let mut later = UiState::default();
         Prefs::read(&ctx).put(&mut later);
         assert_eq!(later.toasts.off, ui.toasts.off);
         assert_eq!(later.folded, ui.folded);
         assert_eq!(later.unfolded, ui.unfolded);
-        assert!(later.still);
+        assert!(later.still && later.says == Says::Quality);
         assert_eq!(
             (later.bank.sort, later.pantry.sort),
             (ui.bank.sort, ui.pantry.sort)
@@ -123,5 +133,7 @@ mod tests {
             ui.toasts.off.into_iter().collect::<Vec<_>>(),
             [ToastKind::Coins]
         );
+        // One of a build before the trays had names shows them.
+        assert_eq!(ui.says, Says::Name);
     }
 }

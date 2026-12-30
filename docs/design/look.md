@@ -74,6 +74,7 @@ Two families under the SIL Open Font License, baked to hard-edged pixels.
 | Action | 18 | buttons, tabs |
 | Body | 17 | every number and sentence |
 | Note | 15 | labels, groups, hints |
+| Small | 13 | the names on the bank's trays |
 
 Terminus, the console's font, stays only for long tables. Words on dark
 have a shade a pixel under them; words on a scene, an outline.

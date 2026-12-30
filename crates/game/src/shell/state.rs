@@ -11,8 +11,8 @@ use rules::ids::SkillId;
 use shuyi::ui::frame::WidgetKey;
 
 use crate::pages::almanac::book::{self, BookUi};
-use crate::pages::bank::BankUi;
 use crate::pages::bank::SlotId;
+use crate::pages::bank::{BankUi, Says};
 use crate::pages::bench_list::{BenchMenu, BenchUi};
 use crate::pages::combat::LootLine;
 use crate::pages::ends::EndsUi;
@@ -51,6 +51,8 @@ pub struct UiState {
     pub sidebar_scroll: u16,
     /// Whether the player wants less movement.
     pub still: bool,
+    /// What the trays of the bank and of the pantry say.
+    pub says: Says,
     /// The sidebar groups folded shut, by id.
     pub folded: BTreeSet<String>,
     /// Those opened by the player though all their pages have a padlock, by
@@ -74,6 +76,8 @@ pub struct UiState {
     pub modal_scroll: u16,
     /// The rows the list of the page's sheet is scrolled by.
     pub side_scroll: u16,
+    /// The number being typed.
+    pub amount: Option<super::amount::Typing>,
     /// How long the modal has been open, in ticks.
     pub modal_age: u32,
     /// How many modals were opened: each is another window.
@@ -198,6 +202,7 @@ impl UiState {
             grab: None,
             sidebar_scroll: 0,
             still: false,
+            says: Says::Name,
             folded: BTreeSet::new(),
             unfolded: BTreeSet::new(),
             led: None,
@@ -208,6 +213,7 @@ impl UiState {
             last_away: None,
             modal_scroll: 0,
             side_scroll: 0,
+            amount: None,
             modal_age: 0,
             windows: 0,
             toasts: Toasts::default(),

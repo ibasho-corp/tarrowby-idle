@@ -118,6 +118,11 @@ meanwhile and never waits:
   spreadsheet tables (P21), engine#4053 art picks from bought packs (P22)
 - Setup found while bootstrapping: engine#4056 the template's engine-changes
   dispatch, engine#4057 the template's supply-chain checks.
+- engine#4626 a sprite joins an earlier batch of its texture and blend when
+  nothing drawn between them overlaps it, so a grid of pictures and letters
+  needs no passes ordered by hand (0738; filed in
+  [ibasho-corp/shuyi-engine#1168](https://github.com/ibasho-corp/shuyi-engine/pull/1168);
+  meanwhile the bank's trays are drawn in passes)
 - Had since the pin of 2026-12-24 (ticket 0640): engine#2429, 2430, 2431, 3240, 3612,
   4050, 4052, 4054, 4055, 4133 and 4241.
 - Still only proposed (architecture §15): several English files on the

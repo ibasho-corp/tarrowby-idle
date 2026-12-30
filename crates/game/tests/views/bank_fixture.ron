@@ -11,6 +11,12 @@
         way: None,
         menu: None,
     ),
+    show: (
+        label: "Show: Name",
+        enabled: true,
+        lit: false,
+    ),
+    says: Name,
     tabs: [
         (
             id: "all",
@@ -30,6 +36,7 @@
         (
             holding: Instance(0),
             item: "hatchet",
+            name: "Hatchet",
             item_id: 0,
             icon: (
                 id: "hatchet",
@@ -64,6 +71,7 @@
                 tier: 0,
             )),
             item: "log_birch",
+            name: "Birch log",
             item_id: 1,
             icon: (
                 id: "log",
@@ -92,6 +100,7 @@
                 tier: 0,
             )),
             item: "plank_oak",
+            name: "Oak plank",
             item_id: 4,
             icon: (
                 id: "plank",
@@ -118,6 +127,7 @@
         (
             holding: Instance(1),
             item: "saw",
+            name: "Saw",
             item_id: 5,
             icon: (
                 id: "saw",
@@ -152,6 +162,7 @@
     picked: Some((
         holding: Instance(1),
         item: "saw",
+        name: "Saw",
         item_id: 5,
         icon: (
             id: "saw",

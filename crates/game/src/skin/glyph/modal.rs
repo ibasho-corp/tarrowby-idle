@@ -8,9 +8,10 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::bank::press;
+use super::bank::{number, number_width, press};
 use super::combat::{PORTRAIT, portrait};
 use super::shell::cols;
+use crate::pages::bank::Fact;
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
@@ -138,8 +139,11 @@ pub fn paint(
         }
         ModalBody::AutoSell(sells) => auto_sell(&mut kit, sells, body),
         ModalBody::Confirm(confirm) => {
-            let mut y = body.y;
-            for line in kit.lines(Face::Body, &confirm.question, body.w) {
+            let mut y = fact_rows(&mut kit, &confirm.facts, body, body.y);
+            if !confirm.facts.is_empty() {
+                y += S1;
+            }
+            for line in asked(&kit, &confirm.question, body.w) {
                 kit.text_center(Face::Body, &line, body, y, Ink::Parchment);
                 y += kit.line_height(Face::Body);
             }
@@ -157,16 +161,33 @@ pub fn paint(
     buttons(&mut Kit::new(skin, look, buf), &view.buttons, gone, r);
 }
 
+/// The lines of `question` in `w`: each of its own begins a new one.
+fn asked(kit: &Kit<'_>, question: &str, w: i32) -> Vec<String> {
+    let own = question.lines();
+    own.flat_map(|line| kit.lines(Face::Body, line, w))
+        .collect()
+}
+
 /// The count picked of the most it can be, and what that many come to.
 fn quantity_body(kit: &mut Kit<'_>, quantity: &QuantityView, body: PxRect) {
     let most = format!("/ {}", quantity.max);
-    let count = &quantity.count_text;
-    let wide = kit.width(Face::Display, count) + S2 + kit.width(Face::Body, &most);
+    let own = number_width(kit, Face::Display, quantity.max);
+    let wide = own + S2 + kit.width(Face::Body, &most);
     let x = body.x + (body.w - wide) / 2;
-    let end = kit.text(Face::Display, count, x, body.y, Ink::Ochre);
-    kit.text(Face::Body, &most, end + S2, body.y + 24, Ink::Dim);
-    let mut y = body.y + kit.line_height(Face::Display) + S2;
-    for fact in &quantity.facts {
+    let tall = kit.line_height(Face::Display);
+    let field = (widget::MODAL, hit::NUMBER);
+    let look = (Face::Display, Ink::Ochre);
+    let r = Rect::new(x, body.y, own, tall);
+    number(kit, (&quantity.number, None), look, r, field);
+    kit.text(Face::Body, &most, x + own + S2, body.y + 24, Ink::Dim);
+    let y = body.y + kit.line_height(Face::Display) + S2;
+    fact_rows(kit, &quantity.facts, body, y);
+}
+
+/// `facts` over `body` from `y`, a line for each: what it says at the left, its number at
+/// the right. The y under them.
+fn fact_rows(kit: &mut Kit<'_>, facts: &[Fact], body: PxRect, mut y: i32) -> i32 {
+    for fact in facts {
         let at = Rect::new(body.x, y, body.w, LINE);
         match fact.coins {
             Some(copper) => {
@@ -176,10 +197,13 @@ fn quantity_body(kit: &mut Kit<'_>, quantity: &QuantityView, body: PxRect) {
         }
         y += LINE;
     }
+    y
 }
 
 /// A line of what a recipe sells, its buttons in it.
 const SETTING: i32 = BUTTON + S2;
+/// The box of the quality that can be typed.
+const QUALITY: i32 = 96;
 
 /// What a recipe sells as it is made, a line for each thing said of it: what it is, how
 /// it stands, and at its end its buttons, each a `MODAL` hit from [`hit::SCOPE`] on.
@@ -205,6 +229,14 @@ fn auto_sell(kit: &mut Kit<'_>, view: &AutoSellView, body: PxRect) {
         let middle = kit.middle(Face::Body, line);
         kit.text(Face::Body, &row.label, body.x, middle, Ink::Tan);
         let x = body.x + labels + S3;
+        if let Some(own) = &row.number {
+            let r = Rect::new(x - S2, y, QUALITY, BUTTON);
+            let look = (Face::Body, Ink::Parchment);
+            let field = (widget::MODAL, hit::NUMBER);
+            number(kit, (own, row.ql_band), look, r, field);
+            y += SETTING;
+            continue;
+        }
         let x = match row.ql_band {
             Some(band) => kit.quality(Face::Body, band, &row.value, x, middle),
             None => kit.text(Face::Body, &row.value, x, middle, Ink::Parchment),
@@ -476,11 +508,12 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
         ModalBody::CatchingUp(_) => LAMP.1,
         ModalBody::Away(_) => 0,
         ModalBody::Confirm(confirm) => {
-            let lines = kit.lines(Face::Body, &confirm.question, w).len();
+            let lines = asked(kit, &confirm.question, w).len();
             let price = confirm
                 .copper
                 .map_or(0, |_| kit.line_height(Face::Name) + S2);
-            i32::try_from(lines).unwrap_or(1) * kit.line_height(Face::Body) + price
+            let facts = nth(confirm.facts.len()) * LINE + nth(confirm.facts.len().min(1)) * S1;
+            facts + nth(lines) * kit.line_height(Face::Body) + price
         }
         ModalBody::Find(find) => {
             let lines = kit.lines(Face::Body, &find.line, w).len();

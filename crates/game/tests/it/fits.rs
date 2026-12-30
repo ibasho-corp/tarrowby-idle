@@ -59,6 +59,17 @@ fn frame(h: &mut H) -> Vec<Laid> {
     laid::taken()
 }
 
+/// The rows of the recipe list on the screen, or the trays of the bank: the hint says
+/// the whole name of the one under the pointer.
+fn rows(h: &H) -> Vec<PxRect> {
+    let shell = h.screen::<Shell>();
+    let bank = shell.is_some_and(|shell| matches!(shell.view().page, PageView::Bank(_)));
+    let hits = h.game().buffer().hits().iter();
+    let rows =
+        hits.filter(|hit| hit.widget == widget::RECIPE || bank && hit.widget == widget::SLOT);
+    rows.map(|hit| hit.rect).collect()
+}
+
 /// Whether `inner` lies whole in `outer`.
 fn holds(outer: PxRect, inner: PxRect) -> bool {
     outer.x <= inner.x
@@ -101,8 +112,7 @@ fn coins_in_letters(text: &str) -> bool {
     })
 }
 
-/// What is wrong in the frame `all`, a line each, `lists` being the rows of its
-/// recipe list. With `names` that long, what
+/// What is wrong in the frame `all`, a line each, `lists` being its [`rows`]. With `names` that long, what
 /// is cut short with an ellipsis is as it should be.
 fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
     let screen = Rect::new(0, 0, 1280, 720);
@@ -274,10 +284,7 @@ impl Found {
     /// Looks at the next frame of `h`, shown at `place`.
     fn look(&mut self, h: &mut H, place: &str, long: bool) {
         let all = frame(h);
-        let hits = h.game().buffer().hits().iter();
-        let rows = hits.filter(|hit| hit.widget == widget::RECIPE);
-        let rows: Vec<PxRect> = rows.map(|hit| hit.rect).collect();
-        for line in wrong(&all, &rows, long) {
+        for line in wrong(&all, &rows(h), long) {
             self.0.entry(line).or_default().insert(place.to_owned());
         }
     }
@@ -647,7 +654,7 @@ fn letters_are_drawn_by_the_kit_alone() {
                 && !path.ends_with("skin/glyph/mod.rs")
             {
                 let text = std::fs::read_to_string(&path).unwrap();
-                let draws = ["add_text(", "print_fg(", ".print("];
+                let draws = ["add_text(", "add_text_in(", "print_fg(", ".print("];
                 if draws.iter().any(|draw| text.contains(draw)) {
                     others.push(name);
                 }
@@ -1154,7 +1161,7 @@ fn the_bonus_of_a_metal_tool_is_whole_on_its_sheet() {
         let all = frame(&mut h);
         let said = |one: &Laid| matches!(&one.what, What::Words(text) if text.contains(&more) && text.contains('%'));
         seen += usize::from(all.iter().any(said));
-        for line in wrong(&all, &[], false) {
+        for line in wrong(&all, &rows(&h), false) {
             bad.insert(format!("{}: {line}", def.id));
         }
         let sim = self::sim(&mut h).unwrap();
@@ -1218,7 +1225,7 @@ fn the_sheet_of_many_alike_has_room_for_all_it_says() {
             seen += 1;
             let said = detail.used.as_ref().map(|used| &used.words);
             spares += usize::from(said.is_some_and(|said| said.starts_with(&as_good)));
-            for line in wrong(&all, &[], false) {
+            for line in wrong(&all, &rows(&h), false) {
                 bad.insert(format!("{} {:?} {band:?}: {line}", def.id, key.rarity));
             }
         }
@@ -1249,7 +1256,11 @@ fn two_lines_of_what_a_thing_does_are_inside_the_seam() {
             .min_by_key(|b| b.rect.w * b.rect.h);
         let under = line.rect.y - patch.unwrap().rect.y;
         assert!(under >= 12, "{name}: {under}");
-        assert_eq!(wrong(&all, &[], false), Vec::<String>::new(), "{name}");
+        assert_eq!(
+            wrong(&all, &rows(&h), false),
+            Vec::<String>::new(),
+            "{name}"
+        );
     }
 }
 

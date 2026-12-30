@@ -167,6 +167,8 @@ pub struct Kit<'a> {
     /// The frame.
     pub buf: &'a mut GlyphBuffer,
     layer: Layer,
+    /// What letters are cut at.
+    within: Option<PxRect>,
 }
 
 impl<'a> Kit<'a> {
@@ -182,6 +184,7 @@ impl<'a> Kit<'a> {
             look,
             buf,
             layer: Layer::Under,
+            within: None,
         }
     }
 
@@ -337,9 +340,9 @@ impl<'a> Kit<'a> {
         if laid::is_watched() && !text.trim().is_empty() {
             let ink = self.look.letters().ink(face, text, self.cell());
             let r = Rect::new(at.0 + ink.x, at.1 + ink.y, ink.w, ink.h);
+            let r = self.within.and_then(|own| r.intersect(&own)).unwrap_or(r);
             self.laid(What::Words(text.to_owned()), r);
         }
-        let end = at.0 + self.width(face, text);
         let color = self.look.ink(ink);
         let shade = self.look.ink(Ink::Shade);
         if let Some((font, style)) = self.look.letters().font(face) {
@@ -358,7 +361,10 @@ impl<'a> Kit<'a> {
                 }
             }
             for (words, metal) in pieces(text) {
-                self.buf.add_text(font, words, at, &style);
+                match self.within {
+                    Some(r) => self.buf.add_text_in(font, words, at, &style, r),
+                    None => self.buf.add_text(font, words, at, &style),
+                };
                 at.0 += self.width(face, words);
                 at.0 = self.coin_after(face, metal, at);
             }
@@ -371,7 +377,7 @@ impl<'a> Kit<'a> {
                 at.0 = self.coin_after(face, metal, at);
             }
         }
-        end
+        at.0
     }
 
     /// The coin of `metal`, if there is one, after a count that ends at `at` in a line of
@@ -390,6 +396,27 @@ impl<'a> Kit<'a> {
     /// ends.
     pub fn text(&mut self, face: Face, text: &str, x: i32, y: i32, ink: Ink) -> i32 {
         self.letters(face, text, (x, y), ink, cast_of(ink))
+    }
+
+    /// `text` in the middle of the line `r`. Wider than `r`, it slides slowly to its end
+    /// and back, cut at `r`'s sides; for a player who wants less movement it ends in an
+    /// ellipsis.
+    pub fn text_sliding(&mut self, face: Face, text: &str, r: PxRect, ink: Ink) {
+        let over = self.width(face, text) - r.w;
+        if over <= 0 {
+            // Its width is known: a page has a hundred of these.
+            self.letters(face, text, (r.x - over / 2, r.y), ink, cast_of(ink));
+            return;
+        }
+        let none = self.look.letters().font(face).is_none();
+        if none || self.is_still() {
+            let text = self.fitted(face, text, r.w);
+            return self.text_center(face, &text, r, r.y, ink);
+        }
+        self.within = Some(r);
+        let x = r.x - motion::slide(self.look.now(), over);
+        self.letters(face, text, (x, r.y), ink, cast_of(ink));
+        self.within = None;
     }
 
     /// `text` ending at `right`.
@@ -1105,13 +1132,30 @@ impl<'a> Kit<'a> {
         self.sign(r, &CHECK, Ink::Moss);
     }
 
+    /// A dark plate over `r`, for words that lie over a picture's edge.
+    pub fn dark(&mut self, r: PxRect) {
+        self.laid(What::Panel, r);
+        self.fill(r, Ink::Shade);
+    }
+
     /// `count` on a dark plate that ends at `right`, from `y`.
     pub fn count(&mut self, count: &str, right: i32, y: i32) {
+        let plate = self.count_plate(count, right, y);
+        self.count_on(count, plate);
+    }
+
+    /// The plate of [`Kit::count`] alone; says where it is, for [`Kit::count_on`]. The
+    /// plates of a grid are drawn together, and so are their counts.
+    pub fn count_plate(&mut self, count: &str, right: i32, y: i32) -> PxRect {
         let w = self.width(Face::Body, count) + S2;
         let plate = Rect::new(right - w, y, w, 20);
-        self.laid(What::Panel, plate);
-        self.fill(plate, Ink::Shade);
-        self.text(Face::Body, count, plate.x + 4, y - 2, Ink::Parchment);
+        self.dark(plate);
+        plate
+    }
+
+    /// `count` on its `plate`.
+    pub fn count_on(&mut self, count: &str, plate: PxRect) {
+        self.text(Face::Body, count, plate.x + 4, plate.y - 2, Ink::Parchment);
     }
 
     /// The face of `who` close up before `place`, in a tray over `r`; its

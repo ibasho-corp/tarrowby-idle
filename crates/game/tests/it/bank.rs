@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use game::pages::bank::{BankLayout, BankView, Do, SlotMark, SlotView};
+use game::pages::bank::{BankLayout, BankView, Do, SHOW, Says, SlotMark, SlotView};
 use game::pages::bank_sort;
 use game::pages::shop::{BUY, CANCEL, ShopView};
 use game::session::Session;
@@ -1049,6 +1049,50 @@ fn the_total_keeps_its_name_in_every_order() {
     }
 }
 
+/// The trays say the names of what is in them until the player asks for the qualities,
+/// in the bank and in the pantry alike, and while things are chosen (ticket 0738).
+#[test]
+fn a_tray_says_the_name_or_the_quality() {
+    use game::pages::bank_select::SELECT;
+    let mut h = on(&PageRef::Bank);
+    let says = |h: &H| -> [bool; 2] {
+        let slot = &bank(h).slots[0];
+        let (x, y) = centre(h, widget::SLOT, 0);
+        let texts = h.game().buffer().texts().iter();
+        let on_it = texts.filter(|run| (run.rect.x - x).abs() < 40 && (run.rect.y - y).abs() < 40);
+        let words: Vec<&str> = on_it.map(|run| run.text.as_str()).collect();
+        let named = !words.is_empty() && slot.name.starts_with(words[0]);
+        [named, words.contains(&slot.ql.as_str())]
+    };
+    for slot in &bank(&h).slots {
+        assert_eq!(slot.name, item_name(&h, &slot.item), "the whole name");
+    }
+    assert_eq!(says(&h), [true, false]);
+    let shows = |h: &H| (bank(h).show.label, bank(h).show.lit, bank(h).says);
+    assert_eq!(shows(&h), ("Show: Name".to_owned(), false, Says::Name));
+    press(&mut h, widget::BUTTON, SHOW as usize);
+    assert_eq!(shows(&h), ("Show: Quality".to_owned(), true, Says::Quality));
+    assert_eq!(says(&h), [false, true]);
+    // The hint of a tray says both.
+    let (x, y) = centre(&h, widget::SLOT, 0);
+    h.point(x, y);
+    let slot = bank(&h).slots[0].clone();
+    let both = format!("{}, quality {}. ", slot.name, slot.ql);
+    let hint = shell(&h).view().hint.clone();
+    assert!(hint.starts_with(&both), "{hint}");
+    // It turns while things are chosen, and lets go of none.
+    press(&mut h, widget::BUTTON, SELECT as usize);
+    let free = bank(&h).slots.iter().position(SlotView::can_be_chosen);
+    let free = free.expect("a slot that is not in use");
+    press(&mut h, widget::SLOT, free);
+    press(&mut h, widget::BUTTON, SHOW as usize);
+    let view = bank(&h);
+    assert!(view.says == Says::Name && view.slots[free].has(SlotMark::Ticked));
+    press(&mut h, widget::BUTTON, SHOW as usize);
+    go(&mut h, &PageRef::Pantry);
+    assert_eq!(bank(&h).says, Says::Quality, "one choice for both");
+}
+
 /// Work that adds to a slot doesn't move it under the pointer; a new thing goes
 /// where it belongs, and all is sorted anew when the page is opened again.
 #[test]
@@ -1096,4 +1140,44 @@ fn a_link_finds_its_slot_in_the_players_order() {
         let view = bank(&h);
         assert!(view.slots.iter().any(|s| s.holding == holding));
     }
+}
+
+/// How many the shop's picker buys can be typed (ticket 0739), in what comes home: of what
+/// comes in packs, whole packs and no more than that.
+#[test]
+fn how_many_to_buy_can_be_typed() {
+    let mut h = on(&PageRef::Shop);
+    let world = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim.world;
+    world.coins = rules::units::Coins(50_000);
+    h.steps(1);
+    let offers = shop(&h).offers;
+    let packed = |o: &game::pages::shop::OfferView| o.pack.is_some() && o.enabled;
+    let at = offers.iter().position(packed).expect("a pack");
+    let (x, y) = centre(&h, widget::OFFER, at);
+    h.click(x, y);
+    let picker = |h: &H| shop(h).pick.expect("the picker");
+    let number = |h: &H| picker(h).number;
+    let pack = number(&h).pack;
+    assert!(pack > 1 && number(&h).now == pack);
+    let field = hit::NUMBER as usize;
+    let (x, y) = centre(&h, widget::MODAL, field);
+    h.click(x, y);
+    h.type_text(&(3 * pack + 1).to_string());
+    assert_eq!(picker(&h).count, 3);
+    h.keys("Enter");
+    assert_eq!(number(&h).words, (3 * pack).to_string());
+    // None can't be bought, nor more than the purse pays for.
+    h.click(x, y);
+    h.keys("Backspace");
+    assert!(!picker(&h).buttons[usize::from(BUY)].enabled);
+    h.type_text("99999999999");
+    assert_eq!(
+        (picker(&h).count, number(&h).now),
+        (picker(&h).max, number(&h).most)
+    );
+    // A tag ends the typing, and nothing was bought by it.
+    let (x, y) = centre(&h, widget::MODAL, 0);
+    h.click(x, y);
+    assert_eq!((picker(&h).count, number(&h).typing), (1, false));
+    assert_eq!(coins(&h), 50_000);
 }

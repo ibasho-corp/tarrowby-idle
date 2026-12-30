@@ -3,7 +3,7 @@
 //! click it is empty.
 
 use crate::pages::PlanView;
-use crate::pages::bank::{BAND, OTHER, SlotMark};
+use crate::pages::bank::{BAND, BankView, OTHER, SHOW, Says, SlotMark};
 use crate::pages::character::CharacterBody;
 use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
@@ -36,8 +36,11 @@ const PICK: HoverRef = HoverRef {
     item: picks::ITEM,
 };
 
-/// The hint of "Only this" in the list of what may be used.
+/// The hint of a number that can be typed, and of "Only this" in the list of what may be used.
 fn of_only(over: HoverRef, view: &ShellView, text: &Text<'_>) -> Option<String> {
+    if super::amount::is(view, WidgetKey(over.widget), over.item) {
+        return Some(text.get("hint.amount"));
+    }
     let ModalBody::Allow(allow) = &view.modal.as_ref()?.body else {
         return None;
     };
@@ -212,8 +215,13 @@ fn start(plan: &PlanView, text: &Text<'_>) -> String {
 }
 
 /// The hint of the bank's or the pantry's button `item`.
-fn bank_button(item: u32, bank: &crate::pages::bank::BankView, text: &Text<'_>) -> Option<String> {
+fn bank_button(item: u32, bank: &BankView, text: &Text<'_>) -> Option<String> {
     match item {
+        // check-text: not player text, text keys
+        SHOW => Some(text.get(match bank.says {
+            Says::Name => "hint.show",
+            Says::Quality => "hint.show_name",
+        })),
         bank_sort::WAY => Some(text.get("hint.way")),
         OTHER => {
             bank.detail.as_ref()?.used.as_ref()?.other?;
@@ -230,6 +238,23 @@ fn bank_button(item: u32, bank: &crate::pages::bank::BankView, text: &Text<'_>) 
     }
 }
 
+/// The hint of the bank's or the pantry's tray `item`: the whole name of what is in it,
+/// its quality and what a click does.
+// check-text: not a data name, the view's words in the player's language
+fn tray(item: u32, bank: &BankView, text: &Text<'_>) -> Option<String> {
+    let slot = bank.slot(u16::try_from(item).ok()?)?;
+    // check-text: not player text, text keys
+    let does = text.get(if slot.has(SlotMark::InUse) {
+        "hint.slot_used"
+    } else {
+        "hint.slot"
+    });
+    Some(text.ctx().text_with(
+        "hint.slot_is",
+        &[("name", &slot.name), ("ql", &slot.ql), ("hint", &does)],
+    ))
+}
+
 /// The hint of what is `over` on `page`, where the page has its own words.
 fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
     match page {
@@ -239,11 +264,7 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
         PageView::Bank(bank) if over.widget == widget::BUTTON.0 => {
             bank_button(over.item, bank, text)
         }
-        PageView::Bank(bank) if over.widget == widget::SLOT.0 => {
-            let slot = bank.slot(u16::try_from(over.item).ok()?)?;
-            slot.has(SlotMark::InUse)
-                .then(|| text.get("hint.slot_used"))
-        }
+        PageView::Bank(bank) if over.widget == widget::SLOT.0 => tray(over.item, bank, text),
         PageView::Workbench(bench) if (over.widget, over.item) == (widget::BUTTON.0, 0) => {
             loops(bench.detail.as_ref()?, text)
         }

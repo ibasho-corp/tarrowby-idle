@@ -14,7 +14,7 @@ use std::sync::Arc;
 use rules::bank_cmd::BankCmd;
 use rules::choice::{self, Chosen, Kept, Takes};
 use rules::in_use::InUse;
-use rules::state::{Activity, Rarity, Way};
+use rules::state::{Activity, Rarity, StackKey, Way};
 use rules::{Command, Content, Holding, ItemId, Ql, Sim, mods};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -24,12 +24,13 @@ use super::bank_from::{Source, Sources};
 use super::workbench::MenuView;
 use super::{alike, bundles};
 use crate::fmt::Fmt;
+use crate::shell::amount::{self, Of};
 use crate::shell::intent::Intent;
 use crate::shell::modal::ConfirmOpen;
 use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef};
+use crate::view::{ButtonView, IconRef, NumberView};
 
 /// The `BUTTON` hit that begins to select, or ends it.
 pub const SELECT: u32 = 70;
@@ -54,10 +55,15 @@ pub const SELL: u32 = 81;
 /// That which turns it into bundles.
 pub const BUNDLE: u32 = 82;
 
+/// The mark itself, which can be typed.
+pub const NUMBER: u32 = 83;
+
 /// How far each button moves the mark.
 const STEPS: [i32; 4] = [-10, -1, 1, 10];
 /// Where the mark is at first.
 const MARK: i32 = 30;
+/// The highest it can be.
+const MOST_MARK: i32 = 100;
 
 /// Which qualities are shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -263,6 +269,17 @@ impl Choosing {
         })
     }
 
+    /// Chooses the bundles made since there were `had`, so that they can be sold next.
+    pub fn take_new(&mut self, sim: &Sim, had: &BTreeMap<StackKey, u64>) {
+        let new = bundles_of(sim).into_iter();
+        let new = new.filter(|(key, n)| had.get(key).is_none_or(|had| n > had));
+        let slot = |key| SlotId {
+            holding: Holding::Stack(key),
+            packed: true,
+        };
+        self.picked.extend(new.map(|(key, _)| (slot(key), EVERY)));
+    }
+
     /// Lets go of what is gone, and of what is locked or in use by now: that stays let
     /// go of when it is free again. `sources` says where things come from, asked once.
     pub(super) fn settle(
@@ -331,8 +348,9 @@ pub struct SelectView {
     pub filters: Vec<FilterView>,
     /// What moves the mark, while the quality is cut at it.
     pub steps: Vec<ButtonView>,
-    /// The mark.
-    pub mark: String,
+    /// The mark, while the quality is cut at it: it can be typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mark: Option<NumberView>,
     /// What the filter whose menu is open can show.
     pub menu: Option<MenuView>,
     /// The same, for a click.
@@ -344,6 +362,9 @@ pub struct SelectView {
     pub left_name: String,
     /// What stays, by why.
     pub left: Vec<Fact>,
+    /// Why Sell is dimmed, while something is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
     /// Sells it, and turns it into bundles.
     pub does: Vec<ButtonView>,
     /// What is chosen, for the command.
@@ -374,7 +395,7 @@ impl SelectView {
     /// which `parts` are shown; `shown` is what the tab and the search keep of those, and
     /// `in_tab` whether the tab keeps an item.
     pub(super) fn build(
-        (sim, used): (&Sim, &InUse<'_>),
+        (sim, ui, used): (&Sim, &UiState, &InUse<'_>),
         own: &Choosing,
         (all, parts, shown): (&[Held], &[Option<Held>], &[Held]),
         (in_tab, pantry): (impl Fn(ItemId) -> bool, bool),
@@ -434,21 +455,10 @@ impl SelectView {
         ];
         if takes.bundles > 0 {
             facts.push(count("bank.select.bundles", takes.bundles));
+            facts.push(pays("bank.select.bundles_sell", takes.bundles_pay));
         }
-        let mut left = Vec::new();
-        // check-text: not player text, text keys
-        let keys = [
-            "bank.select.locked",
-            "bank.select.in_use",
-            "bank.select.never",
-        ];
-        for (n, key) in own.left().into_iter().zip(keys) {
-            left.extend((n > 0).then(|| count(key, n)));
-        }
-        let loose = takes.units - takes.sale.count - takes.worthless;
-        left.extend((loose > 0).then(|| count("bank.select.loose", loose)));
-        let worthless = takes.worthless;
-        left.extend((worthless > 0).then(|| count("bank.select.worthless", worthless)));
+        let left = stays(own, &takes).into_iter();
+        let left = left.map(|(key, n)| count(key, n)).collect();
         SelectView {
             title: text.get("bank.select"),
             all: button(text.get("bank.select.all"), own.more(shown), false),
@@ -462,7 +472,7 @@ impl SelectView {
                 Cut::All => Vec::new(),
                 Cut::Below | Cut::From => STEPS.map(step).to_vec(),
             },
-            mark: own.mark.to_string(),
+            mark: own.number(ui),
             menu: own.menu.map(|under| MenuView {
                 under,
                 rows: rows.iter().map(|only| row(*only)).collect(),
@@ -473,6 +483,7 @@ impl SelectView {
             facts,
             left_name: text.get("bank.select.left"),
             left,
+            why: why(&takes).map(|key| text.get(key)),
             does: vec![
                 button(text.get("bank.select.sell"), takes.sale.count > 0, false),
                 button(text.get("bank.select.bundle"), takes.bundles > 0, false),
@@ -484,6 +495,13 @@ impl SelectView {
 }
 
 impl Choosing {
+    /// The mark as a number to type, while the quality is cut at it.
+    fn number(&self, ui: &UiState) -> Option<NumberView> {
+        let mark = || NumberView::new(self.mark.unsigned_abs(), MOST_MARK.unsigned_abs());
+        let mark = (self.cut != Cut::All).then(mark)?;
+        Some(amount::shown(ui, Of::Cut, mark))
+    }
+
     /// Each filter: its name's key, its button and what it shows now. In the `pantry` all
     /// is of use.
     // check-text: not player text, text keys
@@ -591,22 +609,74 @@ impl Choosing {
     }
 }
 
-/// The mark moved `by` so much.
+/// The mark moved `by` so much, kept over 0, which only typing gives.
 fn stepped(mark: i32, by: i32) -> i32 {
-    (mark + by).clamp(1, 100)
+    (mark + by).clamp(mark.min(1), MOST_MARK)
 }
 
-/// The question before `chosen` of `own` is sold, or bundled if it isn't `sells`; none when
+/// Cuts the slots at `mark`.
+pub fn cut_at(ui: &mut UiState, mark: u32) {
+    let mark = i32::try_from(mark).unwrap_or(MOST_MARK).min(MOST_MARK);
+    if let Some(own) = &mut ui.room_mut().choosing
+        && own.mark != mark
+    {
+        own.mark = mark;
+        ui.scrolls.remove(&ui.page);
+    }
+}
+
+/// What a sale leaves out of what `takes` tells of: what fills bundles, what is too little for
+/// one, and what is worth nothing.
+fn unsold(takes: &Takes) -> [u64; 3] {
+    let loose = takes.loose();
+    let fills = takes.bundled.min(loose);
+    [fills, loose - fills, takes.worthless]
+}
+
+/// All that `own` leaves out, `takes` being what it comes to: the text key of why, and how
+/// many.
+// check-text: not player text, text keys
+fn stays(own: &Choosing, takes: &Takes) -> Vec<(&'static str, u64)> {
+    let keys = [
+        "bank.select.locked",
+        "bank.select.in_use",
+        "bank.select.never",
+        "bank.select.loose",
+        "bank.select.few",
+        "bank.select.worthless",
+    ];
+    let all = own.left().into_iter().chain(unsold(takes));
+    keys.into_iter().zip(all).filter(|(_, n)| *n > 0).collect()
+}
+
+/// The text key of why nothing of what `takes` tells of can be sold.
+// check-text: not player text, text keys
+fn why(takes: &Takes) -> Option<&'static str> {
+    if takes.sale.count > 0 {
+        return None;
+    }
+    let keys = [
+        "bank.select.why_loose",
+        "bank.select.why_few",
+        "bank.select.why_worthless",
+    ];
+    let mut stays = unsold(takes).into_iter().zip(keys);
+    stays.find(|(n, _)| *n > 0).map(|(_, key)| key)
+}
+
+/// How many bundles `sim` has of each thing.
+pub fn bundles_of(sim: &Sim) -> BTreeMap<StackKey, u64> {
+    let bank = &sim.world.bank;
+    let all = bank.bundles.keys();
+    all.map(|&key| (key, bank.bundled(key).0)).collect()
+}
+
+/// The question before `chosen` is sold, or bundled if it isn't `sells`; none when
 /// nothing of it would go.
-pub fn ask(
-    (sim, own): (&Sim, Option<&Choosing>),
-    chosen: Vec<Chosen>,
-    sells: bool,
-    text: &Text<'_>,
-) -> Option<ConfirmOpen> {
+pub fn ask(sim: &Sim, chosen: Vec<Chosen>, sells: bool, text: &Text<'_>) -> Option<ConfirmOpen> {
     let fmt = Fmt::of(text.ctx());
     let (used, better) = (InUse::of(sim), mods::prices(&sim.content, &sim.world));
-    let (mut all, mut rare, mut stacks) = (Takes::default(), 0, 0_u64);
+    let (mut all, mut rare) = (Takes::default(), 0);
     let mut going = BTreeSet::new();
     for share in choice::shares(sim, &used, &chosen) {
         let takes = alike::takes(sim, &used, &share, better);
@@ -619,50 +689,35 @@ pub fn ask(
             rare += goes;
         }
         if goes > 0 {
-            stacks += 1;
             going.insert(share.key.item);
         }
         all.add(takes);
     }
     drop(used);
-    // check-text: not player text, text keys
-    let (goes, title, named, copper) = if sells {
-        let sale = all.sale;
-        (sale.count, "bank.select.sell_title", sale.count, sale.pays)
-    } else {
-        let title = "bank.select.bundle_title";
-        (all.bundled, title, all.bundles, all.bundles_pay)
-    };
+    let goes = if sells { all.sale.count } else { all.bundled };
     if goes == 0 {
         return None;
     }
-    let say = |key: &str, n: u64| {
-        let n = bundles::many(&fmt, n);
-        text.ctx().text_with(key, &[("count", &n)])
-    };
-    let worthless = if sells { all.worthless } else { 0 };
-    let left = all.units - goes - worthless;
-    let mut said = vec![say("bank.select.ask_stacks", stacks)];
-    if !sells {
-        said.push(say("bank.select.ask_items", goes));
-    }
-    // check-text: not player text, text keys
-    let stays = if sells {
-        "bank.select.ask_loose"
+    let line = |key: &str, n: u64| Fact::new(text.get(key), bundles::many(&fmt, n));
+    let pays = |key: &str, copper: u64| Fact::price(text.get(key), fmt.coins(copper), copper);
+    let [fills, ..] = unsold(&all);
+    // What stays is last: the words under the lines are about it.
+    let mut facts = Vec::new();
+    if sells {
+        facts.push(line("bank.select.items", goes));
+        facts.extend((rare > 0).then(|| line("bank.select.rare", rare)));
+        facts.push(pays("bank.select.sells", all.sale.pays.0));
+        facts.extend((fills > 0).then(|| line("bank.select.loose", fills)));
     } else {
-        "bank.select.ask_left"
-    };
-    said.extend((rare > 0).then(|| say("bank.select.ask_rare", rare)));
-    said.extend((left > 0).then(|| say(stays, left)));
-    said.extend((worthless > 0).then(|| say("bank.select.ask_worthless", worthless)));
-    // check-text: not player text, text keys
-    let keys = [
-        "bank.select.ask_locked",
-        "bank.select.ask_in_use",
-        "bank.select.ask_never",
-    ];
-    let slots = own.map_or([0; 3], Choosing::left).into_iter().zip(keys);
-    said.extend(slots.filter(|(n, _)| *n > 0).map(|(n, key)| say(key, n)));
+        let stays = all.units - goes;
+        facts.push(line("bank.select.bundles", all.bundles));
+        facts.push(line("bank.select.items", goes));
+        facts.extend((rare > 0).then(|| line("bank.select.rare", rare)));
+        facts.push(pays("bank.select.bundles_sell", all.bundles_pay.0));
+        facts.extend((stays > 0).then(|| line("bank.select.not_bundled", stays)));
+    }
+    let mut said = Vec::new();
+    said.extend((sells && fills > 0).then(|| text.get("bank.select.ask_loose")));
     let command = |chosen| {
         if sells {
             BankCmd::SellMany(chosen)
@@ -681,9 +736,14 @@ pub fn ask(
         );
     }
     Some(ConfirmOpen {
-        title: say(title, named),
-        question: said.join(" "),
-        copper: Some(copper.0),
+        title: text.get(if sells {
+            "bank.select.sell_title"
+        } else {
+            "bank.select.bundle_title"
+        }),
+        facts,
+        question: said.join("\n"),
+        copper: None,
         yes: text.get(if sells {
             "bank.sell_yes"
         } else {

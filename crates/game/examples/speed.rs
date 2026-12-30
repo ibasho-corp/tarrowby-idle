@@ -414,10 +414,14 @@ fn bundle_all(h: &mut Harness<game::Data>) {
 }
 
 /// The pages whose frames are timed, and the clicks that lead to each.
-const FRAMES: [(&str, &str); 25] = [
+const FRAMES: [(&str, &str); 26] = [
     ("a frame, woodcutting", "click_card_0"),
     ("a frame, a workbench", "click_card_0__sidebar_smithing"),
     ("a frame, a full bank", "click_card_0__sidebar_bank"),
+    (
+        "a frame, a full bank, no names",
+        "click_card_0__sidebar_bank__button_62",
+    ),
     ("a frame, a full pantry", "click_card_0__sidebar_pantry"),
     (
         "a frame, a full bank by name",

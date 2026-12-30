@@ -9,7 +9,7 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
-use super::bank::{press, price};
+use super::bank::{number, number_width, press, price};
 use super::modal::{DIM, close_mark};
 use crate::pages::shop::{BUY, OfferView, QuantityPick, ShopView};
 use crate::shell::layout::Region;
@@ -315,6 +315,15 @@ fn picker(
         }
         y += LINE;
     }
+    // The number itself, across from Buy: it can be typed.
+    let (own, most) = (&pick.number, pick.number.most);
+    let wide = number_width(kit, Face::Body, most);
+    let field = Rect::new(r.x + PAD, r.y + r.h - PAD - BUTTON, wide, BUTTON);
+    let letters = (Face::Body, Ink::Parchment);
+    let click = (widget::MODAL, hit::NUMBER);
+    number(kit, (own, None), letters, field, click);
+    let (end, at) = (field.x + wide + S2, kit.middle(Face::Body, field));
+    kit.text(Face::Body, &format!("/ {most}"), end, at, Ink::Dim);
     let mut right = r.x + r.w - PAD;
     for (item, b) in (u32::from(BUY)..).zip(ends) {
         let w = kit.button_width(&b.label).max(TRAY);

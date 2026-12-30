@@ -13,7 +13,7 @@ use crate::shell::toasts::{rarity_key, tier_of};
 use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::overlay::{AutoSellRow, AutoSellView, ModalBody, ModalView};
-use crate::view::{ButtonView, ScrollView};
+use crate::view::{ButtonView, NumberView, ScrollView};
 
 /// The steps the mark moves by, in whole quality, and the words of each.
 // check-text: not player text, text keys
@@ -87,6 +87,16 @@ fn stepped(mark: i32, step: i32) -> i32 {
     (mark + step).clamp(mark.min(1), MOST)
 }
 
+/// The `mark` of `rule` as a number to type: at rest the quality, 0 while it is off.
+fn number(mark: i32, rule: &Rule, fmt: &Fmt) -> NumberView {
+    let whole = |n: i32| u32::try_from(n).unwrap_or(0);
+    let number = NumberView::new(whole(mark), whole(MOST));
+    NumberView {
+        words: rule.below.map_or(number.words, |ql| fmt.ql(ql.0)),
+        ..number
+    }
+}
+
 /// What is saved up in `pile` of how many a sale takes; what is rare says so.
 fn saved(key: StackKey, pile: &Pile, text: &Text<'_>, fmt: &Fmt) -> String {
     let n = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
@@ -131,6 +141,7 @@ pub fn view(
         value: rule
             .below
             .map_or_else(|| text.get("settings.off"), |ql| fmt.ql(ql.0)),
+        number: Some(number(mark, rule, fmt)),
         ql_band: rule.below.map(|ql| ql_band(ql.0)),
         buttons,
         ..AutoSellRow::default()
@@ -155,6 +166,7 @@ pub fn view(
     let waits = AutoSellRow {
         label: text.get("autosell.saved"),
         value: piles.next().unwrap_or_else(|| fmt.count(0)),
+        number: None,
         ql_band: None,
         why: (any && !room).then(|| text.get("pages.bank_full")),
         buttons: vec![press("autosell.take_back", any && room, false)],

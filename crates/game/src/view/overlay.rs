@@ -7,7 +7,7 @@
 use serde::Serialize;
 
 use super::scroll::ScrollView;
-use super::{ButtonView, HoverRef, IconRef, TabView};
+use super::{ButtonView, HoverRef, IconRef, NumberView, TabView};
 use crate::pages::Place;
 use crate::pages::almanac::Entry;
 use crate::pages::bank::Fact;
@@ -224,6 +224,9 @@ pub struct AutoSellRow {
     pub label: String,
     /// How it stands, where no button says it.
     pub value: String,
+    /// The number that the value is, if it can be typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<NumberView>,
     /// The band of the quality that the value is, if it is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ql_band: Option<u8>,
@@ -524,7 +527,10 @@ pub struct AwayRow {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct ConfirmView {
-    /// The question.
+    /// What it comes to, a line for each number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Fact>,
+    /// The question, or what else there is to know.
     pub question: String,
     /// What it is worth, in copper coins, if it is about a sale.
     pub copper: Option<u64>,
@@ -538,8 +544,8 @@ pub struct QuantityView {
     pub count: u32,
     /// The most it can be.
     pub max: u32,
-    /// The count, in words.
-    pub count_text: String,
+    /// The count, which can be typed.
+    pub number: NumberView,
     /// What that many come to: of bundles, the items and what they pay.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub facts: Vec<Fact>,

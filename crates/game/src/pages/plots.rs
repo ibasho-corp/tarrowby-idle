@@ -1655,6 +1655,7 @@ pub fn input(view: &PlotsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
                 Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
                     title,
                     question,
+                    facts: Vec::new(),
                     copper: None,
                     yes,
                     no,

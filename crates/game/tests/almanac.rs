@@ -9,12 +9,16 @@ use game::Data;
 use game::fmt::Fmt;
 use game::pages::almanac::index::Tie;
 use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row, links};
+use game::pages::gear_facts;
 use game::skin::measure::Measure;
 use game::skin::{Face, Look};
 use game::text::Text;
 use rules::allow::Taker;
 use rules::bank_cmd::BankCmd;
 use rules::content::kinds::action::Input;
+use rules::content::kinds::creature::DmgKind;
+use rules::content::kinds::item::ItemDef;
+use rules::gear::Work;
 use rules::ids::{AnimalId, TagId};
 use rules::ranch::work::has;
 use rules::ranch::{Animal, DEN};
@@ -139,8 +143,9 @@ fn a_page_never_repeats_its_items_name() {
         for recipe in &page.recipes {
             assert_ne!(recipe.name, page.name);
         }
-        // Not even as a thing of itself.
-        for section in &page.sections {
+        // Not even as a thing of itself, but where it is measured by the others.
+        let measured = |key| key == "almanac.by_material";
+        for section in page.sections.iter().filter(|s| !measured(s.key)) {
             assert!(
                 section.rows.iter().all(|r| r.leads != entry),
                 "{}",
@@ -621,6 +626,180 @@ fn related_items_go_together() {
     assert_eq!(tie("dragonscale_jacket", "mail_shirt_sky_steel"), None);
     assert_eq!(tie("hatchet_steel", "hatchet_bronze"), Some(Tie::Family));
     assert_eq!(tie("bandage", "nettle_mitts"), None);
+}
+
+/// What the rows of the list `key` of `page` lead to, and what each says.
+fn told(page: &Page, key: &str) -> Vec<(Entry, String)> {
+    let all = page.sections.iter().filter(|s| s.key == key);
+    let rows = all.flat_map(|s| &s.rows);
+    rows.map(|r| (r.leads, r.note.clone())).collect()
+}
+
+/// By how many percent `item` is stronger than `iron`, by what each number of a weapon or
+/// a piece of armor says; none for other things.
+fn stronger(content: &Content, item: ItemId, iron: ItemId) -> Option<(&'static str, Vec<f64>)> {
+    let all = |of: ItemId| {
+        let equip = content.items.get(of).equip.as_ref()?;
+        let (what, all) = match (&equip.weapon, &equip.armour) {
+            (Some(weapon), _) => ("damage", vec![weapon.damage.0.0, weapon.damage.1.0]),
+            (_, Some(armour)) => ("protection", armour.reduce.values().map(|m| m.0).collect()),
+            _ => return None,
+        };
+        Some((what, all.into_iter().map(f64::from)))
+    };
+    let ((what, own), (_, iron)) = (all(item)?, all(iron)?);
+    let shares = own.zip(iron).map(|(own, iron)| 100.0 * own / iron - 100.0);
+    Some((what, shares.collect()))
+}
+
+/// The page of a tool, a part of one, a weapon or a piece of armor says what each metal gives
+/// it (ticket 0740), its own first; a lump's says it of each kind of thing.
+#[test]
+fn what_each_metal_gives_is_told() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let pages = pages(&ctx, &Almanac::of(content), &fresh(content));
+    let id = |name: &str| content.items.names.get(name).unwrap();
+    let list = |name: &str| told(&pages[&Entry::Item(id(name))], "almanac.by_material");
+    let metals = ["iron", "bronze", "steel", "folded_steel", "sky_steel"];
+
+    // A weapon and a piece of armor: against the iron one, by every number it has.
+    // Mail isn't made of bronze.
+    for (kind, metals) in [
+        ("bludgeon", &metals[..]),
+        ("longsword", &metals[..]),
+        ("dagger", &metals[..]),
+        ("banded_cap", &metals[..3]),
+        (
+            "mail_shirt",
+            &["iron", "steel", "folded_steel", "sky_steel"],
+        ),
+    ] {
+        let of = |metal: &str| id(&format!("{kind}_{metal}"));
+        let iron = of("iron");
+        let lines = list(&format!("{kind}_iron"));
+        let there = lines.iter().map(|(leads, _)| *leads);
+        assert!(
+            there.eq(metals.iter().map(|m| Entry::Item(of(m)))),
+            "{kind}: {lines:?}"
+        );
+        for (leads, line) in lines {
+            let Entry::Item(item) = leads else {
+                panic!("{kind}: {leads:?}");
+            };
+            let (what, shares) = stronger(content, item, iron).unwrap();
+            if item == iron {
+                assert_eq!(line, "No bonus", "{kind}");
+                continue;
+            }
+            let (by, rest) = line.split_once("% ").unwrap();
+            let by: f64 = by.parse().unwrap();
+            let by = match rest.split_once(' ').unwrap() {
+                ("more", of) if of == what => by,
+                ("less", of) if of == what => -by,
+                _ => panic!("{kind}: {line}"),
+            };
+            // The content's numbers are rounded themselves.
+            let near = shares.iter().all(|share| (share - by).abs() < 1.0);
+            assert!(near, "{kind}: {line}, {shares:?}");
+        }
+    }
+
+    // A tool, and a part of one: the line of the bank.
+    for kind in ["hatchet", "hatchet_head", "pickaxe"] {
+        let lines = list(&format!("{kind}_steel"));
+        assert_eq!(lines[0].0, Entry::Item(id(&format!("{kind}_steel"))));
+        assert_eq!(lines.len(), 6, "{kind}: {lines:?}");
+        for (leads, line) in lines {
+            let Entry::Item(item) = leads else {
+                panic!("{kind}: {leads:?}");
+            };
+            let tool = gear_facts::tool_of(content, item).unwrap_or(item);
+            let bank = gear_facts::metal_line(content, tool, Work::All, &text, &fmt);
+            let iron = content.items.get(item).id == kind;
+            assert_eq!(bank.is_none(), iron, "{line}");
+            assert_eq!(line, bank.unwrap_or_else(|| "No bonus".to_owned()));
+        }
+    }
+}
+
+/// Over all pages: the thing's own row is the first, no list says the same of all, and
+/// nothing on it is among the related items. A lump's page says of each kind of thing what
+/// the page of every such thing says.
+#[test]
+fn a_metal_gives_the_same_wherever_it_is_told() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let pages = pages(&ctx, &Almanac::of(content), &fresh(content));
+    let (mut lists, mut lumps, mut said) = (0, 0, BTreeMap::new());
+    for (entry, page) in &pages {
+        let lines = told(page, "almanac.by_material");
+        let Some((first, line)) = lines.first() else {
+            continue;
+        };
+        lists += 1;
+        assert_eq!(first, entry, "{}", page.name);
+        let differ = lines.iter().any(|(_, other)| other != line);
+        assert!(differ, "{}: {lines:?}", page.name);
+        let related = told(page, "almanac.related");
+        let twice = related
+            .iter()
+            .find(|(e, _)| lines.iter().any(|l| l.0 == *e));
+        assert_eq!(twice, None, "{}", page.name);
+        said.insert(*entry, line.clone());
+    }
+    for (entry, page) in &pages {
+        let rows = page
+            .sections
+            .iter()
+            .filter(|s| s.key == "almanac.metal_gives");
+        for row in rows.flat_map(|s| &s.rows) {
+            lumps += 1;
+            let (Entry::Item(lump), Entry::Item(first)) = (*entry, row.leads) else {
+                panic!("{}: {:?}", page.name, row.leads);
+            };
+            let [lump, first] = [lump, first].map(|i| content.items.get(i));
+            let kind = |def: &ItemDef| {
+                let weapon = def.equip.as_ref().and_then(|e| e.weapon.as_ref());
+                let crushes = weapon.map(|w| w.kind == DmgKind::Crush);
+                (def.tool.is_some(), crushes.filter(|_| def.tool.is_none()))
+            };
+            let own = said.iter().filter(|(of, _)| match of {
+                Entry::Item(of) => {
+                    let def = content.items.get(*of);
+                    let part = def.tool.is_none() && def.equip.is_none();
+                    !part && def.material == lump.material && kind(def) == kind(first)
+                }
+                _ => false,
+            });
+            let own: BTreeSet<&String> = own.map(|(_, line)| line).collect();
+            assert_eq!(
+                own,
+                BTreeSet::from([&row.note]),
+                "{} {}",
+                page.name,
+                row.name
+            );
+        }
+    }
+    assert!(lists > 100 && lumps > 15, "{lists} {lumps}");
+    let id = |name: &str| Entry::Item(content.items.names.get(name).unwrap());
+    let kinds = |name| -> Vec<&str> {
+        let lists = pages[&id(name)].sections.iter();
+        let mut lists = lists.filter(|s| s.key == "almanac.metal_gives");
+        lists
+            .next()
+            .map_or_default(|s| s.rows.iter().map(|r| &*r.name).collect())
+    };
+    let all = ["Tools", "Blades", "Hammers", "Armor"];
+    assert_eq!(kinds("lump_sky_steel"), all);
+    assert_eq!(kinds("lump_hard_silver"), ["Tools"]);
+    assert_eq!(kinds("lump_gold"), [""; 0]);
+    // Of one material, or no stronger in any: a shield blocks the same in all metals.
+    for one in ["nails", "hedge_bow", "leather_cap", "heater_steel"] {
+        assert_eq!(told(&pages[&id(one)], "almanac.by_material"), [], "{one}");
+    }
 }
 
 /// A skill's own page has only its own work, and says of what waits the level

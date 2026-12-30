@@ -9,7 +9,7 @@ use rules::bank_cmd::{BankCmd, sale_of};
 use rules::choice::{self, Chosen, Kept, Takes, kept};
 use rules::content::{Content, ContentFile, fixtures};
 use rules::in_use::InUse;
-use rules::state::{Activity, Instance, Pick, Pile, Rarity, Stack, StackKey, Until, Way};
+use rules::state::{Activity, Instance, Pick, Rarity, StackKey, Until};
 use rules::trade::Sale;
 use rules::units::{Coins, Ql};
 use rules::work::Source;
@@ -244,26 +244,19 @@ fn what_is_worth_nothing_is_never_sold_by_a_choice() {
 }
 
 #[test]
-fn what_sells_only_in_bundles_goes_in_whole_ones() {
+fn what_sells_only_in_bundles_stays_and_goes_as_bundles() {
     let mut sim = Sim::new(fixtures::tiny(), 3);
     let log = item(&sim, "log_birch");
     let key = sim.world.bank.put(log, Rarity::Common, 1000, ql(50));
     let chosen = vec![all_of(Holding::Stack(key))];
     let said = choice::takes(&sim, &chosen);
-    assert_eq!(said.units, 1000);
+    assert_eq!((said.units, said.sale.count), (1000, 0));
+    assert_eq!((said.loose(), said.worthless), (1000, 0));
     // The bank's own numbers.
     let offer = bundle::offer(&sim, Holding::Stack(key)).unwrap();
     let own = (offer.most(), offer.pays(&sim, offer.most()));
     assert_eq!((said.bundles, said.bundles_pay), own);
-    assert_eq!(
-        (said.sale.count, said.sale.pays),
-        (said.bundled, said.bundles_pay)
-    );
-    let mut at_once = sim.clone();
-    bank(&mut at_once, BankCmd::SellMany(chosen.clone())).unwrap();
-    assert_eq!(at_once.world.bank.count(key), 1000 - said.bundled);
-    // What is left is too little for one.
-    assert!(bank(&mut at_once, BankCmd::SellMany(chosen.clone())).is_err());
+    assert!(bank(&mut sim, BankCmd::SellMany(chosen.clone())).is_err());
     bank(&mut sim, BankCmd::BundleMany(chosen)).unwrap();
     assert_eq!(sim.world.bank.bundled(key).0, said.bundles);
     let packed = Chosen {
@@ -273,7 +266,6 @@ fn what_sells_only_in_bundles_goes_in_whole_ones() {
     let before = sim.world.coins.0;
     bank(&mut sim, BankCmd::SellMany(vec![packed])).unwrap();
     assert_eq!(sim.world.coins.0 - before, said.bundles_pay.0);
-    assert_eq!(at_once.world, sim.world);
 }
 
 #[test]
@@ -413,116 +405,8 @@ fn there(sim: &Sim, what: Holding) -> u64 {
     }
 }
 
-/// Sells what of `slots` sells one by one with the buttons of each thing; what it paid.
-fn sell_dear(sim: &mut Sim, slots: &[(Holding, bool)]) -> u64 {
-    let had = sim.world.coins.0;
-    // A thing of its own takes the plain ones like it along.
-    for &(what, _) in slots.iter().rev() {
-        let count = u64::MAX;
-        let cmd = match what {
-            Holding::Stack(key) => BankCmd::SellOf {
-                key,
-                pick: Pick::Worst,
-                count,
-            },
-            Holding::Instance(_) => BankCmd::Sell { what, count },
-        };
-        let _none = bank(sim, cmd);
-    }
-    sim.world.coins.0 - had
-}
-
-/// Turns `chosen` into bundles and sells those; how many units went and what they paid.
-fn sell_bundled(sim: &mut Sim, chosen: &[Chosen]) -> (u64, u64) {
-    let had = sim.world.coins.0;
-    if bank(sim, BankCmd::BundleMany(chosen.to_vec())).is_err() {
-        return (0, 0);
-    }
-    let keys: Vec<_> = sim.world.bank.bundles.keys().copied().collect();
-    let mut gone = 0;
-    for key in keys {
-        gone += sim.world.bank.bundled(key).1;
-        let count = u64::MAX;
-        let sold = bank(sim, BankCmd::SellBundles { key, count });
-        assert!(sold.is_ok(), "{key:?}");
-    }
-    (gone, sim.world.coins.0 - had)
-}
-
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(192))]
-
-    /// One click on Sell pays and leaves what the steps do that a player has without it:
-    /// to turn all into bundles, to sell those, and to sell the rest one by one.
-    #[test]
-    fn a_sale_does_what_bundling_and_selling_do(
-        dear in any::<bool>(),
-        put in prop::collection::vec(
-            (0_u16..200, any::<bool>(), 100_u32..=10_000, 1_u64..3_000, prop::bool::weighted(0.1), any::<bool>()),
-            1..40,
-        ),
-    ) {
-        let mut sim = filled(dear, &put, false);
-        sim.apply(&Command::Advance { steps: 1 }).unwrap();
-        // A thing's own button also sells what is put to use.
-        let mut slots = slots(&sim);
-        slots.retain(|&(what, packed)| kept(&sim, &InUse::of(&sim), what, packed).is_none());
-        let chosen: Vec<_> = slots.iter().map(|&(what, _)| all_of(what)).collect();
-        let said = choice::takes(&sim, &chosen);
-        let mut steps = sim.clone();
-        let (gone, paid) = sell_bundled(&mut steps, &chosen);
-        prop_assert_eq!((gone, Coins(paid)), (said.bundled, said.bundles_pay));
-        let paid = paid + sell_dear(&mut steps, &slots);
-        let had = sim.world.coins.0;
-        prop_assert_eq!(bank(&mut sim, BankCmd::SellMany(chosen)).is_ok(), paid > 0);
-        prop_assert_eq!((sim.world.coins.0 - had, paid), (said.sale.pays.0, said.sale.pays.0));
-        prop_assert_eq!(&sim.world, &steps.world);
-    }
-
-    /// So it does with only some qualities chosen, and with bundles there that weren't:
-    /// those stay.
-    #[test]
-    fn a_sale_of_some_qualities_does_what_bundling_and_selling_do(
-        dear in any::<bool>(),
-        put in prop::collection::vec(
-            (0_u16..200, any::<bool>(), 100_u32..=10_000, 1_u64..3_000, Just(false), Just(false)),
-            1..40,
-        ),
-        (from, wide) in (0_u32..60, 1_u32..=60),
-    ) {
-        let (from, to) = (ql(from), ql(from + wide));
-        let mut sim = filled(dear, &put, false);
-        sim.apply(&Command::Advance { steps: 1 }).unwrap();
-        let slots = slots(&sim);
-        let slots = slots.iter().filter(|(what, _)| matches!(what, Holding::Stack(_)));
-        let chosen: Vec<_> = slots.map(|&(what, _)| Chosen { from, to, ..all_of(what) }).collect();
-        let (mut one_by_one, mut pays) = (0, 0);
-        for one in &chosen {
-            let Holding::Stack(key) = one.what else { continue };
-            if InUse::of(&sim).uses(one.what) {
-                continue;
-            }
-            let sale = sale_of(&sim, key, Way { best_first: false, from, to }, u64::MAX);
-            one_by_one += sale.count;
-            pays += sale.pays.0;
-        }
-        let bundled = sell_bundled(&mut sim.clone(), &chosen);
-        let said = choice::takes(&sim, &chosen);
-        prop_assert_eq!(
-            (said.sale.count, said.sale.pays.0),
-            (one_by_one + bundled.0, pays + bundled.1)
-        );
-        // Others lie in bundles already, and aren't chosen.
-        for one in &chosen {
-            let Holding::Stack(key) = one.what else { continue };
-            let pile = Pile { size: 7, units: { let mut own = Stack::default(); own.put(70, ql(3)); own }, ..Pile::default() };
-            sim.world.bank.set_aside(key, pile);
-        }
-        let (had, piles) = (sim.world.coins.0, sim.world.bank.bundles.clone());
-        let _none = bank(&mut sim, BankCmd::SellMany(chosen));
-        prop_assert_eq!(sim.world.coins.0 - had, said.sale.pays.0);
-        prop_assert_eq!(&sim.world.bank.bundles, &piles);
-    }
 
     /// Whatever is in the bank and whatever of it is chosen: a sale and a bundling leave
     /// what is locked or in use, take no more than was chosen and only of the qualities
