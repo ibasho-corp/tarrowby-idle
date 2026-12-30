@@ -748,6 +748,7 @@
     "guide.upgrade.how": "Let it run until all 5 steps are done.",
     "guide.upgrade.again": "Go to Smithing, open Upgrade and click Start.",
     // A step of it has nothing to work with: the page's lit step leads there.
+    "guide.sold": "Auto-Sell sells these. Turn it off to keep them.",
     "guide.lacks": "In Upgrade, click the lit step to get more.",
     "guide.leave": "Leave work running",
     "guide.leave.how": "Mine the rock face. It goes on while you are away.",

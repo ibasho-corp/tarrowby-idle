@@ -815,6 +815,101 @@ fn it_is_kept_in_the_save_and_a_recipe_that_is_gone_gives_back() {
     assert_eq!(held(&opened, rivet).values().sum::<u64>(), n);
 }
 
+/// `n` of `name` of quality `at`, saved up for a recipe.
+fn pile(sim: &Sim, name: &str, n: u64, at: Ql) -> (StackKey, Pile) {
+    let item = item(sim, name);
+    let mut pile = Pile::default();
+    if sim.content.items.get(item).stack {
+        pile.put(Lot::of(n, at));
+    } else {
+        pile.singles.add(&Instance::new(item, at), n);
+    }
+    (StackKey::common(item), pile)
+}
+
+/// `sim`, saved and opened by a game in which each first name is the second.
+fn renamed(sim: &Sim, names: &[(&str, &str)]) -> Sim {
+    let made = Made::new("tests", ContentHash::default());
+    let mut text = to_text(sim, &made, &SaveMeta::default());
+    for (old, new) in names {
+        assert!(text.contains(old), "{old}");
+        text = text.replace(old, new);
+    }
+    let opened = from_text(sim.content.clone(), &text);
+    opened.unwrap_or_else(|e| panic!("{e:?}")).0
+}
+
+#[test]
+fn two_recipes_that_became_one_keep_what_both_saved_up() {
+    for (one, other) in [("rivet", "nail"), ("peg", "tile")] {
+        let mut sim = sim(17);
+        let (first, second) = (format!("make_{one}"), format!("make_{other}"));
+        for (name, action, n, below, sell_rare) in
+            [(one, &first, 2, 40, true), (other, &second, 3, 25, false)]
+        {
+            let rule = Rule {
+                below: Some(ql(below)),
+                sell_rare,
+                saved: BTreeMap::from([pile(&sim, name, n, ql(10 + below))]),
+            };
+            let action = self::action(&sim, action);
+            sim.world.autosell.insert(action, rule);
+        }
+        let to = if one == "peg" { '=' } else { '/' };
+        let names = [
+            (format!("{second}:"), format!("{first}:")),
+            (format!(" {other}{to}"), format!(" {one}{to}")),
+        ];
+        let names = names.each_ref().map(|(a, b)| (a.as_str(), b.as_str()));
+        let opened = renamed(&sim, &names);
+        let item = item(&sim, one);
+        assert_eq!(opened.world.autosell.len(), 1);
+        assert_eq!(saved(&opened, &first, item), 5, "{one}");
+        let rule = &opened.world.autosell[&action(&sim, &first)];
+        // Of the two marks the one that sells less.
+        assert_eq!((rule.below, rule.sell_rare), (Some(ql(25)), false));
+        let pile = &rule.saved[&StackKey::common(item)];
+        let sum: u64 = pile.first(u64::MAX).iter().map(|lot| lot.ql_sum).sum();
+        assert_eq!(sum, 2 * u64::from(ql(50).0) + 3 * u64::from(ql(35).0));
+        // It is as large as one that was never apart, and sells as that does.
+        assert!(pile.size > 0);
+        assert_eq!(reopened(&opened).world, opened.world);
+    }
+}
+
+#[test]
+fn a_recipe_with_no_mark_sells_nothing_once_it_is_one_with_another() {
+    let mut sim = sim(18);
+    below(&mut sim, "make_rivet", 40);
+    let none = Rule {
+        saved: BTreeMap::from([pile(&sim, "nail", 3, ql(20))]),
+        ..Rule::default()
+    };
+    let nail = action(&sim, "make_nail");
+    sim.world.autosell.insert(nail, none);
+    let opened = renamed(&sim, &[("make_nail:", "make_rivet:")]);
+    let rule = &opened.world.autosell[&action(&sim, "make_rivet")];
+    assert_eq!(rule.below, None);
+    assert_eq!(saved(&opened, "make_rivet", item(&sim, "nail")), 3);
+}
+
+#[test]
+fn two_items_that_became_one_are_in_one_pile() {
+    let mut sim = sim(19);
+    let both = Rule {
+        below: Some(ql(40)),
+        sell_rare: false,
+        saved: BTreeMap::from([
+            pile(&sim, "rivet", 2, ql(20)),
+            pile(&sim, "nail", 2, ql(20)),
+        ]),
+    };
+    let rivet = action(&sim, "make_rivet");
+    sim.world.autosell.insert(rivet, both);
+    let opened = renamed(&sim, &[(" nail/", " rivet/")]);
+    assert_eq!(saved(&opened, "make_rivet", item(&sim, "rivet")), 4);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 

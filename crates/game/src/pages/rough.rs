@@ -8,6 +8,7 @@ use rules::refusal::Refusal;
 use rules::{ItemId, Pts, Ql, Sim, improve};
 use serde::Serialize;
 
+use super::kept::OfItems;
 use super::need::{self, NeedView, Want};
 use super::{gear_facts, item_in_line, refusal_text};
 use crate::fmt::Fmt;
@@ -66,11 +67,21 @@ pub enum Offer {
     Make(ItemId),
 }
 
+thread_local! {
+    /// What is offered for each item.
+    static OFFERS: OfItems<Option<Offer>> = const { OfItems::new() };
+}
+
 impl Offer {
     /// What the sheet of `item` offers, wherever it is told of.
     pub fn of(sim: &Sim, item: ItemId) -> Option<Offer> {
-        let upgrades = || improve::action_for(&sim.content, item).map(|_| Offer::Upgrade);
-        better(sim, item).map(Offer::Make).or_else(upgrades)
+        // The bank asks for each slot in each frame.
+        OFFERS.with(|known| {
+            known.get(sim, item, || {
+                let upgrades = || improve::action_for(&sim.content, item).map(|_| Offer::Upgrade);
+                better(sim, item).map(Offer::Make).or_else(upgrades)
+            })
+        })
     }
 
     /// The label of its button.

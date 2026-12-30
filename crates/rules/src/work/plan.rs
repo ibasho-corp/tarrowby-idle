@@ -335,6 +335,48 @@ pub(crate) enum Pace {
     Fixed(u32),
 }
 
+/// How likely an attempt is, and what that comes from.
+pub(crate) struct Odds {
+    /// The level of familiarity.
+    fam: Pts,
+    /// The parts of the effective skill.
+    parts: Parts,
+    /// The effective skill.
+    eff: Pts,
+    /// Effective skill minus difficulty.
+    margin: i64,
+    /// The chance without the meal and the lasting bonuses.
+    unfed: Chance,
+    /// The chance.
+    pub chance: Chance,
+}
+
+/// The odds of one attempt of `action` with `hand` at `difficulty`, helped by `help`.
+pub(crate) fn odds(
+    (content, world): (&Content, &World),
+    action: ActionId,
+    hand: Option<ToolInHand>,
+    difficulty: Pts,
+    help: &mods::Gathered<'_>,
+) -> Odds {
+    let core = &content.tuning.core;
+    let def = content.actions.get(action);
+    let fam = familiarity::level(core, familiarity::completions(world, action));
+    let parts = Parts::with(content, world, (def, help.iter()), hand, fam);
+    let eff = parts.eff();
+    let margin = check::margin(eff, difficulty);
+    let unfed = check::chance_of(content, world, def, margin);
+    let chance = check::fed(content, world, (def, help.iter()), unfed);
+    Odds {
+        fam,
+        parts,
+        eff,
+        margin,
+        unfed,
+        chance,
+    }
+}
+
 /// One attempt of `action` with `hand` at `difficulty`: its chance, length
 /// and gains. It makes and takes nothing.
 pub(crate) fn attempt(
@@ -347,13 +389,15 @@ pub(crate) fn attempt(
     let (content, world) = (&*sim.content, &sim.world);
     let core = &content.tuning.core;
     let def = content.actions.get(action);
-    let fam = familiarity::level(core, familiarity::completions(world, action));
     let help = mods::Gathered::of(content, world, def, hand.map(|t| t.instance));
-    let parts = Parts::with(content, world, (def, help.iter()), hand, fam);
-    let eff = parts.eff();
-    let margin = check::margin(eff, difficulty);
-    let unfed = check::chance_of(content, world, def, margin);
-    let chance = check::fed(content, world, (def, help.iter()), unfed);
+    let Odds {
+        fam,
+        parts,
+        eff,
+        margin,
+        unfed,
+        chance,
+    } = odds((content, world), action, hand, difficulty, &help);
     let pre_margin = check::margin(parts.pre_tool(), difficulty);
     let pre_chance = check::chance_of(content, world, def, pre_margin);
     // A rare tool's help is a factor of its own, beside the lasting bonuses.

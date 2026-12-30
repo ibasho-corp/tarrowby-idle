@@ -144,3 +144,24 @@ fn the_content_knows_the_tools_of_each_kind() {
     assert_eq!(listed, tools.count());
     assert!(listed > 0);
 }
+
+proptest! {
+    /// Of some items asked for together the best of each kind of plain copies comes, as
+    /// in the list of all kinds, however few or many are asked for or there.
+    #[test]
+    fn of_many_items_the_best_of_each_kind_comes(
+        held in proptest::collection::vec((0u16..60, 0u32..100, any::<bool>()), 0..80),
+        asked in proptest::collection::btree_set(0u16..60, 0..60),
+    ) {
+        let mut all = Singles::default();
+        for &(item, ql, rare) in &held {
+            let mut thing = Instance::new(ItemId(item), Ql(ql * Ql::SCALE));
+            thing.rarity = if rare { Rarity::Fantastic } else { Rarity::Common };
+            all.add(&thing, 1);
+        }
+        let asked: Vec<ItemId> = asked.into_iter().map(ItemId).collect();
+        let slow = all.rows().filter(|(_, thing, _)| asked.contains(&thing.item));
+        let slow: Vec<_> = slow.map(|(id, thing, _)| (id, thing)).collect();
+        prop_assert_eq!(all.of_items(&asked), slow);
+    }
+}

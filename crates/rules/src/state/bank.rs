@@ -190,7 +190,7 @@ impl Pick {
 
 /// How units are taken from a stack: those of a span of quality, in an order. Every
 /// [`Pick`] is one, and so is each fine band ([`Fine`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Way {
     /// The best first, else the worst first.
     pub best_first: bool,
@@ -548,8 +548,19 @@ impl Stack {
             let own = &mut lots[*at];
             own.count -= lot.count;
             own.ql_sum -= lot.ql_sum;
-            self.count -= lot.count;
-            self.ql_sum -= lot.ql_sum;
+        }
+        if self.count == u64::MAX || self.ql_sum == u64::MAX {
+            // They stand at their cap, and the lots may come to more: added up anew.
+            let mut all = Lot::default();
+            for lot in lots.iter() {
+                all.put(*lot);
+            }
+            (self.count, self.ql_sum) = (all.count, all.ql_sum);
+        } else {
+            for (_, lot) in &gone {
+                self.count -= lot.count;
+                self.ql_sum -= lot.ql_sum;
+            }
         }
         let whole = last + 1 == lots.len();
         // What is left between the two ends moves together once.

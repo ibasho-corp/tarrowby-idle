@@ -352,7 +352,22 @@ impl<'a> Gathered<'a> {
         def: &'a ActionDef,
         hand: Option<InstanceId>,
     ) -> Gathered<'a> {
-        let mut all: Vec<_> = lasting(content, world).collect();
+        Gathered::beside(
+            lasting(content, world).collect(),
+            content,
+            world,
+            (def, hand),
+        )
+    }
+
+    /// [`Gathered::of`] with the [`lasting`] ones in `all` already: they are the same
+    /// for all work, so that who weighs much of it looks for them once.
+    pub fn beside(
+        mut all: Vec<(&'a Modifier, i64)>,
+        content: &'a Content,
+        world: &'a World,
+        (def, hand): (&'a ActionDef, Option<InstanceId>),
+    ) -> Gathered<'a> {
         let lasting = all.len();
         all.extend(fires::helps(content, world, def));
         all.extend(wardrobe::mods(content, world, def));
