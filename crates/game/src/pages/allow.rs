@@ -93,6 +93,28 @@ pub fn none_words(
     }
 }
 
+/// What of the logs a fire burns is `off` by the choice of `tag`; nothing for some
+/// the bank doesn't hold.
+pub fn fuel_off(content: &Content, (tag, off): (TagId, Off), text: &Text<'_>) -> Option<String> {
+    // Off as fuel, it is still the logs there are none of.
+    let log = rules::fires::basic(content).filter(|_| off == Off::All);
+    off_words(content, (log.unwrap_or(tag), off), text)
+}
+
+/// That a fire has no fuel, and what the player switched off, if that is why.
+pub fn fuel_words(
+    content: &Content,
+    (tag, off): (TagId, Option<Off>),
+    key: &str,
+    text: &Text<'_>,
+) -> String {
+    let out = text.get(key);
+    match off.and_then(|off| fuel_off(content, (tag, off), text)) {
+        Some(off) => format!("{out}. {off}"),
+        None => out,
+    }
+}
+
 /// What the choice holds for, in a line.
 // check-text: not a data name, text keys
 fn about(sim: &Sim, (taker, tag): (Taker, TagId), text: &Text<'_>) -> String {
@@ -110,7 +132,8 @@ fn about(sim: &Sim, (taker, tag): (Taker, TagId), text: &Text<'_>) -> String {
         Taker::Compost => text.get("allow.for.compost"),
         Taker::Trough => text.get("allow.for.trough"),
         Taker::Bow => text.get("allow.for.bow"),
-        Taker::Any | Taker::Hearth => String::new(),
+        Taker::Hearth => text.get("allow.for.hearth"),
+        Taker::Any => String::new(),
     };
     text.ctx().text_with("allow.for", &[("what", &what)])
 }
@@ -142,7 +165,7 @@ pub fn view(
         let value = content.items.get(item).value;
         (held(item) == 0, !rule.at_first(item), value, item)
     });
-    let asks = |what| SettingCmd::Allow { taker, tag, what };
+    let asks = |what| Command::Setting(SettingCmd::Allow { taker, tag, what });
     let rows = items.iter().map(|&item| {
         let on = rule.may(item);
         let n = held(item);
@@ -183,7 +206,7 @@ pub fn view(
         enabled,
         lit: false,
     };
-    let press = |what| vec![Intent::Run(Command::Setting(asks(what)))];
+    let press = |what| vec![Intent::Run(asks(what))];
     let (mut buttons, mut presses) = (Vec::new(), Vec::new());
     let everywhere = allow::everywhere(content, &sim.world, tag);
     if !allow::for_all(content, tag) {

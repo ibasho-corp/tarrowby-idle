@@ -95,10 +95,12 @@ const TWO_LINES: i32 = 36;
 /// The least tall a foot is that keeps its lines well apart.
 const FOOT: i32 = 92;
 
-/// How many trays recipe `d`'s sheet has: its inputs, its tool and its ware.
+/// How many trays recipe `d`'s sheet has: its inputs, its fuel, its tool and its
+/// ware.
 fn trays(d: &RecipeDetail) -> usize {
     let tool = d.plan.tool.is_some() || d.plan.asks_tool.is_some();
-    d.inputs.len() + usize::from(tool) + usize::from(d.ware.is_some())
+    let more = [d.fuel.is_some(), tool, d.ware.is_some()];
+    d.inputs.len() + more.map(usize::from).iter().sum::<usize>()
 }
 
 /// How tall recipe `d`'s sheet is: it ends at its content.
@@ -700,6 +702,21 @@ fn one_of(kit: &Kit<'_>, name: &str, (face, room): (Face, i32)) -> String {
     kit.fitted(face, alone.unwrap_or(name), room)
 }
 
+/// What `input` is called, with how many it takes, and its quality; a fuel has
+/// neither number.
+// check-text: not a data name, the view's words in the player's language
+fn input_words(input: &InputLine) -> (String, Option<(&str, u8)>) {
+    let InputLine { item, band, .. } = input;
+    let name = if item.count.is_empty() {
+        item.name.clone()
+    } else {
+        format!("{} × {}", item.count, item.name)
+    };
+    let ql = (item.ql.as_str(), *band);
+    let there = !input.missing && !ql.0.is_empty();
+    (name, there.then_some(ql))
+}
+
 /// What the recipe takes and the tool it uses, from the top of `r`: each
 /// in its tray, what is missing in an empty one.
 // check-text: not a data name, the view's words in the player's language
@@ -732,23 +749,25 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         if need.is_some_and(|need| need.chosen) {
             kit.chosen(tray);
         }
-        let mut end = right;
-        if let Some((ql, _)) = ql {
-            end -= kit.width(Face::Body, ql) + 22;
-        }
+        let ql_at = ql.map_or(right, |(ql, _)| right - kit.width(Face::Body, ql) - 22);
+        let mut end = ql_at;
+        // In one line only what lacks is told, and all where a fire's fuel took the
+        // room of the second.
+        let told = !one_line || missing || d.fuel.is_some();
         let beside = kit.link_width(Face::Note, low);
         let tight = kit.width(Face::Note, name) > end - beside - x - S2;
         // With no room for both the name is the link; the mark on its tray says that
         // it lacks, and the hint where it is had.
-        let low = if one_line && missing && need.is_some() && tight {
+        let low = if one_line && told && need.is_some() && tight {
             ""
         } else {
             low
         };
-        if one_line && missing && !low.is_empty() {
-            // What lacks stands at its right.
-            end -= beside;
+        if one_line && told && !low.is_empty() {
+            // It stands at its right, before its quality.
+            end -= beside + if ql.is_some() { S2 } else { 0 };
         }
+        let low_at = end;
         // With no line under it to be the link, the name is.
         let links = low.is_empty() && need.is_some_and(NeedView::leads);
         let (beside, whole) = (end - x - S2, right - x);
@@ -760,7 +779,7 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
             (beside, words)
         };
         if let Some((ql, band)) = ql {
-            let (from, under) = if above { (x, 19) } else { (end, 0) };
+            let (from, under) = if above { (x, 19) } else { (ql_at, 0) };
             kit.quality_in(Face::Body, band, ql, (from, y + words + under), Ink::Script);
         }
         let at = (x, y + words + i32::from(face == Face::Note) * 2);
@@ -771,19 +790,19 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
             kit.text(face, &name, at.0, at.1, Ink::Script);
         }
         let quiet = if missing { Ink::Script } else { Ink::ScriptDim };
-        // Under its name; in one line, right of it, and only of what lacks.
+        // Under its name; in one line, right of it.
         let (from_x, under) = if one_line {
-            (right - kit.link_width(Face::Note, low), y + words + 1)
+            (low_at, y + words + 1)
         } else {
             (x, y + words + 19)
         };
         // A click on its row goes where it is had.
         match need {
-            Some(need) if (missing || !one_line) && !low.is_empty() => {
+            Some(need) if told && !low.is_empty() => {
                 let words = (Face::Note, quiet);
                 kit.need_words(need, low, words, (from_x, under), right - from_x);
             }
-            None if missing || !one_line => {
+            None if told => {
                 let low = kit.fitted(Face::Note, low, right - from_x);
                 kit.text(Face::Note, &low, from_x, under, quiet);
             }
@@ -795,12 +814,10 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         }
         y += side + gap;
     };
-    for input in &d.inputs {
-        let InputLine { item, band, .. } = input;
-        let name = format!("{} × {}", item.count, item.name);
-        let ql = (!input.missing).then_some((item.ql.as_str(), *band));
+    for input in d.inputs.iter().chain(&d.fuel) {
+        let (name, ql) = input_words(input);
         let need = (input.missing, Some(&input.need));
-        line(&item.icon.id, &name, ql, &input.held_text, need);
+        line(&input.item.icon.id, &name, ql, &input.held_text, need);
     }
     if let Some(tool) = &d.plan.tool {
         let ql = Some((tool.ql.as_str(), d.plan.tool_band));

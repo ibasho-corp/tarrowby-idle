@@ -18,7 +18,7 @@ use rules::ids::{ActionId, ItemId, ProjectId};
 use rules::mods::{Modifier, Op, Target};
 use rules::projects::{self, ProjectCmd};
 use rules::refusal::Refusal;
-use rules::state::{Pick, Rarity, Until};
+use rules::state::{Pick, Until};
 use rules::units::{Mult, Pts, Ql};
 use rules::{Command, Sim};
 use serde::Serialize;
@@ -27,6 +27,7 @@ use shuyi::ui::input::PointerInput;
 use super::cards::item_of;
 use super::draughts::Sure;
 use super::food::share;
+use super::fuel;
 use super::need::{self, NeedView, Want};
 use super::yard::{self, YardUi, YardView};
 use super::{BarView, Place, item_in_line, item_name, refusal_text, running, workbench};
@@ -102,7 +103,7 @@ pub struct TrayRow {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct FuelView {
-    /// The fuel (none: no fire).
+    /// The fuel (none: no fire, or any log).
     #[serde(skip)]
     pub item: Option<ItemId>,
     /// Its picture.
@@ -131,7 +132,7 @@ pub struct FireView {
     pub lack: Option<NeedView>,
     /// What is left of the piece burning.
     pub burning: Option<BarView>,
-    /// No fire, then the fuels held (and the one picked), the hottest first: as
+    /// No fire, or any log where no work goes on without one; then the fuels held (and the one picked), the hottest first: as
     /// many as have room.
     pub fuels: Vec<FuelView>,
     /// How many more there are, on a button to the next of them.
@@ -463,7 +464,9 @@ pub fn station_words(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> 
     let at = fires::at(content, world, def)?;
     let stands = projects::grade(content, world, at).map_or(at, |(top, _)| top);
     let name = name_of(content, stands, text);
-    let Some((burning, heat)) = fires::lit(content, world, at) else {
+    // Where no work goes on without a fire, its fuel is among what the work needs.
+    let lit = fires::lit(content, world, at).filter(|_| !fires::needs(content, at));
+    let Some((burning, heat)) = lit else {
         return Some(name);
     };
     let words = [
@@ -527,6 +530,14 @@ fn note(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> (String, Option<
         };
         return (ctx.text_with(key, &[("fuel", &what)]), None);
     }
+    if fires::needs(content, p) {
+        let any = fires::basic(content).map_or_default(|log| super::any_of(content, log, text));
+        let words = match fuel::lacks(sim, p) {
+            Some(_) => text.get("home.no_fuel"),
+            None => ctx.text_with("home.ready", &[("fuel", &any)]),
+        };
+        return (words, None);
+    }
     let key = if fires::hearth(content, world, p).is_some() {
         "home.no_fire"
     } else if projects::station(content, world, p).is_some_and(|s| s.rooms > 0) {
@@ -550,22 +561,7 @@ fn fire_view(
     let most = fires::hearth(content, world, p)?;
     let fire = world.projects.fires.get(&p);
     let feed = fire.and_then(|f| f.feed);
-    let mut held: Vec<(ItemId, Mult, u64, Ql)> = Vec::new();
-    for (key, stack) in &world.bank.stacks {
-        let usable = key.rarity == Rarity::Common && !stack.locked;
-        let Some((heat, _)) = fires::fuel(content, key.item).filter(|_| usable) else {
-            continue;
-        };
-        match held.iter_mut().find(|(item, ..)| *item == key.item) {
-            Some(row) => row.2 += stack.count,
-            None => held.push((key.item, heat, stack.count, stack.ql())),
-        }
-    }
-    if let Some(item) = feed.filter(|f| held.iter().all(|(i, ..)| i != f)) {
-        let heat = fires::fuel(content, item).map_or(Mult::ZERO, |(heat, _)| heat);
-        held.push((item, heat, 0, Ql(50 * Ql::SCALE)));
-    }
-    held.sort_by_key(|&(item, heat, ..)| (std::cmp::Reverse(heat), item));
+    let held = fuel::held(sim, feed);
     // Those that have no room are a click away: the last line turns to them.
     let all = held.len();
     let bare = all == 0;
@@ -576,32 +572,42 @@ fn fire_view(
     };
     // The page of the one picked is open first, and none changes its place by
     // being picked.
-    let lit = held.iter().position(|(i, ..)| Some(*i) == feed);
+    let lit = held.iter().position(|own| Some(own.item) == feed);
     let page = ui.fuels.unwrap_or(lit.unwrap_or(0) / each) % all.div_ceil(each).max(1);
     // cut: a button says how many more there are, and turns to them.
     let held: Vec<_> = held.into_iter().skip(page * each).take(each).collect();
     let others = all - held.len();
-    let none = FuelView {
-        name: text.get("home.no_fire"),
-        lit: feed.is_none(),
-        ..FuelView::default()
-    };
-    let fuels = held.into_iter().map(|(item, heat, count, ql)| {
-        let lasts = fires::lasts(content, world, item, ql).unwrap_or(0);
+    let row = |of: fuel::Held| {
+        let lasts = fires::lasts(content, world, of.item, of.ql).unwrap_or(0);
         let words = [
-            ("share", &share(heat.min(most), fmt) as _),
+            ("share", &share(of.heat.min(most), fmt) as _),
             ("lasts", &fmt.duration_steps(lasts.into()) as _),
         ];
         FuelView {
-            item: Some(item),
-            icon: IconRef::new(content.items.get(item).icon.clone()),
-            name: item_name(content, item, text),
-            held: fmt.count(i64::try_from(count).unwrap_or(i64::MAX)),
+            item: Some(of.item),
+            icon: IconRef::new(content.items.get(of.item).icon.clone()),
+            name: item_name(content, of.item, text),
+            held: fmt.count(i64::try_from(of.count).unwrap_or(i64::MAX)),
             note: ctx.text_with("home.fuel", &words),
-            lit: feed == Some(item),
+            lit: feed == Some(of.item),
         }
+    };
+    // Where no work goes on without a fire, any log stands in the place of none.
+    let any = fuel::unasked(sim, p).map(row);
+    let any = any.zip(fires::basic(content)).map(|(row, log)| FuelView {
+        item: None,
+        name: Want::Tag(log, Taker::Any).name(content, text),
+        lit: feed.is_none(),
+        ..row
     });
+    let none = any.unwrap_or_else(|| FuelView {
+        name: text.get("home.no_fire"),
+        lit: feed.is_none(),
+        ..FuelView::default()
+    });
+    let fuels = held.into_iter().map(row);
     let lit = fires::lit(content, world, p);
+    let cold = fuel::lacks(sim, p).filter(|_| lit.is_none());
     let state = match (lit, feed) {
         (Some((_, heat)), _) => ctx.text_with("home.lit", &[("share", &share(heat, fmt))]),
         (None, Some(item)) if fire.is_some_and(|f| f.out) => ctx.text_with(
@@ -609,7 +615,11 @@ fn fire_view(
             &[("fuel", &item_in_line(content, item, text))],
         ),
         (None, Some(_)) => text.get("home.lights"),
-        (None, None) => text.get("home.pick_fuel"),
+        (None, None) => match &cold {
+            Some(why) => refusal_text(sim, why, text),
+            None if fires::needs(content, p) => text.get("home.lights"),
+            None => text.get("home.pick_fuel"),
+        },
     };
     // Out of the one picked; or nothing here burns.
     let out = lit.is_none().then(|| match feed {
@@ -617,6 +627,7 @@ fn fire_view(
             let want = Want::Item(fuel);
             (want.held(sim, Pick::Best) == 0).then_some(want)
         }
+        None if fires::needs(content, p) => cold.as_ref().and_then(Want::of),
         None if bare => content.tags.get(FUEL).map(|tag| Want::Tag(tag, Taker::Any)),
         None => None,
     });

@@ -38,6 +38,7 @@ pub const fn of(modal: &ModalOpen) -> Again {
         | ModalOpen::Quantity(_)
         | ModalOpen::Uses(_)
         | ModalOpen::Allow(..)
+        | ModalOpen::Fuel(_)
         | ModalOpen::Tool(_) => Again::Asked,
     }
 }

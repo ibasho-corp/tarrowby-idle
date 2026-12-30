@@ -529,6 +529,66 @@ fn every_list_of_what_may_be_used_has_room_for_only_this() {
     found.none();
 }
 
+/// The window that chooses the forge's fuel, scrolled from end to end, with every fuel
+/// held, a long count and a long quality, and with none; and the line that opens it, on
+/// the sheet of each recipe of the forge, with logs, with another fuel only and with
+/// nothing that burns.
+#[test]
+fn the_forge_has_room_for_its_fuel() {
+    let mut h = crate::in_the_world();
+    let world = sim(&mut h).unwrap();
+    let content = world.content.clone();
+    world.world.bank.slots = 10_000;
+    world.world.skills.fill(Pts::points(60));
+    let forge = content.projects.find("forge").unwrap().0;
+    let fuels = content.items.iter().map(|(item, _)| item);
+    let burns = |item: &rules::ItemId| rules::fires::fuel(&content, *item).is_some();
+    let fuels: Vec<_> = fuels.filter(burns).collect();
+    let log = rules::fires::basic(&content).unwrap();
+    let logs = allow::fits(&content, log).to_vec();
+    let recipes = content.actions.iter().filter(|(_, def)| {
+        let needs = rules::fires::needed(&content, &world.world, def);
+        needs == Some(forge) && matches!(def.kind, ActionKind::Make)
+    });
+    let recipes: Vec<_> = recipes.map(|(action, _)| action).collect();
+    assert!(recipes.len() > 50, "{}", recipes.len());
+    let mut found = Found::default();
+    for held in ["every fuel", "no log", "no fuel"] {
+        let bank = &mut sim(&mut h).unwrap().world.bank;
+        bank.stacks.retain(|key, _| !fuels.contains(&key.item));
+        for &item in &fuels {
+            if held == "every fuel" || held == "no log" && !logs.contains(&item) {
+                let ql = Ql(88 * Ql::SCALE + 8_800);
+                bank.put(item, Rarity::Common, 888_800, ql);
+            }
+        }
+        h.screen_mut::<Shell>().unwrap().ui_mut().modal = None;
+        for &action in &recipes {
+            let world = sim(&mut h).unwrap().clone();
+            let place = game::pages::source::place_of_work(&world, action).unwrap();
+            guide::go_to(h.screen_mut::<Shell>().unwrap().ui_mut(), &world, &place);
+            h.steps(1);
+            let PageView::Workbench(bench) = &h.screen::<Shell>().unwrap().view().page else {
+                panic!("no workbench");
+            };
+            let detail = bench.detail.as_ref().unwrap();
+            let line = detail.fuel.as_ref().unwrap();
+            assert_eq!(line.missing, held != "every fuel", "{held}");
+            let place = format!("{} with {held}", detail.action);
+            found.look(&mut h, &place, false);
+        }
+        let shell = h.screen_mut::<Shell>().unwrap();
+        shell.ui_mut().open(ModalOpen::Fuel(forge));
+        for first in (0..=fuels.len()).step_by(7) {
+            let shell = h.screen_mut::<Shell>().unwrap();
+            shell.ui_mut().modal_scroll = first.try_into().unwrap();
+            h.steps(2);
+            found.look(&mut h, held, false);
+        }
+    }
+    found.none();
+}
+
 /// Letters are drawn by the kit alone, which says where it lays them: a painter
 /// that drew its own would not be looked at here.
 #[test]

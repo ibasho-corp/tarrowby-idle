@@ -11,7 +11,7 @@ use rules::allow::Taker;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::PetId;
 use rules::state::StackKey;
-use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId, TagId};
+use rules::{ActionId, Command, Holding, InstanceId, ProjectId, SkillId, SpeciesId, TagId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
@@ -122,6 +122,8 @@ pub enum ModalOpen {
     Uses(Holding),
     /// What may be used of a kind, by who takes any of it.
     Allow(Taker, TagId),
+    /// What a station that needs a fire burns.
+    Fuel(ProjectId),
     /// A great beast that was beaten.
     Won(hunt::Won),
     /// Which tool is used.

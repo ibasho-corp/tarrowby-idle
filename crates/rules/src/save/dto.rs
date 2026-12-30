@@ -38,6 +38,7 @@ use crate::content::{Content, RenameKind, Renames};
 use crate::draughts::DraughtDto;
 use crate::event::StopReason;
 use crate::farm::Season;
+use crate::fires;
 use crate::gear::pick::{self, ToolPickDto};
 use crate::ids::{
     ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
@@ -2082,6 +2083,7 @@ fn stop_dto(why: &StopReason, at: Steps, content: &Content) -> StopDto {
             let words = allow::stop_save(content, (*taker, *tag), *off);
             ("none_allowed", words)
         }
+        StopReason::OutOfFuel(tag, off) => ("out_of_fuel", fires::stop_save(content, *tag, *off)),
         StopReason::NoTool(k) => ("no_tool", content.tool_kinds.name(*k).to_owned()),
         StopReason::UntilMet => ("until_met", String::new()),
         StopReason::BankFull => ("bank_full", String::new()),
@@ -2112,6 +2114,7 @@ fn stop_back(s: StopDto, load: &mut Loader<'_>) -> Option<(StopReason, Steps)> {
             let (taker, tag, off) = allow::stop_load(&s.id, load)?;
             StopReason::NoneAllowed(taker, tag, off)
         }
+        "out_of_fuel" => fires::stop_load(&s.id, load)?,
         "no_tool" => StopReason::NoTool(load.content.tool_kinds.get(&s.id)?),
         "until_met" => StopReason::UntilMet,
         "bank_full" => StopReason::BankFull,

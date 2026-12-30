@@ -1153,7 +1153,11 @@ takes are as before; a block awards the shield's skill `block_gain`.
 - **Fires**: `ProjectCmd::Feed` picks a fuel (an item's `fuel: (heat, burns)`, or the plain numbers of
   `tuning/fires.ron` for the tag of fuels). `fires::stoke` lights the next unit as an attempt starts,
   and `projects`' `elapse` burns it down while the character works there: no event of its own, so no
-  attempt changes its length under way.
+  attempt changes its length under way. A station that `needs_fire` (the forge) lets no work start without
+  one: `fires::feeding` is what burns next (the fuel picked, else the plainest of `basic`, any log), it is in
+  the plan (`Plan.fuel`, `Refusal::NoFuel`) and in the forecast of when work ends, and `StopReason::OutOfFuel`
+  stops it. Work whose recipe or steps take fuel needs none of it (`fires::must`). The line and the window are
+  `pages/fuel.rs`.
 - **Errands** (`work::errand`): work started `Until::Due` goes back to what it took the place of,
   another errand too (`World::waiting`, the next first). `work::halt` is the one place where work
   ends: the first of what waits that can go on does, and with none an `Event::Stopped` says why.

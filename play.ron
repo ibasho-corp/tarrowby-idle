@@ -325,6 +325,43 @@
                 Is("/scene/data/page/Workbench/detail/button/enabled", "false"),
             ],
         ),
+        // Ticket 0730: no work goes on at the forge without fuel, and any log is fuel.
+        (
+            name: "the forge burns a log by itself",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_smithing__tab_1__recipe_0__button_0"), wait(1.0),
+            ],
+            expect: [
+                Is("/scene/data/header/active/action", "smith_nails"),
+                Is("/scene/data/page/Workbench/detail/fuel/item/name", "Fuel: any log"),
+                Is("/scene/data/page/Workbench/detail/fuel/missing", "false"),
+            ],
+        ),
+        (
+            name: "a forge without a log is out of fuel",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice,cheat_no_logs"), wait(0.1),
+                debug("click_sidebar_smithing__tab_1__recipe_0__button_0"), wait(1.0),
+            ],
+            expect: [
+                Is("/scene/data/header/active", "null"),
+                Is("/scene/data/page/Workbench/detail/fuel/missing", "true"),
+                Is("/scene/data/page/Workbench/detail/locked", "Out of fuel"),
+                Is("/scene/data/page/Workbench/detail/button/enabled", "false"),
+            ],
+        ),
+        (
+            name: "the fuel of the forge is chosen in a window",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_smithing__tab_1__recipe_0__need_fire"), wait(0.1),
+            ],
+            expect: [
+                Is("/scene/data/modal/title", "Fuel"),
+                Is("/scene/data/modal/body/Allow/rows/0/name", "Any log"),
+            ],
+        ),
         (
             name: "work that runs out says why in the header",
             steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(30.0), wait(30.0)],

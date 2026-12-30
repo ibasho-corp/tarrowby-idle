@@ -595,6 +595,7 @@ const fn stop_word(why: &StopReason) -> Option<&'static str> {
         | StopReason::OutOfInputsIn(..)
         | StopReason::OutOfAnyIn(..)
         | StopReason::NoneAllowed(..) => "out_of_inputs",
+        StopReason::OutOfFuel(..) => "out_of_fuel",
         StopReason::NoTool(_) => "no_tool",
         StopReason::BankFull => "bank_full",
         StopReason::Died => "died",
@@ -1439,6 +1440,7 @@ impl Bot {
             Err(Refusal::NoneOf(tag) | Refusal::NoneAllowed(_, tag, _)) => {
                 self.get(self.tagged(tag, &[])?, 5, job, 1)
             }
+            Err(Refusal::NoFuel(..)) => self.logs(job, 1),
             _ => Some(start),
         }
     }
@@ -1779,6 +1781,12 @@ impl Bot {
         self.sim.world.bank.plain(item)
     }
 
+    /// The step towards logs for the fire work needs.
+    fn logs(&self, job: Job, depth: u8) -> Option<Command> {
+        let log = self.tagged(fires::basic(&self.sim.content)?, &[])?;
+        self.get(log, self.have(log) + PLENTY, job, depth)
+    }
+
     /// The step towards `attempts` of `action`: the skill, the tool or the
     /// inputs it lacks, else the action itself. It starts once it has
     /// inputs for half of them, so it doesn't go back for each one.
@@ -1877,6 +1885,13 @@ impl Bot {
                 return self.get(item, attempts * each, job, depth + 1);
             }
             attempts = attempts.min(runs);
+        }
+        if plan
+            .missing
+            .iter()
+            .any(|r| matches!(r, Refusal::NoFuel(..)))
+        {
+            return self.logs(job, depth + 1);
         }
         let ready = plan.missing.is_empty();
         if !known {

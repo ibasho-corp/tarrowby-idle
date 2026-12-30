@@ -310,8 +310,7 @@ pub(crate) fn begin_with(
             *id = sim.world.own(*id);
         }
     }
-    let content = Arc::clone(&sim.content);
-    fires::stoke(sim, content.actions.get(action), sink);
+    fires::stoke(sim, (action, target, until), &rare, sink);
     farm::pass_by(sim, action, until, sink);
     let plan = sim.plan_job((action, target, until), &rare)?;
     let work = Work {
@@ -567,6 +566,7 @@ pub fn stop_of(refusal: &Refusal) -> StopReason {
         Refusal::NoInputsIn(item, band) => StopReason::OutOfInputsIn(item, band),
         Refusal::NoneIn(tag, band) => StopReason::OutOfAnyIn(tag, band),
         Refusal::NoneAllowed(taker, tag, off) => StopReason::NoneAllowed(taker, tag, off),
+        Refusal::NoFuel(tag, off) => StopReason::OutOfFuel(tag, off),
         Refusal::BankFull => StopReason::BankFull,
         Refusal::Rule(combat::REFUSED_NO_WEAPON) => {
             StopReason::Rule(Cow::Borrowed(combat::STOPPED_NO_WEAPON))
@@ -1075,7 +1075,7 @@ fn next(sim: &mut Sim, done: Once, sink: &mut dyn Sink) {
             Err(why) => return halt(sim, why, sink),
         }
     }
-    fires::stoke(sim, content.actions.get(action), sink);
+    fires::stoke(sim, (action, target, until), &rare, sink);
     farm::pass_by(sim, action, until, sink);
     let mut plan = sim.plan_job((action, target, until), &rare);
     if until == Until::Due

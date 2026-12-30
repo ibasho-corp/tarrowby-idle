@@ -433,7 +433,7 @@ fn news_of_a_station_calls_it_what_its_page_does() {
     let fuel = there(sim.content.items.find("log_birch")).0;
     let news = [Event::Project(ProjectEvent::Out { station, fuel })];
     let said = |sim: &Sim| match toasts::parts(&news, sim, &text).as_slice() {
-        [(toasts::Part::Out(name, _), _)] => name.clone(),
+        [(toasts::Part::Out(name, ..), _)] => name.clone(),
         other => panic!("{other:?}"),
     };
     assert_eq!(said(sim), text.get("project.forge"));

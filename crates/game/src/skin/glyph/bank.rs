@@ -569,16 +569,27 @@ fn bands(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect, y: i32) -> i32 {
     }
     let (across, line) = (r.w - 2 * PAD, kit.line_height(Face::Note));
     let each = (across / count).min(96) / 2 * 2;
-    for (n, band) in (0..).zip(&picked.bands) {
-        let at = Rect::new(r.x + PAD + n * each, y, each - S1, 2 * line + S1);
+    // Six of them have no room for their mark, and share what is left between their names.
+    let marked = each >= 74;
+    let named = picked.bands.iter();
+    let named = named.map(|band| kit.width(Face::Note, &band.points));
+    let spare = (across - named.sum::<i32>()) / count;
+    let mut x = r.x + PAD;
+    for band in &picked.bands {
+        let wide = if marked {
+            each
+        } else {
+            kit.width(Face::Note, &band.points) + spare
+        };
+        let at = Rect::new(x, y, wide - S1, 2 * line + S1);
+        x += wide;
         let ink = if band.lit {
             kit.tag(at, true);
             Ink::Parchment
         } else {
             Ink::Script
         };
-        // Six of them have no room for their mark.
-        if each >= 74 {
+        if marked {
             kit.quality_in(Face::Note, band.band, &band.points, (at.x + 2, at.y), ink);
         } else {
             kit.text_center(Face::Note, &band.points, at, at.y, ink);

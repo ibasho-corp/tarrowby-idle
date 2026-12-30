@@ -15,6 +15,7 @@
 //! The game is played with the mouse alone (ADR-0011): `input` reads only
 //! the pointer.
 
+pub mod alike;
 pub mod allow;
 pub mod bag;
 pub mod bank;
@@ -32,6 +33,7 @@ pub mod draughts;
 pub mod ends;
 pub mod follow;
 pub mod food;
+pub mod fuel;
 pub mod gear;
 pub mod gear_facts;
 pub mod goods;
@@ -877,6 +879,9 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
             ["pages.none_allowed", "pages.none_on"],
             text,
         ),
+        Refusal::NoFuel(tag, off) => {
+            allow::fuel_words(content, (*tag, *off), "pages.no_fuel", text)
+        }
         Refusal::BankFull => text.get("pages.bank_full"),
         Refusal::Rule(rules::veins::REFUSED_NO_VEIN) => text.get("pages.no_vein"),
         Refusal::Rule(rules::veins::REFUSED_OPEN) => text.get("pages.vein_open"),

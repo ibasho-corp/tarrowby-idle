@@ -214,7 +214,7 @@ fn paint_fire(kit: &mut Kit<'_>, fire: &FireView, r: PxRect) {
 fn paint_fuel(kit: &mut Kit<'_>, fuel: &FuelView, r: PxRect) {
     kit.tag(r, fuel.lit);
     let mut x = r.x + S2;
-    if fuel.item.is_some() {
+    if !fuel.icon.id.is_empty() {
         kit.icon(
             &fuel.icon.id,
             false,

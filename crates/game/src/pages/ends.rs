@@ -142,6 +142,7 @@ fn words(sim: &Sim, action: ActionId, ends: &Ends, text: &Text<'_>, fmt: &Fmt) -
         StopReason::OutOfAny(tag)
         | StopReason::OutOfAnyIn(tag, _)
         | StopReason::NoneAllowed(_, tag, _) => Some(super::some_of(&sim.content, *tag, text)),
+        StopReason::OutOfFuel(..) => Some(text.get("ends.fuel")),
         _ => None,
     };
     let runs_out = what.is_some();

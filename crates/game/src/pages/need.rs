@@ -66,6 +66,9 @@ pub enum Want {
     /// Another tool of a kind for the work of a skill, of those held; and which
     /// of its work this is, by how the metals help it (`rules::gear::Samples`).
     Pick(ToolKind, SkillId, u8),
+    /// Something to burn at a station that needs a fire: any log, or what is
+    /// picked for it.
+    Fuel(ProjectId),
 }
 
 /// The `NEED` items of single things begin here, those of stacks at half of it.
@@ -142,6 +145,7 @@ impl Want {
                 let kind = u16::from(nth) << 14 | kind.0 << 8 | skill.0;
                 (9, kind)
             }
+            Want::Fuel(p) => (10, p.0),
         };
         kind * Self::EACH + u32::from(id)
     }
@@ -186,6 +190,7 @@ impl Want {
                 let nth = u8::try_from(id >> 14).ok()?;
                 Want::Pick(ToolKind(id >> 8 & 0x3f), SkillId(id & 0xff), nth)
             }
+            10 => Want::Fuel(ProjectId(id)),
             kind => {
                 let tag = kind.checked_sub(Self::TAGS);
                 let tag = u16::try_from(tag.filter(|tag| *tag < Self::MOST_TAGS)?).ok()?;
@@ -209,8 +214,11 @@ impl Want {
             Refusal::NoInputs(item)
             | Refusal::NoInputsIn(item, _)
             | Refusal::Locked(Req::Item(item)) => Want::Item(*item),
-            Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) => Want::Tag(*tag, Taker::Any),
+            Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) | Refusal::NoFuel(tag, None) => {
+                Want::Tag(*tag, Taker::Any)
+            }
             Refusal::NoneAllowed(by, tag, _) => Want::Tag(*tag, *by),
+            Refusal::NoFuel(tag, Some(_)) => Want::Tag(*tag, Taker::Hearth),
             Refusal::NoTool(kind) => Want::Tool(*kind),
             Refusal::NoStation(p) | Refusal::Locked(Req::Station(p)) => Want::Station(*p),
             Refusal::Locked(Req::Skill(skill, _)) => Want::Skill(*skill),
@@ -223,10 +231,11 @@ impl Want {
     pub fn of_stop(why: &StopReason) -> Option<Want> {
         Some(match why {
             StopReason::OutOfInputs(item) | StopReason::OutOfInputsIn(item, _) => Want::Item(*item),
-            StopReason::OutOfAny(tag) | StopReason::OutOfAnyIn(tag, _) => {
-                Want::Tag(*tag, Taker::Any)
-            }
+            StopReason::OutOfAny(tag)
+            | StopReason::OutOfAnyIn(tag, _)
+            | StopReason::OutOfFuel(tag, None) => Want::Tag(*tag, Taker::Any),
             StopReason::NoneAllowed(by, tag, _) => Want::Tag(*tag, *by),
+            StopReason::OutOfFuel(tag, Some(_)) => Want::Tag(*tag, Taker::Hearth),
             StopReason::NoTool(kind) => Want::Tool(*kind),
             StopReason::Rule(key) if key == STOPPED_NO_WEAPON => Want::Weapon,
             _ => return None,
@@ -296,6 +305,8 @@ impl Want {
                 own.map(|(id, _)| id).collect()
             }
             Want::Bundle(key) => vec![key.item],
+            Want::Fuel(_) => rules::fires::basic(content)
+                .map_or_default(|log| rules::allow::fits(content, log).to_vec()),
             Want::Station(_) | Want::Skill(_) | Want::Thing(_) | Want::Kit(_) => Vec::new(),
         }
     }
@@ -319,6 +330,7 @@ impl Want {
             Want::Cure(kind) => format!("bag.{}", rules::medicine::name(kind)),
             Want::Food => "need.food".to_owned(),
             Want::Weapon => "need.weapon".to_owned(),
+            Want::Fuel(_) => "need.fuel".to_owned(),
             Want::Better(Gear::Armor) => "need.better_armor".to_owned(),
             Want::Better(Gear::Weapon) => "need.better_weapon".to_owned(),
             Want::Better(Gear::Shield) => "need.better_shield".to_owned(),
@@ -461,7 +473,7 @@ impl Want {
                 source(sim, &items)
             }
             Want::Food => source::meal(sim).or_else(|| source(sim, &self.items(&sim.content))),
-            Want::Tool(_) | Want::Pick(..) | Want::Cure(_) | Want::Weapon => {
+            Want::Tool(_) | Want::Pick(..) | Want::Cure(_) | Want::Weapon | Want::Fuel(_) => {
                 source(sim, &self.items(&sim.content))
             }
             Want::Better(gear) => {
@@ -593,7 +605,7 @@ pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
         full,
         from,
         source,
-        choice: want.choice(sim).is_some(),
+        choice: want.choice(sim).is_some() || matches!(want, Want::Fuel(_)),
         chosen: want.chosen(sim),
         hit: want.hit(),
     }
@@ -672,6 +684,9 @@ pub fn way(sim: &Sim, want: Want) -> Option<Intent> {
         let open = tool_pick::at_head(sim, (kind, skill, nth))?;
         return Some(Intent::Modal(ModalOpen::Tool(open)));
     }
+    if let Want::Fuel(p) = want {
+        return Some(Intent::Modal(ModalOpen::Fuel(p)));
+    }
     if let Some((by, tag)) = want.choice(sim) {
         return Some(Intent::Modal(ModalOpen::Allow(by, tag)));
     }
@@ -702,6 +717,9 @@ pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
     }
     if let Want::Pick(kind, skill, nth) = want {
         return in_use::pick_hint(sim, (kind, skill, nth), text);
+    }
+    if matches!(want, Want::Fuel(_)) {
+        return Some(text.get("hint.fuel"));
     }
     if want.choice(sim).is_some() {
         let name = want.name(&sim.content, text);
@@ -745,6 +763,7 @@ mod tests {
             Want::Weapon,
             Want::Better(Gear::Shield),
             Want::Pick(ToolKind(25), SkillId(130), 3),
+            Want::Fuel(ProjectId(60)),
             Want::Thing(Holding::Instance(InstanceId(70_000))),
             Want::Kit(InstanceId(70_000)),
             Want::Thing(Holding::Stack(StackKey {

@@ -26,6 +26,9 @@ pub enum Refusal {
     /// What may be used of an input that takes any of a kind is missing: the
     /// player switched the rest off.
     NoneAllowed(Taker, TagId, Off),
+    /// The station needs a fire, and nothing the bank can spare feeds it: any of
+    /// this would, and what of it the player switched off, if that is why.
+    NoFuel(TagId, Option<Off>),
     /// The station isn't built.
     NoStation(ProjectId),
     /// The action needs an item to work on.

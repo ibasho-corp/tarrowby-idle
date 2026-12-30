@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::btree_map::ValuesMut;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use serde::de::{Error, MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -57,6 +57,18 @@ pub struct Copies {
     pub thing: Instance,
     /// How many there are, never 0.
     pub count: u64,
+}
+
+/// The plain copies of an item and rarity as they were looked at: equal to those looked
+/// at later as long as nothing was put in or taken out, without going through them.
+#[derive(Clone, Debug)]
+pub struct Look(Weak<BTreeMap<InstanceId, Copies>>);
+
+impl PartialEq for Look {
+    fn eq(&self, other: &Look) -> bool {
+        // While this one is held their place is no other's, and a change moves them.
+        self.0.ptr_eq(&other.0)
+    }
 }
 
 /// The first number that stands for plain copies. Things of their own are below it.
@@ -359,6 +371,13 @@ impl Singles {
     #[must_use]
     pub fn copies_of(&self, item: ItemId, rarity: Rarity) -> Option<&BTreeMap<InstanceId, Copies>> {
         self.copies.get(&(item, rarity)).map(|all| &**all)
+    }
+
+    /// The plain copies of `item` and `rarity`, to tell later whether they changed.
+    #[must_use]
+    pub fn look(&self, item: ItemId, rarity: Rarity) -> Option<Look> {
+        let all = self.copies.get(&(item, rarity))?;
+        Some(Look(Arc::downgrade(all)))
     }
 
     /// Everything, alike plain copies once, with how many each is.

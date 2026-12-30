@@ -64,8 +64,9 @@ pub enum Taker {
     Trough,
     /// The bow a fight opens with.
     Bow,
-    /// Who looks after the fires at home: it only shows the choice of fuel, for
-    /// each hearth has a fuel of its own.
+    /// Who looks after the fires at home: it shows the choice of fuel, for each
+    /// hearth has a fuel of its own, and takes the logs a station that needs a fire
+    /// burns unasked.
     Hearth,
 }
 
@@ -126,7 +127,8 @@ impl Taker {
             inputs.any(|i| matches!(i, Input::Tag { tag: own, .. } if *own == tag))
         };
         match self {
-            Taker::Any | Taker::Hearth => for_all(content, tag),
+            Taker::Any => for_all(content, tag),
+            Taker::Hearth => for_all(content, tag) || crate::fires::basic(content) == Some(tag),
             Taker::Action(action) => {
                 if action.0 >= content.actions.len() {
                     return false;

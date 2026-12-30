@@ -13,6 +13,7 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input, Need};
 use crate::farm;
+use crate::fires::{self, Fuel};
 use crate::gear;
 use crate::grove;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId};
@@ -108,6 +109,9 @@ pub struct Plan {
     pub grove: Option<grove::Due>,
     /// What the rare units picked for it do.
     pub rare: Help,
+    /// What lights the fire the station needs as the attempt starts, where none
+    /// burns there.
+    pub fuel: Option<Fuel>,
     /// What a success and a failure gain without the tool's help: the
     /// parent, characteristics and tool skill take their shares of it.
     pub pre_tool: (Pts, Pts),
@@ -182,6 +186,22 @@ impl Sim {
 
     /// Every plan there is.
     pub(crate) fn plan_job(
+        &self,
+        job: (ActionId, Option<InstanceId>, Until),
+        rare: &[(Holding, u32)],
+    ) -> Result<Plan, Refusal> {
+        let mut plan = self.plan_unlit(job, rare)?;
+        // The fire the station needs takes only what the work itself leaves.
+        match fires::next(self, plan.action, &plan.takes) {
+            Some(Ok(fuel)) => plan.fuel = Some(fuel),
+            Some(Err(why)) => plan.missing.push(why),
+            None => {}
+        }
+        Ok(plan)
+    }
+
+    /// [`Sim::plan_job`] without the fire of the station.
+    fn plan_unlit(
         &self,
         (action, target, until): (ActionId, Option<InstanceId>, Until),
         rare: &[(Holding, u32)],
@@ -394,6 +414,7 @@ pub(crate) fn attempt(
         vein: None,
         grove: None,
         rare: Help::default(),
+        fuel: None,
         pre_tool: (gain(pre_chance, true), gain(pre_chance, false)),
     }
 }

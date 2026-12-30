@@ -266,6 +266,9 @@ pub const HOMESTEAD_LIT: &str = "cheat_homestead_lit";
 /// No slot free in the bank.
 // check-text: not player text, a debug channel's id
 pub const FULL_BANK: &str = "cheat_no_room";
+/// No log left in the bank: the forge's fire has nothing it burns unasked.
+// check-text: not player text, a debug channel's id
+pub const NO_LOGS: &str = "cheat_no_logs";
 
 /// A seasoned fighter, with every kind of corpse to butcher.
 // check-text: not player text, a debug channel's id
@@ -342,7 +345,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 69] = [
+pub const ALL: [&str; 70] = [
     LESSONS,
     LESSONS_LAST,
     LESSONS_ALL,
@@ -406,6 +409,7 @@ pub const ALL: [&str; 69] = [
     HOMESTEAD_RARE,
     HOMESTEAD_LIT,
     FULL_BANK,
+    NO_LOGS,
     // After the levels that open the places.
     CAMP,
     CAMP_STRONG,
@@ -621,6 +625,10 @@ impl Click {
                 if let Some(ware) = ware.filter(|_| self.item == WARE) {
                     return Some(ware.hit);
                 }
+                // The fuel of the station's fire.
+                if let Some(fuel) = detail.fuel.as_ref().filter(|_| self.item == FIRE) {
+                    return Some(fuel.need.hit);
+                }
                 let own = format!("tag.{}", self.item);
                 let mut inputs = detail.inputs.iter();
                 return Some(inputs.find(|input| input.need.want == own)?.need.hit);
@@ -643,6 +651,9 @@ impl Click {
 /// What a click on the ware of the open recipe names.
 // check-text: not player text, the click channels' own word
 const WARE: &str = "ware";
+/// What a click on the fuel of the forge's fire names.
+// check-text: not player text, the click channels' own word
+const FIRE: &str = "fire";
 /// What a step that types is named.
 // check-text: not player text, the click channels' own word
 const TYPE: &str = "type";
@@ -1907,6 +1918,25 @@ fn coats(sim: &mut Sim) {
     }
 }
 
+/// Takes out of the bank all that roads are laid with ([`NO_SAND`]) or every log.
+fn without(sim: &mut Sim, id: &str) {
+    let content = sim.content.clone();
+    let laid = |item| {
+        let mut all = content.actions.iter();
+        all.any(|(a, def)| content.road_of(a).is_some() && def.uses_up(&content, item))
+    };
+    let logs = rules::fires::basic(&content);
+    let logs = logs.map_or(&[][..], |log| rules::allow::fits(&content, log));
+    let goes = |item| {
+        if id == NO_SAND {
+            laid(item)
+        } else {
+            logs.contains(&item)
+        }
+    };
+    sim.world.bank.stacks.retain(|key, _| !goes(key.item));
+}
+
 /// Runs cheat `id` on `session`'s world: each command that is refused (a
 /// full bank, an away run already open) is left out.
 pub fn run(session: &mut Session, id: &str) {
@@ -1947,14 +1977,8 @@ pub fn run(session: &mut Session, id: &str) {
         farm_short(&mut session.sim);
         return;
     }
-    if id == NO_SAND {
-        let content = session.sim.content.clone();
-        let laid = |item| {
-            let mut all = content.actions.iter();
-            all.any(|(a, def)| content.road_of(a).is_some() && def.uses_up(&content, item))
-        };
-        let stacks = &mut session.sim.world.bank.stacks;
-        stacks.retain(|key, _| !laid(key.item));
+    if id == NO_SAND || id == NO_LOGS {
+        without(&mut session.sim, id);
         return;
     }
     if id == HOMESTEAD_NEW {
