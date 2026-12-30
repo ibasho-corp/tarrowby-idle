@@ -220,13 +220,9 @@ pub fn paint(
 fn card(kit: &mut Kit<'_>, camp: &CampCard, r: PxRect) -> i32 {
     let (id, icon) = &camp.picture;
     let side = 64;
-    kit.face(
-        id,
-        &icon.id,
-        false,
-        Rect::new(r.x, r.y, side, side),
-        Rim::Common,
-    );
+    let at = Rect::new(r.x, r.y, side, side);
+    kit.face(id, &icon.id, false, at, Rim::Common);
+    kit.book(icon.book, at);
     let x = r.x + side + S3;
     let w = kit.button_width(&camp.clear.label);
     let button = Rect::new(r.x + r.w - w, r.y + (side - BUTTON) / 2, w, BUTTON);
@@ -263,6 +259,7 @@ fn card(kit: &mut Kit<'_>, camp: &CampCard, r: PxRect) -> i32 {
         }
         let item = u32::try_from(n).unwrap_or(u32::MAX);
         kit.buf.hit(at, widget::CREATURE, item);
+        kit.book(foe.icon.book, at);
     }
     let rows = (nth(camp.defenders.len()) + per_row - 1) / per_row;
     if rows > 0 {

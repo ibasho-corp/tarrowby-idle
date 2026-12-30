@@ -184,6 +184,7 @@ fn place(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         foe_strap(kit, foe, open, r);
         let hit = combat::target(view.row, n + 1);
         kit.buf.hit(r, widget::CREATURE, hit);
+        kit.book(foe.icon.book, foe_tray(r));
     }
 }
 
@@ -256,6 +257,7 @@ fn area_strap(kit: &mut Kit<'_>, view: &CombatView, area: &AreaRow, hit: u32, r:
     let picture = Rect::new(r.x, r.y + (r.h - side) / 2, side, side);
     kit.face(&area.id, &area.icon.id, locked, picture, Rim::Common);
     kit.buf.hit(r, widget::CREATURE, hit);
+    kit.book(area.icon.book, picture);
     let x = picture.x + side + S2;
     let ink = match (locked, area.active) {
         (true, _) => Ink::Dim,
@@ -303,18 +305,24 @@ pub const fn threat_ink(level: Threat) -> Ink {
     }
 }
 
-/// A creature's strap: its picture in a tray, its name, how it measures up
-/// and how often it comes; quiet when it can't be fought.
-// check-text: not a data name, the view's words in the player's language
-fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
-    kit.tag(r, foe.active);
+/// The tray of a creature's picture on its strap `r`.
+const fn foe_tray(r: PxRect) -> PxRect {
     let side = match r.h {
         h if h >= ROOMY => 72,
         h if h > 50 => 56,
         h if h >= 44 => 40,
         _ => 34,
     };
-    let tray = Rect::new(r.x + S1 + 2, r.y + (r.h - side) / 2, side, side);
+    Rect::new(r.x + S1 + 2, r.y + (r.h - side) / 2, side, side)
+}
+
+/// A creature's strap: its picture in a tray, its name, how it measures up
+/// and how often it comes; quiet when it can't be fought.
+// check-text: not a data name, the view's words in the player's language
+fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
+    kit.tag(r, foe.active);
+    let tray = foe_tray(r);
+    let side = tray.w;
     let rim = if foe.active { Rim::Picked } else { Rim::Common };
     kit.face(&foe.id, &foe.icon.id, !open, tray, rim);
     let x = tray.x + side + S2;
@@ -864,6 +872,7 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     let off = if here { jolt(view, false) } else { 0 };
     let who = (foe.id.as_str(), foe.icon.id.as_str());
     portrait(kit, &behind(view), who, false, at, off, struck);
+    kit.book(foe.icon.book, Rect::new(at.0, at.1, PORTRAIT, PORTRAIT));
     let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
     let mut y = at.1;
     if let Some(ThreatView { level, word }) = &foe.threat {

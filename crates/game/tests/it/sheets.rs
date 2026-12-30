@@ -217,7 +217,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
             "Time to beat",
             "Stays",
             "Skill / hr",
-            "Type",
+            "Its Damage Type",
             "First win, for good"
         ]
     );

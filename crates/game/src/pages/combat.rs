@@ -47,6 +47,7 @@ use super::need::{self, NeedView, Want};
 use super::ranch::{self, RanchUi};
 use super::{BarView, Place, action_name, item_name};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
@@ -1072,8 +1073,9 @@ const DEALT: [DmgKind; 3] = [DmgKind::Crush, DmgKind::Slash, DmgKind::Pierce];
 
 /// The kind of damage `def` deals, how much more or less it takes of each kind a
 /// weapon deals, and under the kind of the weapon held what that one does.
-/// `short` is for a fighter's narrow column: the kinds stand under a heading, which
-/// else is before each. The words and the shares are the same in both.
+/// `short` is for a fighter's narrow column: the kinds stand under a heading. Else
+/// each line says whose damage it is of and against what. The shares are the same
+/// in both.
 // check-text: not a data name, text keys
 pub fn kind_facts(
     sim: &Sim,
@@ -1083,10 +1085,24 @@ pub fn kind_facts(
     fmt: &Fmt,
 ) -> Vec<FactView> {
     let kind = text.get(gear_facts::kind_key(def.kind));
-    let mut facts = vec![fact("combat.fact.kind", kind, text)];
+    let own = if short {
+        "combat.fact.kind"
+    } else {
+        "combat.fact.its_kind"
+    };
+    let mut facts = vec![fact(own, kind, text)];
     let changed = |by: i64| {
         let share = gear_facts::share(by, fmt);
-        format!("{}{share}", if by < 0 { '-' } else { '+' })
+        let share = format!("{}{share}", if by < 0 { '-' } else { '+' });
+        if short {
+            return share;
+        }
+        let words = [("share", &share as _)];
+        text.ctx().text_with("combat.fact.damage_by", &words)
+    };
+    let of_kind = |key: &str, kind| {
+        let word = text.get(gear_facts::kind_key(kind));
+        text.ctx().text_with(key, &[("kind", &word)])
     };
     let held = held_kind(sim);
     let mut under = short;
@@ -1103,9 +1119,12 @@ pub fn kind_facts(
         let label = if short {
             text.get(gear_facts::kind_key(kind))
         } else {
-            let word = gear_facts::kind_word(kind, text);
-            text.ctx()
-                .text_with("combat.fact.takes_kind", &[("kind", &word)])
+            let key = if sign > 0 {
+                "combat.fact.weak"
+            } else {
+                "combat.fact.resists"
+            };
+            of_kind(key, kind)
         };
         facts.push(FactView {
             label,
@@ -1121,7 +1140,11 @@ pub fn kind_facts(
             continue;
         }
         facts.push(FactView {
-            label: text.get("combat.fact.you_deal"),
+            label: if short {
+                text.get("combat.fact.you_deal")
+            } else {
+                of_kind("combat.fact.your_weapon", kind)
+            },
             value: changed(by),
             helps: Some(by > 0),
             ..FactView::default()
@@ -1151,7 +1174,7 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
             id: c.id.clone(),
             creature: creature.0,
             name: foe_name(sim, creature, text),
-            icon: IconRef::new(c.icon.clone()),
+            icon: IconRef::new(c.icon.clone()).with_book(Some(Entry::Creature(creature))),
             share,
             drops: drops_text(sim, creature, text),
             threat: threat_view(sim, creature, None, text),
@@ -1170,7 +1193,7 @@ fn area_row(sim: &Sim, area: AreaId, text: &Text<'_>, fmt: &Fmt) -> AreaRow {
         id: def.id.clone(),
         area: area.0,
         name: text.get(&format!("area.{}", def.id)),
-        icon: IconRef::new(def.icon.clone()),
+        icon: IconRef::new(def.icon.clone()).with_book(Some(Entry::Area(area))),
         locked: sim
             .first_unmet(&def.requires)
             .map(|req| req_text(sim, req, text, fmt)),
@@ -1230,11 +1253,10 @@ fn preview(
     })
 }
 
-/// The view of `foe`.
-fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
+/// How often and how hard `foe` hits, and what it does and takes.
+fn foe_facts(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> Vec<FactView> {
     let content = &sim.content;
     let def = content.creatures.get(foe.creature);
-    let health = combat::health(content, foe);
     let mut facts = swing_facts(&swing::foe(content, &sim.world, foe), text, fmt);
     // Its bar says how long a swing takes.
     // cut: its bar says the third, how long a swing takes.
@@ -1244,13 +1266,52 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         facts.push(fact("combat.fact.blocks", blocks, text));
     }
     facts.extend(kind_facts(sim, def, true, text, fmt));
+    facts
+}
+
+/// The same of an unhurt `creature`, for its page of the Almanac, where the
+/// player's own numbers aren't beside its: what it is weak to first.
+pub fn creature_facts(
+    sim: &Sim,
+    creature: CreatureId,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<FactView> {
+    let foe = Foe {
+        creature,
+        prefix: None,
+        wounds: Wounds::ZERO,
+        swing: Countdown::new(1),
+    };
+    let def = sim.content.creatures.get(creature);
+    let own = swing::foe(&sim.content, &sim.world, &foe);
+    let mut facts = kind_facts(sim, def, false, text, fmt);
+    // Its own kind goes after what it takes.
+    facts.rotate_left(1);
+    let harm = range(damage(&own), text, fmt);
+    let at = facts.len() - 1;
+    facts.insert(at, fact("combat.fact.its_damage", harm, text));
+    facts.push(fact("combat.fact.its_hits", fmt.chance(own.hit.0), text));
+    if def.block > rules::Chance::ZERO {
+        let blocks = fmt.chance(def.block.0);
+        facts.push(fact("combat.fact.its_blocks", blocks, text));
+    }
+    facts
+}
+
+/// The view of `foe`.
+fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
+    let content = &sim.content;
+    let def = content.creatures.get(foe.creature);
+    let health = combat::health(content, foe);
+    let facts = foe_facts(sim, foe, text, fmt);
     FoeView {
         id: def.id.clone(),
         prefix: foe.prefix.map(|p| content.prefixes.get(p).id.clone()),
         prefix_word: prefix_word(sim, foe.prefix, text),
         prefix_about: prefix_about(sim, foe.prefix, text, fmt),
         name: foe_name(sim, foe.creature, text),
-        icon: IconRef::new(def.icon.clone()),
+        icon: IconRef::new(def.icon.clone()).with_book(Some(Entry::Creature(foe.creature))),
         wounds: foe.wounds.0,
         of: health.0,
         wounds_text: wounds_text(foe.wounds, health, text, fmt),
@@ -1883,7 +1944,7 @@ pub fn show_fight(text: &Text<'_>) -> ButtonView {
 }
 
 /// `weight` of `of` in whole percent, and its sign.
-fn share_text(weight: u32, of: u64, fmt: &Fmt) -> String {
+pub fn share_text(weight: u32, of: u64, fmt: &Fmt) -> String {
     // At least ten percent's words: whole ones alone.
     let ppb = share_ppb(weight, of);
     let whole = (ppb + 5_000_000) / 10_000_000;

@@ -111,6 +111,7 @@ pub fn paint(
             let item = u32::try_from(n).unwrap_or(u32::MAX);
             kit.buf.hit(row, widget::RECIPE, item);
         }
+        kit.book(option.icon.book, thing_tray(row));
     }
     sums(&mut kit, view, parts.sheet);
 }
@@ -176,6 +177,12 @@ fn slot_tray(kit: &mut Kit<'_>, slot: &SlotRow, at: PxRect) {
     let label = Rect::new(at.x - S2, at.y, at.w + 2 * S2, at.h);
     kit.text_center(Face::Note, &slot.name, label, at.y + at.h, ink);
     kit.buf.hit(at, widget::SLOT, slot.place.into());
+    kit.book(slot.icon.book, at);
+}
+
+/// The tray of a thing owned for the slot in its row `r`.
+const fn thing_tray(r: PxRect) -> PxRect {
+    Rect::new(r.x + S2, r.y + (r.h - ROW_TRAY) / 2, ROW_TRAY, ROW_TRAY)
 }
 
 /// A thing owned for the slot, over `r`.
@@ -186,7 +193,7 @@ fn thing(kit: &mut Kit<'_>, option: &OptionRow, r: PxRect) {
     } else {
         kit.patch(r, Patch::Rest);
     }
-    let tray = Rect::new(r.x + S2, r.y + (r.h - ROW_TRAY) / 2, ROW_TRAY, ROW_TRAY);
+    let tray = thing_tray(r);
     kit.item(&option.icon.id, false, tray, Rim::Common);
     let (x, right) = (tray.x + tray.w + S3, r.x + r.w - S3);
     let y = r.y + S2;

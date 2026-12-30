@@ -156,6 +156,7 @@ fn paint_place(
         kit.bar(bar, done.into(), 1_000, Tone::Kept);
     }
     kit.buf.hit(r, widget::GROVE, hit);
+    kit.book(place.book, window);
     if let Some(lack) = &place.lack {
         // Over the place's own hit.
         let ink = (Face::Note, Ink::Danger);
@@ -240,6 +241,7 @@ fn paint_wood(kit: &mut Kit<'_>, row: &WoodRow, r: PxRect, (hit, over): (u32, bo
     kit.text(Face::Note, &row.time, end, y, quiet);
     let name = kit.text(Face::Action, &row.name, x, kit.middle(Face::Action, r), ink) + S2;
     kit.buf.hit(r, widget::GROVE, hit);
+    kit.book(row.icon.book, tray);
     // The cuttings lead to where they are had. They stand at the right, so that a
     // click on the name or the middle of the row picks it, as in any list.
     let wide = match row.need {

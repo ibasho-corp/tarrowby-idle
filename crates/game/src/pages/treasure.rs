@@ -14,6 +14,7 @@ use shuyi::ui::input::PointerInput;
 use super::cards::item_of;
 use super::{Place, action_icon, action_name, refusal_text, tab_views, tabs};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::shell::toasts;
@@ -117,7 +118,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> TreasureView {
     let named = |id: CasketId| {
         let def = content.caskets.get(id);
         let name = text.get(&format!("casket.{}", def.id));
-        (IconRef::new(def.icon.clone()), name)
+        (
+            IconRef::new(def.icon.clone()).with_book(Some(Entry::Casket(id))),
+            name,
+        )
     };
     // The plainest first.
     // A camp's chests are the Combat page's.

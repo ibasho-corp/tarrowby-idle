@@ -12,8 +12,9 @@ use rules::{ActionId, Chance, Command, Ql, Sim, gear, veins};
 use serde::Serialize;
 
 use super::cards::CardView;
-use super::{action_icon, refusal_text};
+use super::refusal_text;
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::intent::Intent;
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef};
@@ -170,7 +171,7 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
             id: id.0,
             card,
             name: ore_name(sim, def, text),
-            icon: action_icon(content, def),
+            icon: links::work_icon(sim, id),
             text: words,
             found: if found > 0 {
                 ctx.text_with("rock.found", &[("n", &found)])

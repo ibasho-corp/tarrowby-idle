@@ -607,6 +607,7 @@ fn paint_sheet(
         kit.item(&d.icon.id, false, tray, rim);
     }
     let mut kit = Kit::new(skin, look, buf);
+    kit.book(d.icon.book, tray);
     let x = tray.x + tray.w + S3 + 2;
     let right = r.x + r.w - PAD;
     let name = kit.fitted(Face::Head, &d.name, right - x);

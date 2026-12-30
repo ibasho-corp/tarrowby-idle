@@ -32,6 +32,7 @@ on GitHub's machines, where the other tests of the file ran beside it, so the ch
 - The bonus to prices is added up once a table; how many are taken and what for is put in words once a page.
 - A row's note is no longer copied to find rows that are there twice, and a station is asked for only where all
   else is met.
+- The tools a skill's work takes are in the index, not looked up on each page.
 - `it_is_quick` is in a test file of its own, `almanac_quick.rs`: cargo runs those one after another, so none of the
   Almanac's other tests is timed with it. Its limits are the same.
 

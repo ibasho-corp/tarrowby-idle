@@ -23,6 +23,7 @@
         icon: (
             id: "area_edge",
             ink: None,
+            book: Some("area:0"),
         ),
         locked: None,
         active: true,
@@ -35,6 +36,7 @@
                 icon: (
                     id: "rat",
                     ink: None,
+                    book: Some("creature:0"),
                 ),
                 share: "100%",
                 drops: "Drops birch log",
@@ -131,6 +133,7 @@
             icon: (
                 id: "rat",
                 ink: None,
+                book: Some("creature:0"),
             ),
             wounds: 0,
             of: 200000,

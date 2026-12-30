@@ -25,6 +25,7 @@ use super::cards::item_of;
 use super::rough::Offer;
 use super::{Place, SkillRow, begun, best, next, shown_tab, skill_row, tab_views, tabs};
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::finds;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
@@ -478,7 +479,7 @@ pub fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldV
         in_hand: fights.map(|_| hands.iter().any(|there| there.contains(&what))),
         used: in_use.uses(what),
         name: finds::name(sim, inst.item, inst.rarity, text),
-        icon: IconRef::new(sim.content.items.get(inst.item).icon.clone()),
+        icon: links::item_icon(sim, inst.item),
         ql: fmt.ql(inst.ql.0),
         band: ql_band(inst.ql.0),
         rarity: tier_of(inst.rarity),

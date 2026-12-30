@@ -583,7 +583,7 @@ fn the_shop_tells_of_every_lesson_and_teaches_it_on_a_second_click() {
     let offers = shop(&h).offers;
     for (name, page) in [("Woodcutting", "woodcutting"), ("Mining", "mining")] {
         let offer = offers.iter().find(|o| o.name == name).unwrap();
-        assert_eq!(offer.icon, row(&h, page).unwrap().icon, "{name}");
+        assert_eq!(offer.icon.id, row(&h, page).unwrap().icon.id, "{name}");
     }
     click_hit(&mut h, widget::MODAL, u32::from(game::pages::shop::BUY));
     assert_eq!(coins(&h), has - 500);

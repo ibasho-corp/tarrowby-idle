@@ -445,6 +445,7 @@ fn paint_sheet(
         ground(&mut kit, at, 3, false);
         let within = Rect::new(at.x + 4, at.y + 4, 96, 72);
         kit.animal(&sheet.picture, &sheet.icon.id, within);
+        kit.book(sheet.icon.book, at);
         words = (x + BESIDE, w - BESIDE);
     }
     let beside = sheet.sex.map_or(0, |_| SIGN.0 + S2);
@@ -609,7 +610,9 @@ fn list(
     // cut: it scrolls.
     let seen = rows.iter().zip(&how.heights).skip(first).take(shown);
     for (row, tall) in seen {
-        kit.icon(&row.icon.id, false, Rect::new(r.x, y, ICON.0, ICON.0));
+        let icon = Rect::new(r.x, y, ICON.0, ICON.0);
+        kit.icon(&row.icon.id, false, icon);
+        kit.book(row.icon.book, icon);
         let (x, w) = (r.x + ICON.1, r.w - ICON.1);
         let mut at = y;
         if let [one, two] = row.buttons.as_slice() {

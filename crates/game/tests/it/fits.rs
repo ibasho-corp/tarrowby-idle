@@ -745,8 +745,12 @@ fn every_page(world: World) {
             let mut clicked = BTreeSet::new();
             while clicked.len() < PICKS * times {
                 let hits = h.game().buffer().hits();
+                // Where a book leads, `links` looks at.
+                let book = |hit: &Hit| hit.widget == widget::ALMANAC && id != "almanac";
                 let new = |hit: &&Hit| {
-                    !ROUND_IT.contains(&hit.widget) && !clicked.contains(&(hit.widget.0, hit.item))
+                    !ROUND_IT.contains(&hit.widget)
+                        && !book(hit)
+                        && !clicked.contains(&(hit.widget.0, hit.item))
                 };
                 let Some(hit) = hits.iter().find(new).copied() else {
                     break;

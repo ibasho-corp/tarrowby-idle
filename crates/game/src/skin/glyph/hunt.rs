@@ -139,6 +139,8 @@ fn this_one(kit: &mut Kit<'_>, view: &BeastsView, beast: &HereView, r: PxRect) {
     let place = format!("place.{}", beast.place_id);
     let who = (beast.id.as_str(), beast.icon.id.as_str());
     portrait(kit, &place, who, false, (r.x + GAP, r.y + GAP), 0, None);
+    let at = Rect::new(r.x + GAP, r.y + GAP, PORTRAIT, PORTRAIT);
+    kit.book(beast.icon.book, at);
     let button = Rect::new(
         r.x + r.w - PAD - FIGHT,
         r.y + r.h - PAD - BUTTON,
@@ -270,6 +272,7 @@ fn strap(kit: &mut Kit<'_>, beast: &BeastView, r: PxRect) {
     let side = (r.h - S1).max(0) / 2 * 2;
     let face = Rect::new(r.x + 2, r.y + S1 / 2, side, side);
     kit.face(&beast.id, &beast.icon.id, !beast.known, face, Rim::Common);
+    kit.book(beast.icon.book, face);
     let middle = r.y + r.h / 2;
     let right = r.x + r.w - S2;
     let coins = right - kit.coins_width(Face::Body, beast.prize);

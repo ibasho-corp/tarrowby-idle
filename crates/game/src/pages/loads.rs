@@ -22,6 +22,7 @@ use super::ware::{self, WareView};
 use super::workbench::{InputLine, inputs};
 use super::{BarView, action_icon, action_name, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::asks;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
@@ -272,7 +273,7 @@ fn detail(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<Loa
     Some(LoadDetail {
         id: action.0,
         name: action_name(def, text),
-        icon: action_icon(content, def),
+        icon: links::work_icon(sim, action),
         inputs: inputs(sim, def, &plan, text, fmt),
         ware: ware::of(sim, def, &plan, text, fmt),
         facts,

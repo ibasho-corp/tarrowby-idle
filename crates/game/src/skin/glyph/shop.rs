@@ -244,6 +244,7 @@ fn offer_card(kit: &mut Kit<'_>, offer: &OfferView, quality: &str, r: PxRect, it
     };
     // The card first: the pointer over any of it lights it whole.
     kit.buf.hit(r, widget::OFFER, item);
+    kit.book(offer.icon.book, at);
     if let Some((note, ink)) = note {
         let room = button.x - S2 - end - S2;
         let y = kit.middle(Face::Note, line) + 1;

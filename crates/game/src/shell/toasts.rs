@@ -1164,7 +1164,9 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::Stopped {
             why: StopReason::OutOfInputs(item),
         } => Some(&content.items.get(*item).icon),
-        Event::Whole { skill, .. } => Some(&content.skills.get(*skill).icon),
+        Event::Whole { skill, .. } => {
+            return Some(crate::pages::skill_icon(content, *skill).to_owned());
+        }
         Event::Vein(VeinEvent::Casket { casket, .. }) => {
             Some(&content.caskets.get(*casket).icon)
         }

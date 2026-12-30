@@ -22,10 +22,10 @@ use shuyi::ui::input::PointerInput;
 use super::need::{self, NeedView};
 use super::veins::{self, RockView};
 use super::{
-    PlanLabels, PlanView, action_icon, action_name, plan_view, refusal_text, running, toward,
-    toward_text,
+    PlanLabels, PlanView, action_name, plan_view, refusal_text, running, toward, toward_text,
 };
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -129,7 +129,7 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         id: id.0,
         action: def.id.clone(),
         name: action_name(def, text),
-        icon: action_icon(&sim.content, def),
+        icon: links::work_icon(sim, id),
         locked,
         lack: plan
             .missing

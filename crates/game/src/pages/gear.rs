@@ -16,6 +16,7 @@ use super::bank::Fact;
 use super::combat::{FactView, figure};
 use super::{gear_facts, item_name};
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::intent::{Intent, PageRef, SelectRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
@@ -264,7 +265,7 @@ fn options(sim: &Sim, slot: SlotId, text: &Text<'_>, fmt: &Fmt) -> Vec<OptionRow
             };
             OptionRow {
                 instance: Some(id),
-                icon: IconRef::new(content.items.get(i.item).icon.clone()),
+                icon: links::item_icon(sim, i.item),
                 name: item_name(content, i.item, text),
                 ql: fmt.ql(i.ql.0),
                 band: ql_band(i.ql.0),
@@ -375,13 +376,13 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> GearView {
         let held = held.and_then(|id| world.bank.instances.get(&id));
         // The two hands of a ring look the same.
         let empty = || format!("slot.{}", id.trim_end_matches("_2"));
-        let icon = held.map_or_else(empty, |i| content.items.get(i.item).icon.clone());
+        let icon = held.map(|i| links::item_icon(sim, i.item));
         Some(SlotRow {
             slot: Some(slot),
             id: (*id).to_owned(),
             name: text.get(&format!("slot.{id}")),
             place: u8::try_from(n).unwrap_or(u8::MAX),
-            icon: IconRef::new(icon),
+            icon: icon.unwrap_or_else(|| IconRef::new(empty())),
             worn: held.map(|i| {
                 (
                     item_name(content, i.item, text),

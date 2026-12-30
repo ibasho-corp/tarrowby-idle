@@ -9,7 +9,7 @@
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, HerdDef, Req};
 use crate::event::{Event, Sink};
-use crate::ids::{ActionId, AnimalId, ItemId};
+use crate::ids::{ActionId, AnimalId, ItemId, SpeciesId};
 use crate::records;
 use crate::refusal::Refusal;
 use crate::state::{Rarity, StackKey, World};
@@ -27,6 +27,21 @@ fn is_for(content: &Content, herd: &HerdDef, animal: &Animal) -> bool {
         .store
         .is_none_or(|item| product(content, animal, item).is_some());
     animal.home != DEN && of && gives
+}
+
+/// Whether the work of `herd` can be done with animals of `species`: with
+/// some of them, where only the females give what it brings in. The rounds
+/// are of every pen, and of no kind.
+#[must_use]
+pub fn is_for_kind(content: &Content, herd: &HerdDef, species: SpeciesId) -> bool {
+    let def = content.species.get(species);
+    let of = herd.of.is_empty() || herd.of.contains(&species);
+    let gives = |item: ItemId| def.gives.iter().any(|p| p.item == item);
+    def.beast.is_none()
+        && !herd.rounds
+        && herd.tames.is_none()
+        && of
+        && herd.store.is_none_or(gives)
 }
 
 /// Which of the things `animal` gives is `item`.

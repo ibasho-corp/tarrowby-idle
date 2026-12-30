@@ -26,6 +26,7 @@ use super::source::fights;
 use super::treasure::{CasketRow, lines};
 use super::{Place, hunt, item_name, refusal_text, tabs};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -235,7 +236,7 @@ fn defenders(sim: &Sim, camp: &Camp, text: &Text<'_>) -> Vec<DefenderView> {
         DefenderView {
             id: def.id.clone(),
             name: foe_name(sim, creature, text),
-            icon: IconRef::new(def.icon.clone()),
+            icon: IconRef::new(def.icon.clone()).with_book(Some(Entry::Creature(creature))),
             role: def
                 .role
                 .map(|role| IconRef::new(format!("role.{}", role_name(role)))),
@@ -251,7 +252,8 @@ fn defenders(sim: &Sim, camp: &Camp, text: &Text<'_>) -> Vec<DefenderView> {
 /// The id and the icon of `area`'s picture.
 fn picture(sim: &Sim, area: AreaId) -> (String, IconRef) {
     let def = sim.content.areas.get(area);
-    (def.id.clone(), IconRef::new(def.icon.clone()))
+    let icon = IconRef::new(def.icon.clone());
+    (def.id.clone(), icon.with_book(Some(Entry::Area(area))))
 }
 
 /// Whether a camp waits in `area` that the character isn't in.
@@ -405,7 +407,7 @@ pub fn page(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> CampsView {
         let why = caskets::can_open(sim, id).err();
         CasketRow {
             id: id.0,
-            icon: IconRef::new(def.icon.clone()),
+            icon: IconRef::new(def.icon.clone()).with_book(Some(Entry::Casket(id))),
             name: text.get(&format!("casket.{}", def.id)),
             count: fmt.count(i64::from(n)),
             button: ButtonView {

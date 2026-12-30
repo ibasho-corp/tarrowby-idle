@@ -170,6 +170,7 @@ fn paint_sheet(
         kit.item(&d.icon.id, false, tray, Rim::of_rarity(d.rarity));
     }
     let mut kit = Kit::new(skin, look, buf);
+    kit.book(d.icon.book, tray);
     let x = tray.x + LARGE + S3 + 2;
     let right = r.x + r.w - PAD;
     let facts = right - 196;

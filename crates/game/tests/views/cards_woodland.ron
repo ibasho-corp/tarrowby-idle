@@ -19,6 +19,7 @@
             icon: (
                 id: "log",
                 ink: None,
+                book: Some("recipe:0"),
             ),
             locked: None,
             toward: None,
@@ -79,6 +80,7 @@
             icon: (
                 id: "log",
                 ink: None,
+                book: Some("recipe:1"),
             ),
             locked: Some("Needs Woodcutting 10"),
             toward: Some((1052840, 10000000)),

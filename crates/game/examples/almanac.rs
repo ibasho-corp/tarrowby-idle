@@ -1,5 +1,5 @@
 //! Prints pages of the Almanac as their views give them:
-//! `cargo run -p tarrowby-idle --example almanac -- hatchet log_birch`.
+//! `cargo run -p tarrowby-idle --example almanac -- hatchet log_birch creature:2`.
 
 #![allow(clippy::print_stdout, clippy::panic, reason = "it prints")]
 
@@ -55,6 +55,11 @@ fn print(page: &Page) {
     if let Some(have) = &page.have {
         println!("  {}: {}", have.label, have.value);
     }
+    for fact in &page.facts {
+        println!("  {}: {}{:?}", fact.label, fact.value, fact.copper);
+    }
+    page.left.iter().for_each(section);
+    println!("  ----");
     page.sections.iter().for_each(section);
 }
 
@@ -66,6 +71,11 @@ fn main() {
     let almanac = Almanac::of(content);
     for id in std::env::args().skip(1) {
         let item = content.items.find(&id).map(|(item, _)| Entry::Item(item));
+        let named = |entry: &Entry| {
+            let (kind, n) = entry.parts();
+            format!("{kind}:{n}") == id
+        };
+        let item = item.or_else(|| almanac.entries().find(named));
         let page = item.and_then(|entry| almanac.page(&sim, entry, &text, &fmt));
         match page {
             Some(page) => print(&page),

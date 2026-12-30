@@ -60,6 +60,7 @@
         icon: (
             id: "plank",
             ink: None,
+            book: Some("item:3"),
         ),
         bounds: [
             (

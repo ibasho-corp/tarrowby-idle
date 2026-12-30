@@ -46,6 +46,7 @@ use super::{
     refusal_text, running, toward,
 };
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::Shell;
 use crate::shell::finds;
 use crate::shell::intent::{Intent, PageRef};
@@ -1057,7 +1058,7 @@ fn detail(
         id: id.0,
         action: def.id.clone(),
         name: own_name,
-        icon: action_icon(content, def),
+        icon: links::work_icon(sim, id),
         bounds: bounds(sim, def, plan, text, fmt),
         inputs: inputs(sim, def, plan, text, fmt),
         fuel: super::fuel::line(sim, def, plan, text, fmt),

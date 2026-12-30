@@ -131,6 +131,8 @@ pub fn paint(
             use_list(skin, uses, view.scroll, body, look, buf);
         }
         ModalBody::Allow(allow) => {
+            let corner = Rect::new(r.x + S4, r.y + S4, TITLE, TITLE);
+            kit.book(allow.book, corner);
             allow_words(&mut kit, allow, body);
             allow_list(skin, allow, view.scroll, body, look, buf);
         }

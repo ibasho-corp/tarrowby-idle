@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use game::fmt::Fmt;
-use game::pages::almanac::{Almanac, Entry};
+use game::pages::almanac::Almanac;
 use game::text::Text;
 
 #[path = "almanac/worlds.rs"]
@@ -37,7 +37,7 @@ fn it_is_quick() {
     let almanac = Almanac::of(content);
     let sim = learned(content);
     let mut slow = (Duration::ZERO, String::new());
-    for entry in almanac.entries().filter(|e| matches!(e, Entry::Item(_))) {
+    for entry in almanac.entries() {
         let mut name = String::new();
         let time = quickest(page, || {
             let own = almanac.page(&sim, entry, &text, &fmt);

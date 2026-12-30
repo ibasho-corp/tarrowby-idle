@@ -25,6 +25,7 @@ use shuyi::ui::input::PointerInput;
 use super::bank::Fact;
 use super::need::{self, NeedView};
 use crate::fmt::Fmt;
+use crate::pages::almanac::{Entry, links};
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
@@ -240,7 +241,7 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
             Given {
                 name: text.get(&format!("item.{}", def.id)),
                 about: text.get(&format!("item.{}.about", def.id)),
-                icon: IconRef::new(def.icon.clone()),
+                icon: links::item_icon(sim, *item),
                 ql: Some((fmt.ql(ql.0), ql_band(ql.0))),
             }
         }
@@ -259,21 +260,11 @@ fn given(sim: &Sim, offer: &Offer, text: &Text<'_>, fmt: &Fmt) -> Given {
         Give::Lesson(skill) => Given {
             name: super::collection::skill_name(sim, *skill, text),
             about: lesson(sim, *skill, text, fmt),
-            icon: IconRef::new(skill_icon(&sim.content, *skill)),
+            icon: IconRef::new(super::skill_icon(&sim.content, *skill))
+                .with_book(Some(Entry::Skill(*skill))),
             ql: None,
         },
     }
-}
-
-/// The icon of `skill` as the menu has it: its page's, where the page is first of
-/// all that skill's; else its own.
-fn skill_icon(content: &Content, skill: SkillId) -> String {
-    let mut pages = content.pages.iter().map(|(_, page)| page);
-    let page = pages.find(|page| page.hosts.first() == Some(&skill));
-    page.map_or_else(
-        || content.skills.get(skill).icon.clone(),
-        |p| p.icon.clone(),
-    )
 }
 
 /// What `more` lessons in `skill` on top of those learned make of its gain, for the

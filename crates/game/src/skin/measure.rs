@@ -155,6 +155,29 @@ impl<'a> Measure<'a> {
         out
     }
 
+    /// The same as many lines, none of them a number alone: the word before it
+    /// goes with it where both have room.
+    pub fn lines_kept(&self, face: Face, text: &str, width: i32) -> Vec<String> {
+        let mut out = self.lines(face, text, width);
+        for at in 1..out.len() {
+            let line = &out[at];
+            let number = line.starts_with(|c: char| !c.is_alphabetic());
+            if !number || line.contains(' ') {
+                continue;
+            }
+            let Some((rest, word)) = out[at - 1].rsplit_once(' ') else {
+                continue;
+            };
+            let both = format!("{word} {line}");
+            if self.width(face, &both) <= width {
+                let rest = rest.to_owned();
+                out[at - 1] = rest;
+                out[at] = both;
+            }
+        }
+        out
+    }
+
     /// How tall `text` is as a paragraph `width` wide.
     pub fn tall(&self, face: Face, text: &str, width: i32) -> i32 {
         let lines = self.lines(face, text, width).len();

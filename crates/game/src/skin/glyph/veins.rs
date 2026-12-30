@@ -204,6 +204,8 @@ fn row(kit: &mut Kit<'_>, ore: &OreRow, n: u32, cols: &Cols, (y, tall): (i32, i3
         let card = u32::try_from(ore.card).unwrap_or(u32::MAX);
         kit.buf.hit(at, widget::CARD, card);
     }
+    let icon = Rect::new(line.x, y + (tall - 24) / 2, 24, 24);
+    kit.book(ore.icon.book, icon);
 }
 
 /// A vein `age` steps after it was uncovered, in the picture over `r`: a light,

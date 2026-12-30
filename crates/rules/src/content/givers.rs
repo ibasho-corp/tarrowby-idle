@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::Content;
-use super::kinds::action::{ActionDef, ActionKind, Input};
+use super::kinds::action::{ActionDef, ActionKind, Input, Output};
 use super::kinds::loot::{LootDef, LootRow};
 use super::kinds::shop::Give;
 use crate::ids::{ActionId, AreaId, CasketId, CreatureId, CropId, ItemId, LootId, ShopId};
@@ -85,6 +85,70 @@ fn treats(content: &Content, def: &ActionDef) -> bool {
         && !def.outputs.iter().any(|out| cure(&out.item))
 }
 
+/// What a table brings on average, in thousandths.
+pub fn table(content: &Content, loot: LootId) -> BTreeMap<ItemId, u64> {
+    drawn(content.loot.get(loot))
+}
+
+/// What a creature leaves, in thousandths of one on average.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Leaves {
+    /// What it drops, its corpse too.
+    pub drops: Vec<(ItemId, u64)>,
+    /// What butchering its corpse gives.
+    pub cuts: Vec<(ItemId, u64)>,
+}
+
+/// What each corpse is cut into.
+type Cuts = BTreeMap<ItemId, Vec<(ItemId, u64)>>;
+
+/// What one success of a work's `output` brings.
+fn brings(output: &Output) -> u64 {
+    let (chance, one) = (u64::from(output.chance.0), u64::from(Chance::ONE.0));
+    mul_div(middle(output.count), chance, one)
+}
+
+fn butchered(content: &Content) -> Cuts {
+    let mut cut = Cuts::new();
+    let actions = content.actions.iter().map(|(_, def)| def);
+    for def in actions.filter(|def| def.kind == ActionKind::Butcher) {
+        if let [Input::Item { item, .. }] = def.inputs[..] {
+            let own = cut.entry(item).or_default();
+            own.extend(def.outputs.iter().map(|o| (o.item, brings(o))));
+        }
+    }
+    cut
+}
+
+/// What `creature` leaves.
+pub fn leaves(content: &Content, creature: CreatureId) -> Leaves {
+    leaves_of(content, creature, &butchered(content))
+}
+
+fn leaves_of(content: &Content, foe: CreatureId, cut: &Cuts) -> Leaves {
+    let row = content.creatures.get(foe);
+    let left = row.corpse.map(|corpse| (corpse, ONE));
+    // What only one with a prefix leaves: an alpha's ear.
+    let prefixes = row.prefixes.iter().map(|&p| content.prefixes.get(p));
+    let all: u64 = prefixes.clone().map(|p| u64::from(p.weight)).sum();
+    let more = prefixes.filter_map(|p| Some((p.extra?, u64::from(p.weight))));
+    let more = more.flat_map(|(loot, weight)| {
+        let share = move |n| mul_div(n, weight, all.max(1));
+        let drops = table(content, loot).into_iter();
+        drops.map(move |(item, n)| (item, share(n)))
+    });
+    let own = table(content, row.loot).into_iter();
+    let drops: Vec<(ItemId, u64)> = own.chain(left).chain(more).collect();
+    let cuts = drops.iter().flat_map(|&(item, milli)| {
+        let parts = cut.get(&item).into_iter().flatten();
+        parts.map(move |&(part, each)| (part, mul_div(milli, each, ONE)))
+    });
+    Leaves {
+        cuts: cuts.collect(),
+        drops,
+    }
+}
+
 /// What gives each item of `content`.
 #[must_use]
 pub(super) fn of(content: &Content) -> Givers {
@@ -95,22 +159,13 @@ pub(super) fn of(content: &Content) -> Givers {
         }
     };
     let table = |loot: LootId| drawn(content.loot.get(loot));
-    let mut cut: BTreeMap<ItemId, Vec<(ItemId, u64)>> = BTreeMap::new();
+    let cut = butchered(content);
     for (action, def) in content.actions.iter() {
         let present = treats(content, def);
         for output in &def.outputs {
-            let milli = mul_div(
-                middle(output.count),
-                u64::from(output.chance.0),
-                u64::from(Chance::ONE.0),
-            );
+            let milli = brings(output);
             let own = !present;
             add(output.item, Giver::Work { action, own }, milli);
-            if let [Input::Item { item, .. }] = def.inputs[..]
-                && def.kind == ActionKind::Butcher
-            {
-                cut.entry(item).or_default().push((output.item, milli));
-            }
         }
         // Looking after a field or a herd is not done for what turns up at it.
         let own = def.only_finds() && def.kind != ActionKind::Tend;
@@ -139,23 +194,9 @@ pub(super) fn of(content: &Content) -> Givers {
         let beasts = def.beasts.iter();
         let beasts = beasts.map(|&(foe, _)| (foe, Giver::Beast(area, foe)));
         for (foe, by) in foes.chain(beasts) {
-            let row = content.creatures.get(foe);
-            let left = row.corpse.map(|corpse| (corpse, ONE));
-            // What only one with a prefix leaves: an alpha's ear.
-            let prefixes = row.prefixes.iter().map(|&p| content.prefixes.get(p));
-            let all: u64 = prefixes.clone().map(|p| u64::from(p.weight)).sum();
-            let more = prefixes.filter_map(|p| Some((p.extra?, u64::from(p.weight))));
-            let more = more.flat_map(|(loot, weight)| {
-                let share = move |n| mul_div(n, weight, all.max(1));
-                table(loot)
-                    .into_iter()
-                    .map(move |(item, n)| (item, share(n)))
-            });
-            for (item, milli) in table(row.loot).into_iter().chain(left).chain(more) {
+            let Leaves { drops, cuts } = leaves_of(content, foe, &cut);
+            for (item, milli) in drops.into_iter().chain(cuts) {
                 add(item, by, milli);
-                for &(part, each) in cut.get(&item).into_iter().flatten() {
-                    add(part, by, mul_div(milli, each, ONE));
-                }
             }
         }
     }

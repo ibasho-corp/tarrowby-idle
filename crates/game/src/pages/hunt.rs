@@ -37,6 +37,7 @@ use super::need::{self, Gear, NeedView, Want};
 use super::wear_facts::in_fight;
 use super::{Place, page_of, shown_tab, tab_views, tabs};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -752,7 +753,7 @@ fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
     HereView {
         id: def.id.clone(),
         name,
-        icon: IconRef::new(def.icon.clone()),
+        icon: IconRef::new(def.icon.clone()).with_book(Some(Entry::Creature(here.creature))),
         place_id: content.areas.get(here.area).id.clone(),
         place,
         place_icon: IconRef::new(content.areas.get(here.area).icon.clone()),
@@ -778,7 +779,7 @@ fn here_view(sim: &Sim, here: &Here, text: &Text<'_>, fmt: &Fmt) -> HereView {
 
 /// The great beast `creature` of `area`, which turns up from the level `from`,
 /// to a character of `level`.
-fn beast(
+pub fn beast(
     sim: &Sim,
     (from, area, creature): (Pts, AreaId, CreatureId),
     level: Pts,
@@ -798,7 +799,7 @@ fn beast(
     BeastView {
         id: def.id.clone(),
         name: foe_name(sim, creature, text),
-        icon: IconRef::new(def.icon.clone()),
+        icon: IconRef::new(def.icon.clone()).with_book(Some(Entry::Creature(creature))),
         place: text.get(&format!("area.{place}")),
         known: beaten > 0 || level >= from,
         note,

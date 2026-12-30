@@ -234,7 +234,7 @@ fn way_views(sim: &Sim, levels: &Levels, text: &Text<'_>, fmt: &Fmt) -> Vec<WayV
         let go = collection::work_of(sim, skill);
         let page = go.as_ref().map(|go| text.get(&format!("page.{}", go.page)));
         WayView {
-            icon: IconRef::new(sim.content.skills.get(skill).icon.clone()),
+            icon: IconRef::new(super::skill_icon(&sim.content, skill)),
             words: ctx.text_with(
                 "closed.way",
                 &[("skill", &name), ("level", &level.whole()), ("have", &at)],

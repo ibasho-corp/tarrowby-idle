@@ -496,6 +496,7 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     if picked.packed {
         cord(kit, corded(head.tray(r)));
     }
+    kit.book(picked.icon.book, head.tray(r));
     // The quality first, struck beside its number.
     let line = Rect::new(r.x + PAD, y, r.w - 2 * PAD, LINE);
     let at = kit.middle(Face::Note, line);

@@ -242,6 +242,7 @@ fn paint_dish(kit: &mut Kit<'_>, view: &KitchenView, at: PxRect) {
     };
     if let Some(dish) = &view.dish {
         kit.item(&dish.id, false, at, rim);
+        kit.book(dish.book, at);
         if view.outcome == Outcome::Learned {
             kit.spark(at.x + at.w - S2, at.y + S2);
         }

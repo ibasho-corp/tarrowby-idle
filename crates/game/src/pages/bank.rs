@@ -57,6 +57,7 @@ use super::in_use::{self, UseView};
 use super::search::{CLEAR_SEARCH, SearchBox};
 use super::{gear_facts, rough, tool_pick};
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::asks::{self, Loss};
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
 use crate::shell::layout::Region;
@@ -1850,7 +1851,7 @@ fn detail(
         },
         packed: h.bundles.is_some(),
         wide: wide.and_then(|n| u8::try_from(n).ok()),
-        icon: IconRef::new(def.icon.clone()),
+        icon: links::item_icon(sim, h.item),
         rarity: rarity_rank(h.rarity),
         kind: ctx.text_with(
             "bank.kind_line",

@@ -4,6 +4,7 @@
 //! [`Entry`] of the row clicked.
 //!
 //! - [`book`]: the screen: where it is open and how the player came there.
+//! - [`facts`]: the pages of all but items.
 //! - [`index`]: every page, what it gives and what it takes.
 //! - [`prices`]: what an item sells for.
 //! - [`search`]: the pages a search finds.
@@ -13,7 +14,10 @@
 //! says only how many there are.
 
 pub mod book;
+pub mod facts;
 pub mod index;
+pub mod left;
+pub mod links;
 pub mod prices;
 pub mod search;
 
@@ -35,6 +39,8 @@ use super::{action_icon, action_name, homestead, item_name, refusal_text, tool_n
 use crate::fmt::Fmt;
 use crate::text::Text;
 use crate::view::IconRef;
+pub use facts::Told;
+use index::Lives;
 pub use index::{Entry, Gift, Index, Need, Role};
 use prices::SellsView;
 
@@ -54,6 +60,9 @@ pub struct Row {
     /// What for, or as what (`Fuel`, `Any log`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// What it costs in its shop, in copper coins.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pays: Option<u64>,
     /// What it still needs, beside a padlock; empty where it is open.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub locked: String,
@@ -131,6 +140,12 @@ pub struct Page {
     pub have: Option<Fact>,
     /// What it sells for.
     pub sells: Option<SellsView>,
+    /// What is told of it in a word, for the left side.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Told>,
+    /// The lists that belong at the left, where there is room.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Section>,
     /// The lists, those with nothing on them left out.
     pub sections: Vec<Section>,
 }
@@ -228,7 +243,12 @@ impl Almanac {
         }
         let row = self.row(sim, entry, text);
         // check-text: not player text, text keys
-        let sort = format!("almanac.sort.{}", entry.parts().0);
+        let made = !matches!(entry, Entry::Recipe(a) if !makes(sim.content.actions.get(a)));
+        let sort = if made {
+            format!("almanac.sort.{}", entry.parts().0)
+        } else {
+            "almanac.work".to_owned()
+        };
         let mut page = Page {
             entry,
             sort: text.get(&sort),
@@ -241,26 +261,29 @@ impl Almanac {
             recipes: Vec::new(),
             have: None,
             sells: None,
+            facts: Vec::new(),
+            left: Vec::new(),
             sections: Vec::new(),
         };
         let writer = Writer {
             of: self,
+            on: entry,
             sim,
             text,
             fmt,
+            levels: RefCell::default(),
             asks: RefCell::default(),
             takes: RefCell::default(),
             roles: RefCell::default(),
+            skills: RefCell::default(),
         };
         match entry {
             Entry::Item(item) => writer.item(item, &mut page),
-            Entry::Recipe(action) => {
-                page.recipes = vec![writer.recipe(action, None)];
-            }
             _ => writer.other(entry, &mut page),
         }
-        page.sections
-            .retain(|s| !s.rows.is_empty() || !s.undiscovered.is_empty());
+        let some = |s: &Section| !s.rows.is_empty() || !s.undiscovered.is_empty();
+        page.left.retain(some);
+        page.sections.retain(some);
         Some(page)
     }
 
@@ -281,7 +304,7 @@ impl Almanac {
             Entry::Item(id) => item(id),
             Entry::Recipe(id) => action_icon(content, content.actions.get(id)),
             Entry::Kind(_) | Entry::Tool(_) => first(self.members(content, entry)),
-            Entry::Skill(id) => IconRef::new(&*content.skills.get(id).icon),
+            Entry::Skill(id) => IconRef::new(super::skill_icon(content, id)),
             Entry::System(id) => IconRef::new(&*content.pages.get(id).icon),
             Entry::Project(id) => {
                 let builder = self.index.builders.get(&id);
@@ -296,14 +319,19 @@ impl Almanac {
             Entry::Area(id) => IconRef::new(&*content.areas.get(id).icon),
             Entry::Shop(_) => IconRef::new("page.shop"),
             Entry::Casket(id) => IconRef::new(&*content.caskets.get(id).icon),
+            Entry::Char(id) => IconRef::new(format!("char.{}", content.chars.get(id).id)),
         }
     }
 
     /// `entry` as a row: its name, its icon and what it still needs.
     pub(crate) fn row(&self, sim: &Sim, entry: Entry, text: &Text<'_>) -> Row {
-        self.row_with(sim, entry, text, |req| {
+        let mut row = self.row_with(sim, entry, text, |req| {
             refusal_text(sim, &Refusal::Locked(req), text)
-        })
+        });
+        if let Entry::Skill(skill) = entry {
+            row.locked = super::locked(sim, skill, text).unwrap_or_default();
+        }
+        row
     }
 
     /// The same, what it needs put in words by `words`.
@@ -320,6 +348,7 @@ impl Almanac {
             name: self.name(&sim.content, entry, text),
             amount: String::new(),
             note: String::new(),
+            pays: None,
             locked: self.lock(sim, entry).map_or_default(words),
             skill: None,
         }
@@ -352,10 +381,35 @@ impl Almanac {
             let station = || def.station.filter(|p| !sim.has_station(*p));
             unmet.or_else(|| station().map(Req::Station))
         };
+        let area = |id: AreaId| sim.first_unmet(&content.areas.get(id).requires).cloned();
         match entry {
             Entry::Recipe(id) => work(id),
             Entry::Project(id) if !sim.has_station(id) => work(*self.index.builders.get(&id)?),
-            Entry::Area(id) => sim.first_unmet(&content.areas.get(id).requires).cloned(),
+            Entry::Area(id) => area(id),
+            // Where it is met: shut while each of its places is, or for a great
+            // beast its own level. The lowest of them opens it.
+            Entry::Creature(foe) => {
+                let homes = index::homes(content, foe).into_iter();
+                let shut = homes.map(|(id, lives)| match lives {
+                    Lives::Beast(level) => {
+                        let fighting = content.tuning.combat.fighting?;
+                        let own = Req::Skill(fighting, level);
+                        sim.first_unmet(&[own]).cloned().or_else(|| area(id))
+                    }
+                    _ => area(id),
+                });
+                let shut: Option<Vec<Req>> = shut.collect();
+                shut?.into_iter().min_by_key(super::level_asked)
+            }
+            Entry::Animal(id) => {
+                let def = content.species.get(id);
+                let level = Req::Skill(content.tuning.ranch.skill, def.level);
+                let bought = def.sold.then(|| sim.first_unmet(&[level]).cloned());
+                let tames = self.index.tames.get(&id).into_iter().flatten();
+                let ways = bought.into_iter().chain(tames.map(|a| work(*a)));
+                let shut: Option<Vec<Req>> = ways.collect();
+                shut?.into_iter().next()
+            }
             Entry::Crop(id) => {
                 let crop = content.crops.get(id);
                 let skill = farm::skill_of(content, crop.garden)?;
@@ -385,6 +439,7 @@ fn name(content: &Content, entry: Entry, text: &Text<'_>) -> String {
         Entry::Area(id) => format!("area.{}", content.areas.get(id).id),
         Entry::Shop(id) => format!("shop.{}", content.shops.get(id).id),
         Entry::Casket(id) => format!("casket.{}", content.caskets.get(id).id),
+        Entry::Char(id) => format!("char.{}", content.chars.get(id).id),
     };
     text.get(&key)
 }
@@ -415,26 +470,39 @@ const LEVEL: &str = "{level}";
 /// What a page is written with.
 struct Writer<'a> {
     of: &'a Almanac,
+    /// The page's own thing.
+    on: Entry,
     sim: &'a Sim,
     text: &'a Text<'a>,
     fmt: &'a Fmt,
-    /// What a level of each skill asked for is called, in parts: the level goes between
+    /// What the levels of the skill whose page this is are called.
+    levels: RefCell<BTreeMap<Pts, String>>,
+    /// What a level of each other skill asked for is called, in parts: the level goes between
     /// them. A long page asks for hundreds, and to fill in a text is what costs the most.
     asks: RefCell<BTreeMap<SkillId, Vec<String>>>,
     /// How many are taken, in words, by the number.
     takes: RefCell<BTreeMap<u32, String>>,
     /// The words for what things are taken for.
     roles: RefCell<BTreeMap<Role, String>>,
+    /// What each skill named waits for.
+    skills: RefCell<BTreeMap<SkillId, String>>,
 }
 
 /// A row to write: where it leads, how many, and what for.
 type Line = (Entry, String, String);
 
 impl Writer<'_> {
-    /// `entry` as a row.
+    /// `entry` as a row. What waits for the skill whose page this is says the
+    /// level alone.
     fn row(&self, entry: Entry) -> Row {
-        self.of
+        let row = self
+            .of
             .row_with(self.sim, entry, self.text, |req| match req {
+                Req::Skill(skill, level) if self.on == Entry::Skill(skill) => {
+                    let mut levels = self.levels.borrow_mut();
+                    let own = levels.entry(level);
+                    own.or_insert_with(|| self.level(level)).clone()
+                }
                 Req::Skill(skill, level) => {
                     let mut asks = self.asks.borrow_mut();
                     let own = asks.entry(skill);
@@ -445,7 +513,42 @@ impl Writer<'_> {
                     words.join(&level.whole().to_string())
                 }
                 _ => refusal_text(self.sim, &Refusal::Locked(req), self.text),
-            })
+            });
+        let Entry::Skill(skill) = entry else {
+            return row;
+        };
+        let mut skills = self.skills.borrow_mut();
+        let own = skills.entry(skill).or_insert_with(|| {
+            let locked = super::locked(self.sim, skill, self.text);
+            self.of_own(skill, locked.unwrap_or_default())
+        });
+        let locked = own.clone();
+        Row { locked, ..row }
+    }
+
+    /// `locked`, what opens `skill`, on the page of the only skill it names: its
+    /// level alone.
+    fn of_own(&self, skill: SkillId, locked: String) -> String {
+        let Entry::Skill(own) = self.on else {
+            return locked;
+        };
+        let content = &self.sim.content;
+        let all = content.actions_of_skill.get(&skill).into_iter().flatten();
+        let asked = all.flat_map(|a| &content.actions.get(*a).requires);
+        let levels = asked.filter_map(|req| match req {
+            Req::Skill(s, level) if *s == own => Some(*level),
+            _ => None,
+        });
+        let Some(level) = levels.min() else {
+            return locked;
+        };
+        let words = super::level_text(self.sim, (own, level), self.text);
+        let words = [("levels", &words as _)];
+        if self.text.ctx().text_with("open.at", &words) == locked {
+            self.level(level)
+        } else {
+            locked
+        }
     }
 
     /// The section `key` of `lines`, each page once: secrets are left out and
@@ -663,6 +766,9 @@ impl Writer<'_> {
         page.recipes = known.map(|a| self.recipe(a, Some(item))).collect();
         page.recipes_title = self.text.get("almanac.builds_from");
         let others = from.iter().filter(|gift| makes_it(gift.at).is_none());
+        // A shop doesn't show what nothing uses yet.
+        let wanted = super::has_use(content, item);
+        let others = others.filter(|gift| wanted || !matches!(gift.at, Entry::Shop(_)));
         let sources = others.map(|gift| (gift.at, self.often(gift.milli), String::new()));
         let mut sources = self.section("almanac.sources", sources);
         for row in &mut sources.rows {
@@ -695,6 +801,7 @@ impl Writer<'_> {
         page.sections = vec![
             into,
             uses,
+            self.asked(own),
             takes,
             sources,
             self.section("almanac.kinds", kinds),
@@ -713,11 +820,13 @@ impl Writer<'_> {
         let mut own = offers
             .iter()
             .filter(|offer| matches!(offer.give, Give::Item { item: sold, .. } if sold == item));
-        let unmet =
-            |o: &rules::content::kinds::shop::Offer| self.sim.first_unmet(&o.requires).cloned();
-        own.next()
-            .and_then(unmet)
-            .map_or_default(|req| refusal_text(self.sim, &Refusal::Locked(req), self.text))
+        own.next().map_or_default(|o| self.waits(&o.requires))
+    }
+
+    /// What of `requires` isn't met yet, in words.
+    fn waits(&self, requires: &[Req]) -> String {
+        let unmet = self.sim.first_unmet(requires).cloned();
+        unmet.map_or_default(|req| refusal_text(self.sim, &Refusal::Locked(req), self.text))
     }
 
     /// The skills and the game's pages `item` has to do with: those it comes
@@ -743,6 +852,8 @@ impl Writer<'_> {
             .filter_map(|gift| of(gift.at))
             .for_each(&mut add);
         def.fights_with().into_iter().for_each(&mut add);
+        let trains = def.tool.as_ref().and_then(|tool| tool.skill);
+        trains.into_iter().for_each(&mut add);
         def.improve.into_iter().for_each(|(_, skill)| add(skill));
         used_by
             .iter()
@@ -831,7 +942,7 @@ impl Writer<'_> {
         }
         let plan = sim.plan(action, None).ok();
         let steps = plan.as_ref().map_or(def.time, |plan| plan.steps);
-        let time = self.fmt.duration_steps(u64::from(steps));
+        let time = self.time(steps.into());
         let mut facts = vec![Fact::new(text.get("almanac.time"), time)];
         if let Some(plan) = plan {
             let chance = self.fmt.chance(plan.chance.0);
@@ -856,82 +967,6 @@ impl Writer<'_> {
             locked: own.locked,
         }
     }
-
-    /// A page of anything but an item or a recipe.
-    fn other(&self, entry: Entry, page: &mut Page) {
-        let content = &*self.sim.content;
-        let index = &self.of.index;
-        let plain = |e: Entry| (e, String::new(), String::new());
-        let mut out: Vec<Section> = Vec::new();
-        let items = self
-            .of
-            .members(content, entry)
-            .iter()
-            .copied()
-            .map(Entry::Item);
-        out.push(self.section("almanac.items", items.map(plain)));
-        let into = index.into.get(&entry).into_iter().flatten();
-        let into: Vec<(Entry, Need)> = into.map(|need| (entry, *need)).collect();
-        out.extend(self.taken(&into, entry));
-        match entry {
-            Entry::Project(project) => {
-                if let Some(&action) = index.builders.get(&project) {
-                    page.recipes = vec![self.recipe(action, None)];
-                    page.recipes_title = self.text.get("almanac.builds_from");
-                }
-                let work = content.actions.iter();
-                let work = work.filter(|(_, d)| Index::is_work(d) && d.station == Some(project));
-                let work = work.map(|(id, _)| plain(Entry::Recipe(id)));
-                out.push(self.section("almanac.work", work));
-            }
-            Entry::Skill(skill) => {
-                let work = content.actions_of_skill.get(&skill).into_iter().flatten();
-                let work = work.filter(|a| Index::is_work(content.actions.get(**a)));
-                let work = work.map(|a| plain(Entry::Recipe(*a)));
-                out.push(self.section("almanac.work", work));
-            }
-            Entry::System(id) => {
-                let skills = content.pages.get(id).hosts.iter();
-                let skills = skills.map(|s| plain(Entry::Skill(*s)));
-                out.push(self.section("almanac.skills", skills));
-                if index::laid_out(content, PageLayout::Combat) == Some(id) {
-                    let areas = content.areas.names.ids().map(Entry::Area);
-                    out.push(self.section("almanac.places", areas.map(plain)));
-                }
-                if index::laid_out(content, PageLayout::Pens) == Some(id) {
-                    let animals = content.species.names.ids().map(Entry::Animal);
-                    out.push(self.section("almanac.animals", animals.map(plain)));
-                }
-            }
-            Entry::Creature(foe) => {
-                let areas = content.areas.names.ids();
-                let areas =
-                    areas.filter(|a| lives_in(content, *a).any(|c| c == Entry::Creature(foe)));
-                out.push(self.section("almanac.places", areas.map(|a| plain(Entry::Area(a)))));
-            }
-            Entry::Area(area) => {
-                let foes = lives_in(content, area).map(plain);
-                out.push(self.section("almanac.creatures", foes));
-            }
-            Entry::Crop(crop) => {
-                let skill = farm::skill_of(content, content.crops.get(crop).garden);
-                let skill = skill.map(|s| plain(Entry::Skill(s)));
-                out.push(self.section("almanac.skills", skill));
-            }
-            _ => {}
-        }
-        out.push(self.gives(entry));
-        out.push(self.takes(entry));
-        page.sections = out;
-    }
-}
-
-/// The creatures of `area`, its great beasts last.
-fn lives_in(content: &Content, area: AreaId) -> impl Iterator<Item = Entry> + '_ {
-    let area = content.areas.get(area);
-    let foes = area.foes.iter().map(|(foe, _)| *foe);
-    let beasts = area.beasts.iter().map(|(foe, _)| *foe);
-    foes.chain(beasts).map(Entry::Creature)
 }
 
 /// How many of `item` the player has: in the bank or the pantry, single

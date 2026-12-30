@@ -37,7 +37,7 @@ fn page(h: &mut H, id: &str) {
 
 /// Opens the book at `entry`, as a link anywhere does.
 fn at(h: &mut H, entry: Entry) {
-    book::open(shell(h).ui_mut(), entry);
+    book::open(shell(h).ui_mut(), entry, None);
     h.steps(2);
 }
 
@@ -200,24 +200,35 @@ fn an_open_page_is_written_once_and_not_for_each_frame() {
 
 #[test]
 fn every_page_of_the_almanac_is_drawn_with_its_words_whole() {
+    every_page_is_whole(&mut crate::in_the_world());
+}
+
+/// The same late in the game: high skills, every dish found and all built.
+#[test]
+fn every_page_is_drawn_with_its_words_whole_late_in_the_game() {
     let mut h = crate::in_the_world();
-    page(&mut h, "almanac");
-    let (all, secret) = almanac(&mut h);
+    for cheat in ["cheat_skill_50", "cheat_find_all", "cheat_homestead_all"] {
+        h.show_debug(cheat);
+        h.steps(2);
+    }
+    every_page_is_whole(&mut h);
+}
+
+fn every_page_is_whole(h: &mut H) {
+    page(h, "almanac");
+    let (all, secret) = almanac(h);
     let open: Vec<Entry> = all.entries().filter(|e| !secret.contains(e)).collect();
     for entry in open {
-        shell(&mut h).ui_mut().almanac = BookUi::default();
-        at(&mut h, entry);
+        shell(h).ui_mut().almanac = BookUi::default();
+        at(h, entry);
         let place = format!("{entry:?}");
-        crate::fits::check_as_it_is(&mut h, &place);
+        crate::fits::check_as_it_is(h, &place);
         // Its end too, where it has more than one screen.
-        let last = shell(&mut h).view().scroll.last_first();
+        let last = shell(h).view().scroll.last_first();
         if last > 0 {
-            shell(&mut h)
-                .ui_mut()
-                .scrolls
-                .insert(PageRef::Almanac, last);
+            shell(h).ui_mut().scrolls.insert(PageRef::Almanac, last);
             h.steps(1);
-            crate::fits::check_as_it_is(&mut h, &place);
+            crate::fits::check_as_it_is(h, &place);
         }
     }
 }

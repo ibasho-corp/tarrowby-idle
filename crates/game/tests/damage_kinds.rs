@@ -86,11 +86,11 @@ fn the_facts_say_the_shares_of_the_data_and_follow_the_weapon() {
     assert_eq!(
         plain(&told(&ctx, &sim, "pillarback", false)),
         [
-            ("Type", "Blunt hits", None),
-            ("Damage it takes: blunt hits", "+25%", None),
-            ("Damage it takes: cuts", "-45%", None),
-            ("You deal", "-45%", Some(false)),
-            ("Damage it takes: stabs", "-35%", None),
+            ("Its Damage Type", "Blunt hits", None),
+            ("Weakness: Blunt hits", "+25% damage", None),
+            ("Resistance: Cuts", "-45% damage", None),
+            ("Your Weapon: Cuts", "-45% damage", Some(false)),
+            ("Resistance: Stabs", "-35% damage", None),
         ]
     );
     assert_eq!(
@@ -105,19 +105,19 @@ fn the_facts_say_the_shares_of_the_data_and_follow_the_weapon() {
         ]
     );
     let cat = [
-        ("Type", "Cuts", None),
-        ("Damage it takes: stabs", "+15%", None),
+        ("Its Damage Type", "Cuts", None),
+        ("Weakness: Stabs", "+15% damage", None),
     ];
     assert_eq!(plain(&told(&ctx, &sim, "snow_cat", false)), cat);
     // Another weapon in hand.
     hold(&mut sim, "sharpened_spear");
-    let yours = ("You deal", "+15%", Some(true));
+    let yours = ("Your Weapon: Stabs", "+15% damage", Some(true));
     let facts = told(&ctx, &sim, "snow_cat", false);
     assert_eq!(plain(&facts), [cat[0], cat[1], yours]);
     let facts = told(&ctx, &sim, "pillarback", false);
     let marked: Vec<_> = facts.iter().filter(|f| f.helps.is_some()).collect();
     assert_eq!(marked.len(), 1);
-    assert_eq!(marked[0].value, "-35%");
+    assert_eq!(marked[0].value, "-35% damage");
 }
 
 /// All of it has room in a fighter's column: eight lines, the chance to hit, the

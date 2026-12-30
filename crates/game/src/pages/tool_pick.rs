@@ -20,6 +20,7 @@ use rules::{Command, Holding, Ql, Sim};
 use super::need::{self, Want};
 use super::{best, gear_facts, kit_list, tool_name};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::finds;
 use crate::shell::intent::{Intent, ModalOpen, SelectRef};
 use crate::skin::ql_band;
@@ -349,6 +350,7 @@ pub fn view(
         buttons,
         scroll: ScrollView::default(),
         body: ModalBody::Allow(AllowView {
+            book: Some(Entry::Tool(kind)),
             about: String::new(),
             warn: over(sim, kind, text).filter(|_| scope.is_none()),
             head: String::new(),
