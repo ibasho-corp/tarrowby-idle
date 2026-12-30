@@ -8,6 +8,7 @@ use proptest::prelude::*;
 use rules::autosell::{AutoSell, Rule};
 use rules::away::AwayReport;
 use rules::bank_cmd::BankCmd;
+use rules::choice::{self, Chosen, Takes};
 use rules::content::fixtures::TINY;
 use rules::content::{Content, ContentFile};
 use rules::projects::ProjectCmd;
@@ -369,6 +370,40 @@ fn cheap_ones_are_saved_up_and_sold_a_bundle_at_a_time() {
         // The bank has none of them.
         assert!(held(&sim, goods).is_empty() && !sim.world.bank.owns(goods));
     }
+}
+
+/// What is saved up is the recipe's: no choice of the bank's slots holds it, sells it or
+/// puts it in a bundle (ticket 0735).
+#[test]
+fn what_is_saved_up_is_in_no_choice_of_the_bank() {
+    let mut sim = sim(5);
+    let goods = item(&sim, "rivet");
+    below(&mut sim, "make_rivet", 100);
+    start(&mut sim, "make_rivet");
+    for _ in 0..400 {
+        if saved(&sim, "make_rivet", goods) > 0 {
+            break;
+        }
+        pass(&mut sim, 5);
+    }
+    let waits = saved(&sim, "make_rivet", goods);
+    assert!(waits > 0);
+    let all = |packed| Chosen {
+        what: Holding::Stack(StackKey::common(goods)),
+        packed,
+        from: ql(0),
+        to: Ql(u32::MAX),
+        count: u64::MAX,
+    };
+    let chosen = vec![all(false), all(true)];
+    assert_eq!(choice::takes(&sim, &chosen), Takes::default());
+    for cmd in [
+        BankCmd::SellMany(chosen.clone()),
+        BankCmd::BundleMany(chosen),
+    ] {
+        assert!(sim.apply(&Command::Bank(cmd)).is_err());
+    }
+    assert_eq!(saved(&sim, "make_rivet", goods), waits);
 }
 
 /// Goods that sell one by one for a few copper: a sale of one alone would lose the parts

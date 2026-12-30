@@ -414,7 +414,7 @@ fn bundle_all(h: &mut Harness<game::Data>) {
 }
 
 /// The pages whose frames are timed, and the clicks that lead to each.
-const FRAMES: [(&str, &str); 23] = [
+const FRAMES: [(&str, &str); 25] = [
     ("a frame, woodcutting", "click_card_0"),
     ("a frame, a workbench", "click_card_0__sidebar_smithing"),
     ("a frame, a full bank", "click_card_0__sidebar_bank"),
@@ -436,6 +436,14 @@ const FRAMES: [(&str, &str); 23] = [
         "click_card_0__sidebar_bank__button_60__modal_4",
     ),
     (BUNDLED, "click_card_0__sidebar_bank__button_60__modal_4"),
+    (
+        "a frame, a full bank, all chosen",
+        "click_card_0__sidebar_bank__button_70__button_71",
+    ),
+    (
+        "a frame, a full bank, chosen below 30",
+        "click_card_0__sidebar_bank__button_70__button_74__button_71",
+    ),
     (
         "a frame, a full pantry by name",
         "click_card_0__sidebar_pantry__button_60__modal_1",
@@ -571,6 +579,68 @@ fn with_many_alike(sim: &Sim) -> Result<(Sim, ItemId), String> {
     Ok((sim, most))
 }
 
+/// The game with `full` as its world, `clicks` done.
+fn world_of(full: &Sim, clicks: &str) -> Harness<game::Data> {
+    let mut h: Harness<game::Data> = game::game().harness();
+    h.keys("Enter");
+    h.steps(1);
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        shell.session_mut().sim = full.clone();
+    }
+    h.show_debug(clicks);
+    h.steps(60);
+    h
+}
+
+/// The slowest of the frames that follow.
+fn worst(h: &mut Harness<game::Data>) -> Duration {
+    let one = |_| {
+        let start = Instant::now();
+        h.steps(1);
+        start.elapsed()
+    };
+    (0..20).map(one).max().unwrap_or_default()
+}
+
+/// The slowest frame after each click that chooses all of the bank `full`, of 100,000
+/// copies, or what of it is poor, and then sells or bundles it.
+fn chosen(say: &mut impl FnMut(&str, Duration, Duration), full: &Sim, most: Duration) {
+    let coins = |h: &Harness<game::Data>| {
+        let world = h.screen::<Shell>().map(|s| &s.session().sim.world);
+        world.map_or(0, |world| world.coins.0)
+    };
+    for (act, does) in [("sold", 81), ("bundled", 82)] {
+        for (part, first) in [("all", 73), ("the poor", 74)] {
+            let mut h = world_of(full, BANK);
+            let had = coins(&h);
+            let mut took = [Duration::ZERO; 3];
+            for (at, click) in [
+                (0, "button_70".to_owned()),
+                (0, format!("button_{first}")),
+                (0, "button_79".to_owned()),
+                (0, "button_71".to_owned()),
+                (1, format!("button_{does}")),
+                (2, "modal_0".to_owned()),
+            ] {
+                h.show_debug(&format!("click_{click}"));
+                took[at] = took[at].max(worst(&mut h));
+                if click == "button_71" && act == "sold" {
+                    let start = Instant::now();
+                    h.steps(120);
+                    let name = format!("a frame, 100,000 copies, {part} chosen");
+                    say(&name, start.elapsed() / 120, most);
+                }
+            }
+            if act == "sold" {
+                say(&format!("100,000 copies, {part} chosen"), took[0], 4 * most);
+                assert!(coins(&h) > had, "nothing was sold");
+            }
+            say(&format!("100,000 copies, {part}, asked"), took[1], 4 * most);
+            say(&format!("100,000 copies, {part} {act}"), took[2], 4 * most);
+        }
+    }
+}
+
 /// The frames of a bank with 100,000 copies, `most` for each, and the slowest one after
 /// each click on it, which may take four times that: none is missed on the display.
 fn many_alike(
@@ -580,17 +650,7 @@ fn many_alike(
 ) -> Result<(), String> {
     let (full, item) = with_many_alike(sim)?;
     let tray = Holding::Stack(StackKey::common(item));
-    let world = |clicks: &str| {
-        let mut h: Harness<game::Data> = game::game().harness();
-        h.keys("Enter");
-        h.steps(1);
-        if let Some(shell) = h.screen_mut::<Shell>() {
-            shell.session_mut().sim = full.clone();
-        }
-        h.show_debug(clicks);
-        h.steps(60);
-        h
-    };
+    let world = |clicks: &str| world_of(&full, clicks);
     let open = |h: &mut Harness<game::Data>| {
         let ctx = game::game().ctx().map_err(|e| format!("{e:?}"))?;
         let text = Text::over(&ctx, &full.content.text);
@@ -603,15 +663,6 @@ fn many_alike(
         let start = Instant::now();
         h.steps(120);
         start.elapsed() / 120
-    };
-    // The slowest of the frames that follow.
-    let worst = |h: &mut Harness<game::Data>| {
-        let one = |_| {
-            let start = Instant::now();
-            h.steps(1);
-            start.elapsed()
-        };
-        (0..20).map(one).max().unwrap_or_default()
     };
     // The button of the sheet that does `what`.
     let button = |h: &Harness<game::Data>, what: Do| {
@@ -676,6 +727,7 @@ fn many_alike(
         }
         say(&format!("100,000 copies, {name}"), took, 4 * most);
     }
+    chosen(say, &full, most);
     Ok(())
 }
 

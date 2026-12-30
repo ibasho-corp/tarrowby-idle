@@ -99,13 +99,23 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
         // The bank offers it for what is poorer than the best of its kind, and it
         // leaves what is rare, locked or in use.
         Command::Bank(BankCmd::SellBelow { .. }) => None,
+        // The bank asks before each, with all that goes (`pages::bank_select::ask`).
+        Command::Bank(BankCmd::SellMany(chosen)) => {
+            let used = InUse::of(sim);
+            let shares = rules::choice::shares(sim, &used, chosen);
+            let rare = shares
+                .iter()
+                .any(|share| share.key.rarity != Rarity::Common);
+            rare.then_some(Loss::Rare)
+        }
         // Undone by another click.
         Command::Bank(
             BankCmd::Lock { .. }
             | BankCmd::Split { .. }
             | BankCmd::Bundle { .. }
             | BankCmd::BundleOf { .. }
-            | BankCmd::BreakUp { .. },
+            | BankCmd::BreakUp { .. }
+            | BankCmd::BundleMany(_),
         )
         | Command::Body(BodyCmd::AutoEat { .. })
         | Command::Farm(

@@ -181,6 +181,10 @@ one** in place of Upgrade (ticket 0709). The Bank's
 sheet and the Tools and Arms pages have one button for all of this, **Upgrade**,
 which opens this tab on the thing.
 
+**Select** (ticket 0735) is one button in the bar of the bank and of the pantry. While it is on, each tray that can be
+ticked has a box at its corner (a bar in it: only some of the copies), and the sheet is that of what is ticked: Select
+All Shown and Clear, the filters, what it comes to and what is left out, Sell and Turn into Bundles.
+
 **Make 1 and Start** (ticket 0707). Every recipe that makes something has two buttons:
 
 - **Start**, with the sign of a loop on it, makes one after another until something ends it;

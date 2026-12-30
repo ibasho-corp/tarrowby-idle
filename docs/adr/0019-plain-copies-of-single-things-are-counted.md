@@ -40,9 +40,15 @@ every list as long.
 ## Consequences
 
 - What a tray comes to costs a frame nothing, however many copies there are. Which
-  copy is in use is asked for every kind there is, and that is slow: a full bank's
-  frame takes 4 to 6 ms, over its 4, with 100,000 copies or without. The example
-  `speed` measures it (`-- copies` for those rows alone); this is still to mend.
+  copy is in use is asked for every kind there is, so `InUse` gathers the tools of
+  a kind, the work clothes and the things at home once for all it is asked, and
+  what the content alone decides is worked out with the content (`Uses`). Bundles
+  are counted once until they change. A long Upgrade list has the words only of the
+  rows in sight.
+- With 100,000 copies every page's frame is within 4 ms and sorting or opening a
+  tray within 16. Selling a tray of 10,000 takes 16.5 and bundling it 20, and an
+  ordinary full bank's frame 2.7, which was 1.8 before copies were counted. The
+  example `speed` measures them (`-- copies` for the rows with copies alone).
 - A list that asks for the best copy of each kind (`Singles::of_items`) must ask for
   more where several count at once, as eight chests at home do.
 - Counted or one by one, the same commands come to the same:

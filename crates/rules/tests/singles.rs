@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 use rules::content::fixtures::tiny;
 use rules::ids::InstanceId;
-use rules::state::singles::Uses;
-use rules::state::{Instance, Singles};
+use rules::state::singles::{Uses, address};
+use rules::state::{Instance, Rarity, Singles};
 use rules::{ItemId, Ql};
 
 /// Something done to the things.
@@ -90,6 +90,48 @@ proptest! {
             }
             prop_assert_eq!(own.of_items(&asked), walk(&|i| asked.contains(&i)));
         }
+    }
+}
+
+proptest! {
+    /// Hundreds taken out at once are those taken out one after another.
+    #[test]
+    fn many_taken_out_at_once_are_as_one_by_one(
+        held in proptest::collection::vec((0u32..10_000, 1u64..4), 150..400),
+        asked in proptest::collection::vec((0u32..10_000, 0u64..5), 0..200),
+        best_first in any::<bool>(),
+    ) {
+        let id = |at| address(ItemId(3), Rarity::Rare, Ql(at * Ql::HUNDREDTH)).unwrap();
+        let mut all = Singles::default();
+        for &(at, n) in &held {
+            let mut thing = Instance::new(ItemId(3), Ql(at * Ql::HUNDREDTH));
+            thing.rarity = Rarity::Rare;
+            all.add(&thing, n);
+        }
+        // Half of those there, and some that may not be.
+        let there = held.iter().step_by(2).copied();
+        let mut ids: Vec<_> = there.chain(asked).map(|(at, n)| (id(at), n)).collect();
+        ids.sort_unstable();
+        if best_first {
+            ids.reverse();
+        }
+        for few in [&ids[..], &ids[..20]] {
+            let (mut once, mut each) = (all.clone(), all.clone());
+            let out = once.split(few);
+            let mut taken = Singles::default();
+            for &(id, n) in few {
+                if let Some(copies) = each.remove_many(id, n) {
+                    taken.add(&copies.thing, copies.count);
+                }
+            }
+            prop_assert_eq!((&once, &out), (&each, &taken));
+            let mut back = once;
+            back.append(out);
+            prop_assert_eq!(&back, &all);
+        }
+        let every: Vec<_> = all.entries().map(|(id, _, n)| (id, n)).collect();
+        let out = all.split(&every);
+        prop_assert!(all.is_empty() && out.entries().count() == every.len());
     }
 }
 

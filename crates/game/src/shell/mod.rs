@@ -37,7 +37,7 @@ pub mod scroll;
 pub mod state;
 pub mod toasts;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use rules::away::AwayReport;
@@ -61,8 +61,8 @@ use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
-    self, bank, bank_sort, bench_list, bundles, collection, combat, ends, kitchen, need, roads,
-    upgrade, workbench, yard,
+    self, bank, bank_select, bank_sort, bench_list, bundles, collection, combat, ends, kitchen,
+    need, roads, upgrade, workbench, yard,
 };
 use crate::pointing::{self, Gate};
 use crate::session::run::{self as ended, Run};
@@ -97,6 +97,8 @@ pub struct Shell {
     session: Session,
     /// What the player is looking at.
     ui: UiState,
+    /// Commands that go on, one in each frame ([`Intent::RunAll`]).
+    rest: VecDeque<Command>,
     /// The view last built.
     view: ShellView,
     /// The content the world was last moved onto.
@@ -177,6 +179,7 @@ impl Shell {
             view: ShellView::default(),
             own,
             save_failed: None,
+            rest: VecDeque::new(),
             mail: Vec::new(),
             prefs: Prefs::default(),
             sounds: Sounds::default(),
@@ -636,26 +639,18 @@ impl Shell {
     /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
         let (mut pause, mut credits) = (false, false);
-        for intent in intents {
+        let rest = self.rest.pop_front().map(Intent::Run);
+        for intent in intents.into_iter().chain(rest) {
             // Nothing is played here while another window has the game.
             if self.ui.elsewhere && !matches!(intent, Intent::PlayHere | Intent::Pause) {
                 continue;
             }
             match intent {
                 Intent::Run(command) => match self.session.apply(&command) {
-                    Ok(events) => {
-                        self.ui.ends.forget();
-                        self.sounds.ran(&command);
-                        if pages::camps::opens(&self.session.sim, &command) {
-                            self.ui.chests_opened = Some(events.clone());
-                        } else if let Command::Bank(BankCmd::Open(casket)) = &command {
-                            self.ui.opened = Some((*casket, events.clone()));
-                        }
-                        self.show_events(ctx, &events);
-                        self.stayed(ctx, &command);
-                    }
+                    Ok(events) => self.done(ctx, &command, &events),
                     Err(refusal) => self.refused(ctx, &refusal),
                 },
+                Intent::RunAll(all) => self.rest.extend(all),
                 Intent::Open(_)
                 | Intent::Guide
                 | Intent::Go(_)
@@ -686,6 +681,14 @@ impl Shell {
                     self.ui.selection.insert(self.ui.page.clone(), i);
                 }
                 Intent::Modal(modal) => self.ui.open(modal),
+                Intent::AskMany(chosen, sells) => {
+                    let sim = &self.session.sim;
+                    let text = Text::over(ctx, &sim.content.text);
+                    let own = self.ui.room().choosing.as_ref();
+                    if let Some(ask) = bank_select::ask((sim, own), chosen, sells, &text) {
+                        self.ui.open(ModalOpen::Confirm(Box::new(ask)));
+                    }
+                }
                 Intent::Close => self.ui.modal = None,
                 Intent::Pause => pause = true,
                 Intent::Fold(group) => self.fold(&group),
@@ -868,6 +871,7 @@ impl Shell {
         let room = self.ui.room_mut();
         room.menu = None;
         room.sorting = false;
+        room.choosing = None;
         room.laid = bank_sort::Laid::default();
         room.search.typing = None;
     }
@@ -1081,6 +1085,19 @@ impl Shell {
         if full && ui.modal.is_none() {
             ui.open(ModalOpen::StorageFull);
         }
+    }
+
+    /// Shows what the player's `command` did.
+    fn done(&mut self, ctx: &mut Ctx<Data>, command: &Command, events: &[Event]) {
+        self.ui.ends.forget();
+        self.sounds.ran(command);
+        if pages::camps::opens(&self.session.sim, command) {
+            self.ui.chests_opened = Some(events.to_vec());
+        } else if let Command::Bank(BankCmd::Open(casket)) = command {
+            self.ui.opened = Some((*casket, events.to_vec()));
+        }
+        self.show_events(ctx, events);
+        self.stayed(ctx, command);
     }
 
     /// Says what a sale of all left behind because it sells only in bundles.
@@ -1333,7 +1350,7 @@ impl Screen<Data> for Shell {
             acted |= !self.script.is_empty();
             intents.extend(self.scripted(&layout));
         }
-        acted |= !intents.is_empty();
+        acted |= !(intents.is_empty() && self.rest.is_empty());
         let transition = self.run(ctx, intents);
         let prefs = Prefs::of(&self.ui);
         if prefs != self.prefs {

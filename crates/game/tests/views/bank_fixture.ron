@@ -237,6 +237,11 @@
             "Fabled",
         ],
     ),
+    select_button: (
+        label: "Select",
+        enabled: true,
+        lit: false,
+    ),
     detail: Some((
         name: "Saw",
         about: "Cuts logs to planks.",

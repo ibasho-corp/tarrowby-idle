@@ -40,4 +40,4 @@ one color of it; the Upgrade tab, the tool picker, notices and the away report o
 - [x] The sheet of a tray has room for all it says, for every item, common and rare, and says what is used in place of
       the spares: `the_sheet_of_many_alike_has_room_for_all_it_says`, `in_use.rs`.
 - [x] The Upgrade tab lists equal copies once, with their count: `the_upgrade_tab_counts_equal_copies`.
-- [ ] A bank with 100,000 copies is drawn within 4 ms a frame, and no click on it is felt: `examples/speed.rs`.
+- [ ] A bank with 100,000 copies is drawn within 4 ms a frame, and no click on it is felt: `examples/speed.rs`. The frames are (at most 3.8 ms), sorting and opening a tray too (within 15 of 16 ms); selling a tray of 10,000 takes 16.5 and bundling it 20.
