@@ -671,11 +671,12 @@ fn locked(sim: &Sim, skill: SkillId, text: &Text<'_>) -> Option<String> {
     if asked.iter().any(|reqs| !reqs.iter().any(waits)) {
         asked.retain(|reqs| !reqs.iter().any(waits));
     }
-    let first = asked
-        .iter()
-        .min_by_key(|reqs| reqs.iter().map(level_asked).max());
-    let first = first.and_then(|reqs| levels_of(sim, reqs, text));
-    let first = || Some(text.ctx().text_with("open.at", &[("levels", &first?)]));
+    let first = || {
+        let all = asked.iter();
+        let first = all.min_by_key(|reqs| reqs.iter().map(level_asked).max());
+        let levels = levels_of(sim, first?, text)?;
+        Some(text.ctx().text_with("open.at", &[("levels", &levels)]))
+    };
     closed::opens_first(sim, asked.iter().copied(), text).or_else(first)
 }
 
@@ -719,7 +720,7 @@ pub fn skill_icon(content: &Content, skill: SkillId) -> &str {
 
 /// The name of `item`.
 pub fn item_name(content: &Content, item: ItemId, text: &Text<'_>) -> String {
-    text.get(&format!("item.{}", content.items.get(item).id))
+    text.get(&["item.", &content.items.get(item).id].concat())
 }
 
 /// The name of `item` within a line (`Out of birch logs`).
@@ -790,7 +791,7 @@ pub fn bed(sim: &Sim) -> Option<Place> {
 
 /// The name of an action.
 pub fn action_name(def: &ActionDef, text: &Text<'_>) -> String {
-    text.get(&format!("action.{}", def.id))
+    text.get(&["action.", &def.id].concat())
 }
 
 /// The first item `refusal` is out of that the bank does hold, locked, so no
@@ -834,6 +835,13 @@ fn in_bundle(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
     }
 }
 
+/// That `skill` has to be of `level`, in words (`Needs Carpentry 10`).
+fn needs_skill(sim: &Sim, skill: SkillId, level: &str, text: &Text<'_>) -> String {
+    let name = text.get(&format!("skill.{}", sim.content.skills.get(skill).id));
+    let words = [("skill", &name as _), ("level", &level as _)];
+    text.ctx().text_with("pages.needs_skill", &words)
+}
+
 /// Why an action can't start, in words: the first of its plan's
 /// `missing`.
 pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
@@ -849,9 +857,7 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
     }
     match refusal {
         Refusal::Locked(Req::Skill(skill, level)) => {
-            let name = text.get(&format!("skill.{}", content.skills.get(*skill).id));
-            let level = level.whole();
-            ctx.text_with("pages.needs_skill", &[("skill", &name), ("level", &level)])
+            needs_skill(sim, *skill, &level.whole().to_string(), text)
         }
         Refusal::Locked(Req::Station(p)) | Refusal::NoStation(p) => {
             let name = text.get(&format!("project.{}", content.projects.get(*p).id));

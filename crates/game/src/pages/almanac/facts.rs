@@ -191,13 +191,9 @@ impl Writer<'_> {
             Entry::Recipe(a) => content.actions.get(a).skill == skill,
             _ => false,
         });
-        let tools = work.iter().flat_map(|(_, e)| {
-            let needs = self.of.index.needs.get(e).into_iter().flatten();
-            needs.map(|need| need.at)
-        });
-        let tools = tools.filter(|e| matches!(e, Entry::Tool(_)));
+        let tools = self.of.index.works_with.get(&skill).into_iter().flatten();
         page.left
-            .push(self.section("almanac.tools", tools.map(plain)));
+            .push(self.section("almanac.tools", tools.copied().map(plain)));
         let work = work.into_iter().map(|(_, e)| plain(e));
         page.sections.push(self.section("almanac.work", work));
         let list = |key, of: fn(Entry) -> bool| {
