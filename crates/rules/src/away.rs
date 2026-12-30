@@ -35,7 +35,7 @@ use crate::refusal::Refusal;
 use crate::roads::RoadEvent;
 use crate::sim::Sim;
 use crate::state::activity::is_zero;
-use crate::state::{Activity, Rarity, StackKey};
+use crate::state::{Activity, Rarity, StackKey, World};
 use crate::time;
 use crate::units::{Pts, Ql, Steps};
 use crate::veins::VeinEvent;
@@ -102,6 +102,10 @@ pub struct AwayReport {
     /// The quality each worn instance got back, summed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<InstanceId, Ql>,
+    /// What each thing upgraded or restored was: as plain copies are counted, the
+    /// bank may know it by no number of its own any more ([`AwayReport::thing`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub things: BTreeMap<InstanceId, ItemId>,
     /// The worn things nothing was there to bring back, and what that takes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cant_restore: BTreeMap<ItemId, TagId>,
@@ -250,13 +254,12 @@ impl Sink for AwayReport {
                 self.came(StackKey::common(item), 1, ql);
             }
             Event::Improved { from, ql, .. } if from == ql => {}
-            Event::Improved { instance, from, ql, .. } => {
+            Event::Improved { instance, item, from, ql, .. } => {
+                self.things.insert(instance, item);
                 self.upgraded.entry(instance).or_insert((from, ql)).1 = ql;
             }
             Event::Restored { instance, item, from, ql } => {
-                self.cant_restore.remove(&item);
-                let back = self.restored.entry(instance).or_default();
-                *back = Ql(back.0.saturating_add(ql.sub_floor(from).0));
+                self.got_back((instance, item), ql.sub_floor(from));
             }
             Event::CantRestore { item, tag } => {
                 self.cant_restore.insert(item, tag);
@@ -350,6 +353,22 @@ impl Sink for AwayReport {
 }
 
 impl AwayReport {
+    /// The item of the thing `id` it says was upgraded or restored: as noted, or as
+    /// the bank has it in a report saved before that was noted.
+    #[must_use]
+    pub fn thing(&self, world: &World, id: InstanceId) -> Option<ItemId> {
+        let held = || world.bank.instances.get(&id).map(|held| held.item);
+        self.things.get(&id).copied().or_else(held)
+    }
+
+    /// The worn thing `id`, an `item`, got `by` of its quality back.
+    fn got_back(&mut self, (id, item): (InstanceId, ItemId), by: Ql) {
+        self.cant_restore.remove(&item);
+        self.things.insert(id, item);
+        let back = self.restored.entry(id).or_default();
+        *back = Ql(back.0.saturating_add(by.0));
+    }
+
     /// The patient of `action` paid `coins`.
     fn was_paid(&mut self, action: ActionId, coins: u64) {
         let delta = i64::try_from(coins).unwrap_or(i64::MAX);
@@ -509,6 +528,7 @@ impl AwayReport {
             made,
             upgraded,
             restored,
+            things,
             cant_restore,
             eaten,
             meal_over,
@@ -560,9 +580,8 @@ impl AwayReport {
         self.rests.add(rests);
         self.trail_steps.add(trail_steps);
         self.earned_more(coins, paid);
-        for (have, n) in self.rarities.iter_mut().zip(rarities) {
-            have.add(n);
-        }
+        let tiers = self.rarities.iter_mut().zip(rarities);
+        tiers.for_each(|(have, n)| have.add(n));
         moved_on(&mut self.skills, skills);
         moved_on(&mut self.chars, chars);
         moved_on(&mut self.upgraded, upgraded);
@@ -571,6 +590,7 @@ impl AwayReport {
         self.ran_out
             .extend(ran_out.into_iter().map(|(item, at)| (item, later(at))));
         self.cant_restore.extend(cant_restore);
+        self.things.extend(things);
         summed(&mut self.got, got);
         summed(&mut self.veins, veins);
         summed(&mut self.used, used);
@@ -915,6 +935,7 @@ mod tests {
             made: 1,
             upgraded: BTreeMap::from([(InstanceId(1), (Ql(1), Ql(2)))]),
             restored: BTreeMap::from([(InstanceId(1), Ql(7))]),
+            things: BTreeMap::from([(InstanceId(1), ItemId(5))]),
             cant_restore: BTreeMap::from([(ItemId(3), TagId(0))]),
             eaten: BTreeMap::from([(ItemId(4), 2)]),
             meal_over: Some(Steps(9)),

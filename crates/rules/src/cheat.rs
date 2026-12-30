@@ -134,7 +134,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &CheatCmd, sink: &mut dyn Sink) -> Resul
                     },
                 )
             } else {
-                bank.has_room_for_instances(&content, u64::from(count))
+                true
             };
             if !fits {
                 return Err(Refusal::BankFull);
@@ -256,12 +256,6 @@ fn stock(
         }
         world.bank.put(item, rarity, u64::from(count), ql);
         return Ok(());
-    }
-    if !world
-        .bank
-        .has_room_for_instances(&sim.content, u64::from(count))
-    {
-        return Err(Refusal::BankFull);
     }
     for _ in 0..count {
         let id = world.new_instance();

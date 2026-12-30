@@ -119,12 +119,22 @@ pub fn line(sim: &Sim, def: &ItemDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Opt
     let gives = at_home(content, def, (ql, Rarity::Common), text, fmt)?;
     let spot = def.home.as_ref().filter(|h| h.holds == 0)?.spot.clone();
     let best = home::best(content, &sim.world.bank);
-    let now = best.get(spot.as_str()).and_then(|own| {
+    let own = best.get(spot.as_str());
+    let now = own.and_then(|own| {
         let item = content.items.get(own.item);
-        at_home(content, item, (own.ql, own.rarity), text, fmt)
+        Some((
+            own.ql,
+            at_home(content, item, (own.ql, own.rarity), text, fmt)?,
+        ))
     });
+    // What helps several trades is too long to say twice: two lines hold about so much.
+    let long = |now: &str| gives.chars().count() + now.chars().count() > 120;
     Some(match now {
-        Some(now) => ctx.text_with("home.line_now", &[("gives", &gives), ("now", &now)]),
+        Some((ql, now)) if long(&now) => {
+            let words = [("gives", &gives as _), ("ql", &fmt.ql(ql.0) as _)];
+            ctx.text_with("home.line_best", &words)
+        }
+        Some((_, now)) => ctx.text_with("home.line_now", &[("gives", &gives), ("now", &now)]),
         None => ctx.text_with("home.line", &[("gives", &gives)]),
     })
 }

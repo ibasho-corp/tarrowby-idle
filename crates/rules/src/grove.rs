@@ -336,7 +336,7 @@ fn has_room(content: &Content, world: &World, wood: ActionId, y: &Yield) -> bool
             }
         }
     }
-    new.is_empty() || world.bank.has_room_for_instances(content, new.len() as u64)
+    new.is_empty() || world.bank.has_slots(content, new.len() as u64)
 }
 
 /// The shares of its best a tree's quality falls between.

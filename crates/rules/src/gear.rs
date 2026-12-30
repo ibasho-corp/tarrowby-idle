@@ -107,6 +107,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &GearCmd, _sink: &mut dyn Sink) -> Resul
             slot = at;
         }
     }
+    let id = sim.world.own(id);
     sim.world.equipped.insert(slot, id);
     Ok(())
 }
@@ -385,21 +386,36 @@ pub(crate) fn armour_by<'a>(
     Mult(u32::try_from(taken).unwrap_or(u32::MAX)).min(ARMOUR_MOST)
 }
 
+/// The quality `held` is picked by when several could be used: its best while it has
+/// lost less than keeping it up brings back (`upkeep_from`), so that the one in use
+/// stays in use. By the quality it has, each of a hundred alike hatchets would be
+/// worn a hair in its turn, and be a thing of its own ever after (ticket 0722).
+#[must_use]
+pub fn picked_at(content: &Content, held: &Instance) -> Ql {
+    if held.lost() < content.tuning.core.upkeep_from {
+        held.best.max(held.ql)
+    } else {
+        held.ql
+    }
+}
+
 /// Counts `steps` of use of `id`: each `wear_every` of it (more for a tool of
 /// a metal that wears slowly, whatever it is used for) takes
 /// `wear_share` of the quality it has, never below quality 1. Says so once
 /// when it is worn enough to be kept up as the character works and nothing
-/// is there to do it with.
+/// is there to do it with. Says the number it has from now on, which is another
+/// than `id` for a plain copy ([`World::own`]).
 pub(crate) fn wear(
     content: &Content,
     world: &mut World,
     id: InstanceId,
     steps: u32,
     sink: &mut dyn Sink,
-) {
+) -> InstanceId {
     let core = &content.tuning.core;
+    let id = world.own(id);
     let Some(inst) = world.bank.instances.get_mut(&id) else {
-        return;
+        return id;
     };
     let every = metal::wear_every(content, inst.item, core.wear_every).max(1);
     let used = inst.used.saturating_add(steps);
@@ -421,4 +437,5 @@ pub(crate) fn wear(
     {
         sink.push(Event::CantRestore { item, tag });
     }
+    id
 }

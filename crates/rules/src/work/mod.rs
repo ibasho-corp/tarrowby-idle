@@ -302,6 +302,14 @@ pub(crate) fn begin_with(
         sink.push(Event::Stopped { why });
         return Ok(());
     }
+    // What was chosen is remembered.
+    let target = target.map(|id| sim.world.own(id));
+    let mut rare = rare;
+    for (what, _) in &mut rare {
+        if let Holding::Instance(id) = what {
+            *id = sim.world.own(*id);
+        }
+    }
     let content = Arc::clone(&sim.content);
     fires::stoke(sim, content.actions.get(action), sink);
     farm::pass_by(sim, action, until, sink);
@@ -597,7 +605,7 @@ pub(crate) fn complete(sim: &mut Sim, sink: &mut dyn Sink) {
         Ok(done) => {
             // A meal cooked, if there was none.
             body::top_up(sim, sink);
-            next(sim, &done.plan, done.stop, sink);
+            next(sim, done, sink);
         }
         Err(why) => halt(sim, why, sink),
     }
@@ -621,6 +629,8 @@ pub(crate) struct Once {
     pub plan: Plan,
     /// Why its work stops after it, if it does.
     pub stop: Option<StopReason>,
+    /// The tool and the work clothes that wore at it.
+    pub wore: Vec<InstanceId>,
 }
 
 /// One attempt of `job` that took `length` steps (its plan's, if not given),
@@ -767,9 +777,9 @@ pub(crate) fn once(
         kitchen::learned(world, action, sink);
     }
     // 10.
-    wears(&content, world, &plan, length, sink);
+    let wore = wears(&content, world, &plan, length, sink);
     let stop = stop.or_else(|| met(def, until, (success, used, new)));
-    Ok(Once { plan, stop })
+    Ok(Once { plan, stop, wore })
 }
 
 /// Why work done `until` then ends with an attempt that was a `success`, `used` rare
@@ -784,12 +794,19 @@ fn met(
     (one || used && success).then_some(StopReason::UntilMet)
 }
 
-/// Step 10: the tool and the work clothes of `plan` wear by `length`.
-fn wears(content: &Content, world: &mut World, plan: &Plan, length: u32, sink: &mut dyn Sink) {
+/// Step 10: the tool and the work clothes of `plan` wear by `length`. Says them, by
+/// the numbers they have from now on.
+fn wears(
+    content: &Content,
+    world: &mut World,
+    plan: &Plan,
+    length: u32,
+    sink: &mut dyn Sink,
+) -> Vec<InstanceId> {
     let clothes = wardrobe::worn(content, world, content.actions.get(plan.action));
-    for id in plan.tool.into_iter().chain(clothes) {
-        gear::wear(content, world, id, length, sink);
-    }
+    let used = plan.tool.into_iter().chain(clothes);
+    used.map(|id| gear::wear(content, world, id, length, sink))
+        .collect()
 }
 
 /// Step 7: the tier a success of `plan` gives one thing, and how: by the draw
@@ -1014,10 +1031,15 @@ fn give(
 
 /// Step 11: count the completion; stop when `until` is met, for `stop` or
 /// when the next attempt can't run; else start it, after keeping up the tool
-/// of `was`, the attempt that ended, and the work clothes. Butchering with no
+/// and the work clothes of the attempt that is `done`. Butchering with no
 /// end goes on with the next kind of corpse when one runs out, and laying a
 /// road with another road.
-fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink) {
+fn next(sim: &mut Sim, done: Once, sink: &mut dyn Sink) {
+    let Once {
+        plan: was,
+        stop,
+        wore,
+    } = done;
     let Activity::Working(work) = &mut sim.world.activity else {
         return;
     };
@@ -1038,8 +1060,7 @@ fn next(sim: &mut Sim, was: &Plan, stop: Option<StopReason>, sink: &mut dyn Sink
         return;
     }
     let content = Arc::clone(&sim.content);
-    let clothes = wardrobe::worn(&content, &sim.world, content.actions.get(was.action));
-    let upkeep = improve::upkeep(sim, was.tool.into_iter().chain(clothes), sink);
+    let upkeep = improve::upkeep(sim, wore, sink);
     let mut action = was.action;
     if sim.content.actions.get(action).kind == ActionKind::Butcher
         && until == Until::Forever

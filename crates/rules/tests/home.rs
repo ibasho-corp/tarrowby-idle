@@ -292,7 +292,10 @@ fn a_stack_counts_once_by_its_best_unit() {
     assert_eq!(counts(&sim, "shelf"), Some((Holding::Stack(fine), 5)));
     sim.world.bank.take(fine, 2);
     assert!(sim.world.bank.stack(fine).is_some_and(|s| s.count == 0));
-    assert_eq!(counts(&sim, "shelf"), Some((Holding::Instance(statue), 9)));
+    // The statue was counted since.
+    let mut statues = sim.world.bank.instances.of(item(&sim, "statue"));
+    let statue = Holding::Instance(statues.next().unwrap().0);
+    assert_eq!(counts(&sim, "shelf"), Some((statue, 9)));
 }
 
 #[test]

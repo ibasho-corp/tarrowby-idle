@@ -198,11 +198,9 @@ fn the_clock_runs_only_in_work_that_can_give_something_and_in_fights() {
     sim.world.bank.put(plank, Rarity::Common, 20, Ql(300_000));
     let saw = item(&sim, "saw");
     let bank = &mut sim.world.bank;
-    let (&id, held) = bank
-        .instances
-        .iter_mut()
-        .find(|(_, i)| i.item == saw)
-        .unwrap();
+    let (id, _) = bank.instances.of(saw).next().unwrap();
+    let id = sim.world.own(id);
+    let held = sim.world.bank.instances.get_mut(&id).unwrap();
     held.ql = Ql(50_000);
     start(
         &mut sim,

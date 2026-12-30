@@ -299,6 +299,8 @@ fn a_fire_is_refused_where_nothing_burns() {
     let no = Err(Refusal::Rule(fires::REFUSED_NO_FIRE));
     assert_eq!(sim.check(&feed(&sim, "hearth", Some("dough"))), no);
     assert_eq!(sim.check(&feed(&sim, "oven", Some("coal"))), no);
+    // The first command counts the tools that are alike.
+    run(&mut sim, &Command::Advance { steps: 1 });
     let hash = sim.hash();
     let none = feed(&sim, "hearth", None);
     run(&mut sim, &none);

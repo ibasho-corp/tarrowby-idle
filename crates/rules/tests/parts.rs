@@ -5,6 +5,7 @@
 use rules::bank_cmd::BankCmd;
 use rules::command::Holding;
 use rules::content::fixtures::with_parts;
+use rules::state::singles::address;
 use rules::state::{Rarity, StackKey, Until};
 use rules::work::Source;
 
@@ -114,18 +115,22 @@ fn the_best_blade_goes_and_never_a_locked_or_worn_one() {
         })
     };
     sim.apply(&lock(ids[2])).unwrap();
-    assert_eq!(picked(&sim), Some((vec![ids[3]], Ql(400_000))));
+    // The plain ones were counted: the number says which.
+    let blade = item(&sim, "saw_blade");
+    let copy = |ql| address(blade, Rarity::Common, Ql(ql)).unwrap();
+    assert_eq!(picked(&sim), Some((vec![copy(400_000)], Ql(400_000))));
     let slot = sim.content.slots.ids().next().unwrap();
-    sim.world.equipped.insert(slot, ids[3]);
-    assert_eq!(picked(&sim), Some((vec![ids[4]], Ql(300_000))));
+    let worn = sim.world.own(copy(400_000));
+    sim.world.equipped.insert(slot, worn);
+    assert_eq!(picked(&sim), Some((vec![copy(300_000)], Ql(300_000))));
     // The one it is told to work on stays too.
-    let plan = sim.plan(fit(&sim), Some(ids[4])).unwrap();
+    let plan = sim.plan(fit(&sim), Some(copy(300_000))).unwrap();
     assert!(
         plan.takes
             .iter()
-            .all(|t| t.from != Source::Instances(vec![ids[4]]))
+            .all(|t| t.from != Source::Instances(vec![copy(300_000)]))
     );
-    for id in [ids[0], ids[1], ids[4]] {
+    for id in [copy(200_000), ids[1], copy(300_000)] {
         sim.apply(&lock(id)).unwrap();
     }
     let hash = sim.hash();
@@ -200,15 +205,14 @@ fn a_failure_uses_up_its_share_the_worst_first() {
             action,
             success: true,
         });
-        let left: Vec<_> = ids
-            .iter()
-            .filter(|&id| sim.world.bank.instances.contains_key(id))
-            .collect();
+        let blade = item(&sim, "saw_blade");
+        let left = sim.world.bank.instances.of_with(blade);
+        let left: Vec<_> = left.map(|(_, i, n)| (i.ql.0, n)).collect();
         // Both on success; one of the two, the QL 40, on a failure.
         let want = if success {
-            vec![&ids[0]]
+            vec![(200_000, 1)]
         } else {
-            vec![&ids[0], &ids[1]]
+            vec![(200_000, 1), (500_000, 1)]
         };
         assert_eq!(left, want, "{events:?}");
         seen[usize::from(success)] = true;
@@ -222,4 +226,41 @@ fn a_failed_make_uses_up_half_of_each_input_and_a_failed_gather_all() {
     let of = |name: &str| content.actions.find(name).map(|(_, def)| def.fail_consumes);
     assert_eq!(of("cut_saw_blade"), Some(rules::Mult(5_000)));
     assert_eq!(of("fell_birch"), Some(rules::Mult::ONE));
+}
+
+/// Ticket 0722: single things take no slot, so work that makes them goes on in a bank
+/// with no slot left, by hand and away, and its parts come in too.
+#[test]
+fn a_full_bank_never_stops_the_making_of_a_tool() {
+    for (name, makes) in [("fit_saw", "saw"), ("cut_saw_blade", "saw_blade")] {
+        let (mut sim, _) = world(900, &[300_000; 300]);
+        sim.world.bank.slots = sim.world.bank.used(&sim.content);
+        let (action, _) = sim.content.actions.find(name).unwrap();
+        let start = Command::Start {
+            action,
+            target: None,
+            until: Until::Forever,
+        };
+        let owned = |sim: &Sim| {
+            let all = sim.world.bank.instances.of_with(item(sim, makes));
+            all.map(|(_, _, n)| n).sum::<u64>()
+        };
+        let before = owned(&sim);
+        sim.apply(&start).unwrap();
+        let mut away = sim.clone();
+        let steps = 100 * sim.plan(action, None).unwrap().steps;
+        let events = sim.apply(&Command::Advance { steps }).unwrap();
+        assert!(!events.iter().any(|e| matches!(e, Event::Stopped { .. })));
+        assert!(owned(&sim) > before + 20, "{name}");
+        assert_eq!(sim.world.activity.action(), Some(action));
+        let seconds = u64::from(steps).div_ceil(60);
+        away.apply(&Command::Away { seconds }).unwrap();
+        let over = away.apply(&Command::CatchUp { steps }).unwrap();
+        let told = over.iter().find_map(|e| match e {
+            Event::AwayOver(report) => Some(report),
+            _ => None,
+        });
+        assert_eq!(told.unwrap().stopped, None);
+        assert_eq!(away.world.bank, sim.world.bank, "{name} away");
+    }
 }

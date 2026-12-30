@@ -78,10 +78,18 @@ fn grant(sim: &mut Sim, item: ItemId, ql: u32) -> Vec<Event> {
     done.unwrap_or_else(|why| panic!("{why:?}"))
 }
 
-/// The newest single thing of `sim`'s bank.
+/// The newest single thing of `sim`'s bank that isn't counted yet, as no command ran
+/// since it came in.
 fn newest(sim: &Sim) -> InstanceId {
-    let last = sim.world.bank.instances.keys().next_back();
+    let last = sim.world.bank.instances.own().keys().next_back();
     *last.unwrap_or_else(|| panic!("nothing there"))
+}
+
+/// The `item` of quality `ql` in `sim`'s bank, any of those alike.
+fn the(sim: &Sim, item: ItemId, ql: u32) -> InstanceId {
+    let mut held = sim.world.bank.instances.of(item);
+    let found = held.find(|(_, held)| held.ql == Ql(ql * Ql::SCALE));
+    found.unwrap_or_else(|| panic!("nothing there")).0
 }
 
 /// How many units of a stack [`bring`] brings.
@@ -92,7 +100,7 @@ const BROUGHT: u32 = 3;
 fn bring(sim: &mut Sim, item: ItemId, ql: u32, better: bool) -> Holding {
     if !sim.content.items.get(item).stack {
         grant(sim, item, ql);
-        return Holding::Instance(newest(sim));
+        return Holding::Instance(the(sim, item, ql));
     }
     let rarity = if better { Rarity::Rare } else { Rarity::Common };
     let ql = Ql(ql * Ql::SCALE);
@@ -130,8 +138,9 @@ fn bank_of(ctx: &Ctx<Data>, sim: &Sim, picked: Holding) -> BankView {
         PageRef::Bank
     };
     let mut ui = UiState::on(page);
-    ui.room_mut().picked = Some(picked);
     let layout = BankLayout::of(&Shell::layout(ctx, Head::Plain).page);
+    // As a link does it: a spare lies in the tray of those alike.
+    bank::show(&mut ui, sim, picked, layout.cols(), &text);
     bank::build(sim, &ui, &text, &Fmt::of(ctx), &layout)
 }
 
@@ -187,6 +196,13 @@ fn the_best_of_every_kind_is_marked_and_the_next_is_a_spare() {
         {
             let wear = Command::Gear(GearCmd::Wear(one));
             assert!(sim.apply(&wear).is_ok(), "{id}");
+            // Worn, it is no more any one of those alike.
+            let own = sim.world.bank.instances.own().iter();
+            let worn = own.map(|(id, _)| *id).find(|id| {
+                let mut worn = sim.world.equipped.values();
+                worn.any(|worn| worn == id)
+            });
+            best[0] = Holding::Instance(worn.unwrap_or_else(|| panic!("{id}: not worn")));
         }
         // A ring goes on both hands.
         let two = content.items.get(*item).equip.as_ref();
@@ -260,7 +276,7 @@ fn a_bow_opens_fights_while_there_are_arrows() {
     };
     let told = told(&events);
     assert!(!told.iter().copied().any(|e| fights(&e)), "{told:?}");
-    let own = Holding::Instance(newest(&sim));
+    let own = Holding::Instance(the(&sim, *bow, 60));
     let opens = |sim: &Sim| {
         let used = InUse::of(sim).about(own).used;
         let view = bank_of(&ctx, sim, own);
@@ -383,7 +399,7 @@ fn every_page_whose_work_takes_a_tool_shows_it() {
                 && seen.insert(tool.kind)
             {
                 grant(&mut with, item, ql);
-                best.insert(tool.kind, newest(&with));
+                best.insert(tool.kind, the(&with, item, ql));
             }
         }
     }
@@ -503,9 +519,9 @@ fn a_tool_picked_for_a_skill_is_named_everywhere() {
             sim.world.projects.built.insert(id, Ql(500_000));
         }
         grant(&mut sim, good, 70);
-        let best = newest(&sim);
+        let best = the(&sim, good, 70);
         grant(&mut sim, poor, 10);
-        let picked = newest(&sim);
+        let picked = the(&sim, poor, 10);
         for skill in rules::in_use::works(content, &Role::Tool(kind)) {
             let mut sim = sim.clone();
             let pick = |skill| {
@@ -611,9 +627,9 @@ fn the_discover_tab_shows_the_cooks_own_pan_and_pot() {
             sim.world.projects.built.insert(id, Ql(500_000));
         }
         grant(&mut sim, good, 70);
-        let best = newest(&sim);
+        let best = the(&sim, good, 70);
         grant(&mut sim, poor, 10);
-        let picked = newest(&sim);
+        let picked = the(&sim, poor, 10);
         let dishes = kitchen.hidden.iter().map(|&id| content.actions.get(id));
         let dishes = dishes.filter(|d| rules::kitchen::Vessel::of(d) == *vessel);
         let mut skills: Vec<_> = dishes.map(|d| d.skill).collect();
@@ -968,23 +984,27 @@ fn what_comes_out_of_a_casket_is_told_of_when_it_takes_over() {
                 }
             }
             sim.world.veins.caskets.held.insert(casket, 1);
+            // The first command counts those alike.
+            let kept_up = Command::Setting(SettingCmd::Upkeep(true));
+            let _ = sim.apply(&kept_up);
             let before = sim.clone();
             let open = Command::Bank(BankCmd::Open(casket));
             let events = sim.apply(&open).unwrap_or_else(|why| panic!("{why:?}"));
             opened += 1;
-            let new = InstanceId(before.world.next_instance);
             let (was, is) = (InUse::of(&before), InUse::of(&sim));
             // Everything new that is in use took the place of a poor one.
-            let took = |id: &InstanceId| {
-                let what = Holding::Instance(*id);
-                let own = roles(content, sim.world.bank.instances[id].item);
+            let took = |id: InstanceId, item: ItemId| {
+                let what = Holding::Instance(id);
+                let own = roles(content, item);
                 own.iter().any(|role| {
                     let (was, is) = (was.filling(role), is.filling(role));
                     is.contains(&what) && was.iter().any(|old| !is.contains(old))
                 })
             };
-            let all = sim.world.bank.instances.range(new..);
-            let wanted = all.filter(|(id, _)| took(id)).count();
+            let had = &before.world.bank.instances;
+            let all = sim.world.bank.instances.entries();
+            let new = all.filter(|&(id, _, n)| n > had.count(id));
+            let wanted = new.filter(|(id, held, _)| took(*id, held.item)).count();
             assert_eq!(told(&events).len(), wanted, "{casket:?}, seed {seed}");
             news += wanted;
         }
@@ -1004,12 +1024,12 @@ fn no_news_is_said_when_nothing_takes_over() {
     };
     let mut sim = bare(content);
     assert!(told(&grant(&mut sim, item, 20)).is_empty(), "the first");
-    let first = newest(&sim);
+    let first = the(&sim, item, 20);
     assert!(told(&grant(&mut sim, item, 10)).is_empty(), "a poorer one");
     assert!(told(&grant(&mut sim, item, 20)).is_empty(), "one as good");
     let news = grant(&mut sim, item, 30);
     assert_eq!(told(&news).len(), 1, "a better one");
-    let better = Holding::Instance(newest(&sim));
+    let better = Holding::Instance(the(&sim, item, 30));
     // The one in use gets better, and rarer.
     let rarer = CheatCmd::Stock {
         item,
@@ -1074,14 +1094,19 @@ fn no_news_is_said_of_wear_repair_or_upgrades_in_use() {
             if sim.apply(&start).is_err() {
                 continue;
             }
-            let before = sim.world.bank.instances[&used].clone();
+            // Its number changes once it is used.
+            let held = |sim: &Sim| -> Vec<_> {
+                let held = sim.world.bank.instances.of(item);
+                held.map(|(_, held)| held.clone()).collect()
+            };
+            let before = held(&sim);
             for _ in 0..12 {
                 let steps = u32::try_from(Steps::secs(3_600).0).unwrap_or(u32::MAX);
                 let events = sim.apply(&Command::Advance { steps });
                 let events = events.unwrap_or_else(|why| panic!("{why:?}"));
                 assert!(told(&events).is_empty(), "{}: {:?}", def.id, told(&events));
             }
-            worked += usize::from(sim.world.bank.instances[&used] != before);
+            worked += usize::from(held(&sim) != before);
         }
     }
     assert!(worked > 0, "nothing was worn or upgraded");
@@ -1105,7 +1130,7 @@ fn a_click_on_what_is_in_use_shows_that_very_thing() {
         if content.items.get(item).stack {
             continue;
         }
-        let one = newest(&sim);
+        let one = the(&sim, item, 70);
         let what = Holding::Instance(one);
         let need = in_use::named(&sim, what, &text, &fmt);
         let need = need.unwrap_or_else(|| panic!("{id}: no link"));

@@ -149,13 +149,13 @@ pub fn meal(content: &Content, tier: Rarity) -> (Mult, Option<Steps>) {
     of(content, tier).map_or((Mult::ONE, None), |g| (g.meal.0, Some(g.meal_lasts.0)))
 }
 
-/// How good `held` is to work, fight or sleep with: its quality, and what its
-/// tier is worth beside it. One of the free ones is worth less than any other, whatever
+/// How good `held` is to work, fight or sleep with: its quality ([`gear::picked_at`]),
+/// and what its tier is worth beside it. One of the free ones is worth less than any other, whatever
 /// their qualities (ticket 0709).
 #[must_use]
 pub fn rank(content: &Content, held: &Instance) -> Ql {
     let (_, more) = tool(content, held.rarity);
-    let own = held.ql.0.saturating_add(more.0);
+    let own = gear::picked_at(content, held).0.saturating_add(more.0);
     if gear::rough(content, held.item) {
         // Below the least quality a thing is made at, and still in their order.
         return Ql(own / ROUGH);

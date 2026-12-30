@@ -21,7 +21,7 @@ use rules::save::{
     LoadNotes, SAVE_VERSION, SaveError, SaveFile, SaveMeta, from_text, migrate, to_text,
 };
 use rules::state::Until;
-use rules::{Coins, Command, InstanceId, Mult, Pts, Ql, Sim};
+use rules::{Coins, Command, InstanceId, Mult, Pts, Ql, Sim, World};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -419,13 +419,37 @@ fn the_fixtures_are_the_worlds_they_name() {
             .into_iter()
             .zip([fresh(), mid_gather(), mid_away(), in_combat()])
     {
-        assert_eq!(load(&content, text).0.world, sim.world, "{name}");
+        let world = stepped(sim);
+        assert_eq!(stepped(load(&content, text).0), world, "{name}");
         // The last version's too.
         let what = name.trim_start_matches("v3_");
         let old = DEMOS.iter().find(|old| (old.0, old.1) == (2, what));
         let (.., old) = old.unwrap();
-        assert_eq!(load(&content, old).0.world, sim.world, "v2_{what}");
+        assert_eq!(stepped(load(&content, old).0), world, "v2_{what}");
     }
+}
+
+/// `sim` a step on, with its plain things counted (ticket 0722): these saves have each
+/// by itself, and loading one changes nothing of that. The others are numbered anew:
+/// one taken into use has a new number where the plain ones were counted.
+fn stepped(mut sim: Sim) -> World {
+    let steps = 1;
+    let step = match sim.world.away {
+        Some(_) => Command::CatchUp { steps },
+        None => Command::Advance { steps },
+    };
+    assert!(sim.apply(&step).is_ok(), "{step:?}");
+    let mut world = sim.world;
+    assert!(world.equipped.is_empty() && world.waiting().count() == 0);
+    let own: Vec<_> = world.bank.instances.own().keys().copied().collect();
+    world.next_instance = 0;
+    for id in own {
+        let new = world.new_instance();
+        if let Some(thing) = world.bank.instances.remove(&id) {
+            world.bank.instances.insert(new, thing);
+        }
+    }
+    world
 }
 
 /// Ticket 0219: a save from before anything was worn, with nothing in its
@@ -875,6 +899,7 @@ fn bundles_of_what_is_no_more_are_paid_for() {
             ..StackDto::default()
         }),
         singles: Vec::new(),
+        copies: Vec::new(),
     };
     file.world.bank.bundles = vec![of("broom"), of("comet")];
     let (sim, meta, notes) = load(&content, &file.to_text());

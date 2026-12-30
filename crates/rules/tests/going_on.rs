@@ -34,7 +34,7 @@ const GROUND: &str = r#"(
         (id: "berry", stack: true, weight: "1kg", value: "0.01c", icon: "berry"),
         (id: "root", stack: true, weight: "1kg", value: "0.01c", icon: "root"),
         (id: "juice", stack: true, weight: "1kg", value: "0.09c", icon: "juice"),
-        (id: "crown", weight: "1kg", value: "9.00c", icon: "crown"),
+        (id: "crown", stack: true, weight: "1kg", value: "9.00c", icon: "crown"),
     ],
     pages: [
         (id: "pit", group: "gathering", layout: Cards, icon: "pit", sort: 20,
@@ -104,7 +104,13 @@ const GROUND: &str = r#"(
     },
 )"#;
 
-const SAW: InstanceId = InstanceId(1);
+/// The number the only saw has now.
+fn saw(sim: &Sim) -> InstanceId {
+    let mut saws = sim.world.bank.instances.of_with(item(sim, "saw"));
+    let (id, _, n) = saws.next().unwrap_or_else(|| panic!("no saw"));
+    assert!(n == 1 && saws.next().is_none(), "one saw");
+    id
+}
 
 fn content() -> Arc<Content> {
     let files = [
@@ -184,13 +190,15 @@ fn press(sim: &mut Sim, items: &[&str]) {
 
 /// Wears the saw and has it brought back to its best.
 fn restore(sim: &mut Sim) -> Command {
-    let saw = sim.world.bank.instances.get_mut(&SAW);
+    let id = saw(sim);
+    let id = sim.world.own(id);
+    let saw = sim.world.bank.instances.get_mut(&id);
     let saw = saw.unwrap_or_else(|| panic!("no saw"));
     let best = saw.best;
     saw.ql = Ql(best.0 - 90_000);
     Command::Start {
         action: action(sim, "improve_wood"),
-        target: Some(SAW),
+        target: Some(id),
         until: Until::QlAtLeast(best),
     }
 }
@@ -226,12 +234,14 @@ fn stops(events: &[Event]) -> Vec<&StopReason> {
     why.collect()
 }
 
-/// Fills the bank to its last slot.
+/// Fills the bank to its last slot: with crowns, and no more slots than are used.
 fn fill(sim: &mut Sim) {
     let content = Arc::clone(&sim.content);
     let crown = item(sim, "crown");
-    let free = sim.world.bank.slots - sim.world.bank.used(&content);
-    sim.world.grant(&content, crown, free.into(), Ql(400_000));
+    if sim.world.bank.slots > sim.world.bank.used(&content) {
+        sim.world.grant(&content, crown, 1, Ql(400_000));
+        sim.world.bank.slots = sim.world.bank.used(&content);
+    }
 }
 
 fn reloaded(sim: &Sim) -> Sim {
@@ -287,7 +297,7 @@ fn errands_on_errands_are_all_gone_back_to() {
     reloaded(&sim);
     // What waits can't be sold from under it.
     let sell = Command::Bank(rules::bank_cmd::BankCmd::Sell {
-        what: rules::command::Holding::Instance(SAW),
+        what: rules::command::Holding::Instance(saw(&sim)),
         count: 1,
     });
     assert!(sim.check(&sell).is_err());
@@ -423,7 +433,8 @@ fn play(sim: &mut Sim, (kind, n): (u8, u16)) -> Option<Command> {
         }
         10 => {
             let crown = item(sim, "crown");
-            sim.world.bank.instances.retain(|_, i| i.item != crown);
+            sim.world.bank.stacks.retain(|key, _| key.item != crown);
+            sim.world.bank.slots = Sim::new(sim.content.clone(), 0).world.bank.slots;
             return None;
         }
         // A plot planned, a round of all that is due, or the fields for hours.

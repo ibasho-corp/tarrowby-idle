@@ -778,7 +778,7 @@ fn a_metal_counts_only_at_work_it_helps() {
             sim.world.bank.slots = 5_000;
             let mut add = |id: ItemId, ql: u32| {
                 sim.world.grant(&content, id, 1, Ql(ql * Ql::SCALE));
-                *there(sim.world.bank.instances.keys().next_back(), "thing")
+                *there(sim.world.bank.instances.own().keys().next_back(), "thing")
             };
             let iron = add(item(&content, plain), 45);
             let better = add(item(&content, &format!("{plain}_{metal}")), 44);
@@ -801,7 +801,7 @@ fn a_metal_counts_only_at_work_it_helps() {
                 };
                 let action = there(rules::improve::action_for(&content, thing), &def.id);
                 sim.world.grant(&content, thing, 1, Ql(10 * Ql::SCALE));
-                let on = *there(sim.world.bank.instances.keys().next_back(), "thing");
+                let on = *there(sim.world.bank.instances.own().keys().next_back(), "thing");
                 for (at, step) in (0u8..).zip(&content.improve.get(profile).steps) {
                     if step.uses == ImproveStep::Tool(kind) {
                         let held = sim.world.bank.instances.get_mut(&on);

@@ -19,7 +19,7 @@ use rules::away::AwayReport;
 use rules::content::kinds::action::ActionKind;
 use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
-use rules::ids::ActionId;
+use rules::ids::{ActionId, InstanceId};
 use rules::in_use::Thing;
 use rules::rarity::pass;
 use rules::state::{Activity, Rarity, Until};
@@ -589,9 +589,9 @@ pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
             // The one thing upgraded is what the player set going.
             let mut things = report.upgraded.keys();
             if let (ActionKind::Improve, Some(id), None) = (def.kind, things.next(), things.next())
-                && let Some(held) = sim.world.bank.instances.get(id)
+                && let Some(item) = report.thing(&sim.world, *id)
             {
-                let item = pages::item_name(content, held.item, text);
+                let item = pages::item_name(content, item, text);
                 return ctx.text_with("shell.upgrading", &[("item", &item)]);
             }
             // A dish cooked to learn it isn't told before it is.
@@ -1275,8 +1275,8 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
 /// that is still there.
 fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
     let ctx = text.ctx();
-    let row = |(id, &(from, to)): (_, &(Ql, Ql))| {
-        let item = sim.world.bank.instances.get(id)?.item;
+    let row = |(id, &(from, to)): (&InstanceId, &(Ql, Ql))| {
+        let item = report.thing(&sim.world, *id)?;
         let def = sim.content.items.get(item);
         let [before, after] = [from, to].map(|ql| fmt.ql(ql.0));
         let words = [("before", &before as _), ("after", &after as _)];
@@ -1295,7 +1295,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
     };
     // Before what it was raised to from there.
     let restored = report.restored.iter().filter_map(|(id, back)| {
-        let item = sim.world.bank.instances.get(id)?.item;
+        let item = report.thing(&sim.world, *id)?;
         let def = sim.content.items.get(item);
         Some(AwayRow {
             lack: None,

@@ -400,6 +400,20 @@ impl<'a> InUse<'a> {
         roles.iter().any(|role| self.filling(role).contains(&what))
     }
 
+    /// How many of the things alike that `what` stands for are in use: more than one
+    /// only of chests, which count together.
+    #[must_use]
+    pub fn taken(&self, what: Holding) -> u64 {
+        let roles = self.roles_of(what);
+        let there = |role| {
+            self.filling(role)
+                .iter()
+                .filter(|&&own| own == what)
+                .count()
+        };
+        roles.iter().map(there).max().unwrap_or(0) as u64
+    }
+
     /// What there is to know of `what`.
     #[must_use]
     pub fn about(&self, what: Holding) -> Answer {
@@ -445,21 +459,8 @@ impl<'a> InUse<'a> {
             Holding::Instance(id) => self.world.bank.instances.get(&id),
             Holding::Stack(_) => None,
         };
-        let same = held(what).zip(held(other)).is_some_and(|(a, b)| {
-            let job = match role {
-                Role::Tool(_) => Some(Work::All),
-                Role::ToolFor(_, skill) => Some(Work::Of(*skill)),
-                _ => None,
-            };
-            let ranked = matches!(role, Role::Weapon | Role::Shield | Role::Bed);
-            let ranked = ranked || job.is_some();
-            let rank = |i| match job {
-                Some(job) => gear::tool_rank(self.content, i, job),
-                None => rarity::rank(self.content, i),
-            };
-            let alike = (a.item, a.ql, a.rarity) == (b.item, b.ql, b.rarity);
-            alike || (ranked && rank(a) == rank(b))
-        });
+        let both = held(what).zip(held(other));
+        let same = both.is_some_and(|(a, b)| as_good(self.content, role, a, b));
         if same { Than::AsGood } else { Than::Better }
     }
 }
@@ -502,6 +503,23 @@ pub fn works(content: &Content, role: &Role) -> Vec<SkillId> {
     let mut skills: Vec<(SkillId, usize)> = skills.into_iter().collect();
     skills.sort_by_key(|&(skill, n)| (Reverse(n), skill));
     skills.into_iter().map(|(skill, _)| skill).collect()
+}
+
+/// Whether `a` and `b` are as good as each other for `role`.
+fn as_good(content: &Content, role: &Role, a: &Instance, b: &Instance) -> bool {
+    let job = match role {
+        Role::Tool(_) => Some(Work::All),
+        Role::ToolFor(_, skill) => Some(Work::Of(*skill)),
+        _ => None,
+    };
+    let ranked = matches!(role, Role::Weapon | Role::Shield | Role::Bed);
+    let ranked = ranked || job.is_some();
+    let rank = |i| match job {
+        Some(job) => gear::tool_rank(content, i, job),
+        None => rarity::rank(content, i),
+    };
+    let alike = (a.item, a.ql, a.rarity) == (b.item, b.ql, b.rarity);
+    alike || (ranked && rank(a) == rank(b))
 }
 
 /// A thing as a notice names it.
@@ -568,7 +586,7 @@ fn tell(sim: &mut Sim, came: &Came, sink: &mut dyn Sink) {
                 sim.world.bank.instances.insert(*id, was.clone());
             }
             (Holding::Instance(id), None) => {
-                sim.world.bank.instances.remove(id);
+                sim.world.bank.instances.remove_many(*id, u64::MAX);
             }
             (Holding::Stack(key), _) => {
                 sim.world.bank.stacks.remove(key);
@@ -595,7 +613,23 @@ fn tell(sim: &mut Sim, came: &Came, sink: &mut dyn Sink) {
     drop(before);
     sim.world.bank = bank;
     for (role, from, to) in events {
-        let of = |what| Thing::of(&sim.world, what);
+        // One that is no better takes no place that is told of: of alike things the
+        // one in use changes its number when they are counted.
+        let held = |what| match what {
+            Holding::Instance(id) => sim.world.bank.instances.get(&id),
+            Holding::Stack(_) => None,
+        };
+        let both = held(from).zip(held(to));
+        if both.is_some_and(|(from, to)| as_good(&content, &role, from, to)) {
+            continue;
+        }
+        let of = |what| {
+            let mut thing = Thing::of(&sim.world, what)?;
+            if let Holding::Instance(id) = what {
+                thing.what = Holding::Instance(sim.world.counted_as(id));
+            }
+            Some(thing)
+        };
         // What it was made of is gone: it took the place of nothing.
         if let (Some(from), Some(to)) = (of(from), of(to)) {
             sink.push(Event::TookOver { role, from, to });
@@ -617,8 +651,12 @@ fn told_once(content: &Content, item: ItemId) -> bool {
 /// after it, `before` the one it was given to.
 pub(crate) fn after_command(before: &World, sim: &mut Sim, sink: &mut dyn Sink) {
     let mut came: Came = Vec::new();
-    for (&id, held) in &sim.world.bank.instances {
+    let singles = &sim.world.bank.instances;
+    for (id, held, _) in singles.entries() {
         let was = before.bank.instances.get(&id);
+        // A plain copy that something happened to was there before.
+        let was = was.or_else(|| before.bank.instances.get(&singles.taken_from(id)?));
+        // More plain copies where there were some are nothing new: never better.
         if was.is_none_or(|was| (was.ql, was.rarity) < (held.ql, held.rarity)) {
             came.push((Holding::Instance(id), was.cloned()));
         }
@@ -674,7 +712,10 @@ impl<'a> Ears<'a> {
     /// It is over: says what took the place of something else.
     pub(crate) fn end(&mut self, sim: &mut Sim) {
         let new = InstanceId(self.next)..;
-        let new = sim.world.bank.instances.range(new);
+        let singles = &sim.world.bank.instances;
+        let new = singles.own().range(new);
+        // A plain copy taken into use was there before.
+        let new = new.filter(|&(&id, _)| singles.taken_from(id).is_none());
         let mut came: Came = new.map(|(&id, _)| (Holding::Instance(id), None)).collect();
         if let Some((id, was)) = self.worked.take() {
             let held = sim.world.bank.instances.get(&id);

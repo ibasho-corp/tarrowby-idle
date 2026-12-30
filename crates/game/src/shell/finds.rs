@@ -17,6 +17,7 @@ use rules::hunt::camps::CampEvent;
 use rules::ids::ItemId;
 use rules::rarity::{How, pass};
 use rules::state::Rarity;
+use rules::state::singles::address;
 use rules::{Holding, Sim};
 
 use super::intent::{Intent, ModalOpen};
@@ -118,7 +119,19 @@ impl Finds {
                 let mut stacks = sim.world.bank.stacks_of(item);
                 stacks.find(|(key, _)| key.rarity == tier)
             };
-            let holding = instance.map(Holding::Instance);
+            // A plain copy is counted among those alike by now.
+            let ql = |id| {
+                events.iter().find_map(|e| match e {
+                    Event::Made { instance, ql, .. } if *instance == id => Some(*ql),
+                    _ => None,
+                })
+            };
+            let copy = |id| ql(id).and_then(|ql| address(item, tier, ql));
+            let holding = instance.map(|id| {
+                let copy = copy(id).filter(|copy| sim.world.bank.instances.contains_key(copy));
+                let gone = !sim.world.bank.instances.contains_key(&id);
+                Holding::Instance(copy.filter(|_| gone).unwrap_or(id))
+            });
             let holding = holding.or_else(|| stack().map(|(key, _)| Holding::Stack(key)));
             let found = holding.map(|holding| Found {
                 tier,
@@ -176,6 +189,22 @@ impl Finds {
     }
 }
 
+/// Where `found` is now; `None` once it is gone. A single thing whose number changed is
+/// the best of its item and rarity.
+fn there(sim: &Sim, found: &Found) -> Option<Holding> {
+    let bank = &sim.world.bank;
+    if let Holding::Stack(key) = found.holding {
+        return (bank.count(key) > 0).then_some(found.holding);
+    }
+    if pass::item_of(bank, found.holding) == Some(found.item) {
+        return Some(found.holding);
+    }
+    let own = bank.instances.of(found.item);
+    let own = own.filter(|(_, i)| i.rarity == found.tier);
+    let best = own.max_by_key(|(_, i)| i.ql);
+    best.map(|(id, _)| Holding::Instance(id))
+}
+
 /// Opens the first of `ui`'s finds as a modal if it is better than Rare and
 /// nothing else is open. One that is gone since is forgotten.
 pub fn settle(ui: &mut UiState, sim: &Sim) {
@@ -190,12 +219,13 @@ pub fn settle(ui: &mut UiState, sim: &Sim) {
             }
             Some(Card::Won(_)) | None => return,
         };
-        let bank = &sim.world.bank;
-        if pass::item_of(bank, found.holding) != Some(found.item)
-            || matches!(found.holding, Holding::Stack(key) if bank.count(key) == 0)
-        {
+        let Some(holding) = there(sim, &found) else {
             ui.finds.next();
             continue;
+        };
+        let found = Found { holding, ..found };
+        if let Some(Card::Find(first)) = ui.finds.waiting.front_mut() {
+            *first = found;
         }
         if found.tier > Rarity::Rare && ui.modal.is_none() {
             ui.finds.next();

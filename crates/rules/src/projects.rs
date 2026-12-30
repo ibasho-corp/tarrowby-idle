@@ -679,10 +679,6 @@ fn put_away(
             world.bank.put_lot(key, Lot { count, ql_sum });
             Event::Got { key, count, ql }
         } else {
-            if !world.bank.has_room_for_instances(content, 1) {
-                left.push(u);
-                continue;
-            }
             let instance = world.new_instance();
             let thing = Instance::new(u.item, ql);
             world.bank.instances.insert(instance, thing);

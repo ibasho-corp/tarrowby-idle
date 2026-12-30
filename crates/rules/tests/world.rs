@@ -228,9 +228,9 @@ fn until_count_stops_after_that_many() {
 fn a_full_bank_refuses_and_stops() {
     let mut sim = sim();
     let fell = action(&sim, "fell_birch");
-    sim.world.bank.slots = 2;
+    sim.world.bank.slots = 0;
     assert_eq!(sim.check(&start(fell)), Err(Refusal::BankFull));
-    sim.world.bank.slots = 3;
+    sim.world.bank.slots = 1;
     sim.apply(&start(fell)).unwrap();
     sim.apply(&Command::Advance { steps: 720 }).unwrap();
     assert!(matches!(sim.world.activity, Activity::Working(_)));
@@ -460,7 +460,7 @@ fn cheats_grant_items_and_set_skills() {
         .unwrap();
     // Both, and the first in the place of the poorer saw there was.
     let [
-        Event::Made { instance, .. },
+        Event::Made { .. },
         Event::Made { .. },
         Event::TookOver { from, to, .. },
     ] = &events[..]
@@ -468,10 +468,12 @@ fn cheats_grant_items_and_set_skills() {
         panic!("{events:?}");
     };
     assert_eq!((from.item, from.ql), (saw, Ql(200_000)));
-    assert_eq!(
-        (to.what, to.ql),
-        (Holding::Instance(*instance), Ql(500_000))
-    );
+    // Two alike are counted, by one number.
+    let Holding::Instance(now) = to.what else {
+        panic!("{to:?}");
+    };
+    assert_eq!((to.item, to.ql), (saw, Ql(500_000)));
+    assert_eq!(sim.world.bank.instances.count(now), 2);
     assert_eq!(sim.world.bank.instances.len(), 4);
     let skill = rules::SkillId(1);
     sim.apply(&Command::Cheat(CheatCmd::SetSkill {
@@ -489,9 +491,13 @@ fn cheats_grant_items_and_set_skills() {
         Err(Refusal::Unknown)
     );
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let content = sim.content.clone();
+    let mut stacks = content.items.iter().filter(|(_, def)| def.stack);
+    let new = stacks.find(|(item, _)| !sim.world.bank.owns(*item));
+    let (new, _) = new.expect("something not held");
     assert_eq!(
         sim.apply(&Command::Cheat(CheatCmd::Grant {
-            item: saw,
+            item: new,
             count: 1,
             ql: Ql::MAX
         })),

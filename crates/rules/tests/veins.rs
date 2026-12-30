@@ -25,7 +25,7 @@ const ROCK: &str = r#"(
         (id: "tin", stack: true, weight: "1kg", value: "0.02c", icon: "tin"),
         (id: "mud", stack: true, weight: "1kg", value: "0.01c", icon: "mud"),
         (id: "gem", stack: true, weight: "1g", value: "0.09c", icon: "gem"),
-        (id: "crown", weight: "1kg", value: "9.00c", icon: "crown"),
+        (id: "crown", stack: true, weight: "1kg", value: "9.00c", icon: "crown"),
     ],
     pages: [(id: "pit", group: "gathering", layout: Cards, icon: "pit", sort: 20,
              hosts: ["mining", "prospecting", "digging"])],
@@ -497,6 +497,7 @@ fn an_opened_casket_pays_and_a_full_bank_keeps_it_shut() {
     assert_eq!(held(&sim, "gem"), 1);
     let crown = sim.content.items.names.get("crown").unwrap();
     assert!(sim.world.bank.owns(crown));
+    sim.world.bank.stacks.retain(|key, _| key.item != crown);
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
     assert_eq!(open(&mut sim, silver), Err(Refusal::BankFull));
     assert_eq!(
@@ -575,14 +576,13 @@ fn a_save_keeps_veins_caskets_and_the_trail() {
     assert_eq!(back.hash(), sim.hash());
 }
 
-/// Fills the bank to its last slot with things of its own.
+/// Fills the bank to its last slot: with crowns, and no more slots than are used.
 fn fill(sim: &mut Sim) {
     let content = Arc::clone(&sim.content);
     let crown = content.items.names.get("crown");
     let crown = crown.unwrap_or_else(|| panic!("no crown"));
-    let free = sim.world.bank.slots - sim.world.bank.used(&content);
-    sim.world
-        .grant(&content, crown, free.into(), Ql(40 * Ql::SCALE));
+    sim.world.grant(&content, crown, 1, Ql(40 * Ql::SCALE));
+    sim.world.bank.slots = sim.world.bank.used(&content);
     assert_eq!(sim.world.bank.used(&content), sim.world.bank.slots);
 }
 

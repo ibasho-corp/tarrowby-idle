@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use game::pages::bank::{BankLayout, BankView, Do, SlotMark};
+use game::pages::bank::{BankLayout, BankView, Do, SlotMark, SlotView};
 use game::pages::bank_sort;
 use game::pages::shop::{BUY, CANCEL, ShopView};
 use game::session::Session;
@@ -94,7 +94,11 @@ fn a_click_picks_a_slot_and_shows_its_detail() {
     let mut h = on(&PageRef::Bank);
     let view = bank(&h);
     assert!(view.detail.is_none());
-    assert_eq!(view.used.unwrap().0 as usize, view.slots.len());
+    // Tools, weapons and armor take no bank slot.
+    let stack = |s: &&SlotView| matches!(s.id().holding, Holding::Stack(_)) && s.copies.is_none();
+    let stacks = view.slots.iter().filter(stack).count();
+    assert_eq!(usize::from(view.used.unwrap().0), stacks);
+    assert!(stacks < view.slots.len());
     let (x, y) = centre(&h, widget::SLOT, 0);
     h.click(x, y);
     let view = bank(&h);
@@ -160,7 +164,7 @@ fn item_name(h: &H, id: &str) -> String {
 fn what_was_new_is_seen_once_the_bank_is_left() {
     let mut h = on(&PageRef::Bank);
     let all = game::pages::bank::holdings(&shell(&h).session().sim, false);
-    let see = |h: &mut H, seen: std::collections::BTreeSet<rules::Holding>| {
+    let see = |h: &mut H, seen: game::pages::bank::Seen| {
         let shell_mut = h.screen_mut::<Shell>().unwrap();
         shell_mut.ui_mut().bank.seen = Some(seen);
         h.steps(1);
@@ -173,7 +177,7 @@ fn what_was_new_is_seen_once_the_bank_is_left() {
             .count()
     };
     // A mark on everything would mark nothing.
-    see(&mut h, std::collections::BTreeSet::new());
+    see(&mut h, game::pages::bank::Seen::new());
     assert_eq!(new(&h), 0);
     see(&mut h, all.into_iter().skip(1).collect());
     assert_eq!(new(&h), 1);
@@ -362,8 +366,10 @@ fn with_nothing_picked_the_sheet_tells_of_the_whole_bank() {
     // worth: the kinds and the free slots are the whole bank.
     let facts = &view.ledger.facts;
     let (counts, worth) = facts.split_at(facts.len() - 1);
+    // What takes no slot of the bank is counted with its kind too.
     let sum: u16 = counts.iter().map(|f| f.value.parse::<u16>().unwrap()).sum();
-    assert_eq!(sum, view.used.unwrap().1);
+    let (used, room) = view.used.unwrap();
+    assert_eq!(sum - (view.count - used), room);
     assert!(worth[0].coins.is_some());
     // A tab for each kind of item the game has.
     let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
@@ -692,7 +698,13 @@ fn the_pantry_shows_food_and_the_bank_everything_else() {
     let held = items(&h);
     assert!(held.contains(&"branch".to_owned()));
     assert!(food.iter().all(|id| !held.iter().any(|item| item == id)));
-    assert_eq!(view.slots.len(), usize::from(view.used.unwrap().0));
+    // Tools take no slot.
+    let content = shell(&h).session().sim.content.clone();
+    let stacks = held.iter().filter(|id| {
+        let (_, def) = content.items.find(id).unwrap();
+        def.stack
+    });
+    assert_eq!(stacks.count(), usize::from(view.used.unwrap().0));
     go(&mut h, &PageRef::Pantry);
     assert_eq!(items(&h), ["salt"]);
 }
@@ -718,7 +730,7 @@ fn new_food_is_marked_in_the_pantry_until_it_is_left() {
     assert_eq!(new(&h), [""; 0]);
     // With everything new nothing is marked, nor in what a tab keeps.
     let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
-    ui.pantry.seen = Some(std::collections::BTreeSet::new());
+    ui.pantry.seen = Some(game::pages::bank::Seen::new());
     let (x, y) = centre(&h, widget::TAB, 1);
     h.click(x, y);
     assert_eq!(items(&h), ["meat_stew"]);
@@ -927,7 +939,6 @@ fn a_sheet_says_what_a_thing_takes_and_what_cant_be_sold() {
     let (bone, _) = content.items.find("wishbone").expect("a wishbone");
     let shell = h.screen_mut::<Shell>().expect("the shell");
     let world = &mut shell.session_mut().sim.world;
-    let instance = rules::InstanceId(world.next_instance);
     world.grant(&content, jacket, 1, ql);
     world.grant(&content, bone, 1, ql);
     let key = world.bank.stacks_of(bone).next().map(|(key, _)| key);
@@ -945,7 +956,8 @@ fn a_sheet_says_what_a_thing_takes_and_what_cant_be_sold() {
     let bone = sheet(Holding::Stack(key.expect("one")));
     assert_eq!(bone.kept.as_deref(), Some("It can't be sold"));
     assert!(bone.facts.iter().all(|f| f.coins.is_none()), "{bone:?}");
-    let jacket = sheet(Holding::Instance(instance));
+    // Counted by now: the tray of its item and rarity.
+    let jacket = sheet(Holding::Stack(rules::state::StackKey::common(jacket)));
     assert_eq!(jacket.buttons.len(), 6, "{:?}", jacket.buttons);
 }
 
@@ -1076,7 +1088,7 @@ fn a_link_finds_its_slot_in_the_players_order() {
     let holds = game::pages::bank::holdings(&sim, true);
     let cols = bank(&h).cols;
     let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
-    for holding in holds.into_iter().step_by(97) {
+    for holding in holds.into_keys().step_by(97) {
         let words = Text::over(&ctx, &sim.content.text);
         let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
         game::pages::bank::show(ui, &sim, holding, cols, &words);

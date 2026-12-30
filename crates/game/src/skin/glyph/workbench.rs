@@ -692,6 +692,14 @@ fn name_in(kit: &Kit<'_>, name: &str, links: bool, beside: i32, own: Option<i32>
     (face, above.is_some())
 }
 
+/// `name` in `room`: one of a thing with a long name is said without the count.
+// check-text: not a data name, the view's words in the player's language
+fn one_of(kit: &Kit<'_>, name: &str, (face, room): (Face, i32)) -> String {
+    let alone = name.strip_prefix("1 × ");
+    let alone = alone.filter(|_| kit.width(face, name) > room);
+    kit.fitted(face, alone.unwrap_or(name), room)
+}
+
 /// What the recipe takes and the tool it uses, from the top of `r`: each
 /// in its tray, what is missing in an empty one.
 // check-text: not a data name, the view's words in the player's language
@@ -759,7 +767,7 @@ fn paint_takes(kit: &mut Kit<'_>, view: &WorkbenchView, d: &RecipeDetail, r: PxR
         if let Some(need) = need.filter(|_| low.is_empty()) {
             kit.need_words(need, name, (face, Ink::Script), at, room);
         } else {
-            let name = kit.fitted(face, name, room);
+            let name = one_of(kit, name, (face, room));
             kit.text(face, &name, at.0, at.1, Ink::Script);
         }
         let quiet = if missing { Ink::Script } else { Ink::ScriptDim };
@@ -1176,7 +1184,13 @@ fn paint_strap(
         // The bar takes the lines under it: what a meal is goes beside it.
         let said = [rare.odds.as_str(), d.food.as_deref().unwrap_or("")];
         let said = said.iter().filter(|s| !s.is_empty()).copied();
-        let said = said.collect::<Vec<_>>().join(" · ");
+        let mut said = said.collect::<Vec<_>>().join(" · ");
+        // Without room for both, what a meal is.
+        if let Some(food) = d.food.as_deref()
+            && kit.width(Face::Note, &said) > right - x
+        {
+            food.clone_into(&mut said);
+        }
         let (face, said) = kit.fitted_in(&faces, &said, right - x);
         kit.text(face, &said, x, y, Ink::Parchment);
         let (done, of) = d.progress.unwrap_or((0, 1));

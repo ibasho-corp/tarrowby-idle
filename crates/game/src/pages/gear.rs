@@ -249,8 +249,8 @@ fn options(sim: &Sim, slot: SlotId, text: &Text<'_>, fmt: &Fmt) -> Vec<OptionRow
     let mut all: Vec<(InstanceId, &Instance)> = world
         .bank
         .instances
-        .iter()
-        .map(|(&id, i)| (id, i))
+        .rows()
+        .map(|(id, i, _)| (id, i))
         .filter(|(_, i)| goes(i))
         .collect();
     all.sort_by_key(|&(id, i)| (std::cmp::Reverse((score(sim, i), i.ql)), id));

@@ -127,7 +127,23 @@ fn owned<'a>(
         let best = || stack.peek(1, Pick::Best);
         at_home(Holding::Stack(key), key.item, key.rarity, &best)
     });
+    // Of plain copies the best is said once: of what counts several times, so are those
+    // that count, the best first.
     let single = bank.instances.of_items(items).into_iter();
+    let single = single.flat_map(move |(id, held)| {
+        let home = Some(held.item).filter(|item| item.0 < content.items.len());
+        let home = home.and_then(|item| content.items.get(item).home.as_ref());
+        let most = home.map_or(1, |home| counts(&home.spot));
+        let copies = bank.instances.copies_of(held.item, held.rarity);
+        let copies = copies.filter(|all| most > 1 && all.contains_key(&id));
+        let alone = copies.is_none().then_some((id, held));
+        let copies = copies.into_iter().flat_map(|all| all.iter().rev());
+        let copies = copies.flat_map(move |(&id, own)| {
+            let n = usize::try_from(own.count).unwrap_or(most).min(most);
+            std::iter::repeat_n((id, &own.thing), n)
+        });
+        alone.into_iter().chain(copies.take(most))
+    });
     let single = single.filter_map(move |(id, held)| {
         let ql = || Some(held.ql);
         at_home(Holding::Instance(id), held.item, held.rarity, &ql)

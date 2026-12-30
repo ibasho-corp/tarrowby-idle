@@ -378,8 +378,8 @@ fn held(sim: &Sim, id: &str) -> Option<u64> {
         .filter(|(key, _)| key.item == item)
         .map(|(_, stack)| stack.count)
         .sum();
-    let single = bank.instances.values().filter(|i| i.item == item).count();
-    Some(stacked.saturating_add(u64::try_from(single).unwrap_or(0)))
+    let single: u64 = bank.instances.of_with(item).map(|(.., n)| n).sum();
+    Some(stacked.saturating_add(single))
 }
 
 /// How many of `id` are in bundles.
@@ -397,7 +397,8 @@ fn to_bundle(sim: &Sim, id: &str) -> Option<(u64, u64)> {
     let (item, _) = sim.content.items.find(id)?;
     let bank = &sim.world.bank;
     let stacks = bank.stacks_of(item).map(|(key, _)| Holding::Stack(key));
-    let singles = bank.instances.of(item).map(|(id, _)| Holding::Instance(id));
+    let singles = bank.instances.rows().filter(|(_, i, _)| i.item == item);
+    let singles = singles.map(|(id, ..)| Holding::Instance(id));
     let offers = stacks
         .chain(singles)
         .filter_map(|it| bundle::offer(sim, it));
@@ -465,7 +466,7 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
             (u64::from(at), 1)
         }
         Mark::Tool(ql) => {
-            let held = world.bank.instances.values();
+            let held = world.bank.instances.rows().map(|(_, i, _)| i);
             let tools = held.filter(|i| sim.content.items.get(i.item).tool.is_some());
             let best = tools.map(|i| i.best.0 / Ql::SCALE).max();
             (best.unwrap_or(0).into(), ql.into())

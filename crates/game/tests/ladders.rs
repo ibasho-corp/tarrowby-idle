@@ -10,7 +10,6 @@ use game::content_files;
 use game::shell::intent::{PageRef, page_view};
 use game::shell::state::UiState;
 use game::text::Text;
-use rules::bank_cmd::BankCmd;
 use rules::combat::{FightCmd, FightMode};
 use rules::content::givers::Giver;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
@@ -20,7 +19,7 @@ use rules::content::{Content, RenameKind};
 use rules::save::{self, SaveFile, SaveMeta};
 use rules::shop::total_price;
 use rules::state::Rarity;
-use rules::{Coins, Command, Holding, Pts, Ql, Sim};
+use rules::{Coins, Command, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 use shuyi::core::made::{ContentHash, Made};
 
@@ -1021,9 +1020,13 @@ fn the_locks_of_an_old_save_are_paid_for_and_an_over_full_bank_loses_nothing() {
     let Some((dear, _)) = content.items.find("silk_trousers") else {
         panic!("no trousers");
     };
-    while sim.world.bank.free(&content) > 0 {
-        sim.world.grant(&content, dear, 1, Ql(20 * Ql::SCALE));
+    sim.world.grant(&content, dear, 2, Ql(20 * Ql::SCALE));
+    for (item, def) in content.items.iter() {
+        if def.stack && sim.world.bank.free(&content) > 0 {
+            sim.world.grant(&content, item, 5, Ql(20 * Ql::SCALE));
+        }
     }
+    assert_eq!(sim.world.bank.free(&content), 0);
     // One of the trousers was a vault, which made the bank 18 slots bigger.
     let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
     file.world.bank.slots = 22;
@@ -1051,17 +1054,15 @@ fn the_locks_of_an_old_save_are_paid_for_and_an_over_full_bank_loses_nothing() {
     let (back, _, notes) = load(&save::to_text(&sim, &made, &meta));
     assert_eq!(back.world, sim.world);
     assert_eq!(notes.gone, []);
-    // Nothing new fits until 18 of the 39 things are sold.
+    // Nothing new fits until 19 of the 40 stacks are gone.
     let mut sold = 0;
-    while !sim.world.bank.has_room_for_instances(&content, 1) {
-        let held = &sim.world.bank.instances;
-        let Some((&last, _)) = held.iter().rfind(|(_, i)| i.item == dear) else {
-            panic!("no trousers are left after {sold}");
+    while !sim.world.bank.has_slots(&content, 1) {
+        let mut held = sim.world.bank.stacks.keys().copied();
+        let Some(key) = held.find(|key| !content.in_pantry(key.item)) else {
+            panic!("no stack is left after {sold}");
         };
-        let what = Holding::Instance(last);
-        let sell = Command::Bank(BankCmd::Sell { what, count: 1 });
-        assert!(sim.apply(&sell).is_ok());
+        sim.world.bank.stacks.remove(&key);
         sold += 1;
     }
-    assert_eq!(sold, 18);
+    assert_eq!(sold, 19);
 }

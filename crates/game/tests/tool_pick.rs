@@ -49,11 +49,18 @@ fn bare(content: &Arc<Content>) -> Sim {
     sim
 }
 
+/// Counts the tools in `sim` that are plain, as each command does: their numbers change.
+fn settled(mut sim: Sim) -> Sim {
+    let counted = sim.apply(&Command::Advance { steps: 0 });
+    counted.unwrap_or_else(|e| panic!("{e:?}"));
+    sim
+}
+
 /// One `item` of quality `ql` comes in.
 fn grant(sim: &mut Sim, item: ItemId, ql: u32) -> InstanceId {
     let content = sim.content.clone();
     sim.world.grant(&content, item, 1, Ql(ql * Ql::SCALE));
-    let last = sim.world.bank.instances.keys().next_back();
+    let last = sim.world.bank.instances.own().keys().next_back();
     *last.unwrap_or_else(|| panic!("nothing there"))
 }
 
@@ -71,7 +78,7 @@ fn all_held(content: &Arc<Content>) -> Sim {
             grant(&mut sim, item, 20 + n * 7 % 60);
         }
     }
-    sim
+    settled(sim)
 }
 
 fn window(ctx: &Ctx<Data>, sim: &Sim, open: ToolOpen) -> (ModalView, AllowView) {
@@ -265,8 +272,8 @@ fn the_banks_button_warns_before_it_clears_a_skills_own_pick() {
         for (n, &(item, _)) in (0..).zip(&all) {
             grant(&mut sim, item, 20 + n * 7 % 60);
         }
-        let mut held = sim.world.bank.instances.iter();
-        let other = held.find_map(|(&id, i)| {
+        let mut sim = settled(sim);
+        let other = sim.world.bank.instances.entries().find_map(|(id, i, _)| {
             tool_pick::other(&sim, Holding::Instance(id)).map(|_| (id, i.item))
         });
         let Some((id, item)) = other else {
@@ -274,10 +281,14 @@ fn the_banks_button_warns_before_it_clears_a_skills_own_pick() {
         };
         let press = |sim: &Sim| {
             let mut ui = UiState::on(PageRef::Bank);
-            ui.room_mut().picked = Some(Holding::Instance(id));
             let view = bank::build(sim, &ui, &text, &Fmt::of(&ctx), &layout);
-            let mut slots = view.slots.into_iter();
+            let mut slots = view.slots.iter();
             let slot = slots.find(|s| s.holding == Holding::Instance(id)).unwrap();
+            // Of a tray the item and rarity are picked, not a number.
+            ui.room_mut().picked = Some(slot.id().holding);
+            let slot = bank::build(sim, &ui, &text, &Fmt::of(&ctx), &layout).picked;
+            let slot = slot.unwrap();
+            assert_eq!(slot.holding, Holding::Instance(id));
             assert!(slot.does.contains(&Do::Pick), "{slot:?}");
             slot.pick.unwrap()
         };
@@ -318,13 +329,14 @@ fn a_pick_that_is_gone_says_so() {
         }
         let mut sim = bare(content);
         grant(&mut sim, good, 50);
-        let gone = grant(&mut sim, poor, 10);
+        grant(&mut sim, poor, 10);
         let pick = SettingCmd::Tool {
             kind,
             skill: None,
             pick: Some(gear::ToolPick::Item(poor)),
         };
         sim.apply(&Command::Setting(pick)).unwrap();
+        let gone = sim.world.bank.instances.of(poor).next().unwrap().0;
         sim.world.bank.instances.remove(&gone);
         let open = ToolOpen {
             kind,
@@ -353,7 +365,7 @@ fn a_player_with_one_tool_of_a_kind_sees_no_choice() {
     let sim = Sim::new(content.clone(), 1);
     let text = Text::over(&ctx, &content.text);
     let layout = BankLayout::of(&Shell::layout(&ctx, Head::Plain).page);
-    for (&id, held) in &sim.world.bank.instances {
+    for (id, held, _) in sim.world.bank.instances.entries() {
         assert_eq!(tool_pick::other(&sim, Holding::Instance(id)), None);
         let mut ui = UiState::on(PageRef::Bank);
         ui.room_mut().picked = Some(Holding::Instance(id));

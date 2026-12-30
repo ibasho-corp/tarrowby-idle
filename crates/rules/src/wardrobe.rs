@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::item::EquipDef;
+use crate::gear;
 use crate::ids::{InstanceId, ItemId, SkillId};
 use crate::mods::{Modifier, Op, Target};
 use crate::state::World;
@@ -71,9 +72,10 @@ pub fn worn(content: &Content, world: &World, def: &ActionDef) -> Vec<InstanceId
             continue;
         };
         let help = equip.mods.iter().filter(|m| helps(content, def, m));
-        let help = help.map(size).sum::<i64>() * equip.counts.at(held.ql);
+        let ql = gear::picked_at(content, held);
+        let help = help.map(size).sum::<i64>() * equip.counts.at(ql);
         if help > 0 {
-            best[at] = best[at].max(Some((help, held.ql.0, Reverse(id))));
+            best[at] = best[at].max(Some((help, ql.0, Reverse(id))));
         }
     }
     best.into_iter().flatten().map(|(_, _, id)| id.0).collect()

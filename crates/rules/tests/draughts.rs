@@ -199,6 +199,15 @@ fn thing(sim: &mut Sim, rarity: Rarity) -> InstanceId {
     id
 }
 
+/// The number of the only saw of `rarity`.
+fn saw_of(sim: &Sim, rarity: Rarity) -> InstanceId {
+    let mut saws = sim.world.bank.instances.of_with(item(sim, "saw"));
+    let found = saws.find(|(_, i, _)| i.rarity == rarity);
+    let (id, _, n) = found.unwrap_or_else(|| panic!("no {rarity:?} saw"));
+    assert_eq!(n, 1);
+    id
+}
+
 #[test]
 fn a_wishbone_makes_one_thing_a_tier_rarer_and_is_used_up() {
     let mut sim = stocked(4);
@@ -217,7 +226,7 @@ fn a_wishbone_makes_one_thing_a_tier_rarer_and_is_used_up() {
         how: How::Raised,
     };
     assert!(events.contains(&told), "{events:?}");
-    assert_eq!(sim.world.bank.instances[&first].rarity, Rarity::Rare);
+    let first = saw_of(&sim, Rarity::Rare);
     assert_eq!(bones(&sim), 0);
     assert_eq!(
         sim.check(&raise(first)),
@@ -226,7 +235,7 @@ fn a_wishbone_makes_one_thing_a_tier_rarer_and_is_used_up() {
     // Up to Masterwork: a Fabled thing comes from luck alone.
     sim.world.bank.put(bone, Rarity::Common, 5, Ql(300_000));
     run(&mut sim, &raise(first));
-    assert_eq!(sim.world.bank.instances[&first].rarity, Rarity::Supreme);
+    let first = saw_of(&sim, Rarity::Supreme);
     let fabled = thing(&mut sim, Rarity::Fantastic);
     for id in [first, fabled] {
         let refused = sim.check(&raise(id));

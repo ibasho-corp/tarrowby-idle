@@ -174,9 +174,9 @@ pub fn left(world: &World, offer: &Offer, bought: u32) -> Option<u32> {
         .map(|limit| u32::from(limit).saturating_sub(bought))
 }
 
-/// Whether the bank has room for what buying `offer` `count` times gives.
+/// Whether the bank has room for what buying `offer` gives.
 #[must_use]
-pub fn fits(content: &Content, world: &World, offer: &Offer, count: u32) -> bool {
+pub fn fits(content: &Content, world: &World, offer: &Offer) -> bool {
     match offer.give {
         Give::Item { item, ql } => {
             if content.items.get(item).stack {
@@ -189,9 +189,7 @@ pub fn fits(content: &Content, world: &World, offer: &Offer, count: u32) -> bool
                     },
                 )
             } else {
-                world
-                    .bank
-                    .has_room_for_instances(content, u64::from(offer.pack) * u64::from(count))
+                true
             }
         }
         Give::BankSlots(_) | Give::Upgrade(_) | Give::Lesson(_) => true,
@@ -228,7 +226,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &ShopCmd, sink: &mut dyn Sink) -> Result
     if world.coins < need {
         return Err(Refusal::NotEnoughCoins { need });
     }
-    if !fits(&content, world, def, count) {
+    if !fits(&content, world, def) {
         return Err(Refusal::BankFull);
     }
     world.coins = Coins(world.coins.0 - need.0);
@@ -336,7 +334,14 @@ mod tests {
             ]
         );
         assert_eq!(sim.world.coins, Coins(coins.0 - 4));
-        assert_eq!(sim.world.bank.used(&sim.content), used + 2);
+        assert_eq!(
+            sim.world.bank.used(&sim.content),
+            used,
+            "tools take no slot"
+        );
+        assert_eq!(sim.world.bank.instances.of(saw).count(), 1, "alike ones");
+        let counts = sim.world.bank.instances.of_with(saw);
+        assert_eq!(counts.map(|(_, _, n)| n).sum::<u64>(), 3);
         assert_eq!(sim.world.shops.count(ShopId(0), 0), 2);
     }
 
@@ -386,15 +391,26 @@ mod tests {
         sim.world.coins = Coins(1_000_000);
         sim.world.bank.slots = sim.world.bank.used(&sim.content);
         let hash_full = sim.hash();
-        assert_eq!(buy(&mut sim, 0, 1), Err(Refusal::BankFull));
-        assert_eq!(sim.hash(), hash_full);
         assert_ne!(hash, hash_full);
+        let log = Offer {
+            give: Give::Item {
+                item: sim.content.items.find("log_birch").unwrap().0,
+                ql: Ql(200_000),
+            },
+            ..offer(10, Mult::SCALE)
+        };
+        assert!(
+            !fits(&sim.content, &sim.world, &log),
+            "a stack needs a slot"
+        );
         let bad = sim.apply(&crate::Command::Shop(ShopCmd::Buy {
             shop: ShopId(7),
             offer: 0,
             count: 1,
         }));
         assert_eq!(bad, Err(Refusal::Unknown));
+        assert_eq!(sim.hash(), hash_full);
+        buy(&mut sim, 0, 1).expect("a tool takes no slot");
     }
 
     #[test]

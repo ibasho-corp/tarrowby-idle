@@ -230,6 +230,10 @@ pub const FINDS: &str = "cheat_finds";
 // check-text: not player text, a debug channel's id
 pub const MIXED: &str = "cheat_mixed";
 
+/// Many alike of every tool, weapon and piece of gear, in six quality bands.
+// check-text: not player text, a debug channel's id
+pub const SPARES: &str = "cheat_spares";
+
 /// Opens veins, partly mined.
 // check-text: not player text, a debug channel's id
 pub const VEINS: &str = "cheat_veins";
@@ -338,7 +342,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 68] = [
+pub const ALL: [&str; 69] = [
     LESSONS,
     LESSONS_LAST,
     LESSONS_ALL,
@@ -353,6 +357,7 @@ pub const ALL: [&str; 68] = [
     FINDS,
     OPENS,
     MIXED,
+    SPARES,
     VEINS,
     TREASURE,
     HUNTER,
@@ -493,28 +498,41 @@ fn hoard(sim: &Sim) -> Vec<Command> {
 /// What [`MIXED`] puts in a bank with room for it: of each thing that stacks, two to six
 /// quality bands.
 fn mixed(sim: &Sim) -> Vec<Command> {
-    const LOTS: [(u32, u32); 6] = [
-        (274_000, 340),
-        (461_200, 85),
-        (125_000, 12),
-        (683_300, 1_240),
-        (881_000, 26),
-        (972_500, 4),
-    ];
     let items = sim.content.items.iter().filter(|(_, def)| def.stack);
     let lots = items.enumerate().flat_map(|(n, (item, _))| {
-        LOTS.iter().take(2 + n % 5).map(move |&(ql, count)| {
-            Command::Cheat(CheatCmd::Stock {
-                item,
-                rarity: rules::state::Rarity::Common,
-                count,
-                ql: Ql(ql),
-                best: Ql(ql),
-            })
-        })
+        let some = LOTS.iter().take(2 + n % 5);
+        some.map(move |&lot| lot_of(item, lot))
     });
     let room = Command::Cheat(CheatCmd::Slots(2_000));
     std::iter::once(room).chain(lots).collect()
+}
+
+/// What [`SPARES`] puts in a bank: of each thing that is kept one by one, all six bands.
+fn spares(sim: &Sim) -> Vec<Command> {
+    let items = sim.content.items.iter().filter(|(_, def)| !def.stack);
+    let lots = items.flat_map(|(item, _)| LOTS.map(|lot| lot_of(item, lot)));
+    lots.collect()
+}
+
+/// A quality of each band, and how many there are of it.
+const LOTS: [(u32, u32); 6] = [
+    (274_000, 340),
+    (461_200, 85),
+    (125_000, 12),
+    (683_300, 1_240),
+    (881_000, 26),
+    (972_500, 4),
+];
+
+/// Puts `count` common units of `item`, of quality `ql`, in the bank.
+fn lot_of(item: ItemId, (ql, count): (u32, u32)) -> Command {
+    Command::Cheat(CheatCmd::Stock {
+        item,
+        rarity: rules::state::Rarity::Common,
+        count,
+        ql: Ql(ql),
+        best: Ql(ql),
+    })
 }
 
 /// What [`FARM_SHORT`] does.
@@ -1323,6 +1341,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         PET | PET_SOON | PETS_SOME | PETS_ALL => pets(sim, id),
         GOODS => goods(sim),
         MIXED => mixed(sim),
+        SPARES => spares(sim),
         LOW => low(sim),
         GROVE => trees(sim),
         FARM => crops(sim),

@@ -647,13 +647,15 @@ fn upgrade(over: HoverRef, page: &UpgradeView, text: &Text<'_>) -> Option<String
         return Some(String::new());
     }
     // check-text: not player text, text keys
-    Some(text.get(match aim {
-        Aim::Five => "hint.aim_five",
-        Aim::Ten => "hint.aim_ten",
-        Aim::Limit => "hint.aim_limit",
-        Aim::On => "hint.aim_on",
-        Aim::Best => "hint.aim_best",
-    }))
+    let key = match aim {
+        Aim::Five => ["hint.aim_five", "hint.aim_five_now"],
+        Aim::Ten => ["hint.aim_ten", "hint.aim_ten_now"],
+        Aim::Limit => ["hint.aim_limit", "hint.aim_limit_now"],
+        Aim::On => ["hint.aim_on", "hint.aim_on_now"],
+        Aim::Best => ["hint.aim_best", "hint.aim_best_now"],
+    };
+    // A click on the one chosen does nothing.
+    Some(text.get(key[usize::from(button.lit)]))
 }
 
 /// The hint of what is `over` on the Roads tab.

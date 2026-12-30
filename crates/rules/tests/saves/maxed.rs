@@ -4,10 +4,12 @@
 
 use std::collections::BTreeMap;
 
-use rules::World;
 use rules::content::fixtures;
-use rules::save::dto::{BankDto, InstanceDto, PassDto, PileDto, SavePart, StackDto, WorldDto};
+use rules::save::dto::{
+    BankDto, CopiesDto, InstanceDto, PassDto, PileDto, SavePart, StackDto, WorldDto, qualities,
+};
 use rules::save::{SAVE_VERSION, SaveFile};
+use rules::{Ql, World};
 
 use super::Made;
 
@@ -21,6 +23,24 @@ fn many_records() -> rules::records::RecordsDto {
     rules::records::RecordsDto {
         things: things.collect(),
         ..rules::records::RecordsDto::default()
+    }
+}
+
+/// 500 plain copies of one kind, spread over all qualities.
+fn five_hundred_copies(i: usize) -> CopiesDto {
+    let mut seed = u32::try_from(i).unwrap_or(0) + 1;
+    let mut any = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Ql((100 + (seed >> 8) % 9_900) * Ql::HUNDREDTH)
+    };
+    let mut all: BTreeMap<Ql, u64> = BTreeMap::new();
+    for _ in 0..500 {
+        *all.entry(any()).or_default() += 1;
+    }
+    CopiesDto {
+        item: format!("steel_large_maul_head_{i:03}"),
+        rarity: String::new(),
+        of: qualities(all.into_iter()),
     }
 }
 
@@ -70,6 +90,7 @@ pub fn save(made: Made) -> SaveFile {
             .collect(),
         bank: BankDto {
             stacks: (0..500).map(maxed_stack).collect(),
+            copies: (0..200).map(five_hundred_copies).collect(),
             instances: (0..100)
                 .map(|i| InstanceDto {
                     id: u32::MAX - i,
@@ -99,6 +120,7 @@ pub fn save(made: Made) -> SaveFile {
                     size: 1 << 20,
                     units: Some(maxed_stack(i)),
                     singles: Vec::new(),
+                    copies: Vec::new(),
                 })
                 .collect(),
         },

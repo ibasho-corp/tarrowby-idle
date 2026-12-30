@@ -371,6 +371,7 @@ pub(crate) fn raise(
 
 /// A wishbone makes the thing `id` of `tier`. It counts as found, as any other.
 fn raise_to(world: &mut World, id: InstanceId, tier: Rarity, sink: &mut dyn Sink) {
+    let id = world.own(id);
     let Some(held) = world.bank.instances.get_mut(&id) else {
         return;
     };

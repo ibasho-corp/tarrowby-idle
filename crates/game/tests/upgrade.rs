@@ -93,6 +93,13 @@ fn at(
     (sim, thing)
 }
 
+/// The quality of the best of `item` there is: a thing done with is counted among those
+/// alike, by another number.
+fn best(sim: &Sim, item: rules::ItemId) -> Ql {
+    let all = sim.world.bank.instances.of(item);
+    all.map(|(_, i)| i.ql).max().unwrap_or_default()
+}
+
 /// The passes and minutes that upgrading `id` from one quality to another
 /// takes, and the skill it teaches: the mean of a few seeds.
 fn upgrade(
@@ -124,7 +131,7 @@ fn upgrade(
                 "{id} {from} to {to} at {skill}"
             );
         }
-        assert!(sim.world.bank.instances[&thing].ql >= ql(to));
+        assert!(best(&sim, item) >= ql(to));
         steps += sim.world.now.0;
         taught += u64::from(sim.world.skill(trained).0 - Pts::points(skill).0);
     }
@@ -255,7 +262,9 @@ fn everything_that_wears_can_be_brought_back() {
         }));
         // Eight points: two units, six seconds each.
         done(sim.apply(&Command::Advance { steps: 12 * 60 }));
-        assert_eq!(sim.world.bank.instances[&thing].ql, ql(30), "{}", def.id);
+        assert_eq!(best(&sim, item), ql(30), "{}", def.id);
+        let mut left = sim.world.bank.instances.of(item);
+        assert!(left.all(|(_, i)| i.ql == i.best), "{} is worn", def.id);
         assert!(matches!(sim.world.activity, Activity::Idle));
     }
     assert!(n > 25, "{n}");

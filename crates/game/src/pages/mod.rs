@@ -30,6 +30,7 @@ pub mod collection;
 pub mod combat;
 pub mod draughts;
 pub mod ends;
+pub mod follow;
 pub mod food;
 pub mod gear;
 pub mod gear_facts;
@@ -798,7 +799,11 @@ pub fn locked_away(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
     let bank = &sim.world.bank;
     let stacks = bank.stacks.iter();
     let stacks = stacks.filter(|(_, s)| s.locked && s.count_of(pick) > 0);
-    let single = bank.instances.values().filter(|i| i.locked && fits(i.ql));
+    let single = bank
+        .instances
+        .own()
+        .values()
+        .filter(|i| i.locked && fits(i.ql));
     let mut items = stacks.map(|(k, _)| k.item).chain(single.map(|i| i.item));
     items.find(|item| wanted(*item))
 }

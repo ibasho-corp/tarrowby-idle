@@ -27,7 +27,7 @@
 //! The item menu and the search box are drawn by the page itself, over the
 //! grid: the shell's modal layer (ticket 0405) wasn't on this page's base.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rules::bank_cmd::{self, BankCmd};
 use rules::body::BodyCmd;
@@ -37,10 +37,11 @@ use rules::gear::{GearCmd, Work};
 use rules::in_use::InUse;
 use rules::mods;
 use rules::rarity::RareCmd;
+use rules::state::singles::address;
 use rules::state::{Lot, Pick, Rarity, StackKey};
 use rules::trade::{self, Goods, Sale};
 use rules::units::{Band, Mult, Ql, Worth};
-use rules::{Coins, Command, Holding, ItemId, Sim, bundle, wardrobe};
+use rules::{Coins, Command, Holding, InstanceId, ItemId, Sim, bundle, wardrobe};
 use serde::Serialize;
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
@@ -49,6 +50,7 @@ use shuyi::ui::input::PointerInput;
 use super::bank_sort::{self, Laid, Order, Rank, Sort, SortView};
 use super::bundles::{self, Deal};
 use super::draughts::{self, Sure};
+use super::follow::{self, Follow, Now};
 use super::in_use::{self, UseView};
 use super::search::{CLEAR_SEARCH, SearchBox};
 use super::{gear_facts, rough, tool_pick};
@@ -131,8 +133,8 @@ pub enum Do {
     BreakUp,
 }
 
-/// Which slot it is: what it holds, loose or in bundles. Of single things in bundles
-/// the holding is their item and rarity.
+/// Which slot it is: what it holds, loose or in bundles. Of single things in bundles,
+/// and of a tray of plain copies, the holding is their item and rarity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SlotId {
     /// What it holds.
@@ -160,6 +162,7 @@ impl Do {
         if h.bundles.is_some() {
             return vec![Do::SellOne, Do::SellAll, Do::SellSome, Do::BreakUp];
         }
+        let tray = h.copies.is_some() && h.count > 1;
         let mut all = Do::EVERY.to_vec();
         if h.only_bundles(sim) {
             all.splice(..2, [Do::Bundle]);
@@ -190,12 +193,20 @@ impl Do {
         }
         if draughts::can_be_raised(sim, h.holding) {
             // A single thing: all of it is one. The sheet has room for six.
-            all.retain(|what| *what != Do::SellAll);
+            all.retain(|what| tray || *what != Do::SellAll);
             all.push(Do::Raise);
         }
-        if tool_pick::other(sim, h.holding).is_some() {
-            all.retain(|what| *what != Do::SellAll);
+        // A tray has no room for both.
+        let raised = tray && all.contains(&Do::Raise);
+        if !raised && tool_pick::other(sim, h.holding).is_some() {
+            all.retain(|what| tray || *what != Do::SellAll);
             all.push(Do::Pick);
+        }
+        // Its button takes a row of the sheet, two places, so it begins one.
+        if let Some(at) = all.iter().position(|what| *what == Do::Bundle)
+            && at % 2 == 1
+        {
+            all.swap(at - 1, at);
         }
         all
     }
@@ -213,6 +224,8 @@ pub struct BankUi {
     /// The quality band of the picked stack that is told of and sold by
     /// itself.
     pub band: Option<Band>,
+    /// Where the thing picked goes as its number changes.
+    pub follow: Follow,
     /// The slot whose item menu is open.
     pub menu: Option<SlotId>,
     /// What the slots are ordered by; kept over a restart.
@@ -223,8 +236,12 @@ pub struct BankUi {
     pub laid: Laid,
     /// What the player has seen; anything else is marked new. `None`
     /// until the shell first fills it, which marks nothing new.
-    pub seen: Option<BTreeSet<Holding>>,
+    pub seen: Option<Seen>,
 }
+
+/// What of the bank the player has seen: each stack, and of single things, by item and
+/// rarity as if they stacked, the quality of the best one.
+pub type Seen = BTreeMap<Holding, Ql>;
 
 impl BankUi {
     /// The slot picked.
@@ -248,15 +265,19 @@ pub struct BankTab {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct SlotView {
-    /// What it holds, for commands.
+    /// What it holds, for commands: of a tray of plain copies the best of them, or of
+    /// the band picked.
     pub holding: Holding,
+    /// The item and rarity of a tray of plain copies, by which they are sold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copies: Option<StackKey>,
     /// The item's id.
     pub item: String,
     /// The item, for commands.
     pub item_id: ItemId,
     /// Its icon.
     pub icon: IconRef,
-    /// How many, short (an instance shows none); of bundles how many there are and
+    /// How many, short (a single thing shows none); of bundles how many there are and
     /// what is in each (`3 × 125`).
     pub count: String,
     /// How many bundles it holds, if it is a slot of them.
@@ -269,6 +290,9 @@ pub struct SlotView {
     /// What "Sell lower" goes by, raw: the best it has been, the average of a
     /// stack or of the band picked.
     pub best_raw: u32,
+    /// The quality of its best single thing, the same way: what is seen with it.
+    #[serde(skip)]
+    pub top_raw: u32,
     /// The quality band picked of it, which a sale is of.
     #[serde(skip)]
     pub band: Option<Band>,
@@ -306,9 +330,22 @@ impl SlotView {
     /// Which slot it is.
     pub fn id(&self) -> SlotId {
         SlotId {
-            holding: self.holding,
+            holding: self.sells(),
             packed: self.bundles.is_some(),
         }
+    }
+
+    /// What a sale or a bundle is made of.
+    pub fn sells(&self) -> Holding {
+        self.copies.map_or(self.holding, Holding::Stack)
+    }
+
+    /// What it is seen as: single things by their item and rarity, as their numbers
+    /// change.
+    fn seen(&self) -> (Holding, Ql) {
+        let rarity = RARITIES[usize::from(self.rarity).min(3)];
+        let what = seen_as(self.holding, (self.item_id, rarity));
+        (what, Ql(self.top_raw))
     }
 
     /// Whether it has `mark`.
@@ -671,12 +708,20 @@ fn tab_of(content: &Content, item: ItemId) -> u8 {
 /// lock.
 #[derive(Clone, Copy)]
 struct Held {
+    /// Of a tray of plain copies the best of them, which a command for one takes.
     holding: Holding,
+    /// The item and rarity of a tray of plain copies.
+    copies: Option<StackKey>,
+    /// Whether one more of the best of them is in use, in a slot of its own.
+    apart: bool,
     /// What of a stack it is: all of it, or one quality band.
     pick: Pick,
     item: ItemId,
     ql: Ql,
     best: Ql,
+    /// The best quality a single thing of it had, 0 of a stack: one better than those
+    /// the player has seen is new.
+    top: Ql,
     rarity: Rarity,
     count: u64,
     locked: bool,
@@ -688,9 +733,45 @@ impl Held {
     /// Which slot it is.
     fn id(&self) -> SlotId {
         SlotId {
-            holding: self.holding,
+            holding: self.sells(),
             packed: self.bundles.is_some(),
         }
+    }
+
+    /// What a sale or a bundle is made of.
+    fn sells(&self) -> Holding {
+        self.copies.map_or(self.holding, Holding::Stack)
+    }
+
+    /// Whether it is used now. Of plain copies the one in use has a slot of its own: one
+    /// as good in the tray is not it.
+    fn used(&self, in_use: &InUse<'_>) -> bool {
+        self.bundles.is_none() && self.copies.is_none() && in_use.uses(self.holding)
+    }
+
+    /// Its units by quality, the worst first; of one thing itself.
+    fn lots(&self, sim: &Sim) -> Vec<(Band, Lot)> {
+        if let Some(key) = self.copies {
+            return copies(sim, key, self.apart)
+                .map(|(_, ql, n)| (ql.band(), Lot::of(n, ql)))
+                .collect();
+        }
+        match self.holding {
+            Holding::Stack(key) => {
+                let stack = sim.world.bank.stack(key).into_iter();
+                stack.flat_map(rules::state::Stack::bands).collect()
+            }
+            Holding::Instance(_) => vec![(self.ql.band(), Lot::of(1, self.ql))],
+        }
+    }
+
+    /// Its units of `band`.
+    fn band(&self, sim: &Sim, band: Band) -> Lot {
+        let mut all = Lot::default();
+        for (_, lot) in self.lots(sim).into_iter().filter(|(own, _)| *own == band) {
+            all.put(lot);
+        }
+        all
     }
 
     /// The bundles it is.
@@ -704,7 +785,7 @@ impl Held {
     /// Whether some of it, or all, sells only in bundles.
     fn some_bundles(&self, sim: &Sim) -> bool {
         bank_cmd::sold(&sim.content, self.item)
-            && match self.holding {
+            && match self.sells() {
                 Holding::Stack(key) => {
                     self.bundles.is_none() && bank_cmd::loose_of(sim, key, self.pick) > 0
                 }
@@ -714,17 +795,17 @@ impl Held {
 
     /// What bundles can be made of it.
     fn offer(&self, sim: &Sim) -> Option<bundle::Offer> {
-        bundle::offer_of(sim, self.holding, self.pick)
+        bundle::offer_of(sim, self.sells(), self.pick)
     }
 
     /// The sale of all of it: of a single thing with those that go with it.
     fn sale_of_all(&self, sim: &Sim) -> Sale {
-        let Holding::Instance(id) = self.holding else {
+        let Holding::Instance(id) = self.sells() else {
             return self.sale(sim, u64::MAX);
         };
         let all = bank_cmd::like(sim, id);
         Sale {
-            count: u64::try_from(all.len()).unwrap_or(u64::MAX),
+            count: all.iter().map(|&(_, n)| n).sum(),
             pays: bank_cmd::sale_of_singles(sim, &all),
         }
     }
@@ -736,12 +817,12 @@ impl Held {
             return bundle::sale(sim, key, n);
         }
         let kind = (self.item, self.rarity);
-        match self.holding {
+        match self.sells() {
             Holding::Stack(key) => bank_cmd::sale_of(sim, key, self.pick, n),
             Holding::Instance(_) if trade::cheap(&sim.content, kind, self.ql) => Sale::default(),
             Holding::Instance(id) => Sale {
                 count: 1,
-                pays: bank_cmd::sale_of_singles(sim, &[id]),
+                pays: bank_cmd::sale_of_singles(sim, &[(id, 1)]),
             },
         }
     }
@@ -756,28 +837,24 @@ impl Held {
         if let Some(key) = self.packed() {
             return Worth::of(bundle::sale(sim, key, u64::MAX).pays);
         }
-        let stack = match self.holding {
-            Holding::Stack(key) => sim.world.bank.stack(key),
-            Holding::Instance(_) => None,
-        };
-        let one = stack.is_none().then(|| Lot {
-            count: 1,
-            ql_sum: self.ql.0.into(),
-        });
-        let bands = stack.into_iter().flat_map(rules::state::Stack::bands);
-        let lots = bands.map(|(_, lot)| lot).chain(one);
+        let lots = self.lots(sim).into_iter().map(|(_, lot)| lot);
         Goods::new(&sim.content, (self.item, self.rarity), better, lots).worth()
     }
 
-    /// Its units of `band` by themselves, if it is a stack that has some and
-    /// others besides.
+    /// Its units of `band` by themselves, if it is a stack or a tray of copies that
+    /// has some and others besides.
     fn only(self, sim: &Sim, band: Band) -> Option<Held> {
-        let Holding::Stack(key) = self.holding else {
+        let Holding::Stack(_) = self.sells() else {
             return None;
         };
-        let lot = sim.world.bank.stack(key)?.band(band);
+        let lot = self.band(sim, band);
+        let own = self.copies.and_then(|key| {
+            let mut of_it = copies(sim, key, self.apart).filter(|(_, ql, _)| ql.band() == band);
+            of_it.next_back().map(|(id, ..)| Holding::Instance(id))
+        });
         let some = lot.count > 0 && lot.count < self.count;
         some.then(|| Held {
+            holding: own.unwrap_or(self.holding),
             pick: Pick::Only(band),
             ql: lot.ql(),
             best: lot.ql(),
@@ -797,7 +874,7 @@ impl Held {
                 held.stack(key).map_or(self.ql, |s| s.best_of(band))
             }
             (Holding::Stack(key), _) => held.peek(key, 1, Pick::Best),
-            (Holding::Instance(_), _) => self.ql,
+            (Holding::Instance(id), _) => held.instances.get(&id).map_or(self.ql, |i| i.ql),
         }
     }
 
@@ -810,30 +887,110 @@ impl Held {
     }
 }
 
-/// Everything `sim`'s bank or `pantry` holds, by item then stacks before
-/// instances.
+/// The plain copies of the item and rarity of `key`, the worst first: number, quality
+/// and how many; without the one in use, which is of the best, where it lies `apart`.
+fn copies(
+    sim: &Sim,
+    key: StackKey,
+    apart: bool,
+) -> impl DoubleEndedIterator<Item = (InstanceId, Ql, u64)> {
+    let all = sim.world.bank.instances.copies_of(key.item, key.rarity);
+    let last = all.and_then(|all| all.last_key_value()).map(|(&id, _)| id);
+    let all = all.into_iter().flatten().map(move |(&id, copies)| {
+        let used = u64::from(apart && Some(id) == last);
+        (id, copies.thing.ql, copies.count - used)
+    });
+    all.filter(|&(_, _, n)| n > 0)
+}
+
+/// The trays of the plain copies of `item` and `rarity`: what is in use of them, then
+/// the others together.
+fn trays(sim: &Sim, in_use: &InUse<'_>, key: StackKey) -> [Option<Held>; 2] {
+    let one = |id, ql, count| Held {
+        holding: Holding::Instance(id),
+        copies: None,
+        apart: false,
+        pick: Pick::Worst,
+        item: key.item,
+        ql,
+        best: ql,
+        top: ql,
+        rarity: key.rarity,
+        count,
+        locked: false,
+        bundles: None,
+    };
+    let best = copies(sim, key, false).next_back();
+    // The game uses the best.
+    let used = best.filter(|(id, ..)| in_use.uses(Holding::Instance(*id)));
+    let mut all = Lot::default();
+    let mut best = None;
+    for (id, ql, n) in copies(sim, key, used.is_some()) {
+        all.put(Lot::of(n, ql));
+        best = Some((id, ql));
+    }
+    let others = best.map(|(id, top)| Held {
+        copies: Some(key),
+        apart: used.is_some(),
+        top,
+        ..one(id, all.ql(), all.count)
+    });
+    [used.map(|(id, ql, _)| one(id, ql, 1)), others]
+}
+
+/// What `holding`, of an item and rarity, is seen as: single things go by those, as
+/// stacks do, since their numbers change.
+fn seen_as(holding: Holding, (item, rarity): (ItemId, Rarity)) -> Holding {
+    match holding {
+        Holding::Stack(_) => holding,
+        Holding::Instance(_) => Holding::Stack(StackKey {
+            rarity,
+            ..StackKey::common(item)
+        }),
+    }
+}
+
+/// Everything `sim`'s bank or `pantry` holds, by item: stacks, then a tray of the plain
+/// copies of each rarity, then what lies by itself.
 fn held(sim: &Sim, pantry: bool) -> Vec<Held> {
     let bank = &sim.world.bank;
+    let in_use = InUse::of(sim);
+    let kinds = bank.instances.copies();
+    // What is in use is slow to find: not for what isn't shown.
+    let kinds = kinds.filter(|((item, _), _)| sim.content.in_pantry(*item) == pantry);
     let mut all: Vec<Held> = bank
         .stacks
         .iter()
         .map(|(key, s)| Held {
             holding: Holding::Stack(*key),
+            copies: None,
+            apart: false,
             pick: Pick::Worst,
             item: key.item,
             ql: s.ql(),
             best: s.ql(),
+            top: Ql(0),
             rarity: key.rarity,
             count: s.count,
             locked: s.locked,
             bundles: None,
         })
-        .chain(bank.instances.iter().map(|(id, i)| Held {
+        .chain(kinds.flat_map(|((item, rarity), _)| {
+            let key = StackKey {
+                rarity,
+                ..StackKey::common(item)
+            };
+            trays(sim, &in_use, key).into_iter().flatten()
+        }))
+        .chain(bank.instances.own().iter().map(|(id, i)| Held {
             holding: Holding::Instance(*id),
+            copies: None,
+            apart: false,
             pick: Pick::Worst,
             item: i.item,
             ql: i.ql,
             best: i.best,
+            top: i.best.max(i.ql),
             rarity: i.rarity,
             count: 1,
             locked: i.locked,
@@ -846,10 +1003,13 @@ fn held(sim: &Sim, pantry: bool) -> Vec<Held> {
             }
             Held {
                 holding: Holding::Stack(*key),
+                copies: None,
+                apart: false,
                 pick: Pick::Worst,
                 item: key.item,
                 ql: all.ql(),
                 best: all.ql(),
+                top: Ql(0),
                 rarity: key.rarity,
                 count: all.count,
                 // The lock is the stack's.
@@ -871,9 +1031,24 @@ fn lie<'a>(ui: &'a BankUi, all: &[Held]) -> Option<&'a [usize]> {
     sorted.then(order).flatten()
 }
 
+/// Keeps what is picked of `room` picked, whose number may have changed.
+fn follow(sim: &Sim, room: &mut BankUi) {
+    let Some(slot) = room.slot().filter(|slot| !slot.packed) else {
+        room.follow.let_go();
+        return;
+    };
+    let now = match room.follow.look(sim, slot.holding, true) {
+        Some(Now::One(id)) => Holding::Instance(id),
+        Some(Now::Copies(key, _)) => Holding::Stack(key),
+        None => return,
+    };
+    (room.picked, room.band) = (Some(now), None);
+}
+
 /// Before the page is built: lays its slots out in the player's order, if they
 /// don't lie so yet. A page that isn't shown is laid out anew when it is.
 pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
+    follow(sim, &mut ui.bank);
     let shown = ui.page.clone();
     for (page, room) in [
         (PageRef::Bank, &mut ui.bank),
@@ -906,10 +1081,34 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
 }
 
 /// Every holding of `sim`'s bank or `pantry`: what a new shell has seen.
-pub fn holdings(sim: &Sim, pantry: bool) -> BTreeSet<Holding> {
-    let all = held(sim, pantry).into_iter();
-    let loose = all.filter(|h| h.bundles.is_none());
-    loose.map(|h| h.holding).collect()
+pub fn holdings(sim: &Sim, pantry: bool) -> Seen {
+    let mut all = Seen::new();
+    for h in held(sim, pantry).iter().filter(|h| h.bundles.is_none()) {
+        saw(&mut all, (seen_as(h.holding, (h.item, h.rarity)), h.top));
+    }
+    all
+}
+
+/// Marks in `seen` that the player knows `what`, a single one up to the quality `top`.
+fn saw(seen: &mut Seen, (what, top): (Holding, Ql)) {
+    let best = seen.entry(what).or_insert(top);
+    *best = top.max(*best);
+}
+
+/// What the player's own work made better is no news: `item`, which was the thing `id`, up
+/// to `ql`.
+pub fn worked(ui: &mut UiState, sim: &Sim, (id, item): (InstanceId, ItemId), ql: Ql) {
+    let bank = &sim.world.bank.instances;
+    let own = bank.get(&id).map(|held| held.rarity);
+    // Counted among those alike by now.
+    let copy = |&rarity: &Rarity| {
+        let copy = address(item, rarity, ql);
+        copy.is_some_and(|copy| bank.contains_key(&copy))
+    };
+    let rarity = own.or_else(|| RARITIES.into_iter().find(copy));
+    if let (Some(rarity), Some(seen)) = (rarity, &mut ui.bank.seen) {
+        saw(seen, (seen_as(Holding::Instance(id), (item, rarity)), ql));
+    }
 }
 
 /// Whether `h` may be sold.
@@ -1019,7 +1218,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
 pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
     let holding = slot.holding;
     let packed = slot.bundles.is_some();
-    let sell = |count| match (holding, slot.band) {
+    let sell = |count| match (slot.sells(), slot.band) {
         (Holding::Stack(key), _) if packed => BankCmd::SellBundles { key, count },
         (Holding::Stack(key), Some(band)) => BankCmd::SellOf {
             key,
@@ -1126,7 +1325,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let in_use = InUse::of(sim);
     let whole_slot = |h: &Held| {
         let mut slot = full_slot(sim, ui, h, text, fmt);
-        if h.bundles.is_none() && in_use.uses(h.holding) {
+        if h.used(&in_use) {
             slot.marks.push(SlotMark::InUse);
         }
         slot.marks
@@ -1268,10 +1467,12 @@ fn ledger(
     }
 }
 
-/// Whether `h` came in since what the player has `seen`: no bundles, which the
-/// player made.
-fn is_new(seen: Option<&BTreeSet<Holding>>, h: &Held) -> bool {
-    h.bundles.is_none() && seen.is_some_and(|seen| !seen.contains(&h.holding))
+/// Whether `h` came in since what the player has `seen`: of a single thing its kind, its
+/// rarity, or one better than all before. No bundles, which the player made.
+fn is_new(seen: Option<&Seen>, h: &Held) -> bool {
+    let own = seen_as(h.holding, (h.item, h.rarity));
+    let news = |seen: &Seen| seen.get(&own).is_none_or(|&best| best < h.top);
+    h.bundles.is_none() && seen.is_some_and(news)
 }
 
 /// Whether `h` is the slot picked, or the one whose menu is open.
@@ -1285,6 +1486,7 @@ fn picks(ui: &BankUi, h: &Held) -> bool {
 fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> SlotView {
     let shown = h.shown(sim, ui.room());
     SlotView {
+        holding: shown.holding,
         ask: ask(sim, &shown, text, fmt),
         best_raw: shown.best.0,
         band: match shown.pick {
@@ -1299,7 +1501,7 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         better: rough::Offer::of(sim, h.item).and_then(|offer| offer.way(sim)),
         // Worked out for the slots that can be pressed, not for all in sight.
         to_bundle: if picks(ui.room(), h) {
-            Deal::Make(h.holding, shown.pick).most(sim)
+            Deal::Make(h.sells(), shown.pick).most(sim)
         } else {
             0
         },
@@ -1329,6 +1531,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
     let def = content.items.get(h.item);
     SlotView {
         holding: h.holding,
+        copies: h.copies,
         item: def.id.clone(),
         item_id: h.item,
         pick: None,
@@ -1337,12 +1540,13 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         bundles: h.bundles.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
         count: match h.holding {
             Holding::Stack(key) if h.bundles.is_some() => packed_count(sim, key, fmt),
-            Holding::Stack(_) => fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX)),
-            Holding::Instance(_) => String::new(),
+            Holding::Instance(_) if h.count == 1 => String::new(),
+            _ => fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX)),
         },
         ql: fmt.ql(h.ql.0),
         ql_raw: h.ql.0,
         best_raw: h.best.0,
+        top_raw: h.top.0,
         band: None,
         ql_band: ql_band(h.ql.0),
         rarity: rarity_rank(h.rarity),
@@ -1392,7 +1596,7 @@ fn ask(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Option<SaleAsk> {
     let def = content.items.get(h.item);
     // The commands of "Sell one" and "Sell all", as [`command`] has them.
     let losses = [1, u64::MAX].map(|count| {
-        let sell = match (h.holding, h.pick) {
+        let sell = match (h.sells(), h.pick) {
             (Holding::Stack(key), _) if h.bundles.is_some() => BankCmd::SellBundles { key, count },
             (Holding::Stack(key), pick @ Pick::Only(_)) => BankCmd::SellOf { key, pick, count },
             (what, _) => BankCmd::Sell { what, count },
@@ -1476,14 +1680,10 @@ fn detail_and_menu(
 /// a sold slot's does: its buttons would be the whole stack's, under a pointer
 /// that is still clicking.
 fn sold_out(sim: &Sim, h: &Held, band: Option<Band>) -> bool {
-    let (Holding::Stack(key), Some(band)) = (h.holding, band) else {
+    let (Holding::Stack(_), Some(band)) = (h.sells(), band) else {
         return false;
     };
-    if h.bundles.is_some() {
-        return false;
-    }
-    let stack = sim.world.bank.stack(key);
-    stack.is_some_and(|s| s.count > 0 && s.band(band).count == 0)
+    h.bundles.is_none() && h.count > 0 && h.band(sim, band).count == 0
 }
 
 /// Whether one of `h` rounds down to no coin at all.
@@ -1502,7 +1702,11 @@ fn buttons(
     let can_sell = sellable(sim, h);
     let by_itself = can_sell && !h.only_bundles(sim);
     // As the rules do: what sells only in bundles stays.
-    let below = |o: &Held| match o.holding {
+    let below = |o: &Held| match o.sells() {
+        Holding::Stack(key) if o.copies.is_some() => {
+            let goes = |ql| ql < h.best && !trade::cheap(&sim.content, (o.item, o.rarity), ql);
+            copies(sim, key, o.apart).any(|(_, ql, _)| goes(ql))
+        }
         Holding::Stack(key) => {
             let stack = sim.world.bank.stack(key);
             let goes = |ql| ql < h.best && !trade::cheap(&sim.content, (o.item, o.rarity), ql);
@@ -1513,7 +1717,7 @@ fn buttons(
     let lower = all.iter().any(|o| {
         let plain = o.rarity == Rarity::Common && o.bundles.is_none();
         // As the rules do: what is in use stays.
-        let kept = matches!(o.holding, Holding::Instance(_)) && used.uses(o.holding);
+        let kept = matches!(o.holding, Holding::Instance(_)) && o.used(used);
         plain && o.item == h.item && below(o) && sellable(sim, o) && !kept
     });
     let food = auto_eat(sim, h.item);
@@ -1540,6 +1744,7 @@ fn buttons(
             label: match (&offer, what) {
                 (Some(offer), Do::Bundle) => to_bundle(offer),
                 (_, Do::SellOne) if h.bundles.is_some() => text.get("bank.sell_bundle"),
+                (_, Do::Lock) if h.copies.is_some() && h.count > 1 => text.get("bank.lock_one"),
                 _ => text.get(do_key(what, h.locked, food == Some(true))),
             },
             enabled: match what {
@@ -1575,12 +1780,14 @@ fn buttons(
 /// The units of `h` by quality band, `picked` lit; none when they are all in
 /// one.
 fn bands(sim: &Sim, h: &Held, picked: Option<Band>, fmt: &Fmt) -> Vec<BandView> {
-    let (Holding::Stack(key), None) = (h.holding, h.bundles) else {
+    let (Holding::Stack(_), None) = (h.sells(), h.bundles) else {
         return Vec::new();
     };
-    let stack = sim.world.bank.stack(key);
-    let all = stack.into_iter().flat_map(rules::state::Stack::bands);
-    let all = all.map(|(band, lot)| BandView {
+    let mut lots: BTreeMap<Band, Lot> = BTreeMap::new();
+    for (band, lot) in h.lots(sim) {
+        lots.entry(band).or_default().put(lot);
+    }
+    let all = lots.into_iter().map(|(band, lot)| BandView {
         band: band.0,
         points: super::picks::band_name(band),
         count: fmt.count(i64::try_from(lot.count).unwrap_or(i64::MAX)),
@@ -1647,10 +1854,10 @@ fn detail(
         ql_band: ql_band(h.ql.0),
         facts: facts(sim, h, text, fmt),
         bands: bands(sim, whole, ui.band, fmt),
-        used: if h.bundles.is_some() {
-            None
-        } else {
-            in_use::said(sim, in_use, h.holding, text, fmt)
+        used: match (h.bundles, h.copies) {
+            (Some(_), _) => None,
+            (None, Some(_)) => in_use::said_of_spares(sim, in_use, h.holding, text, fmt),
+            (None, None) => in_use::said(sim, in_use, h.holding, text, fmt),
         },
         kept,
         buttons: buttons((sim, in_use), h, all, text),
@@ -1675,6 +1882,10 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
         Holding::Stack(_) => {
             say("bank.fact.held", many);
         }
+        // Of alike copies: how many, and from what to what quality.
+        Holding::Instance(_) if h.count > 1 => {
+            say("bank.fact.held", how_many(sim, h, text, fmt));
+        }
         Holding::Instance(id) => {
             let held = sim.world.bank.instances.get(&id);
             if let Some(held) = held.filter(|i| super::best(i, text, fmt).is_some()) {
@@ -1694,7 +1905,12 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
     if let Some(material) = def.material.filter(|_| !free) {
         let id = &content.materials.get(material).id;
-        say("bank.fact.material", text.get(&format!("material.{id}")));
+        let of = text.get(&format!("material.{id}"));
+        // Most names say it.
+        let name = super::item_name(content, h.item, text).to_lowercase();
+        if !name.contains(&of.to_lowercase()) {
+            say("bank.fact.material", of);
+        }
     }
     if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt)
         && !free
@@ -1748,6 +1964,25 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     out
 }
 
+/// How many plain copies `h` is, and from what to what quality.
+fn how_many(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> String {
+    let many = fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX));
+    let of_it = h.lots(sim).into_iter();
+    let of_it = of_it.filter(|(band, _)| !matches!(h.pick, Pick::Only(own) if own != *band));
+    let mut qualities = of_it.map(|(_, lot)| fmt.ql(lot.ql().0));
+    let least = qualities.next().unwrap_or_default();
+    let most = qualities.next_back().filter(|most| *most != least);
+    let held = most.map(|most| {
+        let words = [
+            ("count", &many as _),
+            ("least", &least as _),
+            ("most", &most as _),
+        ];
+        text.ctx().text_with("bank.span", &words)
+    });
+    held.unwrap_or(many)
+}
+
 /// What one of `h` and all of it sell for, and how many of it sell only in bundles.
 fn sale_facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let mut out = Vec::new();
@@ -1766,7 +2001,10 @@ fn sale_facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     }
     // Some of a stack may be too poor to sell one by one.
     let loose = h.count.saturating_sub(all.count);
-    if worthless_alone(sim, h) {
+    // A tray of tools has more to say than room, and the worst goes first anyway.
+    let tray = h.copies.is_some() && h.count > 1;
+    if tray {
+    } else if worthless_alone(sim, h) {
         let label = text.get("bank.fact.alone");
         out.push(Fact::new(label, text.get("bank.nothing_alone")));
     } else if h.count.max(all.count) == 1 {
@@ -1829,7 +2067,16 @@ pub fn show(ui: &mut UiState, sim: &Sim, slot: impl Into<SlotId>, cols: u8, text
         PageRef::Bank
     };
     ui.tabs.remove(&ui.page);
+    // One of the plain copies lies in their tray, but for the one in use.
+    let slot = match slot.holding {
+        Holding::Instance(id) if follow::counted(id) && !InUse::of(sim).uses(slot.holding) => {
+            let key = bundle::key_of(sim, slot.holding);
+            key.map_or(slot, |key| Holding::Stack(key).into())
+        }
+        _ => slot,
+    };
     let room = ui.room_mut();
+    room.follow.let_go();
     room.search = SearchBox::default();
     (room.picked, room.packed, room.band) = (Some(slot.holding), slot.packed, None);
     settle(sim, ui, text);
@@ -1843,15 +2090,21 @@ pub fn show(ui: &mut UiState, sim: &Sim, slot: impl Into<SlotId>, cols: u8, text
     ui.scrolls.insert(ui.page.clone(), row);
 }
 
-/// Marks `holding` seen.
-fn see(ui: &mut UiState, holding: Holding) {
+/// Marks `what` seen.
+fn see(ui: &mut UiState, what: (Holding, Ql)) {
     if let Some(seen) = &mut ui.room_mut().seen {
-        seen.insert(holding);
+        saw(seen, what);
     }
 }
 
 /// What `what` asks of `slot`, as intents.
-fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
+fn act(view: &BankView, ui: &mut UiState, slot: &SlotView, what: Do) -> Vec<Intent> {
+    let room = ui.room_mut();
+    // One of the copies goes out of the tray, and stays the one told of.
+    let takes = matches!(what, Do::Lock | Do::Wear | Do::Raise) && slot.copies.is_some();
+    if takes && room.slot() == Some(slot.id()) {
+        room.follow.take();
+    }
     if let (Do::Upgrade, Holding::Instance(id)) = (what, slot.holding) {
         return vec![Intent::Upgrade(id)];
     }
@@ -1905,7 +2158,8 @@ fn ask_many(view: &BankView, slot: &SlotView, what: Do) -> Option<QuantityOpen> 
     let (title, deal) = match (what, slot.holding) {
         (Do::Bundle, holding) => {
             let pick = slot.band.map_or(Pick::Worst, Pick::Only);
-            (0, Deal::Make(holding, pick))
+            let of = slot.copies.map_or(holding, Holding::Stack);
+            (0, Deal::Make(of, pick))
         }
         (Do::SellSome, Holding::Stack(key)) => (1, Deal::Sell(key)),
         (Do::BreakUp, Holding::Stack(key)) => (2, Deal::BreakUp(key)),
@@ -1922,6 +2176,9 @@ fn ask_many(view: &BankView, slot: &SlotView, what: Do) -> Option<QuantityOpen> 
 
 /// What the pointer asks of the bank this frame.
 pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Intent> {
+    if p.clicked.is_some() {
+        ui.room_mut().follow.rest();
+    }
     let hit = |h: Option<shuyi::ui::frame::Hit>, w| {
         h.filter(|h| h.widget == w)
             .and_then(|h| u16::try_from(h.item).ok())
@@ -1932,7 +2189,7 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
             let enabled = menu.rows.get(usize::from(row)).is_some_and(|b| b.enabled);
             let slot = view.open.as_ref().filter(|_| enabled);
             let what = slot.and_then(|slot| Some((slot, *slot.does.get(usize::from(row))?)));
-            return what.map_or_else(Vec::new, |(slot, what)| act(view, slot, what));
+            return what.map_or_else(Vec::new, |(slot, what)| act(view, ui, slot, what));
         }
         if p.clicked.is_some() || p.released {
             ui.room_mut().menu = None;
@@ -1949,16 +2206,17 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         && let Some(n) = hit(p.over, widget::SLOT)
         && let Some(slot) = view.slot(n)
     {
-        see(ui, slot.holding);
+        see(ui, slot.seen());
     }
     if let Some(n) = hit(p.clicked, widget::SLOT)
         && let Some(slot) = view.slot(n)
     {
-        see(ui, slot.holding);
+        see(ui, slot.seen());
         let room = ui.room_mut();
         // All of it, whichever band was told of.
         room.band = None;
-        (room.picked, room.packed) = (Some(slot.holding), slot.id().packed);
+        (room.picked, room.packed) = (Some(slot.id().holding), slot.id().packed);
+        room.follow.let_go();
     }
     if let Some(tab) = hit(p.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(0)));
@@ -1987,7 +2245,7 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
             // A second click lets it go.
             room.band = band.filter(|_| room.band != band);
         }
-        Some(n) => intents.extend(press(view, n.saturating_sub(1))),
+        Some(n) => intents.extend(press(view, ui, n.saturating_sub(1))),
     }
     intents
 }
@@ -2013,7 +2271,7 @@ fn sorted(view: &BankView, ui: &mut UiState, p: &PointerInput) {
 }
 
 /// Presses detail button `n` for the picked slot.
-fn press(view: &BankView, n: u32) -> Vec<Intent> {
+fn press(view: &BankView, ui: &mut UiState, n: u32) -> Vec<Intent> {
     let Some(detail) = &view.detail else {
         return Vec::new();
     };
@@ -2023,13 +2281,13 @@ fn press(view: &BankView, n: u32) -> Vec<Intent> {
     let enabled = detail.buttons.get(n).is_some_and(|b| b.enabled);
     let picked = view.picked.as_ref().filter(|_| enabled);
     let what = picked.and_then(|slot| Some((slot, *slot.does.get(n)?)));
-    what.map_or_else(Vec::new, |(slot, what)| act(view, slot, what))
+    what.map_or_else(Vec::new, |(slot, what)| act(view, ui, slot, what))
 }
 
 /// Opens the item menu of the slot `n` the pointer is on (a right-click).
 pub fn menu_at(view: &BankView, ui: &mut UiState, n: u16) {
     if let Some(slot) = view.slot(n) {
-        see(ui, slot.holding);
+        see(ui, slot.seen());
         ui.room_mut().menu = Some(slot.id());
     }
 }

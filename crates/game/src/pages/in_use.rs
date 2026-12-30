@@ -14,7 +14,7 @@ use rules::content::Content;
 use rules::content::kinds::action::Need;
 use rules::gear::Work;
 use rules::ids::{ActionId, InstanceId, SkillId, ToolKind};
-use rules::in_use::{InUse, Role, Than, Thing};
+use rules::in_use::{InUse, Other, Role, Than, Thing};
 use rules::mods::{Op, Target};
 use rules::rarity::gives;
 use rules::state::{Activity, ImproveStep};
@@ -169,7 +169,31 @@ pub fn said(
             other: None,
         });
     }
-    let other = about.instead()?;
+    spare(sim, about.instead()?, text, fmt)
+}
+
+/// What the bank's sheet says of a tray of spares, `what` the best of them: what is
+/// used in its place, which may be one just like it.
+pub fn said_of_spares(
+    sim: &Sim,
+    in_use: &InUse<'_>,
+    what: Holding,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<UseView> {
+    let about = in_use.about(what);
+    // The one in use has the number of those alike.
+    let like = about.used.first().map(|role| Other {
+        role: role.clone(),
+        what,
+        than: Than::AsGood,
+    });
+    spare(sim, like.as_ref().or(about.instead())?, text, fmt)
+}
+
+/// That `other` is used in the place of the thing shown.
+// check-text: not a data name, text keys
+fn spare(sim: &Sim, other: &Other, text: &Text<'_>, fmt: &Fmt) -> Option<UseView> {
     let key = match (other.than, &other.role) {
         (Than::Better, _) => "use.better",
         (Than::AsGood, _) => "use.as_good",

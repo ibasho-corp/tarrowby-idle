@@ -18,12 +18,13 @@ use game::shell::modal::hit as modal;
 use game::shell::{Shell, cheats, guide};
 use game::skin::laid::{self, Laid, What};
 use game::skin::widget;
-use game::view::header;
 use game::view::overlay::ModalBody;
 use game::view::sidebar::RowKind;
+use game::view::{PageView, header};
 use rules::Command;
 use rules::allow::{self, Taker};
 use rules::body::Meal;
+use rules::cheat::CheatCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::shop::Offer;
 use rules::gear::ToolPick;
@@ -31,7 +32,7 @@ use rules::ids::Table;
 use rules::mods::{Modifier, Target};
 use rules::settings::SettingCmd;
 use rules::state::{Instance, Rarity};
-use rules::units::{Coins, Pts, Ql, Worth};
+use rules::units::{Band, Coins, Pts, Ql, Worth};
 use shuyi::core::TurnRules;
 use shuyi::core::timer::Countdown;
 use shuyi::prelude::Rect;
@@ -1040,7 +1041,7 @@ fn the_bonus_of_a_metal_tool_is_whole_on_its_sheet() {
         }
         let sim = sim(&mut h).unwrap();
         sim.world.grant(&content, item, 1, Ql(90 * Ql::SCALE));
-        let newest = sim.world.bank.instances.keys().next_back();
+        let newest = sim.world.bank.instances.own().keys().next_back();
         let what = rules::Holding::Instance(*newest.unwrap());
         let world = sim.clone();
         let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
@@ -1061,6 +1062,67 @@ fn the_bonus_of_a_metal_tool_is_whole_on_its_sheet() {
     }
     assert!(seen > 10, "{seen}");
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The sheet of a tray of many alike has room for all it says, whatever the thing: how
+/// many, its groups, what one just as good is used in its place and every button. So has
+/// the sheet of one group of it (ticket 0722).
+#[test]
+fn the_sheet_of_many_alike_has_room_for_all_it_says() {
+    let mut h = crate::in_the_world();
+    h.show_debug(cheats::SPARES);
+    h.steps(2);
+    // Of rare ones there are never that many.
+    let some = sim(&mut h).unwrap();
+    for item in some.content.clone().items.names.ids() {
+        for ql in [30, 90, 90] {
+            let give = CheatCmd::Stock {
+                item,
+                rarity: Rarity::Rare,
+                count: 1,
+                ql: Ql(ql * Ql::SCALE),
+                best: Ql(ql * Ql::SCALE),
+            };
+            let _ = some.apply(&Command::Cheat(give));
+        }
+    }
+    h.steps(1);
+    let world = sim(&mut h).unwrap().clone();
+    let content = world.content.clone();
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let words = game::text::Text::over(&ctx, &content.text);
+    let as_good = words.get("use.as_good").replace("{thing}", "");
+    let (mut seen, mut spares, mut bad) = (0, 0, BTreeSet::new());
+    for (item, def) in content.items.iter().filter(|(_, def)| !def.stack) {
+        let common = rules::state::StackKey::common(item);
+        let rare = rules::state::StackKey {
+            rarity: Rarity::Rare,
+            ..common
+        };
+        for (key, band) in [(common, None), (common, Some(Band(3))), (rare, None)] {
+            let what = rules::Holding::Stack(key);
+            let shell = h.screen_mut::<Shell>().unwrap();
+            game::pages::bank::show(shell.ui_mut(), &world, what, 8, &words);
+            shell.ui_mut().room_mut().band = band;
+            h.steps(1);
+            let all = frame(&mut h);
+            let PageView::Bank(view) = &h.screen::<Shell>().unwrap().view().page else {
+                panic!("{}: not the bank", def.id);
+            };
+            let detail = view.detail.as_ref();
+            let detail = detail.unwrap_or_else(|| panic!("{}: no sheet", def.id));
+            let bands = if key == common { 6 } else { 2 };
+            assert_eq!(detail.bands.len(), bands, "{}", def.id);
+            seen += 1;
+            let said = detail.used.as_ref().map(|used| &used.words);
+            spares += usize::from(said.is_some_and(|said| said.starts_with(&as_good)));
+            for line in wrong(&all, &[], false) {
+                bad.insert(format!("{} {:?} {band:?}: {line}", def.id, key.rarity));
+            }
+        }
+    }
+    assert!(seen > 10 && spares > 10, "{seen}, {spares}");
+    assert!(bad.is_empty(), "{} {bad:#?}", bad.len());
 }
 
 /// What a thing does, in two lines over why it can't be made, begins inside the

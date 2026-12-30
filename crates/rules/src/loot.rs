@@ -204,7 +204,7 @@ pub(crate) fn rolled(
 pub(crate) fn has_room(content: &Content, world: &World, drop: &Drop) -> bool {
     let bank = &world.bank;
     if !content.items.get(drop.item).stack {
-        return bank.has_room_for_instances(content, drop.count);
+        return true;
     }
     let key = StackKey {
         item: drop.item,

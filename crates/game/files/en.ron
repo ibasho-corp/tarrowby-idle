@@ -138,6 +138,11 @@
     "hint.aim_five": "Click to stop after 5 more quality",
     "hint.aim_ten": "Click to stop after 10 more quality",
     "hint.aim_limit": "Click to stop at the best quality your skill allows now",
+    "hint.aim_five_now": "Stops after 5 more quality",
+    "hint.aim_ten_now": "Stops after 10 more quality",
+    "hint.aim_limit_now": "Stops at the best quality your skill allows now",
+    "hint.aim_on_now": "Keeps going until something runs out. Your limit goes up with your skill",
+    "hint.aim_best_now": "Repairs it and stops there",
     "hint.farm_plot": "Click to see this plot",
     "hint.farm_crop": "Click to grow this here next",
     "hint.farm_round": "Click to harvest, tend and sow everything that is due. Then your other work goes on",
@@ -338,6 +343,7 @@
     "project.built": "Finished, quality {ql}",
     // What a thing gives at home, and how a bow shoots (`pages/goods.rs`).
     "home.line": "At home: {gives}",
+    "home.line_best": "At home: {gives}. Your best: quality {ql}",
     "home.line_now": "At home: {gives}. Your best gives: {now}",
     "home.fact": "At home",
     "home.all": "all work",
@@ -852,7 +858,7 @@
     "hint.find_use": "Shows the recipes it goes in",
     "hint.rare": "Adds one of it to the recipe",
     // The rare things a recipe can take.
-    "rare.pick": "Click a rare material to use it here",
+    "rare.pick": "Click one to use it",
     "rare.odds": "{tier} {n}",
     "rare.gains": "As much skill as {time} of this work. +{ql} quality.",
     "rare.uses_about": "Pick a recipe to use it in.",
@@ -1230,6 +1236,7 @@
     "bank.fact.quality": "Quality",
     "bank.fact.held": "You have",
     "bank.fact.best": "Best quality",
+    "bank.span": "{count}, quality {least} to {most}",
     "bank.fact.metal": "Bonus",
     "bank.fact.material": "Made of",
     "bank.fact.trains": "Trains",
@@ -1266,7 +1273,6 @@
     "bundle.kept": "Bundles left",
     "bundle.back": "Items you get back",
     "bundle.pays": "They sell for",
-    "bundle.slots": "Bank slots taken",
     "bundle.sizes": "{least} to {most}",
     "bundle.price_one": "Price for one bundle",
     "bundle.price_all": "Price for all {count}",
@@ -1299,6 +1305,7 @@
     "bank.raise": "Use wishbone",
     "bank.use_tool": "Use for all work",
     "bank.lock": "Lock",
+    "bank.lock_one": "Lock one",
     "bank.unlock": "Unlock",
 
     // The shop (ticket 0406): its offers and the quantity picker.

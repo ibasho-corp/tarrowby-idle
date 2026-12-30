@@ -117,6 +117,9 @@ fn thing(kit: &mut Kit<'_>, row: &ThingRow, item: u32, r: PxRect, look: &Look) {
         Rim::of_rarity(row.rarity)
     };
     kit.item(&row.icon.id, false, tray, rim);
+    if !row.count.is_empty() {
+        kit.count(&row.count, tray.x + SMALL - 4, tray.y + 2);
+    }
     if row.used {
         let at = (tray.x + SMALL - 20, tray.y + SMALL - 20);
         kit.in_use(Rect::new(at.0, at.1, 16, 16));

@@ -272,7 +272,23 @@ fn furniture_says_what_it_gives_at_home_beside_what_there_is() {
     };
     give(&mut h, "stool", 1);
     open(&mut h, "carpentry", "improve");
-    assert_eq!(stools(&h), ["In use", "Spare"]);
+    // Two just alike are one row, and one of them is in use.
+    assert_eq!(stools(&h), ["In use"]);
+    // One of its own is a row of its own.
+    let (item, _) = sim(&mut h).content.items.find("stool").unwrap();
+    let (id, _) = sim(&mut h).world.bank.instances.of(item).next().unwrap();
+    let own = sim(&mut h).world.own(id);
+    sim(&mut h)
+        .world
+        .bank
+        .instances
+        .get_mut(&own)
+        .unwrap()
+        .locked = true;
+    h.steps(2);
+    let mut all = stools(&h);
+    all.sort();
+    assert_eq!(all, ["In use", "Spare"]);
 }
 
 #[test]

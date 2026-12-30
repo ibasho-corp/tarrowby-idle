@@ -1,5 +1,5 @@
 //! The bank (`docs/architecture.md` §10.1): stacks by item, rarity and
-//! tier, and item instances. Declared by ticket 0201; ticket 0204 fills it.
+//! tier, and single things, which take no slot. Declared by ticket 0201; ticket 0204 fills it.
 //!
 //! A stack keeps its units by quality band ([`Band`]): of each, the count and
 //! the sum of its units' quality, so its average is exact. Putting in never
@@ -45,7 +45,7 @@ pub struct Bank {
     /// hashes as before there were bundles.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bundles: BTreeMap<StackKey, Vec<Pile>>,
-    /// How many stacks and instances the bank holds by itself, the pantry's
+    /// How many stacks the bank holds by itself, the pantry's
     /// aside ([`Bank::room`] has the chests' too).
     pub slots: u16,
     /// The items whose stacks know their best units: those that help at home
@@ -112,6 +112,15 @@ pub struct Lot {
 }
 
 impl Lot {
+    /// `count` units of quality `ql`.
+    #[must_use]
+    pub fn of(count: u64, ql: Ql) -> Lot {
+        Lot {
+            count,
+            ql_sum: count.saturating_mul(ql.0.into()),
+        }
+    }
+
     /// The average quality, floored; `Ql(0)` when there are none.
     #[must_use]
     pub fn ql(&self) -> Ql {
@@ -526,9 +535,10 @@ impl Pass {
 }
 
 impl Instance {
-    /// A new, common `item` of quality `ql`.
+    /// A new, common `item` of quality `ql`, rounded down to a hundredth.
     #[must_use]
     pub fn new(item: ItemId, ql: Ql) -> Instance {
+        let ql = ql.to_hundredth();
         Instance {
             item,
             ql,
@@ -541,6 +551,14 @@ impl Instance {
         }
     }
 
+    /// Whether it has nothing to remember but its item, rarity and quality, so
+    /// that it may be counted with others alike (`super::singles`).
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        let as_made = self.best == self.ql && self.used == 0 && self.pass.is_none();
+        as_made && !self.locked && self.enchants.is_empty()
+    }
+
     /// The quality use has taken since it was at its best.
     #[must_use]
     pub const fn lost(&self) -> Ql {
@@ -549,10 +567,9 @@ impl Instance {
 }
 
 impl Bank {
-    /// Slots in use: every stack kept (empty locked ones too) but the
-    /// pantry's, and every instance. What is in bundles sits with its own stack, or in
-    /// the slot that stack would have; bundled instances keep a slot each, so that
-    /// they can always be broken up.
+    /// Slots in use: every stack kept (empty locked ones too) but the pantry's.
+    /// What is in bundles sits with its own stack, or in the slot that stack would
+    /// have. Single things (tools, weapons, armor and their parts) take none.
     #[must_use]
     pub fn used(&self, content: &Content) -> u16 {
         let stacks = self.stacks.keys().filter(|k| !content.in_pantry(k.item));
@@ -560,11 +577,7 @@ impl Bank {
             let stacks = piles.iter().any(|pile| pile.units.count > 0);
             stacks && !self.stacks.contains_key(key) && !content.in_pantry(key.item)
         });
-        let singles = self.bundles.values().flatten();
-        let singles: usize = singles.map(|pile| pile.singles.len()).sum();
         let n = stacks.count().saturating_add(alone.count());
-        let n = n.saturating_add(self.instances.len());
-        let n = n.saturating_add(singles);
         u16::try_from(n).unwrap_or(u16::MAX)
     }
 
@@ -591,10 +604,10 @@ impl Bank {
             || self.free(content) > 0
     }
 
-    /// Whether `n` more instances fit. None always do, even in a bank over
+    /// Whether `n` more slots are free. None always are, even in a bank over
     /// full (one of an old save whose items the bank now keeps).
     #[must_use]
-    pub fn has_room_for_instances(&self, content: &Content, n: u64) -> bool {
+    pub fn has_slots(&self, content: &Content, n: u64) -> bool {
         n == 0 || u64::from(self.used(content)).saturating_add(n) <= u64::from(self.room(content))
     }
 
@@ -892,23 +905,25 @@ mod tests {
     }
 
     #[test]
-    fn room_counts_stacks_and_instances() {
+    fn room_counts_stacks_and_no_single_things() {
         let mut bank = Bank {
-            slots: 2,
+            slots: 1,
             ..Bank::default()
         };
         let none = Content::default();
         let a = bank.put(ItemId(0), Rarity::Common, 5, Ql(100_000));
         assert!(bank.has_room_for(&none, a));
-        assert!(bank.has_room_for(&none, StackKey::common(ItemId(1))));
+        assert!(!bank.has_room_for(&none, StackKey::common(ItemId(1))));
+        bank.slots = 2;
         bank.instances
             .insert(InstanceId(0), Instance::new(ItemId(2), Ql(200_000)));
-        assert_eq!(bank.used(&none), 2);
+        assert_eq!(bank.used(&none), 1, "a single thing takes no slot");
+        assert!(bank.has_room_for(&none, StackKey::common(ItemId(1))));
+        bank.slots = 1;
         assert!(bank.has_room_for(&none, a), "a kept stack always has room");
         assert!(!bank.has_room_for(&none, StackKey::common(ItemId(1))));
-        assert!(!bank.has_room_for_instances(&none, 1));
         bank.take(a, 5);
-        assert_eq!(bank.used(&none), 1, "an emptied stack goes");
+        assert_eq!(bank.used(&none), 0, "an emptied stack goes");
     }
 
     #[test]

@@ -203,16 +203,10 @@ pub fn most(sim: &Sim, shop: ShopId, place: u16, offer: &Offer) -> u32 {
     let world = &sim.world;
     let bought = bought(world, shop, place, offer);
     let mut hi = left(world, offer, bought).unwrap_or(MOST).min(MOST);
-    if let Give::Item { item, .. } = offer.give
-        && !sim.content.items.get(item).stack
-    {
-        let free = world.bank.free(&sim.content);
-        hi = hi.min(u32::from(free));
-    }
     if is_free(offer) {
         hi = hi.min(1);
     }
-    if !fits(&sim.content, world, offer, 1) {
+    if !fits(&sim.content, world, offer) {
         return 0;
     }
     // The price only grows with the count: the most it can pay for.
@@ -331,7 +325,7 @@ pub fn shown(sim: &Sim, offer: &Offer) -> bool {
     let kind = |item| rules::gear::kind(&sim.content, item);
     let spare = is_free(offer)
         && kind(item).is_some()
-        && (sim.world.bank.instances.values()).any(|i| kind(i.item) == kind(item));
+        && (sim.world.bank.instances.rows()).any(|(_, i, _)| kind(i.item) == kind(item));
     super::has_use(&sim.content, item) && !spare
 }
 

@@ -45,15 +45,17 @@ fn stub_commands_round_trip_through_ron() {
 #[test]
 fn advance_moves_time_only() {
     let mut sim = sim();
+    // The first command counts the tools that are alike.
+    sim.apply(&Command::Advance { steps: 1 }).unwrap();
     let before = sim.world.clone();
     assert_eq!(sim.check(&Command::Advance { steps: 90 }), Ok(()));
     assert_eq!(sim.world, before, "check changed the world");
     let events = sim.apply(&Command::Advance { steps: 90 }).unwrap();
     assert_eq!(events, Vec::new());
     sim.apply(&Command::Advance { steps: 30 }).unwrap();
-    assert_eq!(sim.world.now, Steps(120));
+    assert_eq!(sim.world.now, Steps(121));
     let mut moved = before;
-    moved.now = Steps(120);
+    moved.now = Steps(121);
     assert_eq!(sim.world, moved);
 }
 

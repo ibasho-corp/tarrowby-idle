@@ -15,7 +15,7 @@ use rules::gear::{self, ToolPick, Work, best_tool, tool_rank};
 use rules::ids::{ActionId, InstanceId, ItemId, SkillId, ToolKind};
 use rules::in_use::{self, Role, Thing, works_with};
 use rules::settings::SettingCmd;
-use rules::{Command, Holding, Sim};
+use rules::{Command, Holding, Ql, Sim};
 
 use super::need::{self, Want};
 use super::{best, gear_facts, kit_list, tool_name};
@@ -63,25 +63,30 @@ pub fn skill_name(content: &Content, skill: SkillId, text: &Text<'_>) -> String 
 
 /// The items held that are tools of `kind`: the best of each and how many there
 /// are, the best first, as the game ranks them for `work`.
-pub fn held(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId, usize)> {
-    let content = &sim.content;
-    let mut all: BTreeMap<ItemId, (InstanceId, usize)> = BTreeMap::new();
+pub fn held(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId, u64)> {
     let bank = &sim.world.bank.instances;
-    let rank = |id: InstanceId| bank.get(&id).map(|i| tool_rank(content, i, work));
-    for (&id, held) in bank {
-        let tool = content.items.get(held.item).tool.as_ref();
-        if tool.is_none_or(|t| t.kind != kind) {
-            continue;
-        }
-        let own = all.entry(held.item).or_insert((id, 0));
-        own.1 += 1;
-        if rank(id) > rank(own.0) {
-            own.0 = id;
+    let count = |item| bank.of_with(item).map(|(.., n)| n).sum();
+    let all = bests(sim, kind, work).into_iter();
+    all.map(|(item, id)| (item, id, count(item))).collect()
+}
+
+/// [`held`] without how many there are: never copy by copy, as each slot of the bank asks
+/// in each frame.
+fn bests(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId)> {
+    let content = &sim.content;
+    let items = content.uses.tools.get(&kind).map_or(&[][..], |all| all);
+    let mut all: BTreeMap<ItemId, (Ql, InstanceId)> = BTreeMap::new();
+    for (id, held) in sim.world.bank.instances.of_items(items) {
+        let rank = tool_rank(content, held, work);
+        let own = all.entry(held.item).or_insert((rank, id));
+        // The one found first of those as good, as the game picks.
+        if rank > own.0 {
+            *own = (rank, id);
         }
     }
-    let mut all: Vec<_> = all.into_iter().map(|(i, (id, n))| (i, id, n)).collect();
-    all.sort_by_key(|&(_, id, _)| (std::cmp::Reverse(rank(id)), id));
-    all
+    let mut all: Vec<_> = all.into_iter().collect();
+    all.sort_by_key(|&(_, (rank, id))| (std::cmp::Reverse(rank), id));
+    all.into_iter().map(|(item, (_, id))| (item, id)).collect()
 }
 
 /// Whether there is anything to pick for a tool of `kind`: two items to pick
@@ -89,7 +94,7 @@ pub fn held(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId, u
 pub fn choice(sim: &Sim, kind: ToolKind) -> bool {
     let picks = &sim.world.settings.tools;
     let picked = picks.for_all(kind).is_some() || picks.skills(kind).next().is_some();
-    picked || held(sim, kind, Work::All).len() > 1
+    picked || bests(sim, kind, Work::All).len() > 1
 }
 
 /// The piece of work that stands for that at a page's head: the `nth` way the
@@ -171,9 +176,9 @@ pub fn other(sim: &Sim, what: Holding) -> Option<(ToolKind, ItemId)> {
     }
     let (used, _) = best_tool(content, world, &world.bank, (kind, None))?;
     let used = world.bank.instances.get(&used)?.item;
-    let best = held(sim, kind, Work::All)
+    let best = bests(sim, kind, Work::All)
         .iter()
-        .any(|&(_, best, _)| best == id);
+        .any(|&(_, best)| best == id);
     (used != own && best).then_some((kind, own))
 }
 

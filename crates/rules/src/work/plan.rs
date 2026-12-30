@@ -28,7 +28,7 @@ use crate::rarity::pass::{self, Help};
 use crate::refusal::Refusal;
 use crate::roads;
 use crate::sim::Sim;
-use crate::state::{Bank, Pick, Rarity, Singles, StackKey, Until};
+use crate::state::{Bank, Pick, Rarity, StackKey, Until};
 use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::veins::{self, Vein};
 
@@ -410,12 +410,7 @@ fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
             .clone()
             .flat_map(|&item| bank.stacks_of(item))
             .collect(),
-        instances: if items.clone().all(|&item| content.items.get(item).stack) {
-            Singles::default()
-        } else {
-            let held = items.flat_map(|&item| bank.instances.of(item));
-            held.map(|(id, i)| (id, i.clone())).collect()
-        },
+        instances: bank.instances.only(items),
         splits: BTreeMap::new(),
         bundles: BTreeMap::new(),
         slots: bank.slots,
@@ -543,7 +538,11 @@ fn take_inputs(
             Source::Stack(key) => {
                 bank.take_as(*key, u64::from(take.count), take.pick);
             }
-            Source::Instances(ids) => bank.instances.retain(|id, _| !ids.contains(id)),
+            Source::Instances(ids) => {
+                for id in ids {
+                    bank.instances.remove(id);
+                }
+            }
         }
         takes.push(take);
     }
@@ -589,26 +588,26 @@ pub(crate) fn of_stack(bank: &Bank, key: StackKey, count: u32, pick: Pick) -> Ta
 
 /// The instances of `item` in `bank` at or above `min_ql` that `pick` may
 /// take, the first taken first: by quality, then the lowest `InstanceId`. Never one that is
-/// `kept`, locked, worn or worked on, and never a rare one.
+/// `kept`, locked, worn or worked on, and never a rare one. With how many each is.
 pub(crate) fn free_instances(
     sim: &Sim,
     (bank, kept): (&Bank, &[InstanceId]),
     item: ItemId,
     min_ql: Option<Ql>,
     pick: Pick,
-) -> Vec<(Ql, InstanceId)> {
+) -> Vec<(Ql, InstanceId, u64)> {
     let may = |ql: Ql| {
         let fits = !matches!(pick, Pick::Only(only) if only != ql.band());
         fits && min_ql.is_none_or(|min| ql >= min)
     };
-    let held = bank.instances.of(item);
-    let mut free: Vec<(Ql, InstanceId)> = held
-        .filter(|(id, i)| !i.locked && may(i.ql) && !kept.contains(id))
-        .filter(|(_, i)| i.rarity == Rarity::Common)
-        .filter(|(id, _)| !bank_cmd::in_use(&sim.world, *id))
-        .map(|(id, i)| (i.ql, id))
+    let held = bank.instances.of_with(item);
+    let mut free: Vec<(Ql, InstanceId, u64)> = held
+        .filter(|(_, i, _)| !i.locked && may(i.ql) && i.rarity == Rarity::Common)
+        .filter(|(id, _, _)| !bank_cmd::in_use(&sim.world, *id))
+        .map(|(id, i, n)| (i.ql, id, n - u64::from(kept.contains(&id))))
+        .filter(|&(_, _, n)| n > 0)
         .collect();
-    free.sort_unstable_by_key(|&(ql, id)| match pick {
+    free.sort_unstable_by_key(|&(ql, id, _)| match pick {
         Pick::Worst => (ql.0, id),
         _ => (u32::MAX - ql.0, id),
     });
@@ -624,7 +623,13 @@ fn instances_of(
     pick: Pick,
 ) -> Option<Take> {
     let free = free_instances(sim, from, item, min_ql, pick);
-    let picked = free.get(..usize::try_from(count).ok()?)?;
+    let units = free.iter().flat_map(|&(ql, id, n)| {
+        std::iter::repeat_n((ql, id), usize::try_from(n).unwrap_or(usize::MAX))
+    });
+    let picked: Vec<_> = units.take(usize::try_from(count).ok()?).collect();
+    if picked.len() < usize::try_from(count).ok()? {
+        return None;
+    }
     let sum: u64 = picked.iter().map(|(ql, _)| u64::from(ql.0)).sum();
     let avg = sum.checked_div(u64::from(count)).unwrap_or(0);
     Some(Take {
@@ -653,23 +658,21 @@ struct Room<'a> {
     bank: &'a Bank,
     /// The stacks used up whole.
     spent: BTreeSet<StackKey>,
-    /// The slots that and the instances used up free.
+    /// The slots that frees.
     freed: u64,
 }
 
 impl<'a> Room<'a> {
     fn of(content: &'a Content, bank: &'a Bank, takes: &[Take]) -> Room<'a> {
         let mut spent: BTreeMap<StackKey, u64> = BTreeMap::new();
-        let mut freed = 0u64;
         for take in takes {
-            match &take.from {
-                Source::Stack(key) => *spent.entry(*key).or_default() += u64::from(take.count),
-                Source::Instances(ids) => freed += ids.len() as u64,
+            if let Source::Stack(key) = &take.from {
+                *spent.entry(*key).or_default() += u64::from(take.count);
             }
         }
         spent.retain(|key, n| bank.stack(*key).is_some_and(|s| s.count <= *n && !s.locked));
         let slotted = spent.keys().filter(|key| !content.in_pantry(key.item));
-        freed += slotted.count() as u64;
+        let freed = slotted.count() as u64;
         Room {
             content,
             bank,
@@ -711,7 +714,7 @@ impl<'a> Room<'a> {
     /// Whether `n` more slots are free.
     fn slots(&self, n: u64) -> bool {
         let more = n.saturating_sub(self.freed);
-        self.bank.has_room_for_instances(self.content, more)
+        self.bank.has_slots(self.content, more)
     }
 
     /// The stacks that `item` made in the range `ql` goes in and that need a
@@ -732,11 +735,11 @@ impl<'a> Room<'a> {
         keys
     }
 
-    /// Whether some of `item`, at least `least` of it, can come in: in a stack of
+    /// Whether some of `item` can come in: in a stack of
     /// either tier.
-    fn takes(&self, item: ItemId, least: u32, ql: (Ql, Ql)) -> bool {
+    fn takes(&self, item: ItemId, ql: (Ql, Ql)) -> bool {
         if !self.content.items.get(item).stack {
-            return self.slots(least.max(1).into());
+            return true;
         }
         let tiers = [ql.0, ql.1].map(|q| self.bank.tier_of(item, q));
         let tiers = if tiers[0] == tiers[1] { 1 } else { 2 };
@@ -754,16 +757,13 @@ impl<'a> Room<'a> {
             let mut rows = table
                 .into_iter()
                 .flat_map(|t| t.entries.iter().chain(&t.always));
-            return outs.any(|out| self.takes(out.item, out.count.0, ql))
-                || rows.any(|row| self.takes(row.item, row.count.0, row.ql.unwrap_or(ql)));
+            return outs.any(|out| self.takes(out.item, ql))
+                || rows.any(|row| self.takes(row.item, row.ql.unwrap_or(ql)));
         }
-        let new = def.outputs.iter().map(|out| {
-            if self.content.items.get(out.item).stack {
-                self.new_keys(out.item, ql).len() as u64
-            } else {
-                out.count.0.max(out.count.1).into()
-            }
-        });
+        // Single things take no slot.
+        let stacks = def.outputs.iter();
+        let stacks = stacks.filter(|out| self.content.items.get(out.item).stack);
+        let new = stacks.map(|out| self.new_keys(out.item, ql).len() as u64);
         self.slots(new.fold(0, u64::saturating_add))
     }
 }
@@ -812,13 +812,13 @@ fn made_per_hour_milli(
     let twice_units: u128 = def
         .outputs
         .iter()
-        .filter(|o| all || room.takes(o.item, o.count.0, ql))
+        .filter(|o| all || room.takes(o.item, ql))
         .map(|o| u128::from(o.chance.0) * (u128::from(o.count.0) + u128::from(o.count.1)))
         .sum();
     if let (true, Some(table)) = (def.only_finds(), def.extra) {
         let table = room.content.loot.get(table);
         let each = loot::average_milli(table, |row| {
-            all || room.takes(row.item, row.count.0, row.ql.unwrap_or(ql))
+            all || room.takes(row.item, row.ql.unwrap_or(ql))
         });
         let milli = c * u128::from(each) * HOUR / (one * u128::from(steps.max(1)));
         return u64::try_from(milli).unwrap_or(u64::MAX);

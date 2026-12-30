@@ -103,7 +103,7 @@ such as antlers and amber.
 
 | What | Proposed [tune] |
 |---|---|
-| Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools and gear take one slot each |
+| Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools, weapons, gear and their single parts take **no slot** (ticket 0722) |
 | Start | **64 slots** |
 | Buy more | +8 slots from the Trader, **20c** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
@@ -114,6 +114,14 @@ such as antlers and amber.
 Built: search, sorting, tabs by kind, lock, sell one or all, sell worse, bundles (below). Planned:
 tabs of the player's own, placeholders, filters by quality and
 rarity, splitting a stack, links to the Almanac.
+
+**Tools and gear** (ticket 0722) take no slot, so a full bank never refuses one and never stops the work that
+makes it. Plain copies of one item and rarity (not in use, not locked, never worn down or changed) lie in
+**one tray with a count**, however many there are. The tray shows their average quality; its sheet has how many there
+are, from what to what quality, how many of each color, and what is used in their place. The color picks some of
+them, as with a stack. What is done to one is done to the best, a sale and a bundle take the worst first. The one in
+use, a locked one and one with something to remember have a tray each. The Upgrade tab lists the copies the same way:
+the one in use, and the others with their count.
 
 The whole list of bank tools (meeting what Melvor Idle 2 added):
 
@@ -156,7 +164,7 @@ Decided: 2026-12-26. Source: ticket 0719. How it is counted: ADR-0018.
   gives back the very same items.
 - A locked thing is neither bundled nor sold.
 - Bundles have a slot of their own in the grid, with a cord over the icon and a count such as `11x3`. A stack
-  and its bundles share one bank slot. Single things, such as tools, take a slot each, in a bundle or not.
+  and its bundles share one bank slot. Single things, such as tools, take none, in a bundle or not.
 - What sells one by one keeps Sell one and Sell all. A stack with both kinds in it has all the buttons.
 - Selling a bundle of rare things asks first, as any rare sale does.
 

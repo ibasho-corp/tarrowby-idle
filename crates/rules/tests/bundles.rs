@@ -121,6 +121,8 @@ fn breaking_up_gives_back_the_same_units() {
     let mut sim = sim();
     let key = logs(&mut sim, 301, Ql(431_234));
     logs(&mut sim, 77, Ql(120_007));
+    // The first command counts the tools that are alike.
+    sim.apply(&Command::Advance { steps: 1 }).unwrap();
     let hash = sim.hash();
     let used = sim.world.bank.used(&sim.content);
     make(&mut sim, key, u64::MAX).unwrap();
@@ -165,23 +167,108 @@ fn single_things_go_the_worst_first_and_never_one_in_use() {
     let locked = hatchets(&mut sim, 1, Ql(100_000))[0];
     sim.world.bank.instances.get_mut(&locked).unwrap().locked = true;
     let what = Holding::Instance(good);
+    let key = bundle::key_of(&sim, what).unwrap();
     let used = sim.world.bank.used(&sim.content);
     let offer = bundle::offer(&sim, what).unwrap();
     assert_eq!(offer.loose, 4, "not the best, in use, nor the locked one");
     assert_eq!(offer.size, 3);
-    assert_eq!(offer.takes(1), &poor[..]);
+    let ids: Vec<_> = offer.takes(1).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, poor);
     let count = 1;
     bank(&mut sim, BankCmd::Bundle { what, count }).unwrap();
     assert!(!sim.world.bank.instances.contains_key(&poor[0]));
     assert_eq!(
         sim.world.bank.used(&sim.content),
         used,
-        "each keeps its slot"
+        "no slot, bundled or not"
     );
-    let gone = bundle::key_of(&sim, what).unwrap();
-    assert_eq!(sold(&mut sim, gone, 1), 1);
-    assert!(sim.world.bank.instances.contains_key(&own));
-    assert!(sim.world.bank.instances.contains_key(&locked));
+    assert_eq!(sold(&mut sim, key, 1), 1);
+    let left = sim.world.bank.instances.of_with(key.item);
+    let mut left: Vec<_> = left.map(|(_, i, n)| (i.ql, n, i.locked)).collect();
+    left.sort_unstable();
+    let best = (Ql(900_000), 1, false);
+    assert_eq!(left, [(Ql(100_000), 1, true), (Q50, 1, false), best]);
+    assert!(sim.world.bank.instances[&locked].locked);
+}
+
+/// The bank's hatchets by quality, how many and whether locked.
+fn held(sim: &Sim, item: ItemId) -> Vec<(u32, u64, bool)> {
+    let held = sim.world.bank.instances.of_with(item);
+    let mut held: Vec<_> = held
+        .map(|(_, i, n)| (i.ql.0 / Ql::SCALE, n, i.locked))
+        .collect();
+    held.sort_unstable();
+    held
+}
+
+#[test]
+fn plain_copies_are_bundled_and_sold_whole_or_by_one_quality_band() {
+    for dear in [false, true] {
+        let (content, name) = if dear {
+            (fixtures::dear(&[]), "saw")
+        } else {
+            (fixtures::tiny(), "hatchet")
+        };
+        let mut sim = Sim::new(content, 3);
+        let key = StackKey::common(item(&sim, name));
+        sim.world.bank.instances.clear();
+        // The best is in use, one is locked.
+        for (n, ql) in [(1, 90), (6, 50), (4, 45), (6, 10)] {
+            let content = sim.content.clone();
+            sim.world.grant(&content, key.item, n, Ql(ql * Ql::SCALE));
+        }
+        let mut poor = sim.world.bank.instances.of(key.item);
+        let locked = poor.find(|(_, i)| i.ql == Ql(100_000)).unwrap().0;
+        drop(poor);
+        let (what, on) = (Holding::Instance(locked), true);
+        bank(&mut sim, BankCmd::Lock { what, on }).unwrap();
+        let only = Pick::Only(Q50.band());
+        let count = u64::MAX;
+        let paid = sim.world.coins;
+        if dear {
+            let sale = bank_cmd::sale_of(&sim, key, only, count);
+            assert_eq!(sale.count, 10);
+            let pick = only;
+            bank(&mut sim, BankCmd::SellOf { key, pick, count }).unwrap();
+            assert_eq!(sim.world.coins.0, paid.0 + sale.pays.0);
+            assert_eq!(
+                held(&sim, key.item),
+                [(10, 1, true), (10, 5, false), (90, 1, false)]
+            );
+            let what = Holding::Stack(key);
+            bank(&mut sim, BankCmd::Sell { what, count: 2 }).unwrap();
+            assert_eq!(
+                held(&sim, key.item),
+                [(10, 1, true), (10, 3, false), (90, 1, false)]
+            );
+        } else {
+            let offer = bundle::offer_of(&sim, Holding::Stack(key), only).unwrap();
+            assert_eq!((offer.loose, offer.size), (10, 3));
+            let pick = only;
+            bank(&mut sim, BankCmd::BundleOf { key, pick, count }).unwrap();
+            // The worst of the band go first.
+            let left = [
+                (10, 1, true),
+                (10, 5, false),
+                (50, 1, false),
+                (90, 1, false),
+            ];
+            assert_eq!(held(&sim, key.item), left);
+            assert_eq!(sim.world.bank.bundled(key), (3, 9));
+            assert_eq!(make(&mut sim, key, 9), Ok(()));
+        }
+        let pick = Pick::Worst;
+        let gone = StackKey::common(item(&sim, "log_birch"));
+        let none = bank(
+            &mut sim,
+            BankCmd::SellOf {
+                key: gone,
+                pick,
+                count,
+            },
+        );
+        assert_eq!(none, Err(Refusal::Unknown));
+    }
 }
 
 #[test]

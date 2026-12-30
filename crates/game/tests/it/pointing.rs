@@ -87,6 +87,8 @@ fn kept(h: &H) -> Option<UiState> {
     ui.loot = <_>::default();
     // When work ends is worked out anew every 20 seconds, click or no click.
     ui.ends = <_>::default();
+    // The last number given to a thing, which work that goes on makes higher.
+    (ui.bank.follow, ui.pantry.follow, ui.upgrade.follow) = <_>::default();
     Some(ui)
 }
 

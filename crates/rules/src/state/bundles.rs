@@ -4,14 +4,12 @@
 //! A [`Pile`] is bundles of one size. It holds its very units, with their quality, so
 //! breaking bundles up gives back what went in. They go the worst first.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::ids::InstanceId;
 
-use super::bank::{Bank, Instance, Lot, Pick, Stack, StackKey};
-use super::is_default;
+use super::bank::{Bank, Lot, Pick, Stack, StackKey};
+use super::{Singles, is_default};
 
 /// Bundles of one size.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,8 +20,8 @@ pub struct Pile {
     #[serde(default, skip_serializing_if = "is_default")]
     pub units: Stack,
     /// Their things, of an item that doesn't.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub singles: BTreeMap<InstanceId, Instance>,
+    #[serde(default, skip_serializing_if = "Singles::is_empty")]
+    pub singles: Singles,
 }
 
 impl Pile {
@@ -44,12 +42,12 @@ impl Pile {
         self.units.put_known(units, units.ql());
     }
 
-    /// Its things in the order they go: the worst first.
+    /// Its things in the order they go, with how many each is: the worst first.
     #[must_use]
-    pub fn in_order(&self) -> Vec<InstanceId> {
-        let mut all: Vec<_> = self.singles.iter().map(|(id, i)| (i.ql, *id)).collect();
-        all.sort_unstable();
-        all.into_iter().map(|(_, id)| id).collect()
+    pub fn in_order(&self) -> Vec<(InstanceId, u64)> {
+        let mut all: Vec<_> = self.singles.entries().collect();
+        all.sort_unstable_by_key(|(id, i, _)| (i.ql, *id));
+        all.into_iter().map(|(id, _, n)| (id, n)).collect()
     }
 
     /// Its first `n` units as lots, the worst first.
@@ -57,12 +55,8 @@ impl Pile {
     pub fn first(&self, n: u64) -> Vec<Lot> {
         let mut units = self.units;
         let mut lots = units.take_lots(n, Pick::Worst);
-        let singles = self.in_order().into_iter();
-        let singles = singles.take(usize::try_from(n).unwrap_or(usize::MAX));
-        lots.extend(singles.filter_map(|id| self.singles.get(&id)).map(|i| Lot {
-            count: 1,
-            ql_sum: i.ql.0.into(),
-        }));
+        let singles = first(self.in_order(), n).into_iter();
+        lots.extend(singles.filter_map(|(id, n)| Some(Lot::of(n, self.singles.get(&id)?.ql))));
         lots
     }
 
@@ -77,10 +71,7 @@ impl Pile {
         for lot in self.units.take_lots(count, Pick::Worst) {
             out.put(lot);
         }
-        let count = usize::try_from(count).unwrap_or(usize::MAX);
-        for id in self.in_order().into_iter().take(count) {
-            out.singles.extend(self.singles.remove_entry(&id));
-        }
+        out.singles = self.singles.split(&first(self.in_order(), count));
         out
     }
 
@@ -94,6 +85,17 @@ impl Pile {
         };
         self.size == other.size && band(self).is_some() && band(self) == band(other)
     }
+}
+
+/// The first `n` of `ids`, each with how many it is.
+pub(crate) fn first(ids: Vec<(InstanceId, u64)>, n: u64) -> Vec<(InstanceId, u64)> {
+    let mut left = n;
+    let some = ids.into_iter().map(|(id, n)| {
+        let n = n.min(left);
+        left -= n;
+        (id, n)
+    });
+    some.take_while(|&(_, n)| n > 0).collect()
 }
 
 impl Bank {
@@ -139,9 +141,7 @@ impl Bank {
             if pile.units.count > 0 {
                 self.join(key, &pile.units);
             }
-            for (id, single) in pile.singles {
-                self.instances.insert(id, single);
-            }
+            self.instances.append(pile.singles);
         }
     }
 

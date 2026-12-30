@@ -177,8 +177,18 @@ fn sold(sim: &Sim, what: Holding, units: (Pick, u64)) -> Option<Loss> {
     let held = sim.world.bank.instances.get(&id)?;
     let kind = |item: ItemId| sim.content.items.get(item).tool.as_ref().map(|t| t.kind);
     let last = kind(held.item).is_some() && {
-        let all = sim.world.bank.instances.values();
-        all.filter(|i| kind(i.item) == kind(held.item)).count() <= 1
+        // Never copy by copy: there may be very many of them.
+        let bank = &sim.world.bank.instances;
+        let own = bank
+            .own()
+            .values()
+            .filter(|i| kind(i.item) == kind(held.item));
+        let copies = bank
+            .copies()
+            .filter(|((item, _), _)| kind(*item) == kind(held.item));
+        let copies = copies.flat_map(|(_, all)| all.values().map(|copies| copies.count));
+        // cut: with two of them it isn't the last.
+        own.map(|_| 1).chain(copies).take(2).sum::<u64>() <= 1
     };
     match held.rarity {
         Rarity::Common if last => Some(Loss::LastTool),

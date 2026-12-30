@@ -371,12 +371,12 @@ fn an_upgrade_never_takes_what_is_off() {
             let mut sim = base.clone();
             let thing = InstanceId(sim.world.next_instance);
             sim.world.grant(&content, item, 1, ql(20));
-            let start = Command::Start {
+            let start = |thing| Command::Start {
                 action,
                 target: Some(thing),
                 until: Until::Forever,
             };
-            if !restores && sim.check(&start).is_err() {
+            if !restores && sim.check(&start(thing)).is_err() {
                 // It is made as good as it gets, and only repaired.
                 continue;
             }
@@ -392,6 +392,14 @@ fn an_upgrade_never_takes_what_is_off() {
             if on == item || off.contains(&item) {
                 continue;
             }
+            // A command counts it among those alike: one of its own again, by its new number.
+            let alike = sim.world.bank.instances.of_with(item);
+            let alike: Vec<_> = alike.filter(|(_, i, _)| i.ql == ql(20)).collect();
+            let [(thing, _, 1)] = alike[..] else {
+                panic!("{at}: {} alike", alike.len());
+            };
+            let thing = sim.world.own(thing);
+            let start = start(thing);
             if restores {
                 let own = sim.world.bank.instances.get_mut(&thing).unwrap();
                 own.best = ql(90);
