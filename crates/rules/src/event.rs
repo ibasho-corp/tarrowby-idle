@@ -184,6 +184,20 @@ pub enum Event {
         /// Why.
         why: StopReason,
     },
+    /// What only sped the work up ran out: it goes on without
+    /// (`ActionDef::without`).
+    WentWithout {
+        /// The last it used.
+        item: ItemId,
+        /// What there is no more of.
+        why: StopReason,
+    },
+    /// What the character did ended by itself, and it went back to gathering
+    /// (`crate::work::ended`).
+    WentBack {
+        /// The gathering.
+        to: ActionId,
+    },
     /// Units or an instance were sold (ticket 0406).
     Sold {
         /// The item.

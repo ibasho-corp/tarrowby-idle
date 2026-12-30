@@ -30,7 +30,7 @@ use std::borrow::Cow;
 
 use crate::allow::{self, AllowDto};
 use crate::autosell;
-use crate::away::{AwayReport, AwayRun, Butchered, Find};
+use crate::away::{AwayReport, AwayRun, Butchered, Find, WentBack};
 use crate::body::{Body, Meal};
 use crate::buffs::Buffs;
 use crate::combat::{Fight, FightDto};
@@ -53,6 +53,7 @@ use crate::projects::{self, Projects, ProjectsDto};
 use crate::ranch::{self, Ranch, RanchDto};
 use crate::records::{HadDto, Records, RecordsDto};
 use crate::state::activity::is_zero;
+use crate::state::singles::FIRST_COPY;
 use crate::state::{
     Activity, Bank, ImproveStep, Instance, Lot, Pass, Pick, Pile, PlaySettings, Rarity, Singles,
     Stack, StackKey, Stats, Until, Work, World, is_default,
@@ -106,10 +107,19 @@ impl<'a> Loader<'a> {
         }
     }
 
-    /// Keeps `row`, which this content doesn't know, under `key`.
-    pub fn orphan<T: Serialize>(&mut self, key: String, row: &T) {
+    /// Keeps `row`, which this content doesn't know, under `key`. Goods are kept beside
+    /// others of the same key (loose ones and each bundle of them), which gets a number
+    /// then: [`WorldDto::adopt`] reads what they are in the row.
+    pub fn orphan<T: Serialize>(&mut self, mut key: String, row: &T) {
         // A DTO is plain data: RON writes every value of it.
         let text = ron::to_string(row).unwrap_or_default();
+        let goods = ["stack:", "copies:", "instance:"];
+        if goods.iter().any(|kind| key.starts_with(kind)) && self.orphans.contains_key(&key) {
+            let mut more = (2_u32..).map(|n| format!("{key}#{n}"));
+            key = more
+                .find(|own| !self.orphans.contains_key(own))
+                .unwrap_or(key);
+        }
         self.orphans.insert(key, text);
     }
 
@@ -350,6 +360,10 @@ pub struct WorldDto {
     /// What that goes back to in turn, the next first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behind: Vec<ActivityDto>,
+    /// The action id of the gathering that work which ends by itself goes back to
+    /// (ticket 0741; left out while there is none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gathering: Option<String>,
     /// When the next foe may come, in steps (left out until there was a
     /// fight).
     #[serde(default, skip_serializing_if = "no_steps")]
@@ -558,6 +572,9 @@ pub struct ReportDto {
     pub learned: Option<String>,
     /// Why the activity last stopped, and when.
     pub stopped: Option<StopDto>,
+    /// What ended and the gathering that went on, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub went_back: Vec<WentBackDto>,
     /// Attempts completed.
     pub completions: u64,
     /// Each skill that moved, by skill id.
@@ -717,6 +734,15 @@ pub struct ThingDto {
     pub instance: Option<u32>,
     /// Its quality then, raw.
     pub ql: u32,
+}
+
+/// Work that ended while away and the gathering that went on, saved.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WentBackDto {
+    /// Why it ended, and when.
+    pub stopped: StopDto,
+    /// The action id of the gathering.
+    pub to: String,
 }
 
 /// Why an activity stopped, and when, saved.
@@ -1023,7 +1049,8 @@ impl StackDto {
 /// Gives each of `things` a number of its own. In a damaged save two can have one: the
 /// first keeps it, and the other isn't lost.
 fn own_numbers(things: &mut [InstanceDto]) {
-    let last = things.iter().map(|i| i.id).max();
+    let ids = things.iter().map(|i| i.id);
+    let last = ids.filter(|&id| id < FIRST_COPY).max();
     let mut spare = last.map_or(0, |last| last.saturating_add(1));
     let mut seen = BTreeSet::new();
     for thing in things {
@@ -1282,6 +1309,9 @@ pub struct WorkDto {
     /// The rare units picked for it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rare: Vec<PickDto>,
+    /// It uses none of its inputs, which only speed it up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without: bool,
 }
 
 /// Rare units picked for a job, saved.
@@ -1535,6 +1565,9 @@ impl SavePart for World {
             activity: self.activity.to_dto(content),
             back: (!self.back.is_idle()).then(|| self.back.to_dto(content)),
             behind: self.behind.iter().map(|a| a.to_dto(content)).collect(),
+            gathering: self
+                .gathering
+                .map(|a| content.actions.names.name(a).to_owned()),
             next_foe: self.next_foe.0,
             body: self.body.to_dto(content),
             buffs: BuffsDto {
@@ -1630,6 +1663,7 @@ impl SavePart for World {
         let waits = dto.back.into_iter().chain(dto.behind);
         let (activity, waiting) = doing(dto.activity, waits, load);
         world.activity = activity;
+        world.gathering = gathering_from(dto.gathering, load);
         world.next_foe = Steps(dto.next_foe);
         world.body = Body::from_dto(dto.body, load);
         world.buffs = Buffs {
@@ -1676,7 +1710,7 @@ impl SavePart for World {
         world.medicine = medicine::Medicine::from_dto(dto.medicine, load);
         world.hunt = hunt::Hunt::from_dto(dto.hunt, load);
         // Now that what the player knows is there, and the great beast that is.
-        if work::is_errand(&world, &world.activity) {
+        if work::is_waited_for(&world) {
             world.wait(waiting);
         }
         world.grove = grove::Grove::from_dto(dto.grove, load);
@@ -1686,7 +1720,7 @@ impl SavePart for World {
         world.shelf = shelf::Shelf::from_dto(dto.shelf, load);
         // Never hand out a number an instance has.
         let past_last = load.instances.last().map_or(0, |i| i.0.saturating_add(1));
-        world.next_instance = dto.next_instance.max(past_last);
+        world.next_instance = dto.next_instance.max(past_last).min(FIRST_COPY - 1);
         world.away = dto.away.map(|run| AwayRun::from_dto(run, load));
         autosell::load(&dto.autosell, &mut world, load);
         load.pay_out(&mut world);
@@ -1729,6 +1763,13 @@ fn doing(
         load.notes.stopped = false;
     }
     (activity, waiting)
+}
+
+/// The gathering to go back to, if it still is one.
+fn gathering_from(name: Option<String>, load: &mut Loader<'_>) -> Option<ActionId> {
+    let action = load.action(&name?)?;
+    let gathers = load.content.actions.get(action).gathers();
+    gathers.then_some(action)
 }
 
 /// Sets point `id` of `values` to `raw`, at most `Pts::MAX`. When it isn't the
@@ -1851,6 +1892,11 @@ impl SavePart for Bank {
         bank.instances.append(copies);
         own_numbers(&mut dto.instances);
         for mut i in dto.instances {
+            if i.id >= FIRST_COPY {
+                // Only an edited save has it: the number stands for plain copies.
+                load.orphan(format!("instance:{}", i.id), &i);
+                continue;
+            }
             let (Some(item), Some(rarity)) = (load.item(&i.item), rarity_of(&i.rarity)) else {
                 let tier = rarity_of(&i.rarity).unwrap_or_default();
                 if load.pay_gone(&i.item, tier, Ql(i.ql), 1) {
@@ -1860,7 +1906,7 @@ impl SavePart for Bank {
                 continue;
             };
             if load.content.items.get(item).stack {
-                // It stacks since the save was written.
+                // It stacks since the save was written. One locked locks the stack.
                 let key = bank.put(item, rarity, 1, Ql(i.ql).min(Ql::MAX));
                 if let Some(stack) = bank.stacks.get_mut(&key) {
                     stack.locked |= i.locked;
@@ -1875,14 +1921,6 @@ impl SavePart for Bank {
                     }
                     None => load.orphan(format!("enchant:{}:{name}", i.id), &power),
                 }
-            }
-            if load.content.items.get(item).stack {
-                // Saved before it stacked. One locked locks the stack.
-                let key = bank.put(item, rarity, 1, Ql(i.ql).min(Ql::MAX));
-                if let Some(stack) = bank.stacks.get_mut(&key) {
-                    stack.locked |= i.locked;
-                }
-                continue;
             }
             // A pass past its profile's last step starts over.
             let steps = load.content.items.get(item).improve;
@@ -1914,7 +1952,8 @@ impl SavePart for Bank {
     }
 }
 
-/// Sets the single things of the bundles [`read_piles`] told of aside.
+/// Sets the single things of the bundles [`read_piles`] told of aside: those of one with
+/// a thing that wasn't read stay loose.
 fn tie(bank: &mut Bank, bundled: Vec<Tied>) {
     for (key, size, ids, copies) in bundled {
         let mut pile = Pile {
@@ -1927,7 +1966,11 @@ fn tie(bank: &mut Bank, bundled: Vec<Tied>) {
                 pile.singles.insert(id, single);
             }
         }
-        bank.set_aside(key, pile);
+        if (pile.singles.len() as u64).checked_rem(size) == Some(0) {
+            bank.set_aside(key, pile);
+        } else {
+            bank.instances.append(pile.singles);
+        }
     }
 }
 
@@ -2077,6 +2120,7 @@ fn work_dto(w: &Work, content: &Content) -> WorkDto {
         ql_at_least,
         done: w.done,
         upkeep: w.upkeep,
+        without: w.without,
         rare: w.rare.iter().map(|pick| pick_dto(pick, content)).collect(),
         step: w.step.map(|s| match s {
             ImproveStep::Tool(k) => StepDto {
@@ -2156,6 +2200,7 @@ fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
     let rare = rare.collect::<Option<Vec<_>>>()?;
     Some(Work {
         rare,
+        without: w.without && load.content.actions.get(action).without.is_some(),
         action,
         target,
         timer: w.timer.countdown(),
@@ -2347,6 +2392,29 @@ fn stop_dto(why: &StopReason, at: Steps, content: &Content) -> StopDto {
     }
 }
 
+/// What ended while away and what went on, saved.
+fn went_back_dto(all: &[WentBack], content: &Content) -> Vec<WentBackDto> {
+    let one = |b: &WentBack| WentBackDto {
+        stopped: stop_dto(&b.why, b.at, content),
+        to: content.actions.names.name(b.to).to_owned(),
+    };
+    all.iter().map(one).collect()
+}
+
+/// Why a run stopped, and what went on before that, back.
+fn ended_from(
+    (stopped, went_back): (Option<StopDto>, Vec<WentBackDto>),
+    load: &mut Loader<'_>,
+) -> (Option<(StopReason, Steps)>, Vec<WentBack>) {
+    let stopped = stopped.and_then(|s| stop_back(s, load));
+    let went_back = went_back.into_iter().filter_map(|b| {
+        let (why, at) = stop_back(b.stopped, load)?;
+        let to = load.action(&b.to)?;
+        Some(WentBack { why, to, at })
+    });
+    (stopped, went_back.collect())
+}
+
 /// Why a run stopped and when, back; none for a reason this build lacks.
 fn stop_back(s: StopDto, load: &mut Loader<'_>) -> Option<(StopReason, Steps)> {
     let why = match s.kind.as_str() {
@@ -2533,6 +2601,7 @@ impl SavePart for AwayReport {
             foe_at_start: self.foe_at_start.map(foe),
             learned: self.learned.map(action),
             stopped: stopped.map(|(why, at)| stop_dto(why, *at, content)),
+            went_back: went_back_dto(&self.went_back, content),
             completions: self.completions,
             skills: self
                 .skills
@@ -2629,7 +2698,7 @@ impl SavePart for AwayReport {
             at: Steps(dto.at),
             ..AwayReport::default()
         };
-        report.stopped = dto.stopped.and_then(|s| stop_back(s, load));
+        (report.stopped, report.went_back) = ended_from((dto.stopped, dto.went_back), load);
         for (name, m) in dto.skills {
             if let Some(id) = load.skill(&name) {
                 // Of two skills that are one now, the higher.
@@ -2882,6 +2951,7 @@ mod tests {
             done: 3,
             step: Some(ImproveStep::Material(TagId(0))),
             upkeep: 40,
+            without: false,
             rare: vec![(Holding::Stack(StackKey::common(ItemId(0))), 2)],
         };
         let resting = Fight {

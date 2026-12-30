@@ -40,8 +40,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::combat::{trap, volley};
 use crate::command::Holding;
-use crate::content::Content;
 use crate::content::kinds::item::CureKind;
+use crate::content::{Content, RenameKind};
 use crate::event::{Event, Sink};
 use crate::gear::{Rack, Work};
 use crate::home::AtHome;
@@ -114,17 +114,22 @@ impl Role {
         }
     }
 
-    /// The role with the id `id`, if this content has it.
+    /// The role with the id `id`, if this content has it: of a skill or an item that was
+    /// renamed too.
     // check-text: not player text, stored words
     #[must_use]
     pub fn from_id(content: &Content, id: &str) -> Option<Role> {
         let (kind, of) = id.split_once('.').unwrap_or((id, ""));
+        let skill = |id: &str| {
+            let skills = &content.skills;
+            let now = || skills.find(content.renames.get(RenameKind::Skill, id)?);
+            skills.find(id).or_else(now).map(|(id, _)| id)
+        };
         Some(match kind {
             "tool" => Role::Tool(content.tool_kinds.get(of)?),
             "tool_for" => {
-                let (kind, skill) = of.split_once('.')?;
-                let skill = content.skills.find(skill)?.0;
-                Role::ToolFor(content.tool_kinds.get(kind)?, skill)
+                let (kind, of) = of.split_once('.')?;
+                Role::ToolFor(content.tool_kinds.get(kind)?, skill(of)?)
             }
             "weapon" => Role::Weapon,
             "shield" => Role::Shield,
@@ -133,8 +138,8 @@ impl Role {
             "trap" => Role::Trap,
             "worn" => Role::Worn(content.slots.get(of)?),
             "clothes" => {
-                let (at, skill) = of.split_once('.')?;
-                Role::Clothes(at.parse().ok()?, content.skills.find(skill)?.0)
+                let (at, of) = of.split_once('.')?;
+                Role::Clothes(at.parse().ok()?, skill(of)?)
             }
             "bed" => Role::Bed,
             "home" => Role::Home(of.to_owned()),
@@ -142,7 +147,11 @@ impl Role {
                 let all = [CureKind::Dressing, CureKind::Salve, CureKind::Tonic];
                 Role::Cure(all.into_iter().find(|k| medicine::name(*k) == of)?)
             }
-            "ware" => Role::Ware(content.items.find(of)?.0),
+            "ware" => {
+                let items = &content.items;
+                let now = || items.find(content.renames.get(RenameKind::Item, of)?);
+                Role::Ware(items.find(of).or_else(now)?.0)
+            }
             _ => return None,
         })
     }

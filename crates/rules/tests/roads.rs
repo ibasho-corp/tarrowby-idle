@@ -12,7 +12,7 @@ use rules::roads::{self, Laid, RoadEvent};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Pick, Rarity, Until};
 use rules::trade::Goods;
-use rules::units::{Pts, Ql, Worth};
+use rules::units::{Chance, Pts, Ql, Worth};
 use rules::work::ends::ends;
 use rules::{
     ActionId, Command, Event, ItemId, Refusal, RoadId, Sim, SkillId, Steps, bank_cmd, save,
@@ -378,6 +378,24 @@ fn the_forecast_is_what_playing_takes() {
     let near = |a: u64, b: u64| a.abs_diff(b) * 100 <= b * 8;
     assert!(near(says.needs[0].0, used), "{says:?}, used {used}");
     assert!(near(says.steps, steps), "{says:?}, took {steps}");
+}
+
+/// Materials given back now and then make them last longer: so many fewer are told as
+/// needed.
+#[test]
+fn the_forecast_counts_the_materials_given_back() {
+    let mut sim = sim();
+    skill(&mut sim, "carpentry", 90);
+    give(&mut sim, "grit", 9_000, 40);
+    let lay = action(&sim, "lay_wood_grit");
+    let mut plan = sim.plan(lay, None).unwrap();
+    plan.chance = Chance::ONE;
+    let without = roads::forecast(&sim, lay, &plan).unwrap();
+    plan.refund = Chance(Chance::ONE.0 / 2);
+    let with = roads::forecast(&sim, lay, &plan).unwrap();
+    assert_eq!(with.attempts, without.attempts);
+    assert_eq!(without.needs[0].0, 2 * with.needs[0].0, "{with:?}");
+    assert_eq!(without.needs[0].1, with.needs[0].1);
 }
 
 /// Laying ends for want of materials when it is told to (ticket 0708).

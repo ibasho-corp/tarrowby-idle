@@ -6,6 +6,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use game::fmt::Fmt;
+use game::shell::modal::away_view;
+use game::text::Text;
 use rules::combat::FightCmd;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::item::ItemDef;
@@ -91,6 +94,52 @@ fn at(
     let (item, _) = there(content.items.find(id));
     sim.world.grant(content, item, 1, ql(from));
     (sim, thing)
+}
+
+/// A saw repaired by the player's word and later by the work has two numbers, as it was
+/// counted between: the report of the time away has one row of it (ticket 0742).
+#[test]
+fn a_tool_repaired_twice_is_told_of_once() {
+    let content = content();
+    let (mut sim, saw) = at(&content, 1, (50, 50), "saw", 50);
+    let (item, _) = there(content.items.find("saw"));
+    there(sim.world.bank.instances.get_mut(&saw)).ql = ql(41);
+    let (planks, _) = there(content.actions.find("saw_plank_birch"));
+    let (logs, _) = there(content.items.find("log_birch"));
+    sim.world.bank.put(logs, Rarity::Common, 90_000, ql(50));
+    let first = (planks, None, Until::Forever);
+    let repair = there(improve::action_for(&content, item));
+    let repair = (repair, Some(saw), Until::QlAtLeast(ql(50)));
+    for (action, target, until) in [first, repair] {
+        done(sim.apply(&Command::Start {
+            action,
+            target,
+            until,
+        }));
+    }
+    done(sim.apply(&Command::Away { seconds: 36_000 }));
+    let over = done(sim.apply(&Command::CatchUp { steps: 36_000 * 60 }));
+    let Some(Event::AwayOver(report)) = over.last() else {
+        panic!("{over:?}");
+    };
+    let of_saw = |id: &&InstanceId| report.thing(&sim.world, **id) == Some(item);
+    let numbers = report.restored.keys().filter(of_saw).count();
+    assert!(numbers > 1, "{:?}", report.restored);
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let text = Text::over(&ctx, &content.text);
+    let view = away_view(report, &sim, &text, &Fmt::of(&ctx));
+    let rows = view.sections.iter().flat_map(|s| &s.rows);
+    let rows: Vec<_> = rows
+        .filter(|r| r.id == "saw" && r.value == "Repaired")
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let all: u32 = report
+        .restored
+        .iter()
+        .filter(|(id, _)| of_saw(id))
+        .map(|(_, back)| back.0)
+        .sum();
+    assert_eq!(rows[0].raw, (0, i64::from(all)));
 }
 
 /// The quality of the best of `item` there is: a thing done with is counted among those

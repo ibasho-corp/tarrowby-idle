@@ -302,6 +302,15 @@ fn what_it_does_by_itself_goes_on_away_as_live_and_the_report_says_so() {
         assert!((case.did)(&report, &content) > 0, "{name}: it did nothing");
         let text = Text::over(&ctx, &content.text);
         let view = away_view(&report, &one, &text, &Fmt::of(&ctx));
+        // A thing restored often, under a new number each time, is told of once.
+        for list in &view.sections {
+            let restored = list.rows.iter().filter(|r| r.value == "Repaired");
+            let mut ids: Vec<_> = restored.map(|r| &r.id).collect();
+            let all = ids.len();
+            ids.sort();
+            ids.dedup();
+            assert_eq!(ids.len(), all, "{name}: {:?}", list.rows);
+        }
         assert!(
             (case.said)(&view),
             "{name}: the report says nothing: {view:?}"

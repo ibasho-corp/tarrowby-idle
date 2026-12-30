@@ -246,7 +246,7 @@ impl Want {
     pub fn of_event(sim: &Sim, event: &Event) -> Option<Want> {
         let content = &sim.content;
         Some(match event {
-            Event::Stopped { why } => return Want::of_stop(why),
+            Event::Stopped { why } | Event::WentWithout { why, .. } => return Want::of_stop(why),
             Event::CantRestore { item, tag } => {
                 return Want::of(&allow::none_to_restore(sim, *item, *tag));
             }

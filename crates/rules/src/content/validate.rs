@@ -27,6 +27,7 @@ pub fn all(
 ) {
     skill_tree(content, raws, cx);
     curves(content, raws, cx);
+    practice(content, raws, options, cx);
     reachable(content, raws, options, cx);
     builds(content, raws, cx);
     serving(content, raws, cx);
@@ -69,6 +70,24 @@ fn curves(content: &Content, raws: &Raws, cx: &mut Cx) {
             let message = format!("curve `{name}` must only rise or only fall");
             cx.error(&row.at, Some(name), message);
         }
+    }
+}
+
+/// Each kind of tool that practice is worth something with is one of an item's: else it
+/// would give nothing, without a word. The public stand-ins lack some.
+fn practice(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
+    let Some(row) = raws.tuning.iter().find(|r| r.raw.name() == "Core") else {
+        return;
+    };
+    let kinds = content
+        .tuning
+        .core
+        .tool_practice
+        .iter()
+        .map(|own| &own.kind);
+    for kind in kinds.filter(|kind| content.tool_kinds.get(kind).is_none()) {
+        let message = format!("`tool_practice`: no item is a tool of the kind `{kind}`");
+        soft(cx, options, &row.at, Some(&format!("\"{kind}\"")), message);
     }
 }
 

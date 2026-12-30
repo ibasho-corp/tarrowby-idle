@@ -22,7 +22,7 @@ fn many_records() -> rules::records::RecordsDto {
         count: u64::MAX / 1_000_000,
         best: 1_000_000,
     };
-    let things = (0..1_800).map(|i| (format!("item_{i:04}_lump_of_seryll"), had));
+    let things = (0..1_800).map(|i| (format!("item_{i:04}_lump_of_silver"), had));
     rules::records::RecordsDto {
         things: things.collect(),
         ..rules::records::RecordsDto::default()
@@ -62,7 +62,7 @@ fn maxed_stack(i: usize) -> StackDto {
         });
     }
     StackDto {
-        item: format!("item_{:03}_lump_of_seryll", i / 4),
+        item: format!("item_{:03}_lump_of_silver", i / 4),
         rarity: ["common", "rare", "supreme", "fantastic"][i % 4].to_owned(),
         tier: 1,
         locked: true,
@@ -91,7 +91,7 @@ fn many_marks() -> Vec<String> {
             Ql((100 + (seed >> 8) % 9_900) * Ql::HUNDREDTH)
         };
         let head = format!("action_{i:04}_forge_large_maul_head:1000000!");
-        let item = format!("item_{i:04}_lump_of_seryll");
+        let item = format!("item_{i:04}_lump_of_silver");
         if i.is_multiple_of(2) {
             let mut stack = Stack::default();
             (0..14).for_each(|_| stack.put(1, any()));
@@ -107,7 +107,7 @@ fn many_marks() -> Vec<String> {
 /// Every item found in every tier, many times.
 fn many_finds() -> BTreeMap<String, Vec<u32>> {
     (0..1_800)
-        .map(|i| (format!("item_{i:04}_lump_of_seryll"), vec![999, 99, 9]))
+        .map(|i| (format!("item_{i:04}_lump_of_silver"), vec![999, 99, 9]))
         .collect()
 }
 
@@ -156,7 +156,7 @@ pub fn save(made: Made) -> SaveFile {
                 })
                 .collect(),
             splits: (0..125)
-                .map(|i| (format!("item_{i:03}_lump_of_seryll"), 500_000))
+                .map(|i| (format!("item_{i:03}_lump_of_silver"), 500_000))
                 .collect(),
             slots: u16::MAX,
             // Of two stacks in five.

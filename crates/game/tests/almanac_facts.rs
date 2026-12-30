@@ -8,6 +8,7 @@ use game::Data;
 use game::fmt::Fmt;
 use game::pages::almanac::{Almanac, Entry, Index, Page};
 use game::text::Text;
+use rules::content::kinds::action::Input;
 use rules::content::kinds::shop::Give;
 use rules::ids::ProjectId;
 use rules::projects::ProjectCmd;
@@ -275,4 +276,47 @@ fn a_caskets_money_is_what_the_rules_pay() {
         };
         assert_eq!(told, paid, "{}", def.id);
     }
+}
+
+/// The page of gathering that bait speeds up tells how long it takes with some and
+/// without, the same whether the player has any, and as long as a start takes.
+#[test]
+fn a_water_that_takes_bait_tells_both_its_times() {
+    let ctx = game();
+    let (content, book) = (&ctx.game.own, Book::of(&ctx));
+    let fmt = Fmt::of(&ctx);
+    let bait = |input: &Input| {
+        let Input::Tag { tag, .. } = input else {
+            return None;
+        };
+        let mut items = content.items.iter();
+        items.find(|(_, def)| def.tags.contains(tag)).map(|i| i.0)
+    };
+    let mut waters = 0;
+    for (action, def) in content.actions.iter().filter(|(_, d)| d.without.is_some()) {
+        waters += 1;
+        let without = skilled(content);
+        let mut with = without.clone();
+        let item = there(def.inputs.first().and_then(bait));
+        with.world.grant(content, item, 50, Ql(20 * Ql::SCALE));
+        let mut long = Vec::new();
+        for (key, sim) in [
+            ("almanac.time_with", &with),
+            ("almanac.time_without", &without),
+        ] {
+            let plan = done(sim.plan(action, None));
+            assert_eq!(plan.without, key == "almanac.time_without", "{}", def.id);
+            let label = book.text(key, &[("what", "bait")]);
+            for shown in [&with, &without] {
+                let page = book.page(shown, Entry::Recipe(action));
+                let told = there(Book::fact(&page, &label)).0;
+                assert_eq!(told, fmt.brief_steps(plan.steps.into()), "{}", def.id);
+                let one = book.text("almanac.time", &[]);
+                assert_eq!(Book::fact(&page, &one), None, "{}", def.id);
+            }
+            long.push(plan.steps);
+        }
+        assert!(long[0] < long[1], "{}: {long:?}", def.id);
+    }
+    assert_eq!(waters, 5);
 }

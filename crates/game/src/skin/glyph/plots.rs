@@ -382,13 +382,23 @@ fn paint_foot(skin: &dyn Skin, foot: &FarmFoot, r: PxRect, look: &Look, buf: &mu
     } else {
         Ink::Parchment
     };
+    // What goes on after the job under way has the line's end, where both fit it.
+    let then = foot.then.as_ref().filter(|_| foot.progress.is_some());
+    let beside = then.map_or(0, |then| kit.width(Face::Note, then) + S2);
+    let fits = kit.width(Face::Note, &foot.words) + beside <= right - left;
+    let room = right - left - if fits { beside } else { 0 };
+    if let Some(then) = then.filter(|_| fits) {
+        let line = Rect::new(left, y, 0, kit.line_height(Face::Action));
+        let at = kit.middle(Face::Note, line);
+        kit.text_right(Face::Note, then, right, at, Ink::Ochre);
+    }
     // A long job's words are written smaller, not cut.
-    let face = if kit.width(Face::Action, &foot.words) <= right - left {
+    let face = if kit.width(Face::Action, &foot.words) <= room {
         Face::Action
     } else {
         Face::Note
     };
-    let words = kit.fitted(face, &foot.words, right - left);
+    let words = kit.fitted(face, &foot.words, room);
     kit.text(face, &words, left, y, ink);
     y += kit.line_height(Face::Action) + 1;
     let mut ember = None;
@@ -402,6 +412,10 @@ fn paint_foot(skin: &dyn Skin, foot: &FarmFoot, r: PxRect, look: &Look, buf: &mu
     } else {
         let note = kit.fitted(Face::Note, &foot.note, right - left);
         let end = kit.text(Face::Note, &note, left, y, Ink::Tan);
+        if let Some(then) = &foot.then {
+            let then = kit.fitted(Face::Note, then, right - end - S2);
+            kit.text(Face::Note, &then, end + S2, y, Ink::Ochre);
+        }
         if let Some((done, of)) = foot.toward {
             let at = Rect::new(end + S2, y + S1, right - end - S2, METER);
             kit.bar(at, done.into(), of.into(), Tone::Kept);

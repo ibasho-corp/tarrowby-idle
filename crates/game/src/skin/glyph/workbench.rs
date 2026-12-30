@@ -22,6 +22,7 @@ use super::work::{self, Work};
 use super::{live, picks};
 use crate::pages::auto_sell::AutoSellButton;
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
+use crate::pages::ends::EndsView;
 use crate::pages::need::NeedView;
 use crate::pages::rares::StrapView;
 use crate::pages::search::SEARCH_W;
@@ -1204,14 +1205,32 @@ fn ends_words(kit: &Kit<'_>, d: &RecipeDetail, room: i32) -> Option<String> {
     if let Some(after) = &d.after {
         return Some(kit.fitted(Face::Note, after, room));
     }
-    let ends = d.ends.as_ref()?;
-    let full = format!("{} · {}", ends.text, ends.more);
-    let fits = !ends.more.is_empty() && kit.width(Face::Note, &full) <= room;
-    Some(if fits {
-        full
-    } else {
-        kit.fitted(Face::Note, &ends.text, room)
-    })
+    ends_line(kit, (d.ends.as_ref(), d.then.as_deref()), room)
+}
+
+/// When work `ends`, how many more it makes and what comes `then`, in one line: what
+/// there is no `room` for is left out, how many first.
+pub fn ends_line(
+    kit: &Kit<'_>,
+    (ends, then): (Option<&EndsView>, Option<&str>),
+    room: i32,
+) -> Option<String> {
+    let when = ends.map_or("", |ends| &ends.text);
+    let more = ends.map_or("", |ends| &ends.more);
+    let then = then.unwrap_or("");
+    let line = |words: &[&str]| {
+        let words = words.iter().copied().filter(|word| !word.is_empty());
+        words.collect::<Vec<_>>().join(" · ")
+    };
+    let all = [
+        line(&[when, more, then]),
+        line(&[when, then]),
+        line(&[when, more]),
+    ];
+    let mut all = all.into_iter();
+    let said = all.find(|said| kit.width(Face::Note, said) <= room);
+    let said = said.unwrap_or_else(|| kit.fitted(Face::Note, when, room));
+    (!said.is_empty()).then_some(said)
 }
 
 /// The buttons of recipe `d` at the right of the foot `r`: Start, with the sign of a

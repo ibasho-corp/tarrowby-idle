@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use rules::away::{AwayReport, AwayRun, Butchered, Find};
+use rules::away::{AwayReport, AwayRun, Butchered, Find, WentBack};
 use rules::command::Holding;
 use rules::content::fixtures::{PARTS, RANCH, ROADS, TINY};
 use rules::content::{Content, ContentFile};
@@ -96,6 +96,11 @@ fn full(c: &Content) -> AwayReport {
         foe_at_start: Some(rat),
         learned: Some(fell),
         stopped: Some((StopReason::OutOfInputs(log), Steps(4))),
+        went_back: vec![WentBack {
+            why: StopReason::BankFull,
+            to: fell,
+            at: Steps(4),
+        }],
         completions: 5,
         skills: BTreeMap::from([(skill, moved)]),
         chars: BTreeMap::from([(there(c.chars.names.ids().next()), moved)]),

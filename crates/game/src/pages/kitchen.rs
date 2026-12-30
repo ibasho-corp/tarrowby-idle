@@ -650,7 +650,7 @@ fn tell(
     if let Some((_, progress)) = cooking {
         view.outcome = Outcome::Cooking;
         view.says = text.get("kitchen.cooking");
-        view.more = text.get(if sim.world.back.is_idle() {
+        view.more = text.get(if rules::work::then(sim, None).is_none() {
             "kitchen.cooking_more"
         } else {
             "kitchen.cooking_back"

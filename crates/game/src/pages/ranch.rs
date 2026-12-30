@@ -339,6 +339,9 @@ pub struct PensView {
     pub ready_text: String,
     /// Does the rounds, or stops them.
     pub rounds: ButtonView,
+    /// What goes on after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// The attempt of the rounds going on: steps done of its length.
     pub progress: Option<(u32, u32)>,
     /// Fills the troughs.

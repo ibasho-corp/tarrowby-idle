@@ -83,6 +83,10 @@ pub struct AwayReport {
     /// Why the activity last stopped by itself, and when (steps from the
     /// run's start); none when something went on after it.
     pub stopped: Option<(StopReason, Steps)>,
+    /// Each time work ended by itself and the character went back to gathering, in
+    /// order; the first ended what ran at the start.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub went_back: Vec<WentBack>,
     /// Attempts completed, success or not.
     pub completions: u64,
     /// Each skill that moved: its points before and after.
@@ -228,6 +232,17 @@ impl Butchered {
     }
 }
 
+/// Work that ended by itself while away, and what went on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WentBack {
+    /// Why it ended.
+    pub why: StopReason,
+    /// The gathering the character went back to.
+    pub to: ActionId,
+    /// When, in steps from the run's start.
+    pub at: Steps,
+}
+
 /// Something found rare or better while away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Find {
@@ -306,12 +321,12 @@ impl Sink for AwayReport {
             }
             Event::AutoSold { item, count, coins } => self.was_sold(item, (count, coins.0)),
             Event::WareUsed { item } => self.wares_used.extend([item]),
-            Event::Stopped { why } => {
-                self.stopped = Some((why, self.since()));
-            }
+            Event::Stopped { why } => self.stopped = Some((why, self.since())),
+            Event::WentBack { to } => self.gathers(to),
             Event::Project(event) => self.burnt(&event),
             Event::Combat(CombatEvent::Settled { from, to }) => self.settled = Some((from, to)),
             Event::Medicine(MedicineEvent::Out { item, .. })
+            | Event::WentWithout { item, .. }
             | Event::Draught(DraughtEvent::Over { item })
             | Event::Combat(CombatEvent::NoArrows { item } | CombatEvent::NoTraps { item }) => {
                 self.ran_out.insert(item, self.since());
@@ -524,6 +539,7 @@ impl AwayReport {
             foe_at_start,
             learned,
             stopped,
+            went_back,
             completions,
             skills,
             chars,
@@ -574,11 +590,9 @@ impl AwayReport {
         self.latest(learned, settled, season);
         let over = self.meal_over.filter(|_| eaten.is_empty());
         self.meal_over = meal_over.map(later).or(over);
-        let stopped = stopped.map(|(why, when)| (why, later(when)));
-        self.stops(stopped, completions > 0 || !kills.is_empty());
-        self.credited.0.add(credited.0);
-        self.beyond_cap.0.add(beyond_cap.0);
-        self.rested_gained.0.add(rested_gained.0);
+        let went_on = completions > 0 || !kills.is_empty();
+        self.stops((stopped, went_back), later, went_on);
+        self.lasted(credited, beyond_cap, rested_gained);
         self.completions.add(completions);
         self.made.add(made);
         self.fell_back(deaths, rests);
@@ -615,6 +629,13 @@ impl AwayReport {
         self.stations([built, went_out, waits, ran_dry]);
         self.found_later(finds, first);
         self.at = at;
+    }
+
+    /// Adds the times of the run after this one.
+    fn lasted(&mut self, credited: Steps, beyond_cap: Steps, rested_gained: Steps) {
+        self.credited.0.add(credited.0);
+        self.beyond_cap.0.add(beyond_cap.0);
+        self.rested_gained.0.add(rested_gained.0);
     }
 
     /// Adds the deaths of the run after this one, and how often it stepped back.
@@ -671,9 +692,37 @@ impl AwayReport {
         }
     }
 
+    /// The most times going back to gathering is told: the last ones.
+    const WENT_BACK: usize = 8;
+
+    /// Notes that the work that stopped last gave way to gathering.
+    fn gathers(&mut self, to: ActionId) {
+        let why = self.stopped.take();
+        let why = why.map_or(StopReason::UntilMet, |(why, _)| why);
+        let at = self.since();
+        self.back_to([WentBack { why, to, at }]);
+    }
+
+    /// Notes what work ended and what went on.
+    fn back_to(&mut self, then: impl IntoIterator<Item = WentBack>) {
+        self.went_back.extend(then);
+        let past = self.went_back.len().saturating_sub(Self::WENT_BACK);
+        self.went_back.drain(..past);
+    }
+
     /// What stopped the run after this one, which `went_on` after this one's
-    /// own stop or not.
-    fn stops(&mut self, stopped: Option<(StopReason, Steps)>, went_on: bool) {
+    /// own stop or not, and the gathering it went back to; its times are told `later`.
+    fn stops(
+        &mut self,
+        (stopped, went_back): (Option<(StopReason, Steps)>, Vec<WentBack>),
+        later: impl Fn(Steps) -> Steps,
+        went_on: bool,
+    ) {
+        let stopped = stopped.map(|(why, when)| (why, later(when)));
+        self.back_to(went_back.into_iter().map(|b| WentBack {
+            at: later(b.at),
+            ..b
+        }));
         if went_on {
             self.stopped = None;
         }
@@ -932,6 +981,11 @@ mod tests {
         assert_eq!(first.stopped, Some((StopReason::BankFull, Steps(660))));
     }
 
+    fn back(at: u64) -> WentBack {
+        let (why, to, at) = (StopReason::UntilMet, ActionId(1), Steps(at));
+        WentBack { why, to, at }
+    }
+
     #[test]
     fn a_report_with_everything_in_it_joins_whole() {
         let key = StackKey::common(ItemId(1));
@@ -951,6 +1005,7 @@ mod tests {
             foe_at_start: Some(CreatureId(1)),
             learned: Some(ActionId(2)),
             stopped: Some((StopReason::BankFull, Steps(5))),
+            went_back: vec![back(4)],
             completions: 3,
             skills: BTreeMap::from([(SkillId(0), (Pts(1), Pts(2)))]),
             chars: BTreeMap::from([(CharId(0), (Pts(1), Pts(2)))]),
@@ -1026,6 +1081,7 @@ mod tests {
         joined.join(full.clone());
         assert_eq!(joined.animals.len(), 2);
         assert_eq!(joined.pets.len(), 2);
+        assert_eq!(joined.went_back, [back(4), back(664)]);
         assert_eq!(joined.roads[&RoadId(0)], 4);
         let cut = &joined.butchered[&ActionId(3)];
         assert_eq!((cut.cut, cut.missed, cut.got[&ItemId(7)]), (10, 2, 18));

@@ -329,6 +329,10 @@ pub struct RawAction {
     /// What it consumes.
     #[serde(default)]
     pub inputs: Vec<RawInput>,
+    /// For gathering that its `inputs` only speed up: how many times as long an
+    /// attempt takes without them (if not written, it needs them).
+    #[serde(default)]
+    pub without: Option<Dec<Mult>>,
     /// The item it is better with, which it keeps ([`crate::work::ware`]).
     #[serde(default)]
     pub ware: Option<String>,
@@ -417,6 +421,10 @@ pub struct ActionDef {
     pub station: Option<ProjectId>,
     /// What it consumes.
     pub inputs: Vec<Input>,
+    /// How many times as long an attempt takes without the inputs, where they only
+    /// speed it up: work begun with them goes on without when they run out
+    /// ([`crate::state::Work::without`]).
+    pub without: Option<Mult>,
     /// The item it is better with, which it keeps ([`crate::work::ware`]).
     pub ware: Option<ItemId>,
     /// The share of the inputs a failure consumes.
@@ -485,6 +493,20 @@ impl ActionDef {
     #[must_use]
     pub const fn only_finds(&self) -> bool {
         self.outputs.is_empty() && self.extra.is_some()
+    }
+
+    /// Whether it is gathering that never runs out of itself: it brings things in,
+    /// needs nothing for them (bait only helps: `without`), and what it brings isn't
+    /// waiting in an animal's store. Work that ends by itself goes back to it
+    /// (`crate::work::ended`). A vein runs out, but its rock doesn't.
+    #[must_use]
+    pub fn gathers(&self) -> bool {
+        let brings = !self.outputs.is_empty() || self.extra.is_some() || self.seeks.is_some();
+        let stored = self.herd.as_ref().is_some_and(|h| h.store.is_some());
+        matches!(self.kind, ActionKind::Gather | ActionKind::Prospect)
+            && brings
+            && (self.inputs.is_empty() || self.without.is_some())
+            && !stored
     }
 
     /// Whether what it brings with no room is passed by, and it goes on while
@@ -592,6 +614,23 @@ fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
     }
 }
 
+/// How much longer gathering takes without what only speeds it up.
+fn without(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<Mult> {
+    let times = raw.without?.0;
+    if raw.kind != ActionKind::Gather || raw.inputs.is_empty() || times < Mult::ONE {
+        cx.error(
+            at,
+            Some("without"),
+            format!(
+                "action `{}` goes on `without` its inputs: it must be a `Gather` that has \
+                 some, and take at least as long",
+                raw.id
+            ),
+        );
+    }
+    Some(times)
+}
+
 /// What a `Make` done for coins pays.
 fn pays(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<(Worth, Worth)> {
     let (least, most) = raw.pays?;
@@ -696,6 +735,7 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         tool,
         station: cx.opt(at, raw.station.as_ref(), Cx::project),
         inputs,
+        without: without(raw, at, cx),
         ware: cx.opt(at, raw.ware.as_ref(), Cx::item),
         fail_consumes: Cx::or(raw.fail_consumes.as_ref(), lost),
         outputs,

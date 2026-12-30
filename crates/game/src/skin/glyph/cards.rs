@@ -238,6 +238,8 @@ type Thing<'a> = (&'a str, &'a str, &'a str);
 /// name and chance or count.
 struct Slip<'a> {
     parts: Vec<(&'a str, Vec<Thing<'a>>)>,
+    /// What is said under them.
+    says: &'a [String],
 }
 
 impl<'a> Slip<'a> {
@@ -264,21 +266,25 @@ impl<'a> Slip<'a> {
         let parts = parts.into_iter().filter(|(_, things)| !things.is_empty());
         Slip {
             parts: parts.collect(),
+            says: &card.speeds,
         }
     }
 
     /// Its height, in whole cells.
-    fn height(&self) -> i32 {
+    fn height(&self, kit: &Kit<'_>) -> i32 {
         let part =
             |things: &Vec<_>| Self::LINE + i32::try_from(things.len()).unwrap_or(0) * Self::ROW;
         let h: i32 = self.parts.iter().map(|(_, things)| part(things)).sum();
-        (h + 2 * PAD + 4 + 15) / 16 * 16
+        let w = Self::W - 2 * Self::IN;
+        let lines = self.says.iter().map(|s| kit.lines(Face::Note, s, w).len());
+        let lines = i32::try_from(lines.sum::<usize>()).unwrap_or(0);
+        (h + lines * kit.line_height(Face::Note) + 2 * PAD + 4 + 15) / 16 * 16
     }
 
     /// Where it goes for the card over `card` in `page`: to its right, or
     /// its left where the right has no room, and never past the page's foot.
-    fn place(&self, card: PxRect, page: PxRect) -> PxRect {
-        let h = self.height();
+    fn place(&self, kit: &Kit<'_>, card: PxRect, page: PxRect) -> PxRect {
+        let h = self.height(kit);
         let right = card.x + card.w + S1;
         let x = if right + Self::W <= page.x + page.w {
             right
@@ -293,7 +299,7 @@ impl<'a> Slip<'a> {
         if self.parts.is_empty() {
             return;
         }
-        let r = self.place(card, page);
+        let r = self.place(kit, card, page);
         kit.clear(r);
         kit.patch(r, Patch::Rest);
         let (x, right) = (r.x + Self::IN, r.x + r.w - Self::IN);
@@ -312,6 +318,10 @@ impl<'a> Slip<'a> {
                 kit.text(Face::Note, &name, x + 40, at, Ink::Parchment);
                 y += Self::ROW;
             }
+        }
+        for says in self.says {
+            let room = Rect::new(x, y, right - x, r.y + r.h - y);
+            y += kit.text_wrapped(Face::Note, says, room, Ink::Tan);
         }
     }
 }
@@ -349,9 +359,17 @@ impl CardPainter<'_> {
         }
         kit.book(card.icon.book, at);
         let mut x = at.x + 6;
-        for need in card.plan.uses.iter().chain(&card.plan.asks_tool) {
+        // What only makes the work faster is nothing it lacks.
+        let helps = !card.speeds.is_empty();
+        let uses = card.plan.uses.iter().map(|need| (need, helps));
+        let tool = card.plan.asks_tool.iter().map(|need| (need, false));
+        for (need, helps) in uses.chain(tool) {
             let tray = Rect::new(x, at.y + at.h - USED - 6, USED, USED);
-            kit.need_tray(need, tray);
+            if helps {
+                kit.help_tray(need, tray);
+            } else {
+                kit.need_tray(need, tray);
+            }
             kit.need_hit(need, tray);
             x += USED + S2;
         }

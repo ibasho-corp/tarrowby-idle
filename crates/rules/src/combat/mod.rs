@@ -1162,6 +1162,8 @@ fn die(sim: &mut Sim, mut fight: Box<Fight>, by: &Foe, sink: &mut dyn Sink) {
         sink.push(Event::Stopped {
             why: StopReason::Died,
         });
+        // Once it is back.
+        sim.world.wait(work::gathering(sim).into_iter().collect());
     }
     sim.world.activity = Activity::Dead {
         timer: Countdown::new(tuning.death.max(1)),

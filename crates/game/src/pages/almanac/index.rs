@@ -170,6 +170,8 @@ pub enum Role {
     Ground,
     /// What the soil is bettered with.
     Compost,
+    /// What some gathering uses up to be faster, and goes on without.
+    Speeds,
 }
 
 /// Something taken or given at a page: what it is, or by whom.
@@ -383,7 +385,12 @@ impl Index {
     fn takes(&mut self, content: &Content) {
         for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
             let by = Entry::Recipe(id);
-            self.inputs(by, &def.inputs, (Role::Material, 1));
+            let role = if def.without.is_some() {
+                Role::Speeds
+            } else {
+                Role::Material
+            };
+            self.inputs(by, &def.inputs, (role, 1));
             if let Some(project) = def.project {
                 self.builders.entry(project).or_insert(id);
                 for part in &content.projects.get(project).parts {
@@ -663,7 +670,8 @@ impl Index {
         if same_input {
             return Some(Tie::Input);
         }
-        let gathered = a_by.inputs.is_empty() && b_by.inputs.is_empty();
+        let needs = |by: &ActionDef| !by.inputs.is_empty() && by.without.is_none();
+        let gathered = !needs(a_by) && !needs(b_by);
         gathered.then_some(Tie::Gathered)
     }
 

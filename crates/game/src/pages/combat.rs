@@ -592,6 +592,9 @@ pub struct CombatView {
     pub any: String,
     /// What the creatures' shares are.
     pub share_label: String,
+    /// What the character goes back to if it has to give the fight up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// How a fight goes, a line each with its icon: shown until the first.
     pub tips: Vec<(IconRef, String)>,
     /// What the wounds' bars measure.
@@ -1716,7 +1719,12 @@ fn food(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FoodView {
 /// What the character goes back to once the fight it was sent to is over, in words;
 /// none if nothing waits.
 pub fn waits_text(sim: &Sim, text: &Text<'_>) -> Option<String> {
-    match sim.world.waiting().next()? {
+    doing_words(sim, sim.world.waiting().next()?, text)
+}
+
+/// What the character does at `activity`, in words; none if it is nothing.
+pub fn doing_words(sim: &Sim, activity: &Activity, text: &Text<'_>) -> Option<String> {
+    match activity {
         Activity::Working(work) => Some(work_words(sim, work, text)),
         Activity::Fighting(fight) => {
             let area = &sim.content.areas.get(fight.area).id;
@@ -1898,6 +1906,10 @@ pub fn panels(
             ..you(sim, text, fmt)
         },
         fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
+        // One it was sent to says so itself.
+        then: fight
+            .filter(|_| sim.world.waiting().next().is_none())
+            .and_then(|_| super::ends::then(sim, None, text)),
         dead_text: text.get(if returns {
             "combat.dead"
         } else {

@@ -4,8 +4,8 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 
 ## Nick's words
 
-(None yet. This file is an agent proposal. The offline cap and Rested are
-design question D01.)
+(This file is an agent proposal but for *What goes on when work ends* in §1, which he
+decided on 2026-12-27. The offline cap and Rested are design question D01.)
 
 ## Summary
 
@@ -51,6 +51,33 @@ Typical numbers [tune]:
 A beginner with a QL 10 tool fells a birch in about 5 s; a woodcutter at skill
 90 with a QL 90 axe reaches the 2.5 s minimum. Gain is linear in time, so a faster
 action gives the **same skill per hour** and **more items per hour**.
+
+### What goes on when work ends (ticket 0741)
+
+**A standing rule, for all there is and all that comes:** whatever ends by itself (its
+material, fuel, bait or tool is gone, so many are made, a road or a building is finished, a round
+finds nothing due, a fight is given up) goes back to **the last gathering** the character
+was at, live and away alike. Gathering here is work that brings things in, takes nothing for
+it and has no end of its own: felling, mining, digging, foraging, herbs, prospecting, fishing. It never goes back to work that uses things up: that is the player's
+to begin.
+
+- It goes on with no end, also where so many had been asked for.
+- Make 1, a building and a round go back to what they took the place of, whatever it was; when
+  that ends in turn, the gathering follows.
+- **Stop** and leaving a fight stop: nothing comes back. The next work the player begins still
+  goes back to the last gathering when it ends.
+- A fight goes back only when it is given up for good: no weapon, or beaten with no easier foe
+  left. After a death it does so once the character is back. A rest between foes is no end.
+- With the gathering unable to go on (no room, its tool gone), the character stops.
+- **Bait only helps.** Five waters (Chalk stream, Deep lake, Cod bank, Lobster ground, Moonlit
+  deep) take one bait a cast. Without any they are fished just the same, but a cast takes twice as
+  long: half the fish an hour, the same chance and quality, and the same skill an hour, as with any
+  slower action. Work begun with bait in the bank uses it; when it runs out the character fishes on at
+  the same spot without, and leaves new bait alone until the player starts it again. Going back to
+  such a water by itself uses none. Make 1, a building or a round goes back to the player's own work
+  as it was, with its bait. The same holds for any gathering to come that something only speeds up
+  (`without` in its row).
+- Loads in stations burn beside the work and end nothing.
 
 ## 2. Success chance
 
@@ -169,7 +196,7 @@ It lists:
 
 - time away and time simulated (and how much became Rested);
 - what was running, and **when and why it stopped**, if it did ("ran out of
-  iron ore after 3 h 10 min");
+  iron ore after 3 h 10 min"); then the gathering it went back to, and for how long;
 - each skill's before → after, with whole numbers crossed highlighted;
 - items gained and used, with average QL;
 - what was found rare, first, and when; food eaten, kills, deaths, coins;

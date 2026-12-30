@@ -137,8 +137,67 @@
             ],
             expect: [
                 Is("/scene/data/page/Workbench/detail/one_runs", "true"),
-                Is("/scene/data/page/Workbench/detail/after", "Makes 3-4, then back to Birch tree"),
+                Is("/scene/data/page/Workbench/detail/after", "Makes 3-4. Then back to: Birch tree"),
             ],
+        ),
+        // Ticket 0741: whatever ends by itself goes back to the last gathering.
+        (
+            name: "work that runs out goes back to the gathering before it",
+            steps: [
+                act("Confirm"), debug("click_card_0"), wait(0.2),
+                debug("click_sidebar_carpentry__recipe_0__button_0"), wait(0.3),
+                debug("cheat_away_1h"), wait(0.8),
+            ],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/active", "false"),
+                Is("/scene/data/header/active/name", "Birch tree"),
+                Has("/scene/data/modal/body/Away/summary/1"),
+            ],
+        ),
+        (
+            name: "a water says how long its bait lasts",
+            steps: [
+                act("Confirm"), debug("cheat_skill_50"), debug("cheat_kit_slice"),
+                debug("click_sidebar_fishing__card_3"), wait(0.3),
+            ],
+            expect: [
+                Is("/scene/data/page/Cards/cards/3/active", "true"),
+                Has("/scene/data/page/Cards/cards/3/speeds/2"),
+            ],
+        ),
+        (
+            name: "a water is fished on without bait when it runs out",
+            steps: [
+                act("Confirm"), debug("cheat_skill_50"), debug("cheat_kit_slice"),
+                debug("click_sidebar_fishing__card_3"), wait(0.3), debug("cheat_away_1h"), wait(0.8),
+            ],
+            expect: [
+                Is("/scene/data/header/active/name", "Chalk stream"),
+                Is("/scene/data/page/Cards/cards/3/speeds/1", "No bait: it goes on without."),
+            ],
+        ),
+        (
+            name: "tending the grove says which gathering goes on after it",
+            steps: [
+                act("Confirm"), debug("cheat_grove"),
+                debug("click_card_0__sidebar_woodcutting__tab_2"), wait(0.2),
+            ],
+            expect: [Is("/scene/data/page/Grove/then", "Then back to: Birch tree")],
+        ),
+        (
+            name: "and so does the farm",
+            steps: [act("Confirm"), debug("cheat_farm"), debug("click_card_0__sidebar_farming__slot_0"), wait(0.2)],
+            expect: [Is("/scene/data/page/Plots/foot/then", "Then back to: Birch tree")],
+        ),
+        (
+            name: "and the ranch",
+            steps: [act("Confirm"), debug("cheat_ranch"), debug("click_card_0__sidebar_ranch"), wait(0.2)],
+            expect: [Is("/scene/data/page/Pens/then", "Then back to: Birch tree")],
+        ),
+        (
+            name: "and a building",
+            steps: [act("Confirm"), debug("cheat_skill_50"), debug("cheat_homestead"), debug("click_card_0__sidebar_homestead__recipe_1"), wait(0.2)],
+            expect: [Is("/scene/data/page/Homestead/detail/next/then", "Then back to: Birch tree")],
         ),
         // Ticket 0406: the bank shows the new world's log stack and tools,
         // a right-click on a slot opens its item menu, and its Sell all sells

@@ -47,6 +47,20 @@ impl Activity {
             _ => None,
         }
     }
+
+    /// Whether it is work of `action` that uses none of its inputs ([`Work::without`]).
+    #[must_use]
+    pub fn goes_without(&self, action: ActionId) -> bool {
+        matches!(self, Activity::Working(w) if w.action == action && w.without)
+    }
+
+    /// Sets whether its work uses none of its inputs, and says whether it did.
+    pub(crate) const fn go_without(&mut self, without: bool) -> bool {
+        match self {
+            Activity::Working(w) => std::mem::replace(&mut w.without, without),
+            _ => false,
+        }
+    }
 }
 
 /// An action being repeated.
@@ -72,6 +86,11 @@ pub struct Work {
     /// once (`crate::rarity::pass`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rare: Picked,
+    /// It uses none of its inputs, which only speed it up
+    /// ([`crate::content::kinds::action::ActionDef::without`]): they ran out, there were none when it
+    /// was begun, or the character came back to it by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub without: bool,
 }
 
 /// For what a world is hashed without while it is 0.

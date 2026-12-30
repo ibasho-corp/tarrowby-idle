@@ -118,6 +118,9 @@ pub struct RoadDetail {
     pub stretch: Option<StretchView>,
     /// When laying stops, and why.
     pub ends: Option<EndsView>,
+    /// What goes on after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// The chance, the skill an hour and how long the stretch takes.
     pub facts: Vec<Fact>,
     /// Why it can't be laid now, or that it is finished.

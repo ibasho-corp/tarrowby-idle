@@ -57,6 +57,8 @@ pub struct Plan {
     pub chance: Chance,
     /// This attempt's length.
     pub steps: u32,
+    /// Its length with what only speeds it up ([`ActionDef::without`]), used now or not.
+    pub quick: u32,
     /// The lowest and highest quality a success makes.
     pub ql: (Ql, Ql),
     /// What a success gains.
@@ -74,6 +76,9 @@ pub struct Plan {
     /// Which stacks and instances the inputs come from, and their quality:
     /// one for each input there is enough of, in the inputs' order.
     pub takes: Vec<Take>,
+    /// It is done without its inputs, which only speed it up ([`ActionDef::without`]):
+    /// there are too few, or the work under way uses none.
+    pub without: bool,
     /// Why it can't run now, in the order a start refuses (empty: it can).
     pub missing: Vec<Refusal>,
     /// The upgrade step this attempt is, when it works on an item's quality.
@@ -261,16 +266,13 @@ impl Sim {
         // The tool in hand and the item worked on are never used up.
         let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
         let work = (action, def, inputs);
-        let takes = take_inputs(self, work, (&kept, rare), &mut bank, &mut missing);
+        let found = takes_or_without(self, work, (&kept, rare), &mut bank, &mut missing);
+        let (without, takes) = (found.is_none(), found.unwrap_or_default());
         let help = pass::help(content, &world.bank, def, rare);
 
         let tool_ql = hand.map_or(Ql::ZERO, |t| t.ql);
         let burns = def.kind == ActionKind::Burn;
-        let pace = if burns {
-            Pace::Fixed(def.time)
-        } else {
-            Pace::Tool(tool_ql)
-        };
+        let pace = Pace::of(def, tool_ql, without);
         let plan = attempt(self, action, hand, def.difficulty, pace);
         let average = weighted(&takes).map(|q| q.add_capped(help.ql));
         let aim = match vein {
@@ -300,6 +302,7 @@ impl Sim {
                 twice(made.saturating_mul(units), double)
             },
             takes,
+            without,
             missing,
             target: aim,
             spread,
@@ -331,8 +334,27 @@ impl Sim {
 pub(crate) enum Pace {
     /// The action's time, at the speed of a tool of this quality.
     Tool(Ql),
+    /// The same, and this many times as long.
+    Slowed(Ql, Mult),
     /// These steps, whatever the skill.
     Fixed(u32),
+}
+
+impl Pace {
+    /// That of `def` with a tool of `ql`, `without` what only speeds it up or not.
+    fn of(def: &ActionDef, ql: Ql, without: bool) -> Pace {
+        match def.without {
+            _ if def.kind == ActionKind::Burn => Pace::Fixed(def.time),
+            Some(by) if without => Pace::Slowed(ql, by),
+            _ => Pace::Tool(ql),
+        }
+    }
+}
+
+/// `steps` this many times as long.
+#[must_use]
+pub fn slowed(steps: u32, by: Mult) -> u32 {
+    u32::try_from(by.apply(steps.into())).unwrap_or(u32::MAX)
 }
 
 /// How likely an attempt is, and what that comes from.
@@ -406,14 +428,18 @@ pub(crate) fn attempt(
     let (rare_speed, _) = rarity::gives::tool(content, tier);
     let more_ql = tool.map_or(Ql::ZERO, |tool| gear::more_ql(content, tool));
     let (double, refund) = help.twice_or_back(content, def);
-    let steps = match pace {
-        Pace::Tool(ql) => {
+    let quick = match pace {
+        Pace::Tool(ql) | Pace::Slowed(ql, _) => {
             let quick = tools::quickness(content, world, def);
             let steps = tools::steps(core, def, eff, ql, fam, quick);
             let steps = mods::faster_by(content, def, help.iter(), steps);
             mods::quicker(steps, (-i64::from(rare_speed.0), 0))
         }
         Pace::Fixed(steps) => steps.max(1),
+    };
+    let steps = match pace {
+        Pace::Slowed(_, by) => slowed(quick, by),
+        _ => quick,
     };
     let basis = Basis {
         base_gain: def.base_gain,
@@ -434,6 +460,7 @@ pub(crate) fn attempt(
         margin,
         chance,
         steps,
+        quick,
         ql: (Ql::ZERO, Ql::ZERO),
         gain: won,
         gain_fail: lost,
@@ -442,6 +469,7 @@ pub(crate) fn attempt(
         stars: gain::stars(core, unfed, parts.skill, basis.lesson),
         tool: hand.map(|t| t.instance),
         takes: Vec::new(),
+        without: false,
         missing: Vec::new(),
         upgrade: None,
         restore: None,
@@ -494,6 +522,43 @@ pub(crate) fn lacking_in(lacking: Refusal, pick: Pick) -> Refusal {
         (Refusal::NoneOf(tag), Pick::Only(band)) => Refusal::NoneIn(tag, band),
         (other, _) => other,
     }
+}
+
+/// [`take_inputs`]; none where they only speed the action up ([`ActionDef::without`]) and
+/// there are too few, or the work under way uses none.
+fn takes_or_without(
+    sim: &Sim,
+    work: (ActionId, &ActionDef, &[Input]),
+    from: (&[InstanceId], &[(Holding, u32)]),
+    bank: &mut Bank,
+    missing: &mut Vec<Refusal>,
+) -> Option<Vec<Take>> {
+    let (action, def, _) = work;
+    if def.without.is_none() {
+        return Some(take_inputs(sim, work, from, bank, missing));
+    }
+    if sim.world.activity.goes_without(action) {
+        return None;
+    }
+    let mut lacks = Vec::new();
+    let takes = take_inputs(sim, work, from, bank, &mut lacks);
+    lacks.is_empty().then_some(takes)
+}
+
+/// What there is too little of for the next attempt of `action`, which goes on
+/// without it; `None` where it is kept for want of room.
+pub(super) fn ran_out(sim: &Sim, action: ActionId) -> Option<Refusal> {
+    let def = sim.content.actions.get(action);
+    let mut bank = in_reach(&sim.content, &sim.world.bank, &def.inputs);
+    let mut lacks = Vec::new();
+    take_inputs(
+        sim,
+        (action, def, &def.inputs),
+        (&[], &[]),
+        &mut bank,
+        &mut lacks,
+    );
+    lacks.into_iter().next()
 }
 
 /// Takes the `inputs` of the action `def` from `bank` (a copy), in order, the

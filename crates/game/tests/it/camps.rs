@@ -362,10 +362,7 @@ fn a_camps_fight_is_on_the_places_tab_alone() {
         .unwrap_or_else(|| panic!("not the camp's place"));
     assert_eq!(camp.defenders.len(), all);
     // It came from work, and goes back to it.
-    assert!(
-        camp.after.starts_with("After it you go back to: "),
-        "{camp:?}"
-    );
+    assert!(camp.after.starts_with("Then back to: "), "{camp:?}");
     click_hit(&mut h, widget::TAB, 2);
     let PageView::Camps(tab) = view(&mut h) else {
         panic!("not Camps")

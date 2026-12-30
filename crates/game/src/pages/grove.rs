@@ -10,7 +10,7 @@
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::grove::{self, GroveCmd, Job, Stage};
 use rules::ids::{ActionId, ItemId};
-use rules::state::{Activity, Until};
+use rules::state::Until;
 use rules::{Command, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
@@ -30,7 +30,7 @@ use crate::view::{ButtonView, IconRef, TabView};
 pub mod item {
     /// When the tree of place `n` is felled: `OLD + n`.
     pub const OLD: u32 = 100;
-    /// See to the grove, or stop.
+    /// Tend the grove, or stop.
     pub const ROUND: u32 = 200;
     /// Close the list of woods.
     pub const CLOSE: u32 = 201;
@@ -135,7 +135,7 @@ pub struct GroveView {
     /// The action that sees to the grove: its dense id.
     #[serde(skip)]
     pub round: u16,
-    /// See to the grove, or stop.
+    /// Tend the grove, or stop.
     pub button: ButtonView,
     /// Whether it is being seen to.
     pub running: bool,
@@ -143,8 +143,11 @@ pub struct GroveView {
     pub progress: Option<(u32, u32)>,
     /// What there is to do, or when there will be.
     pub line: String,
-    /// What comes of it: how long it takes and what it goes back to.
+    /// What comes of it: how long it takes.
     pub more: String,
+    /// What goes on after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
     /// The places.
     pub places: Vec<PlaceView>,
     /// The list of woods open over them.
@@ -298,22 +301,7 @@ fn lines(sim: &Sim, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) -> (String, 
             u64::from(plan.steps) * tries / u64::from(plan.chance.0.max(1))
         });
     let time = fmt.duration_secs(steps / crate::fmt::STEPS_PER_SECOND);
-    let back = match (&sim.world.activity, &sim.world.back) {
-        (now, Activity::Working(work)) if rules::work::is_errand(&sim.world, now) => {
-            Some(work.action)
-        }
-        (Activity::Working(work), _) => Some(work.action),
-        _ => None,
-    };
-    let back = back.filter(|&a| Some(a) != grove::round(content));
-    let more = match back {
-        Some(action) => {
-            let name = action_name(content.actions.get(action), text);
-            ctx.text_with("grove.about_back", &[("time", &time), ("work", &name)])
-        }
-        None => ctx.text_with("grove.about", &[("time", &time)]),
-    };
-    (line, more)
+    (line, ctx.text_with("grove.about", &[("time", &time)]))
 }
 
 /// The cutting `wood` grows from, and where it is had.
@@ -411,6 +399,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> GroveView {
         },
         running,
         progress: run.map(|(_, p)| p),
+        then: None,
         line,
         more,
         places: (0..grove::PLACES_MOST)

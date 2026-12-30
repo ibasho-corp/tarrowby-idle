@@ -749,7 +749,7 @@ pub enum Event {
     NotPassed { item: ItemId }, RareLeft { item: ItemId, tier: Rarity, why: StopReason },
     LuckLost { action: Option<ActionId> },
     Ate { item: ItemId, ql: Ql },
-    Stopped { why: StopReason },
+    Stopped { why: StopReason }, WentBack { to: ActionId },
     Sold { item: ItemId, count: u64, ql: Ql }, Bought { item: ItemId, count: u64, ql: Ql },   // 0210: conservation's sold and bought
     Coins { delta: i64 },
     Combat(combat::CombatEvent),
@@ -1164,6 +1164,17 @@ takes are as before; a block awards the shield's skill `block_gain`.
   ends: the first of what waits that can go on does, and with none an `Event::Stopped` says why.
   One attempt is all of it; `Build` goes on to its end, and `Tend` until its plan is refused with
   `refused.nothing_due`.
+- **Back to gathering** (ticket 0741): `World.gathering` is the action of the last gathering
+  (`ActionDef::gathers`: no input it needs, no store of its own) a command put something else in the place of
+  (`Sim::run`). Where a firing in the time loop, or a command that isn't a stop, leaves a busy
+  character idle, `work::ended` begins it again with no end and says `Event::WentBack`. No system
+  asks for it, so a new kind of work follows the rule by itself; the test over the whole content is
+  `crates/game/tests/ends.rs`. A death for good has it wait in `World.back`. `work::then` is what the
+  screens say goes on.
+- **Inputs that only speed gathering up** (`without: "2"` in its row, `ActionDef::without`: bait): with too
+  few, or while `Work::without` is set, `Sim::plan` takes none and an attempt is that many times as long.
+  An attempt begun without sets the flag, so what comes in later is not used until a new
+  `Command::Start`; `World.gathering` is begun with it set. `work::ends` tells when they run out, with `goes_on`.
 - **At home** (`home.rs`): an item's `home: (spot, mods, holds)`. Of a spot the best thing owned counts;
   eight chests do. Its `mods` count `home::times`: `quality / 10`, and 1, 2 or 3 more by its rarity (`tuning/rarity`'s
   `home`). A stack counts as one thing, by its best unit (§10.1), and adds no slots; `SellBelow` leaves that unit. `Bank::room` is the slots and what they hold.

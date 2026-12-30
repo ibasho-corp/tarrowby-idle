@@ -49,6 +49,10 @@ const FACTS: i32 = PORTRAIT - 40 + S2;
 const TRAY: i32 = 56;
 /// The spoils' heading.
 const SPOILS_TOP: i32 = 20;
+/// The blows told over the line of what goes on after the fight, and the least from
+/// one to the next.
+const BLOWS: i32 = 3;
+const BLOW: i32 = 18;
 /// The row of the ways to fight and of what the character eats.
 const WAYS: i32 = 28;
 /// The icon that stands in for the character's picture.
@@ -1158,8 +1162,16 @@ fn blow_by_blow(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let kills = kit.width(Face::Note, &view.kills);
     kit.section(&view.blows_title, r.x, r.y, right - kills - S2);
     kit.text_right(Face::Note, &view.kills, right, r.y, Ink::Tan);
-    let step = kit.line_height(Face::Body);
-    let fit = count((r.h - 20) / step.max(1));
+    let mut step = kit.line_height(Face::Body);
+    let mut room = r.h - 20;
+    if let Some(then) = &view.then {
+        // What goes on after the fight is the last line; the blows stand closer.
+        room -= kit.line_height(Face::Note);
+        step = (room / BLOWS).clamp(BLOW, step.max(BLOW));
+        let then = kit.fitted(Face::Note, then, r.w);
+        kit.text(Face::Note, &then, r.x, r.y + 20 + room, Ink::Ochre);
+    }
+    let fit = count(room / step.max(1));
     // cut: the latest blows; the log has the fight.
     for (n, blow) in view.blows.iter().take(fit).enumerate() {
         let ink = match (n, blow.mine, blow.crit) {

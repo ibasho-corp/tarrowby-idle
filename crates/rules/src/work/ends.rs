@@ -67,6 +67,8 @@ pub struct Ends {
     pub made: u64,
     /// Why it stops: what runs out first, a full bank, or that it is done.
     pub why: StopReason,
+    /// Only what speeds it up runs out: it goes on without.
+    pub goes_on: bool,
 }
 
 /// How many units of an input of `count` an attempt of `def` uses on
@@ -78,7 +80,8 @@ pub(crate) fn each_uses(def: &ActionDef, count: u32, chance: u64, back: Chance) 
 }
 
 /// When `action` begun now, to go on `until` then, would stop. `None` where it can't
-/// begin and where nothing ends it.
+/// begin and where nothing ends it. Gathering that something only speeds up never does:
+/// told is when that runs out ([`Ends::goes_on`]).
 #[must_use]
 pub fn ends(
     sim: &Sim,
@@ -93,12 +96,37 @@ pub fn ends(
     if nothing_ends(sim, action, until) {
         return None;
     }
+    if until == Until::Forever && def.without.is_some() {
+        return goes_without(sim, action);
+    }
     let mut ahead = Ahead::of(sim, job, rare);
     for round in 0..MOST {
         if ahead.round(round)? {
             return Some(ahead.out);
         }
         if ahead.out.steps > LONGEST {
+            return None;
+        }
+    }
+    None
+}
+
+/// When what only speeds `action` up runs out and it goes on without
+/// ([`ActionDef::without`]); `None` where it uses none.
+fn goes_without(sim: &Sim, action: ActionId) -> Option<Ends> {
+    let mut ahead = Ahead::of(sim, (action, None, Until::Forever), &[]);
+    let input = sim.content.actions.get(action).inputs.first()?;
+    ahead.out.why = match *input {
+        Input::Item { item, .. } => StopReason::OutOfInputs(item),
+        Input::Tag { tag, .. } => StopReason::OutOfAny(tag),
+    };
+    ahead.out.goes_on = true;
+    for round in 0..MOST {
+        let plan = ahead.sim.plan_job(ahead.job, &[]).ok()?;
+        if plan.without {
+            return (round > 0).then_some(ahead.out);
+        }
+        if ahead.round(round)? || ahead.out.steps > LONGEST {
             return None;
         }
     }
@@ -148,6 +176,7 @@ pub fn load_ends(sim: &Sim, action: ActionId) -> Option<Ends> {
         attempts: 0,
         made: 0,
         why: StopReason::UntilMet,
+        goes_on: false,
     };
     while let Some(steps) = left(&sim) {
         if out.attempts >= MOST.into() || out.steps > LONGEST {
@@ -185,6 +214,7 @@ fn upgrade(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -> Opt
         attempts: u64::from(says.restores) + u64::from(says.passes),
         made: says.passes.into(),
         why,
+        goes_on: false,
     })
 }
 
@@ -222,6 +252,7 @@ struct Ahead {
 impl Ahead {
     fn of(sim: &Sim, job: (ActionId, Option<InstanceId>, Until), rare: &[(Holding, u32)]) -> Ahead {
         let mut sim = sim.clone();
+        let without = sim.world.activity.goes_without(job.0);
         // No attempt of it ever ends by itself.
         sim.world.wait(Vec::new());
         sim.world.activity = Activity::Working(Work {
@@ -233,6 +264,7 @@ impl Ahead {
             step: None,
             upkeep: 0,
             rare: Vec::new(),
+            without,
         });
         Ahead {
             sim,
@@ -243,6 +275,7 @@ impl Ahead {
                 attempts: 0,
                 made: 0,
                 why: StopReason::UntilMet,
+                goes_on: false,
             },
             owed: BTreeMap::new(),
             hit: 0,
@@ -276,6 +309,7 @@ impl Ahead {
             self.out.why = stop_of(why);
             return (round > 0).then_some(true);
         }
+        self.sim.world.activity.go_without(plan.without);
         let chance = if def.never_fails {
             ONE
         } else {

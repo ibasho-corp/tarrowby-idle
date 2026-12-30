@@ -116,6 +116,8 @@ fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         Activity::Dead { fight, .. } => {
             if let Some(fight) = fight {
                 combat::rise(sim, fight, sink);
+            } else if !sim.world.take_waiting().is_empty() {
+                ended(sim, sink);
             }
         }
         Activity::Idle => {}
@@ -188,6 +190,121 @@ pub fn is_errand(world: &World, activity: &Activity) -> bool {
         Activity::Dead { fight, .. } => fight.is_some(),
         Activity::Idle => false,
     }
+}
+
+/// Whether the character does something that may end by itself. One that died for
+/// good, or whose player took it out of the fight then, isn't: [`fire`] knows.
+pub(crate) const fn is_busy(world: &World) -> bool {
+    !matches!(
+        world.activity,
+        Activity::Idle | Activity::Dead { fight: None, .. }
+    )
+}
+
+/// The gathering under way, and until when: what the player set going, before a vein
+/// it turned up or an errand meanwhile.
+pub(crate) fn left_by(sim: &Sim) -> Option<(ActionId, Until)> {
+    let world = &sim.world;
+    let mut all = world.waiting().rev().chain([&world.activity]);
+    all.find_map(|a| match a {
+        Activity::Working(w) if sim.content.actions.get(w.action).gathers() => {
+            Some((w.action, w.until))
+        }
+        _ => None,
+    })
+}
+
+/// Notes the gathering that was under way (`left`, by [`left_by`]) if a command put
+/// something else in its place.
+pub(crate) fn note_left(sim: &mut Sim, left: Option<(ActionId, Until)>) {
+    if left.is_some() && left_by(sim) != left {
+        sim.world.gathering = left.map(|(action, _)| action);
+    }
+}
+
+/// Gathering of `action` with no end, which uses nothing up.
+fn gather(content: &Content, action: ActionId) -> Activity {
+    Activity::Working(Work {
+        action,
+        target: None,
+        timer: Countdown::new(1),
+        until: Until::Forever,
+        done: 0,
+        step: None,
+        upkeep: 0,
+        rare: Picked::new(),
+        without: content.actions.get(action).without.is_some(),
+    })
+}
+
+/// The last gathering that was left for something else, to go on with no end.
+pub(crate) fn gathering(sim: &Sim) -> Option<Activity> {
+    let last = sim.world.gathering?;
+    Some(gather(&sim.content, last))
+}
+
+/// What the character did ended by itself, whatever it was and why, and nothing
+/// waited for it: it goes back to the last gathering that was left for something
+/// else, if that can go on. This is the one rule for all endings
+/// (`docs/design/actions-and-time.md`): the time loop and `Sim::run` ask for it when
+/// the character has become idle, so no work has to.
+pub(crate) fn ended(sim: &mut Sim, sink: &mut dyn Sink) {
+    let Some(work) = gathering(sim) else {
+        return;
+    };
+    if go_back(sim, vec![work], sink).is_ok()
+        && let Some(to) = sim.world.activity.action()
+    {
+        sink.push(Event::WentBack { to });
+    }
+}
+
+/// What the character goes on with once the `job` begun now is over, or for none what
+/// it does now: what an errand took the place of, else the last gathering, if it can
+/// go on. None for gathering with no end.
+#[must_use]
+pub fn then(sim: &Sim, job: Option<(ActionId, Until)>) -> Option<Activity> {
+    let world = &sim.world;
+    let (doing, waits, last) = match (job, &world.activity) {
+        (Some(job), _) => {
+            let errand = job.1 == Until::Due;
+            let waits = errand.then(|| back_now(sim, |a| a.action() == Some(job.0)));
+            let left = left_by(sim).filter(|&left| left != job);
+            let left = left.map(|(action, _)| action);
+            (Some(job), waits, left.or(world.gathering))
+        }
+        (None, Activity::Idle) => return None,
+        (None, now) => {
+            let doing = match now {
+                Activity::Working(work) => Some((work.action, work.until)),
+                _ => None,
+            };
+            let waits = world.waiting().cloned().collect();
+            (doing, Some(waits), world.gathering)
+        }
+    };
+    if let Some(next) = waits.and_then(|all| all.into_iter().next()) {
+        return Some(next);
+    }
+    let gathers = |a| sim.content.actions.get(a).gathers();
+    if doing.is_some_and(|(action, until)| until == Until::Forever && gathers(action)) {
+        return None;
+    }
+    let last = last?;
+    let can = sim.plan(last, None).is_ok_and(|p| p.missing.is_empty());
+    // With its vein empty, the rock.
+    let to = if can {
+        last
+    } else {
+        veins::face(&sim.content, last)?
+    };
+    Some(gather(&sim.content, to))
+}
+
+/// Whether something may wait for what the character does to be over: an errand, or
+/// being dead.
+pub(crate) fn is_waited_for(world: &World) -> bool {
+    matches!(world.activity, Activity::Dead { .. }) || is_errand(world, &world.activity)
 }
 
 /// The most that waits for errands to be over.
@@ -313,7 +430,10 @@ pub(crate) fn begin_with(
     }
     fires::stoke(sim, (action, target, until), &rare, sink);
     farm::pass_by(sim, action, until, sink);
+    // Begun anew it uses what there is, whatever the work before did.
+    let without = sim.world.activity.go_without(false);
     let plan = sim.plan_job((action, target, until), &rare)?;
+    sim.world.activity.go_without(without);
     let work = Work {
         action,
         target,
@@ -323,6 +443,7 @@ pub(crate) fn begin_with(
         step: plan.upgrade.map(|u| u.uses),
         upkeep: 0,
         rare,
+        without: plan.without,
     };
     // What was under way before had its own luck.
     rarity::take_lucky(&mut sim.world);
@@ -360,9 +481,10 @@ pub(crate) fn stop(sim: &mut Sim, sink: &mut dyn Sink) -> Result<(), Refusal> {
 /// The activity stops by itself, for `why`, and the next thing that can go on
 /// does: what waits for it if it was an errand, the next first; then, for work at
 /// a rock face, whatever the rock still offers ([`dig_on`]). Only with none of
-/// these is the character idle, and then a [`Event::Stopped`] says why. What
+/// these is the character idle, and then a [`Event::Stopped`] says why, and
+/// [`ended`] takes it back to gathering. What
 /// kept a thing from its best, or a dish from being cooked, is said in any
-/// case. A count that is reached stops, as asked. The work queue's next order
+/// case. The work queue's next order
 /// starts here once it lands (ticket T42).
 fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
     let content = Arc::clone(&sim.content);
@@ -437,7 +559,8 @@ fn halt(sim: &mut Sim, why: StopReason, sink: &mut dyn Sink) {
 }
 
 /// The fight under way was an errand and is over: what waited for it goes on.
-/// With nothing that can, that is said and the hunt goes on where it was.
+/// With nothing that can, that is said and the last gathering does ([`ended`]); with
+/// none, the hunt goes on where it was.
 pub(crate) fn fight_over(sim: &mut Sim, sink: &mut dyn Sink) {
     let content = Arc::clone(&sim.content);
     combat::leave(&content, &mut sim.world, sink);
@@ -449,7 +572,9 @@ pub(crate) fn fight_over(sim: &mut Sim, sink: &mut dyn Sink) {
     };
     let why = why.unwrap_or(StopReason::Rule(Cow::Borrowed(STOPPED_NOTHING_LEFT)));
     sink.push(Event::Stopped { why });
-    if let Some(Command::Fight(hunt)) = again(sim, &was)
+    ended(sim, sink);
+    if sim.world.activity.is_idle()
+        && let Some(Command::Fight(hunt)) = again(sim, &was)
         && let Err(why) = combat::apply(sim, &hunt, sink)
     {
         let why = stop_of(&why);
@@ -498,7 +623,10 @@ fn resume(sim: &mut Sim, next: &Activity, last: bool, sink: &mut dyn Sink) -> Re
             action,
             target,
             until,
-        }) => begin(sim, action, target, until, sink),
+        }) => begin(sim, action, target, until, sink).and_then(|()| match next {
+            Activity::Working(work) if work.without => go_without(sim),
+            _ => Ok(()),
+        }),
         Some(Command::Fight(fight)) => match next {
             Activity::Fighting(in_camp) if in_camp.camp => {
                 camps::back_in(sim, (in_camp, last), sink)
@@ -520,6 +648,20 @@ fn resume(sim: &mut Sim, next: &Activity, last: bool, sink: &mut dyn Sink) -> Re
         Some(Err(other)) if stop_of(&why) == StopReason::UntilMet => Err(other),
         _ => Err(why),
     }
+}
+
+/// The work just begun again uses none of its inputs, as before.
+fn go_without(sim: &mut Sim) -> Result<(), Refusal> {
+    sim.world.activity.go_without(true);
+    let Activity::Working(work) = &sim.world.activity else {
+        return Ok(());
+    };
+    let job = (work.action, work.target, work.until);
+    let steps = sim.plan_job(job, &[])?.steps;
+    if let Activity::Working(work) = &mut sim.world.activity {
+        work.timer = Countdown::new(steps);
+    }
+    Ok(())
 }
 
 /// What goes on at the rock when `was`, work there, can't: the veins it may turn
@@ -1145,12 +1287,23 @@ fn next(sim: &mut Sim, done: Once, sink: &mut dyn Sink) {
     if let Some(refusal) = plan.missing.first() {
         return halt(sim, stop_of(refusal), sink);
     }
+    if plan.without
+        && let Some(last) = was.takes.last()
+        && let Some(lacks) = plan::ran_out(sim, action)
+    {
+        sink.push(Event::WentWithout {
+            item: last.item,
+            why: stop_of(&lacks),
+        });
+    }
     let Activity::Working(mut work) = std::mem::take(&mut sim.world.activity) else {
         return;
     };
     work.action = action;
     work.timer = Countdown::new(plan.steps.saturating_add(upkeep));
     work.step = plan.upgrade.map(|u| u.uses);
+    // What has run out is not taken up again by itself.
+    work.without = plan.without;
     work.upkeep = upkeep;
     sim.world.activity = Activity::Working(work);
     buffs::settle(&mut sim.world);
