@@ -18,7 +18,7 @@ use crate::units::{Coins, Dec, Grams, Mult, Pts, Ql, Steps};
 pub struct RawTool {
     /// The kind of tool it is.
     pub kind: String,
-    /// The tool skill using it raises.
+    /// The skill using it raises: a weapon's, used as a tool.
     #[serde(default)]
     pub skill: Option<String>,
 }
@@ -28,7 +28,7 @@ pub struct RawTool {
 pub struct ToolDef {
     /// The kind of tool it is.
     pub kind: ToolKind,
-    /// The tool skill using it raises.
+    /// The skill using it raises: a weapon's, used as a tool.
     pub skill: Option<SkillId>,
 }
 

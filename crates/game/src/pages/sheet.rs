@@ -1,6 +1,6 @@
-//! A sheet of passive skills (architecture §13.9): the Arms and Tools
-//! pages, whose skills gain from use elsewhere (a weapon's in a fight, a
-//! tool's in the work it does), grouped under the page's tabs. A click
+//! A sheet of passive skills (architecture §13.9): the Arms page, whose
+//! skills gain from use elsewhere (a weapon's in a fight, a hatchet's in the
+//! work it does too), grouped under the page's tabs. A click
 //! picks a skill, and the sheet beside them ([`SkillDetail`]) tells of it:
 //! its level, what is held for it, and where it rises, a click away; what is
 //! held can be upgraded, and a weapon or a shield put in hand
@@ -14,7 +14,6 @@ use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::gear::GearCmd;
 use rules::gear::{Work, tool_rank};
 use rules::ids::{InstanceId, PageId, SkillId};
-use rules::improve;
 use rules::in_use::{InUse, Role};
 use rules::settings::SettingCmd;
 use rules::units::Ql;
@@ -23,6 +22,7 @@ use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
+use super::rough::Offer;
 use super::{Place, SkillRow, begun, best, next, shown_tab, skill_row, tab_views, tabs};
 use crate::fmt::Fmt;
 use crate::shell::finds;
@@ -103,6 +103,9 @@ pub struct HeldView {
     pub best: Option<String>,
     /// Whether its Upgrade tab has a button here.
     pub upgrades: bool,
+    /// Where a better one is made, for a free one, which gets no better.
+    #[serde(skip)]
+    pub better: Option<Intent>,
     /// It, for commands.
     pub instance: Option<InstanceId>,
     /// Whether it is in use.
@@ -302,7 +305,7 @@ pub fn picked(
     Some(SkillDetail {
         skill: skill_row(sim, skill, 0, text, fmt),
         held: held.map(|id| held_view(sim, id, text, fmt)),
-        upgrade: text.get("bank.upgrade"),
+        upgrade: better_label(sim, held, text),
         wear: [text.get("sheet.wear"), text.get("sheet.worn")],
         held_title: title.map(|key| text.get(key)),
         better,
@@ -363,7 +366,7 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
         .filter(|(_, p)| sidebar::listed(sim, p))
     {
         let at = match page.layout {
-            PageLayout::Sheet | PageLayout::Character | PageLayout::Gear => None,
+            PageLayout::Sheet | PageLayout::Character | PageLayout::Gear | PageLayout::Kit => None,
             PageLayout::Combat => fights.then(|| (0, String::new())),
             _ => (0u8..)
                 .zip(tabs(sim, page))
@@ -377,8 +380,7 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
             (id, Place { page, tab, action })
         }));
     }
-    // Its trade's own page first: a carving knife is a butcher's before all
-    // else it cuts.
+    // Its trade's own page first.
     let mut above = Vec::new();
     let mut at = content.skills.get(skill).parent;
     while let Some(parent) = at {
@@ -445,6 +447,22 @@ fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
         .collect()
 }
 
+impl HeldView {
+    /// What its button for a better one asks: its Upgrade tab, or where one is made.
+    pub fn bettered(&self) -> Option<Intent> {
+        let upgrade = || self.instance.map(Intent::Upgrade);
+        let to = self.better.clone().or_else(upgrade);
+        to.filter(|_| self.upgrades)
+    }
+}
+
+/// The label of the button of the tool or weapon `id` for a better one.
+pub fn better_label(sim: &Sim, id: Option<InstanceId>, text: &Text<'_>) -> String {
+    let held = id.and_then(|id| sim.world.bank.instances.get(&id));
+    let offer = held.and_then(|held| Offer::of(sim, held.item));
+    offer.unwrap_or(Offer::Upgrade).label(text)
+}
+
 /// The tool or weapon `id` of `sim`'s bank.
 pub fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldView {
     let Some(inst) = sim.world.bank.instances.get(&id) else {
@@ -454,6 +472,7 @@ pub fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldV
     let what = Holding::Instance(id);
     let hands = [Role::Weapon, Role::Shield].map(|role| in_use.filling(&role));
     let fights = sim.content.items.get(inst.item).fights_with();
+    let offer = Offer::of(sim, inst.item);
     HeldView {
         instance: Some(id),
         in_hand: fights.map(|_| hands.iter().any(|there| there.contains(&what))),
@@ -464,7 +483,8 @@ pub fn held_view(sim: &Sim, id: InstanceId, text: &Text<'_>, fmt: &Fmt) -> HeldV
         band: ql_band(inst.ql.0),
         rarity: tier_of(inst.rarity),
         best: best(inst, text, fmt),
-        upgrades: improve::action_for(&sim.content, inst.item).is_some(),
+        upgrades: offer.is_some(),
+        better: offer.and_then(|offer| offer.way(sim)),
     }
 }
 
@@ -491,7 +511,8 @@ pub fn input(count: usize, detail: Option<&SkillDetail>, pointer: &PointerInput)
     }
     let id = detail.and_then(|d| d.held.as_ref()?.instance);
     if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(UPGRADE).ok() {
-        return id.map(Intent::Upgrade).into_iter().collect();
+        let held = detail.and_then(|d| d.held.as_ref());
+        return held.and_then(HeldView::bettered).into_iter().collect();
     }
     if item_of(pointer.clicked, widget::BUTTON) == usize::try_from(WEAR).ok() {
         let better = detail.and_then(|d| d.better.as_ref()?.1.instance);

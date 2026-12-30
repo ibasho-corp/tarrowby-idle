@@ -9,6 +9,7 @@ use rules::content::kinds::page::{PageLayout, TabDef};
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::WidgetKey;
 
+use super::cards::AT_WORK;
 use super::live::{self, Hour};
 use super::work::{self, Work};
 use crate::pages::bank::BANDS_FROM;
@@ -71,8 +72,8 @@ pub fn motions(
         }
     }
     let (w, h, across) = match page {
-        0 | 1 => (218, 84, 5),
-        2 => (304, 172, 4),
+        0 | 1 => (AT_WORK[0].0, AT_WORK[0].1, 5),
+        2 => (AT_WORK[2].0, AT_WORK[2].1, 4),
         _ => (104, 104, 11),
     };
     let from = if page == 1 { 40 } else { 0 };

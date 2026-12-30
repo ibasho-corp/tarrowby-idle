@@ -668,7 +668,7 @@ fn the_slip_under_a_skill_names_all_that_adds_to_it() {
     let content = &ctx.game.own;
     let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
     let slip = |sim: &Sim, page: &str| {
-        let head = header::build(sim, (&PageRef::from_id(page), 0), &text, &fmt);
+        let head = header::build(sim, (&PageRef::from_id(page), 0, None), &text, &fmt);
         head.skill.map(|skill| skill.more)
     };
     let mut sim = Sim::new(content.clone(), 1);
@@ -715,4 +715,28 @@ fn the_slip_under_a_skill_names_all_that_adds_to_it() {
         let both = (Mult::SCALE + a) * (Mult::SCALE + b) / Mult::SCALE;
         assert_eq!(all, both - Mult::SCALE);
     }
+}
+
+/// The bank says of each rare thing whether it goes in a recipe the short way: that is
+/// whether there is one on any page, with every dish known and with none.
+#[test]
+fn a_rare_thing_goes_in_a_recipe_when_a_page_lists_one() {
+    let content = Arc::new(content());
+    let mut goes = 0;
+    for (item, def) in content.items.iter() {
+        for ql in [1, 60] {
+            let (mut sim, what) = with_one(&content, item, Rarity::Rare, ql);
+            for known in [false, true] {
+                if known {
+                    let all = content.actions.iter().map(|(id, _)| id);
+                    sim.world.kitchen.learned = all.collect();
+                }
+                let said = rares::goes_in(&sim, what);
+                assert_eq!(said, !rares::recipes(&sim, what).is_empty(), "{}", def.id);
+                goes += u16::from(said);
+            }
+        }
+    }
+    let all = content.items.len() * 4;
+    assert!(goes > 100 && goes + 100 < all, "{goes} of {all}");
 }

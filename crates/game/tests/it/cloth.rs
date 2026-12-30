@@ -417,3 +417,26 @@ fn work_clothes_say_where_they_are_worn_and_that_they_are_used() {
     let wear = there(detail.buttons.iter().find(|b| b.label == "Wear or hold"));
     assert!(!wear.enabled, "it puts itself on");
 }
+
+/// Those healed are patients in the list's count, its search and where none is
+/// found (Nick, 2026-12-25); another tab of the page still counts recipes.
+#[test]
+fn healings_list_counts_patients() {
+    let Some(mut h) = world() else { return };
+    let filters = |h: &H| there(bench(h).filters);
+    open(&mut h, "alchemy", "healing");
+    let view = filters(&h);
+    assert_eq!(
+        (view.count.as_str(), view.search.as_str()),
+        ("18 of 18 patients", "Search patients")
+    );
+    click_hit(&mut h, widget::BUTTON, game::pages::workbench::item::SEARCH);
+    h.type_text("pizza");
+    let view = filters(&h);
+    assert_eq!(view.count, "0 of 18 patients");
+    assert_eq!(view.empty.as_deref(), Some("No patients match"));
+    open(&mut h, "alchemy", "substances");
+    let view = filters(&h);
+    assert!(view.count.ends_with(" recipes"), "{}", view.count);
+    assert_eq!(view.search, "Search recipes");
+}

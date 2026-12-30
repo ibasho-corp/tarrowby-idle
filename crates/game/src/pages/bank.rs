@@ -14,6 +14,8 @@
 //! grid is the game's own; the shell scrolls it by its rows
 //! ([`crate::shell::scroll`]).
 //!
+//! At the drawer's foot is what the slots are ordered by ([`bank_sort`]).
+//!
 //! The sheet beside the grid tells of the picked item, or, with none
 //! picked, of the whole bank.
 //!
@@ -32,7 +34,6 @@ use rules::body::BodyCmd;
 use rules::content::Content;
 use rules::draughts::DraughtCmd;
 use rules::gear::{GearCmd, Work};
-use rules::improve;
 use rules::in_use::InUse;
 use rules::mods;
 use rules::rarity::RareCmd;
@@ -44,11 +45,11 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 
+use super::bank_sort::{self, Laid, Order, Rank, Sort, SortView};
 use super::draughts::{self, Sure};
 use super::in_use::{self, UseView};
-use super::need::{self, Want};
 use super::search::{CLEAR_SEARCH, SearchBox};
-use super::{gear_facts, tool_pick};
+use super::{gear_facts, rough, tool_pick};
 use crate::fmt::Fmt;
 use crate::shell::asks::{self, Loss};
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -69,6 +70,10 @@ pub const SHEET_W: i32 = 332;
 
 /// How wide the search is, beside five tabs.
 const SEARCH: i32 = 148;
+/// Where on the drawer's foot the order's button is, and how wide it and the way
+/// round are.
+const SORT_X: i32 = 168;
+const SORT_W: (i32, i32) = (120, 88);
 
 /// The bank's tabs' ids, in order: everything, then by the kind of item.
 // check-text: not player text, the tabs' ids (text keys `bank.tab.<id>`)
@@ -133,17 +138,16 @@ impl Do {
                 all.push(Do::AutoEat);
             }
         }
-        if super::rough::better(sim, h.item).is_some() {
-            // It gets no better: what does is made.
-            all.push(Do::Better);
-        } else if improve::action_for(content, h.item).is_some() {
-            all.push(Do::Upgrade);
+        match rough::Offer::of(sim, h.item) {
+            Some(rough::Offer::Make(_)) => all.push(Do::Better),
+            Some(rough::Offer::Upgrade) => all.push(Do::Upgrade),
+            None => {}
         }
         let def = sim.content.items.get(h.item);
         if def.equip.is_some() && def.tool.is_none() {
             all.push(Do::Wear);
         }
-        if h.rarity != Rarity::Common && !super::rares::recipes(sim, h.holding).is_empty() {
+        if h.rarity != Rarity::Common && super::rares::goes_in(sim, h.holding) {
             all.push(Do::Use);
         }
         if def.draught.is_some() {
@@ -174,6 +178,12 @@ pub struct BankUi {
     pub band: Option<Band>,
     /// The slot whose item menu is open.
     pub menu: Option<Holding>,
+    /// What the slots are ordered by; kept over a restart.
+    pub sort: Sort,
+    /// Whether the menu of orders is open.
+    pub sorting: bool,
+    /// The order the slots lie in while the page is open.
+    pub laid: Laid,
     /// What the player has seen; anything else is marked new. `None`
     /// until the shell first fills it, which marks nothing new.
     pub seen: Option<BTreeSet<Holding>>,
@@ -397,6 +407,8 @@ pub struct BankView {
     pub searching: bool,
     /// The mark that clears the search, while there is one.
     pub search_clear: Option<String>,
+    /// What the slots are ordered by.
+    pub sort: SortView,
     /// The tabs.
     pub tabs: Vec<BankTab>,
     /// The tab shown.
@@ -499,6 +511,8 @@ pub struct BankLayout {
     pub drawer: PxRect,
     /// The line at the drawer's foot: the slots used and the value.
     pub foot: PxRect,
+    /// Between them what the slots are ordered by, and which way round.
+    pub sort: [PxRect; 2],
     /// The grid, in the drawer.
     pub grid: Region,
     /// The sheet beside it: the picked item, or the whole bank.
@@ -523,13 +537,17 @@ impl BankLayout {
         let first = (drawer.y + GAP) / ch;
         let right = (drawer.x + drawer.w - S2) / cw;
         let last = (drawer.y + drawer.h - S3) / ch;
+        let line = Rect::new(x + S3, foot - 36, (w - 2 * S3).max(0), 24);
+        let by = Rect::new(line.x + SORT_X, line.y - 1, SORT_W.0, 26);
+        let way = Rect::new(by.x + by.w + S1, by.y, SORT_W.1, by.h);
         let grid = Rect::new(left, first, (right - left).max(0), (last - first).max(0));
         BankLayout {
             page: p,
             tabs: Rect::new(x, top, w - search_w, TAB),
             search: Rect::new(x + w - search_w, top, search_w, TAB),
             drawer,
-            foot: Rect::new(x + S3, foot - 36, (w - 2 * S3).max(0), 24),
+            foot: line,
+            sort: [by, way],
             grid: Region::new(grid, page.cell),
             sheet,
         }
@@ -673,6 +691,48 @@ fn held(sim: &Sim, pantry: bool) -> Vec<Held> {
         .collect();
     all.sort_by_key(|h| (h.item, h.holding));
     all
+}
+
+/// The places in `all`, the bank or the pantry as the rules keep it, of the slots
+/// as they lie; none where they lie so.
+fn lie<'a>(ui: &'a BankUi, all: &[Held]) -> Option<&'a [usize]> {
+    let sorted = ui.sort.by != Order::Own;
+    let order = || ui.laid.order(ui.sort, all.iter().map(|h| h.holding));
+    sorted.then(order).flatten()
+}
+
+/// Before the page is built: lays its slots out in the player's order, if they
+/// don't lie so yet. A page that isn't shown is laid out anew when it is.
+pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
+    let shown = ui.page.clone();
+    for (page, room) in [
+        (PageRef::Bank, &mut ui.bank),
+        (PageRef::Pantry, &mut ui.pantry),
+    ] {
+        if page != shown || room.sort.by == Order::Own {
+            room.laid = Laid::default();
+            room.sorting &= page == shown;
+            continue;
+        }
+        let all = held(sim, page == PageRef::Pantry);
+        if lie(room, &all).is_some() {
+            continue;
+        }
+        let better = mods::prices(&sim.content, &sim.world);
+        let slots: Vec<Holding> = all.iter().map(|h| h.holding).collect();
+        room.laid.lay(room.sort, &slots, |at| {
+            let h = &all[at];
+            match room.sort.by {
+                Order::Name => {
+                    Rank::Name(super::item_name(&sim.content, h.item, text).to_lowercase())
+                }
+                Order::Quality => Rank::Much(h.ql.0.into()),
+                Order::Value if !bank_cmd::sold(&sim.content, h.item) => Rank::Much(0),
+                Order::Value => Rank::Much(h.sells_at(sim, h.count, better)),
+                Order::Amount | Order::Own => Rank::Much(h.count),
+            }
+        });
+    }
 }
 
 /// Every holding of `sim`'s bank or `pantry`: what a new shell has seen.
@@ -864,8 +924,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         .filter(|h| sellable(sim, h))
         .map(|h| h.sells_at(sim, h.count, better))
         .fold(0, u64::saturating_add);
-    let kept: Vec<&Held> = all
-        .iter()
+    let lie = lie(bank_ui, &all);
+    let kept: Vec<&Held> = (0..all.len())
+        .map(|n| &all[lie.map_or(n, |lie| lie[n])])
         .filter(|h| {
             (kind == 0 || tab_of(content, h.item) == kind)
                 && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
@@ -915,6 +976,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         search,
         searching,
         search_clear: bank_ui.search.mark(|| text.get("modal.close")),
+        sort: SortView::build(bank_ui.sort, bank_ui.sorting, text),
         tabs: tabs
             .iter()
             .map(|&tab| self::tabs(pantry)[usize::from(tab)])
@@ -1028,7 +1090,7 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         sure: draughts::sure(sim, (h.item, h.holding), text, fmt),
         pick: tool_pick::other(sim, h.holding)
             .map(|(kind, item)| tool_pick::for_all(sim, kind, item)),
-        better: super::rough::better(sim, h.item).and_then(|made| need::way(sim, Want::Item(made))),
+        better: rough::Offer::of(sim, h.item).and_then(|offer| offer.way(sim)),
         does: Do::of(sim, h),
         ..slot_view(sim, ui, h, fmt)
     }
@@ -1330,26 +1392,22 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
             }
         }
     }
-    let rough = rules::gear::rough(content, h.item);
-    if rough {
-        // Of what it is and what that does, in one line, and that it stays so.
-        let line = gear_facts::metal_named(content, h.item, Work::All, text, fmt);
-        out.extend(line.map(|line| Fact::new(String::new(), line)));
+    let free = rules::gear::rough(content, h.item);
+    if free {
         let best = match h.holding {
             Holding::Instance(id) => sim.world.bank.instances.get(&id).map(|i| i.best),
             Holding::Stack(_) => None,
         };
-        let words = [("ql", &fmt.ql(best.unwrap_or(h.ql).0) as _)];
-        let most = text.ctx().text_with("bank.no_better", &words);
-        out.push(Fact::new(String::new(), most));
+        let says = rough::says(sim, h.item, best.unwrap_or(h.ql), text, fmt);
+        out.extend(says.into_iter().map(|line| Fact::new(String::new(), line)));
     }
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
-    if let Some(material) = def.material.filter(|_| !rough) {
+    if let Some(material) = def.material.filter(|_| !free) {
         let id = &content.materials.get(material).id;
         say("bank.fact.material", text.get(&format!("material.{id}")));
     }
     if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt)
-        && !rough
+        && !free
     {
         // Two of them fill the row, and say what they are without its label.
         let two = line.contains(text.get("combat.drop_sep").as_str());
@@ -1377,7 +1435,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let best = (best, h.rarity);
     out.extend(super::goods::facts(content, def, h.ql, best, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
-    if let Some((_, by)) = def.improve.as_ref().filter(|_| !rough) {
+    if let Some((_, by)) = def.improve.as_ref().filter(|_| !free) {
         say("bank.fact.improve", skill(*by));
     }
     if let Some(food) = &def.food {
@@ -1420,7 +1478,7 @@ pub fn seen_all(ui: &mut UiState, sim: &Sim) {
 }
 
 /// Shows `holding` on its page, picked, in a grid of `cols`.
-pub fn show(ui: &mut UiState, sim: &Sim, holding: Holding, cols: u8) {
+pub fn show(ui: &mut UiState, sim: &Sim, holding: Holding, cols: u8, text: &Text<'_>) {
     let Some(item) = rules::rarity::pass::item_of(&sim.world.bank, holding) else {
         return;
     };
@@ -1434,7 +1492,12 @@ pub fn show(ui: &mut UiState, sim: &Sim, holding: Holding, cols: u8) {
     let room = ui.room_mut();
     room.search = SearchBox::default();
     room.picked = Some(holding);
-    let at = held(sim, pantry).iter().position(|h| h.holding == holding);
+    settle(sim, ui, text);
+    let all = held(sim, pantry);
+    let at = all.iter().position(|h| h.holding == holding);
+    // Where it lies, in the player's order.
+    let lie = lie(ui.room(), &all);
+    let at = lie.map_or(at, |lie| lie.iter().position(|&n| Some(n) == at));
     let row = at.unwrap_or(0) / usize::from(cols.max(1));
     let row = u16::try_from(row).unwrap_or(u16::MAX);
     ui.scrolls.insert(ui.page.clone(), row);
@@ -1515,6 +1578,10 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         }
         return Vec::new();
     }
+    if ui.room().sorting {
+        sorted(view, ui, p);
+        return Vec::new();
+    }
     let mut intents = Vec::new();
     if p.moved
         && let Some(n) = hit(p.over, widget::SLOT)
@@ -1543,6 +1610,11 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         .map(|h| h.item)
     {
         Some(SEARCH_BOX | CLEAR_SEARCH) | None => {}
+        Some(bank_sort::SORT) => ui.room_mut().sorting = true,
+        Some(bank_sort::WAY) => {
+            let Sort { by, back } = ui.room().sort;
+            sort_by(ui, Sort { by, back: !back });
+        }
         Some(OTHER) => {
             let used = view.detail.as_ref().and_then(|d| d.used.as_ref());
             intents.extend(used.and_then(|u| u.other).map(Intent::See));
@@ -1556,6 +1628,26 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         Some(n) => intents.extend(press(view, n.saturating_sub(1))),
     }
     intents
+}
+
+/// Orders the slots of the page shown by `sort`, all of them anew and from the first.
+fn sort_by(ui: &mut UiState, sort: Sort) {
+    let room = ui.room_mut();
+    (room.sort, room.laid) = (sort, Laid::default());
+    ui.scrolls.remove(&ui.page);
+}
+
+/// What the pointer asks of the open menu of orders, which takes the click that
+/// closes it.
+fn sorted(view: &BankView, ui: &mut UiState, p: &PointerInput) {
+    let row = p.clicked.filter(|h| h.widget == widget::MODAL);
+    let row = row.and_then(|h| Order::ALL.get(usize::try_from(h.item).ok()?));
+    if let Some(&by) = row.filter(|_| view.sort.menu.is_some()) {
+        sort_by(ui, Sort { by, back: false });
+    }
+    if p.clicked.is_some() || p.released {
+        ui.room_mut().sorting = false;
+    }
 }
 
 /// Presses detail button `n` for the picked slot.
@@ -1602,7 +1694,8 @@ mod tests {
         let page = ShellLayout::in_region(whole, Head::Plain).page;
         let l = BankLayout::of(&page);
         let p = page.px();
-        for part in [l.tabs, l.search, l.drawer, l.foot, l.sheet] {
+        let [by, way] = l.sort;
+        for part in [l.tabs, l.search, l.drawer, l.foot, l.sheet, by, way] {
             assert!(part.x >= p.x && part.x + part.w <= p.x + p.w, "{part:?}");
             assert!(part.y >= p.y && part.y + part.h <= p.y + p.h, "{part:?}");
         }

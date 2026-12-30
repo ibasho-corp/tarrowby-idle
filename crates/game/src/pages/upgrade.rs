@@ -593,7 +593,7 @@ impl Maker<'_> {
         let steps = self.steps(profile, held, &plans);
         let best = super::best(held, text, fmt);
         let aims = self.aims(held, profile, until);
-        let foot = self.foot(thing, held, profile, &plans, &steps);
+        let foot = self.foot(thing, held, profile, (&plans, &steps), ui);
         let start = Command::Start {
             action: self.action,
             target: Some(thing),
@@ -880,8 +880,8 @@ impl Maker<'_> {
         thing: InstanceId,
         held: &Instance,
         profile: &ImproveDef,
-        plans: &[Plan],
-        steps: &[StepView],
+        (plans, steps): (&[Plan], &[StepView]),
+        ui: &UiState,
     ) -> FootView {
         let Maker { sim, text, fmt, .. } = *self;
         let ctx = text.ctx();
@@ -891,8 +891,7 @@ impl Maker<'_> {
             lit: true,
         };
         let run = runs(sim, self.action, thing);
-        // Its quality at the end is on the line above, but while it runs.
-        let (first, second, short) = self.forecast(run.is_none());
+        let (first, second, short) = self.forecast(run.is_some().then_some(ui));
         if let Some(work) = run {
             let step = steps.get(usize::from(held.pass.at));
             let name = step.map_or_default(|s| s.name.clone());
@@ -1010,9 +1009,9 @@ impl Maker<'_> {
     }
 
     /// What the forecast says: how good it gets and when, what it uses, or
-    /// what runs out first (`follows` the first line, which says how good it is
-    /// by then), and whether something does.
-    fn forecast(&self, follows: bool) -> (String, String, bool) {
+    /// what runs out first and when, in the words all work has for it, and whether
+    /// something does.
+    fn forecast(&self, at_work: Option<&UiState>) -> (String, String, bool) {
         let Some((_, f)) = &self.ui.forecast else {
             return Default::default();
         };
@@ -1023,14 +1022,15 @@ impl Maker<'_> {
         let first = ctx.text_with("upgrade.needs", &words);
         if let Some(tag) = f.runs_out {
             let what = stuff(content, tag, text);
-            let words = [("what", &what as _), ("ql", &ql as _)];
-            // check-text: not player text, text keys
-            let key = if follows {
-                "upgrade.then_short"
-            } else {
-                "upgrade.short"
-            };
-            return (first, ctx.text_with(key, &words), true);
+            // At work the bar over the page says when, and the quality by then has no
+            // line of its own.
+            let ends = at_work.and_then(|ui| ui.ends.now(self.sim, text, fmt));
+            if let Some(ends) = ends.filter(|ends| !ends.done) {
+                let words = [("ends", &ends.text as _), ("ql", &ql as _)];
+                return (first, ctx.text_with("upgrade.short", &words), true);
+            }
+            let words = [("time", &time as _), ("what", &what as _)];
+            return (first, ctx.text_with("ends.runs_out", &words), true);
         }
         let uses = f.uses.iter().map(|&(tag, n)| {
             let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));

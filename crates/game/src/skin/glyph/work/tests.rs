@@ -85,12 +85,7 @@ fn nothing_of_a_motion_leaves_its_window() {
         if work.motion == Motion::Swing {
             return;
         }
-        let sizes: &[(i32, i32)] = if work.motion.outdoors() {
-            &[(218, 84), (304, 188)]
-        } else {
-            &[(104, 104)]
-        };
-        for &(w, h) in sizes {
+        for &(w, h) in sizes(work.motion) {
             let within = Rect::new(80, 64, w, h);
             for now in 0..264 {
                 let look = Look::of(&ctx).pointed(None::<HoverRef>, false).at(now);
@@ -564,11 +559,11 @@ fn without_its_arm(name: &str) -> Option<[i32; 4]> {
 }
 
 /// What runs out of the picture for good: a long handle held from outside, and
-/// a wall that goes on.
+/// a wall or a road that goes on.
 fn goes_on(motion: Motion, name: &str) -> bool {
     match motion {
         Motion::Fell | Motion::Mine | Motion::Spear => name.starts_with("item."),
-        Motion::Wall => name == "a thing",
+        Motion::Wall | Motion::Lay => name == "a thing",
         _ => false,
     }
 }
@@ -585,6 +580,62 @@ const HAND_CUT: u32 = 30;
 /// The same for a tool, a prop or a thing.
 const THING_CUT: u32 = 60;
 
+/// How large the pictures of `motion` are, on every page that has one.
+fn sizes(motion: Motion) -> &'static [(i32, i32)] {
+    match motion {
+        Motion::Lay | Motion::Break => &[super::super::roads::WORK],
+        _ if motion.outdoors() => &super::super::cards::AT_WORK,
+        _ => &[(104, 104)],
+    }
+}
+
+/// How much of a bit the picture shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Seen {
+    #[default]
+    Out,
+    Cut,
+    Whole,
+}
+
+/// How a bit stood until now: the last that wasn't cut, and whether it has been cut
+/// since.
+#[derive(Clone, Copy, Debug, Default)]
+struct Stands {
+    from: Option<Seen>,
+    cut: bool,
+}
+
+impl Stands {
+    /// Whether it was cut by the edge and has gone back to where it came from: food
+    /// thrown up against the edge, or fingers that only look in. What comes in or goes
+    /// out passes the edge once.
+    fn turns_back(&mut self, how: Seen) -> bool {
+        if how == Seen::Cut {
+            self.cut = true;
+            return false;
+        }
+        let back = self.cut && self.from == Some(how);
+        *self = Stands {
+            from: Some(how),
+            cut: false,
+        };
+        back
+    }
+}
+
+/// Whether `name` is a hand or a thing, which the edge may cut only on its way in or out.
+fn may_not_turn(name: &str) -> bool {
+    name == "a thing" || name == "hand"
+}
+
+/// The first `n` words of a picture's name.
+fn words(name: &str, n: usize) -> String {
+    let mut parts = name.split('.');
+    let own: Vec<&str> = (0..n).filter_map(|_| parts.next()).collect();
+    own.join(".")
+}
+
 #[test]
 fn nothing_at_work_stands_cut_by_the_pictures_edge() {
     let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
@@ -596,19 +647,17 @@ fn nothing_at_work_stands_cut_by_the_pictures_edge() {
     for (_, def) in data.own.actions.iter() {
         let work = Work::shown(&data.own, def, false);
         let (length, _) = work.motion.script();
-        let (sizes, edge): (&[(i32, i32)], i32) = if work.motion.outdoors() {
-            (&[(218, 84), (304, 188)], 6)
-        } else {
-            (&[(104, 104)], 4)
-        };
-        for &(w, h) in sizes {
+        let edge = edge(work.motion);
+        for &(w, h) in sizes(work.motion) {
             let within = Rect::new(0, 0, w, h);
             let room = Rect::new(edge, edge, w - 2 * edge, h - 2 * edge);
             let (focus, stage) = set_in(skin.as_ref(), &work, within, room);
             let mut runs = std::collections::BTreeMap::new();
+            let mut stood = std::collections::BTreeMap::<(String, usize), Stands>::new();
             // Twice round, so that what goes on over the end counts whole.
             for now in 0..u64::try_from(length).unwrap() * 2 {
                 let mut cut = std::collections::BTreeSet::new();
+                let mut there = std::collections::BTreeMap::<(String, usize), Seen>::new();
                 for bit in scene(&work, stage, now) {
                     let (name, picture) = match bit.what {
                         What::Prop(name) => (name, art.prop(name)),
@@ -633,14 +682,40 @@ fn nothing_at_work_stands_cut_by_the_pictures_edge() {
                         ((bit.y + foot).min(bit.shown[3]) - (bit.y + top).max(bit.shown[1])) * ZOOM,
                     );
                     let seen = both(shows, room);
-                    if seen.w > 0 && seen.h > 0 && seen != shows {
-                        let lost = 100 - seen.w * seen.h * 100 / (shows.w * shows.h);
-                        if lost > may_lose(name) && !goes_on(work.motion, name) {
-                            // A prop's frames are one prop.
-                            let mut parts = name.split('.');
-                            let one = [parts.next(), parts.next()].into_iter().flatten();
-                            cut.insert(one.collect::<Vec<_>>().join("."));
-                        }
+                    // A prop's frames are one prop, and a hand that lets go is that hand.
+                    let one = words(name, 2);
+                    let same = words(name, if name.starts_with("hand.") { 1 } else { 2 });
+                    let nth = there.keys().filter(|(other, _)| *other == same).count();
+                    let lost = 100
+                        - (seen.w * seen.h * 100)
+                            .checked_div(shows.w * shows.h)
+                            .unwrap_or(0);
+                    // The foot of a thing is behind a basket or in the ground, and an arm
+                    // comes over the edge: of these some may be lost.
+                    let sides =
+                        (shows.x, shows.y, shows.x + shows.w) != (seen.x, seen.y, seen.x + seen.w);
+                    let how = match () {
+                        () if seen.w <= 0 || seen.h <= 0 => Seen::Out,
+                        () if lost > may_lose(name) || sides && same != "hand" => Seen::Cut,
+                        () => Seen::Whole,
+                    };
+                    there.insert((same, nth), how);
+                    let much = how == Seen::Cut && lost > may_lose(name);
+                    if much && !goes_on(work.motion, name) {
+                        cut.insert(one);
+                    }
+                }
+                for key in stood
+                    .keys()
+                    .chain(there.keys())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                {
+                    let how = there.get(&key).copied().unwrap_or(Seen::Out);
+                    let turned_back = stood.entry(key.clone()).or_default().turns_back(how);
+                    if turned_back && may_not_turn(&key.0) && !goes_on(work.motion, &key.0) {
+                        let said = format!("{} turns back at the edge", key.0);
+                        faults.insert((def.id.clone(), said, (w, h)), 1);
                     }
                 }
                 runs.retain(|name, _| cut.contains(name));
@@ -649,7 +724,7 @@ fn nothing_at_work_stands_cut_by_the_pictures_edge() {
                     *run += 1;
                     let hand = name.starts_with("hand.");
                     if *run > if hand { HAND_CUT } else { THING_CUT } {
-                        faults.insert((def.id.clone(), name, w), *run);
+                        faults.insert((def.id.clone(), name, (w, h)), *run);
                     }
                 }
             }

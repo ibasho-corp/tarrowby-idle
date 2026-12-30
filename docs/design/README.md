@@ -39,7 +39,7 @@ a UI that takes heavy inspiration from Melvor Idle without copying it.
 | ----- | ---- | ------ | ------ |
 | The 4 pillars every other choice is checked against | [`pillars.md`](pillars.md) | to file (00xx) | Proposed, Nick to confirm |
 | The skill roster: every skill id, the 30 pages in 8 groups, the phases | [`roster.md`](roster.md) | 0301, 0222 | Cuts, merges and three new skills **decided** 2026-12-22 (0222); the rest proposed |
-| Skills: the 0-100 decimal model, how fast they rise, unlocks, parents and children, tool skills, the 7 characteristics, all 31 skill pages | [`skills.md`](skills.md) | 0222 + to file (00xx) | §5.1 and §5.2 **decided** 2026-12-22 (0222); the rest proposed |
+| Skills: the 0-100 decimal model, how fast they rise, unlocks, parents and children, the 7 characteristics, all 31 skill pages | [`skills.md`](skills.md) | 0222 + to file (00xx) | §5.1 and §5.2 **decided** 2026-12-22 (0222); the rest proposed |
 | Quality (QL): materials, averaged stacks, upgrading, wear, rarity | [`quality.md`](quality.md) | 0220, 0231 (upgrading and wear) + to file | Proposed, Nick to confirm; §5 and §6 **decided** 2026-12-22 |
 | Stations: their grades, fires and fuel, kilns and charcoal piles | [`stations.md`](stations.md) | 0335 to 0339 | Proposed, Nick to confirm |
 | Actions and time: timers, success chance, Familiarity, work orders, offline time, the away summary, Rested | [`actions-and-time.md`](actions-and-time.md) | 0002 (D01), 0212, 0224 + to file | No stamina or hunger **decided** 2026-12-21 (0212); Rested's +50% for up to 8 hours **decided** 2026-12-22 (0224); the rest proposed |

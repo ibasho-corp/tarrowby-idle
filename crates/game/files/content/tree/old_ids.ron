@@ -1,6 +1,7 @@
 // Skills that are part of another now (tickets 0350, 0355, 0390 to 0393, 0673, 0676,
 // 0696, 0705, 0714 and 0716): an old save's level goes to that one, if it is the higher.
-// `was.<id>` is what each was called.
+// `was.<id>` is what each was called. A skill that was cut (ticket 0715) has that name
+// alone: its level goes, and its lessons are paid back.
 (renames: [
     (kind: Skill, from: "charcoal_burning", to: "firemaking"),
     (kind: Skill, from: "ropemaking", to: "cloth_tailoring"),
@@ -50,4 +51,15 @@
     "was.livestock": "Livestock",
     "was.milking": "Milking",
     "was.taming": "Taming",
+    "was.hammer": "Hammer",
+    "was.pickaxe": "Pickaxe",
+    "was.saw": "Saw",
+    "was.carving_knife": "Carving knife",
+    "was.skinning_knife": "Skinning knife",
+    "was.shovel": "Shovel",
+    "was.rake": "Rake",
+    "was.scythe": "Scythe",
+    "was.sickle": "Sickle",
+    "was.stone_chisel": "Stone chisel",
+    "was.shield_blows": "Shield blows",
 })

@@ -132,6 +132,18 @@ fn wrong(all: &[Laid], lists: &[PxRect], long: bool) -> Vec<String> {
         let under = under.filter(|(_, b)| b.over == one.over && b.rect.contains(x, y));
         let boxes = under.filter(|(_, b)| matches!(b.what, What::Button | What::Panel));
         let own = boxes.min_by_key(|(at, b)| (b.rect.w * b.rect.h, std::cmp::Reverse(*at)));
+        // Letters at the very edge of their row touch those of the row next to it. A menu
+        // or a window over the list has rows of its own.
+        let row = lists.iter().find(|row| row.contains(x, y));
+        let window = |b: &Laid| b.what == What::Cleared && b.rect.contains(x, y);
+        let on_row = |row: &&PxRect| own.is_none_or(|(_, own)| holds(own.rect, **row));
+        if let Some(row) = row.filter(|row| on_row(row) && !all.iter().any(window)) {
+            let (top, foot) = (one.rect.y, one.rect.y + one.rect.h);
+            if top <= row.y || foot >= row.y + row.h {
+                let row = format!("{},{} ({} by {})", row.x, row.y, row.w, row.h);
+                out.push(format!("{said} touches the edge of its row at {row}"));
+            }
+        }
         if let Some((_, own)) = own {
             if !holds(own.rect, one.rect) {
                 out.push(format!("{said} leaves its {}", words(own)));
@@ -779,8 +791,8 @@ fn no_list_ends_early_without_a_word() {
     assert!(silent.is_empty(), "{}", silent.join("\n"));
 }
 
-/// The menu of a list's kinds of ingredient is as tall as eleven of them and the
-/// row for all have room under it.
+/// The menus of a list's kinds of ingredient and of its metals are as tall as eleven
+/// of them and the row for all have room under it.
 #[test]
 fn the_menu_of_kinds_has_room_for_all_there_are() {
     let mut h = crate::in_the_world();
@@ -790,7 +802,9 @@ fn the_menu_of_kinds_has_room_for_all_there_are() {
     for (_, page) in sim.content.pages.iter() {
         for (_, actions) in game::pages::tabs(sim, page) {
             let kinds = game::pages::bench_list::kinds(&sim.content, &actions);
+            let metals = game::pages::bench_list::metals(&sim.content, &actions);
             assert!(kinds.len() <= 11, "{}: {}", page.id, kinds.len());
+            assert!(metals.len() <= 11, "{}: {}", page.id, metals.len());
         }
     }
 }
@@ -1026,8 +1040,10 @@ fn the_bonus_of_a_metal_tool_is_whole_on_its_sheet() {
         let newest = sim.world.bank.instances.keys().next_back();
         let what = rules::Holding::Instance(*newest.unwrap());
         let world = sim.clone();
+        let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let words = game::text::Text::over(&ctx, &content.text);
         let shell = h.screen_mut::<Shell>().unwrap();
-        game::pages::bank::show(shell.ui_mut(), &world, what, 8);
+        game::pages::bank::show(shell.ui_mut(), &world, what, 8, &words);
         h.steps(2);
         let all = frame(&mut h);
         let said = |one: &Laid| matches!(&one.what, What::Words(text) if text.contains(&more) && text.contains('%'));

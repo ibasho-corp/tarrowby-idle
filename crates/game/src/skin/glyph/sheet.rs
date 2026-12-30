@@ -536,7 +536,7 @@ pub fn heading(kit: &mut Kit<'_>, name: &str, r: PxRect) {
 }
 
 /// Paints `skill` over `r`, set in by its depth: its picture, its name and
-/// its level, and its way to the next one under them.
+/// its level, and its way to the next one under them; or its name and a padlock.
 // check-text: not a data name, the view's words in the player's language
 pub fn skill_line(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
     let x = r.x + i32::from(skill.depth) * INDENT;
@@ -554,14 +554,11 @@ pub fn skill_line(kit: &mut Kit<'_>, skill: &SkillRow, r: PxRect) {
     let from = x + side.max(32) + S2;
     let right = r.x + r.w;
     let y = kit.middle(Face::Body, r) - 2;
-    if let Some(opens) = &skill.opens {
+    if skill.opens.is_some() {
+        // As the menu has it: what opens it is on its sheet and in its hint.
         kit.padlock(right - 14, r.y + (r.h - 18) / 2, 1);
-        // Under its name, where another has its way to the next level.
-        let room = right - 14 - S2 - from;
-        let name = kit.fitted(Face::Body, &skill.name, room);
-        kit.text(Face::Body, &name, from, y - 8, Ink::Tan);
-        let opens = kit.fitted(Face::Note, opens, room);
-        kit.text(Face::Note, &opens, from, y + 11, Ink::Dim);
+        let name = kit.fitted(Face::Body, &skill.name, right - 14 - S2 - from);
+        kit.text(Face::Body, &name, from, y, Ink::Dim);
         return;
     }
     let at = kit.text_right(Face::Note, &two(skill), right, y + 2, Ink::Dim);

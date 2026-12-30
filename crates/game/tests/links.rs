@@ -375,16 +375,16 @@ fn counts(words: &str) -> bool {
 /// Whether `words` say that there is none of something: a page may say so in
 /// words of its own, but beside a way to some.
 fn none_left(words: &str) -> bool {
-    const SAYS: [&str; 7] = [
+    const SAYS: [&str; 6] = [
         "You have no ",
         "You have none",
         "None left",
         "No seed",
-        "Out of ",
         "Only 0 ",
         "You have 0",
     ];
-    SAYS.iter().any(|start| words.starts_with(start)) || words.ends_with(": 0")
+    let none = words.starts_with("No ") && words.contains(" left");
+    none || SAYS.iter().any(|start| words.starts_with(start)) || words.ends_with(": 0")
 }
 
 /// What says so of nothing to get, and why.

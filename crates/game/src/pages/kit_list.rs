@@ -1,4 +1,4 @@
-//! The Tools page's list of tools (ticket 0667): a row for every kind of tool
+//! The Tools page (ticket 0667): a row for every kind of tool
 //! some work takes, with the one in use, and beside it the kind picked: what its
 //! tool does, and which one each skill's work uses. A click there opens the
 //! window that picks another ([`super::tool_pick`]). A kind none of whose work
@@ -6,6 +6,8 @@
 
 use std::cmp::Reverse;
 
+use rules::content::Content;
+use rules::content::kinds::action::ActionKind;
 use rules::content::kinds::page::PageLayout;
 use rules::gear::{Work, best_tool};
 use rules::ids::{InstanceId, SkillId, ToolKind};
@@ -17,15 +19,15 @@ use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::need::{self, NeedView, Want};
-use super::sheet::{HeldView, UPGRADE, UPKEEP, UpkeepView, held_view, upkeep_view};
+use super::sheet::{HeldView, UPGRADE, UPKEEP, UpkeepView, better_label, held_view, upkeep_view};
 use super::tool_pick::{self, ToolOpen, skill_name};
-use super::{gear_facts, has_use};
+use super::{gear_facts, has_use, rough};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen, PageRef, SelectRef};
 use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::{IconRef, TabView};
+use crate::view::IconRef;
 
 /// A kind of tool in the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -87,12 +89,10 @@ pub struct KitDetail {
     pub works: Vec<KitWork>,
 }
 
-/// The tab's body.
+/// The page's body.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct KitView {
-    /// The page's tabs.
-    pub tabs: Vec<TabView>,
     /// The kinds, those whose work is open first, by name.
     pub rows: Vec<KitRow>,
     /// The place of the one picked.
@@ -111,7 +111,9 @@ struct Kind {
     /// The first of it asks for the lowest level; none for one that only
     /// upgrades.
     actions: Vec<ActionId>,
-    /// Whether none of it is open, and no such tool is held.
+    /// The first of the works that make one; none for one that isn't made.
+    maker: Option<ActionId>,
+    /// Whether none of it is open, and no such tool is held or can be made.
     locked: bool,
     /// Whether one is held.
     held: bool,
@@ -121,6 +123,17 @@ struct Kind {
 fn begins(sim: &Sim, skill: SkillId) -> bool {
     let all = sim.content.actions_of_skill.get(&skill);
     all.into_iter().flatten().any(|&a| sim.unlocked(a))
+}
+
+/// The first work that makes a tool of `kind`, by the level it asks for.
+fn maker(content: &Content, kind: ToolKind) -> Option<ActionId> {
+    let makes = content.actions.iter().filter(|(_, def)| {
+        let made = def.outputs.first().map(|o| content.items.get(o.item));
+        def.kind == ActionKind::Make
+            && made.is_some_and(|d| d.tool.as_ref().is_some_and(|t| t.kind == kind))
+    });
+    let first = makes.min_by_key(|&(id, def)| (super::needs_level(def), id));
+    first.map(|(id, _)| id)
 }
 
 /// The kinds of tool the list has, in its order: those held, those whose work is
@@ -148,10 +161,13 @@ fn kinds(sim: &Sim) -> Vec<Kind> {
                 work.any(|&a| sim.unlocked(a))
             };
             let held = !tool_pick::held(sim, kind, Work::All).is_empty();
+            let maker = maker(content, kind);
+            let made = maker.is_some_and(|a| sim.unlocked(a));
             Kind {
                 tool: kind,
                 actions,
-                locked: !opens && !held,
+                maker,
+                locked: !opens && !held && !made,
                 held,
             }
         });
@@ -172,8 +188,15 @@ fn kinds(sim: &Sim) -> Vec<Kind> {
 }
 
 impl Kind {
-    /// What opens its work, in words, while none of it is open.
+    /// What it waits for, in words: where one is made, or else what opens its work.
     fn shut(&self, sim: &Sim, text: &Text<'_>) -> Option<String> {
+        let maker = self.maker.filter(|_| self.locked);
+        let levels =
+            maker.and_then(|a| super::levels_of(sim, &sim.content.actions.get(a).requires, text));
+        if let Some(levels) = levels {
+            // check-text: not player text, a text key
+            return Some(text.ctx().text_with("open.made_at", &[("levels", &levels)]));
+        }
         let Some(&first) = self.actions.first() else {
             // One that only upgrades waits for the trade it serves.
             let skills = in_use::works(&sim.content, &Role::Tool(self.tool));
@@ -201,7 +224,7 @@ pub fn row_of(sim: &Sim, id: InstanceId) -> Option<(PageRef, u16)> {
 /// The page that lists the kinds of tool, and the row of `kind`.
 pub fn row_of_kind(sim: &Sim, kind: ToolKind) -> Option<(PageRef, u16)> {
     let mut pages = sim.content.pages.iter().map(|(_, page)| page);
-    let page = pages.find(|p| p.tabs.iter().any(|t| t.layout == Some(PageLayout::Kit)))?;
+    let page = pages.find(|p| p.layout == PageLayout::Kit)?;
     let row = kinds(sim).iter().position(|own| own.tool == kind)?;
     Some((PageRef::Page(page.id.clone()), u16::try_from(row).ok()?))
 }
@@ -295,7 +318,7 @@ fn detail(sim: &Sim, own: &Kind, text: &Text<'_>, fmt: &Fmt) -> KitDetail {
     let base = KitDetail {
         name: need.name.clone(),
         icon: need.icon.clone(),
-        upgrade: text.get("bank.upgrade"),
+        upgrade: better_label(sim, None, text),
         works_title: text.get("tools.works"),
         ..KitDetail::default()
     };
@@ -324,20 +347,26 @@ fn detail(sim: &Sim, own: &Kind, text: &Text<'_>, fmt: &Fmt) -> KitDetail {
     let there = Thing::of(&sim.world, Holding::Instance(id));
     let mut says = Vec::new();
     if let Some(there) = there {
-        says.extend(gear_facts::metal_named(
-            content,
-            there.item,
-            Work::All,
-            text,
-            fmt,
-        ));
-        says.push(super::in_use::adds_words(sim, &there, text, fmt));
+        // The bank's sheet says the same of a free one.
+        let best = sim
+            .world
+            .bank
+            .instances
+            .get(&id)
+            .map_or(there.ql, |i| i.best);
+        says = rough::says(sim, there.item, best, text, fmt);
+        if says.is_empty() {
+            let line = gear_facts::metal_named(content, there.item, Work::All, text, fmt);
+            says.extend(line);
+        }
+        says.extend(super::in_use::adds_words(sim, &there, text, fmt));
     }
     let works = works(sim, kind, text, fmt);
     if works.is_empty() {
         says.push(uses);
     }
     KitDetail {
+        upgrade: better_label(sim, Some(id), text),
         name: held.name.clone(),
         icon: held.icon.clone(),
         held: Some(held),
@@ -347,18 +376,12 @@ fn detail(sim: &Sim, own: &Kind, text: &Text<'_>, fmt: &Fmt) -> KitDetail {
     }
 }
 
-/// The tab's body in `sim`'s world, looked at as `ui` says.
+/// The page's body in `sim`'s world, looked at as `ui` says.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> KitView {
-    let Some((_, page)) = super::page_of(sim, ui) else {
-        return KitView::default();
-    };
-    let tabs = super::tabs(sim, page);
-    let shown = super::shown_tab(ui, tabs.len());
     let kinds = kinds(sim);
     let at = ui.selection.get(&ui.page).map_or(0, |&i| usize::from(i));
     let at = if at < kinds.len() { at } else { 0 };
     KitView {
-        tabs: super::tab_views(sim, page, &tabs, shown, text),
         rows: kinds.iter().map(|k| row(sim, k, text, fmt)).collect(),
         selected: at,
         detail: kinds.get(at).map(|kind| detail(sim, kind, text, fmt)),
@@ -368,12 +391,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> KitView {
     }
 }
 
-/// What the pointer asks of the tab: a kind to be told of, a work to pick a tool
+/// What the pointer asks of the page: a kind to be told of, a work to pick a tool
 /// for (`BUTTON`, by its place), the tool's upgrade, or keeping gear up.
 pub fn input(view: &KitView, pointer: &PointerInput) -> Vec<Intent> {
-    if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
-        return vec![Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX))];
-    }
     if let Some(n) = item_of(pointer.clicked, widget::RECIPE).filter(|&n| n < view.rows.len()) {
         let n = u16::try_from(n).unwrap_or(u16::MAX);
         return vec![Intent::Select(SelectRef::Body(n))];
@@ -386,8 +406,8 @@ pub fn input(view: &KitView, pointer: &PointerInput) -> Vec<Intent> {
             vec![Intent::Run(Command::Setting(turned))]
         }
         Some(UPGRADE) => {
-            let id = detail.and_then(|d| d.held.as_ref()?.instance);
-            id.map(Intent::Upgrade).into_iter().collect()
+            let held = detail.and_then(|d| d.held.as_ref());
+            held.and_then(HeldView::bettered).into_iter().collect()
         }
         Some(_) => {
             let work = pressed.and_then(|n| detail?.works.get(n)?.open);

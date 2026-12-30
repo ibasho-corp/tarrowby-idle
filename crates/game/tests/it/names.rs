@@ -96,6 +96,16 @@ fn no_words_are_written_twice() {
     assert!(files > 0);
 }
 
+/// "Out of iron lump" is no English, and what a text names may be one thing or a mass:
+/// "no iron lump left" and "no wool left" both are.
+#[test]
+fn nothing_named_runs_out_of() {
+    let words = own_words();
+    let said = |words: &String| words.to_lowercase().contains("out of {");
+    let wrong: Vec<_> = words.iter().filter(|(_, words)| said(words)).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Each stands alone, in a notice and on its page (naming.md §5).
 #[test]
 fn why_something_cant_be_done_is_a_sentence_of_its_own() {
@@ -193,6 +203,13 @@ const NOT_PLAIN: [(&str, &str); 14] = [
     ("willing", "can"),
 ];
 
+/// The only texts that call people patients: those round Healing's list.
+const PATIENTS: [(&str, &str); 3] = [
+    ("bench.patients.count", "{shown} of {all} patients"),
+    ("bench.patients.none", "No patients match"),
+    ("bench.patients.search", "Search patients"),
+];
+
 /// Whether `text`, of the text `key`, calls an animal's color a coat. A dish and a
 /// glaze may have one.
 fn says_coat(key: &str, text: &str) -> bool {
@@ -215,7 +232,10 @@ fn no_text_has_a_thing_do_what_a_person_does() {
         let low = text.to_lowercase();
         // The Shop's tab has this name; no other text may say it.
         let name = key == "shop.lessons" && text == "Lessons";
+        // Healing's list counts and searches patients (Nick, 2026-12-25).
+        let healed = PATIENTS.contains(&(key.as_str(), text.as_str()));
         let not_plain = NOT_PLAIN.iter().filter(|(said, _)| low.contains(said));
+        let not_plain = not_plain.filter(|(said, _)| !(healed && *said == "patient"));
         for (said, plain) in not_plain.filter(|_| !name) {
             found.push(format!("{key}: \"{text}\" says {said:?}: {plain}"));
         }

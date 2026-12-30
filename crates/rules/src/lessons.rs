@@ -169,19 +169,28 @@ impl SavePart for Lessons {
     }
 
     /// Of two skills that are one now the higher count stays, and the other's
-    /// price is paid back.
+    /// price is paid back; so is that of a skill the content says was cut
+    /// (`was.<id>`, with no other in its place).
     fn from_dto(dto: Self::Dto, load: &mut Loader<'_>) -> Lessons {
         let mut lessons = Lessons::default();
         for (name, n) in dto {
-            let Some(skill) = load.skill(&name) else {
+            let own = load.skill(&name);
+            let cut = own.is_none() && load.cut(&name);
+            let back = if let Some(skill) = own {
+                let have = lessons.learned.entry(skill).or_default();
+                let fewer = n.min(*have);
+                *have = n.max(*have);
+                fewer
+            } else if cut && load.content.lessons.is_some() {
+                n
+            } else {
                 load.orphan(format!("lesson:{name}"), &n);
                 continue;
             };
-            let have = lessons.learned.entry(skill).or_default();
-            let fewer = n.min(*have);
-            *have = n.max(*have);
             if let Some(def) = &load.content.lessons {
-                let paid = total_price(&offer(def, skill), 0, fewer.min(def.most.into()));
+                // Every skill's lessons cost the same.
+                let one = offer(def, own.unwrap_or_default());
+                let paid = total_price(&one, 0, back.min(def.most.into()));
                 let back = &mut load.notes.lessons;
                 *back = Coins(back.0.saturating_add(paid.0));
             }

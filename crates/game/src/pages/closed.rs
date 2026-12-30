@@ -103,7 +103,7 @@ fn ways<'a>(sim: &Sim, all: impl Iterator<Item = &'a [Req]>) -> Vec<Levels> {
             Req::Skill(skill, level) if sim.world.skill(*skill) >= *level => None,
             Req::Skill(skill, level) => Some(Some((*skill, *level))),
             // What is built or held says so itself, once the page is open.
-            _ => Some(None),
+            other => sim.first_unmet(std::slice::from_ref(other)).map(|_| None),
         });
         unmet.collect::<Option<Levels>>().filter(|l| !l.is_empty())
     };

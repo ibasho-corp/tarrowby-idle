@@ -119,7 +119,7 @@ fn what_lacks_is_said_and_a_click_goes_where_it_is_had() {
     let detail = view(&mut h).detail;
     let button = detail.button.unwrap_or_else(|| panic!("no button"));
     assert!(!button.enabled);
-    assert_eq!(detail.why.as_deref(), Some("Out of grit"));
+    assert_eq!(detail.why.as_deref(), Some("No grit left"));
     let need = detail.stretch.unwrap_or_default().needs[0].clone();
     assert!(need.short && need.source.is_some());
     let hit = need.hit;

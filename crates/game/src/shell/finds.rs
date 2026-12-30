@@ -235,7 +235,7 @@ pub fn view(found: &Found, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FindView {
         lit,
     };
     let mut buttons = vec![button("find.see", false)];
-    if !rares::recipes(sim, found.holding).is_empty() {
+    if rares::goes_in(sim, found.holding) {
         buttons.push(button("find.use", false));
     }
     FindView {

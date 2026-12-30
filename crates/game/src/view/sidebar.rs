@@ -251,7 +251,7 @@ pub fn listed(sim: &Sim, page: &PageDef) -> bool {
 pub fn open(sim: &Sim, page: &PageDef) -> bool {
     let content = &sim.content;
     match page.layout {
-        PageLayout::Sheet | PageLayout::Character | PageLayout::Gear => true,
+        PageLayout::Sheet | PageLayout::Character | PageLayout::Gear | PageLayout::Kit => true,
         PageLayout::Combat => content
             .areas
             .iter()

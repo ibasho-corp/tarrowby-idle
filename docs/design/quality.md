@@ -121,7 +121,7 @@ held or not, with a switch each and a button that leaves that one alone on.
   own. **Use everywhere** makes it hold for all that takes that kind, and **Each recipe for
   itself** gives each its own choice back.
 - Fields and beds, pens, compost, the troughs and the bow have a choice each, as a recipe does.
-- **When what is on runs out the work stops** and names what is off: "Out of allowed fuel.
+- **When what is on runs out the work stops** and names what is off: "No allowed fuel left.
   Birch log is switched off". A click on that opens the list. The count of what is held, the
   most that can be made, the forecast and "Can make" count what is on alone.
 - Where the player said nothing and locked what is on, the stop names the lock.

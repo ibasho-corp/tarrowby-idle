@@ -305,3 +305,33 @@ fn a_joined_skill_keeps_the_most_and_pays_the_others_back() {
         assert_eq!(back.world.lessons.count(own), 2);
     }
 }
+
+/// A skill that was cut (ticket 0715): the price of its lessons is paid back once and nothing
+/// of them is kept, also where an earlier build had set them aside.
+#[test]
+fn a_skill_that_was_cut_pays_its_lessons_back_once() {
+    let old = content();
+    let new = content_of(&TINY.replacen("text: {", "text: { \"was.juggling\": \"Juggling\",", 1));
+    let (shop, n) = place(&new, "carpentry");
+    let offer = &new.shops.get(shop).offers[usize::from(n)];
+    let paid = total_price(offer, 0, 4);
+    for set_aside in [false, true] {
+        let made = Made::new("tests", ContentHash(old.fingerprint));
+        let sim = at(&old, 60, 1_000);
+        let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+        if set_aside {
+            let row = ("lesson:juggling".to_owned(), "4".to_owned());
+            file.orphans.extend([row]);
+        } else {
+            file.world.lessons.insert("juggling".to_owned(), 4);
+        }
+        let (sim, meta, notes) = load(&new, &file.to_text());
+        assert_eq!(notes.lessons, paid);
+        assert_eq!(sim.world.coins, Coins(1_000 + paid.0));
+        assert!(meta.orphans.is_empty(), "{:?}", meta.orphans);
+        let made = Made::new("tests", ContentHash(new.fingerprint));
+        let (back, _, notes) = load(&new, &save::to_text(&sim, &made, &meta));
+        assert_eq!(back.world, sim.world, "not paid twice");
+        assert_eq!(notes.lessons, Coins(0));
+    }
+}

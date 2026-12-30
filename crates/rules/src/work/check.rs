@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! eff    = skill + parent / parent_divisor + tool skill / tool_skill_divisor
+//!        (or skill x its kind's share in tool_practice, with a hand tool)
 //!        + tool_bonus(tool's QL) + char_bonus(primary characteristic)
 //!        + fam_bonus(familiarity level) + the lasting bonuses (`mods`)
 //! margin = eff - difficulty                        (millionths of a point)
@@ -17,7 +18,7 @@ use crate::body;
 use crate::content::Content;
 use crate::content::kinds::action::ActionDef;
 use crate::content::kinds::tuning::CoreTuning;
-use crate::ids::{InstanceId, SkillId};
+use crate::ids::{InstanceId, SkillId, ToolKind};
 use crate::mods::{self, Modifier, Target, char_mods, fold};
 use crate::state::{Bank, World};
 use crate::units::{Chance, Pts, Ql};
@@ -34,6 +35,8 @@ pub struct ToolInHand {
     pub instance: InstanceId,
     /// Its quality.
     pub ql: Ql,
+    /// Its kind.
+    pub kind: Option<ToolKind>,
     /// Its tool skill, if it has one.
     pub skill: Option<SkillId>,
 }
@@ -45,7 +48,8 @@ pub struct Parts {
     pub skill: Pts,
     /// Its parent's level over `parent_divisor`.
     pub parent: Pts,
-    /// The tool skill's level over `tool_skill_divisor`.
+    /// The tool skill's level over `tool_skill_divisor`; with a hand tool, which
+    /// has none, its practice: a share of the skill.
     pub tool_skill: Pts,
     /// `tool_bonus` of the tool's quality.
     pub tool: Pts,
@@ -82,6 +86,7 @@ impl Parts {
     ) -> Parts {
         let core = &content.tuning.core;
         let skill_def = content.skills.get(def.skill);
+        let skill = world.skill(def.skill);
         let divided = |skill: Option<SkillId>, by: u32| {
             skill.map_or(Pts::ZERO, |s| {
                 Pts(world.skill(s).0.checked_div(by).unwrap_or(0))
@@ -96,9 +101,12 @@ impl Parts {
             0,
         );
         Parts {
-            skill: world.skill(def.skill),
+            skill,
             parent: divided(skill_def.parent, core.parent_divisor),
-            tool_skill: divided(tool.and_then(|t| t.skill), core.tool_skill_divisor),
+            tool_skill: match tool.filter(|t| t.skill.is_none()) {
+                Some(hand) => practice(content, hand, skill),
+                None => divided(tool.and_then(|t| t.skill), core.tool_skill_divisor),
+            },
             tool: tool.map_or(Pts::ZERO, |t| tool_bonus(core, t.ql)),
             char,
             familiarity: super::familiarity::bonus(core, fam_level),
@@ -139,18 +147,25 @@ pub fn tool_bonus(core: &CoreTuning, ql: Ql) -> Pts {
     core.tool_bonus.at(i64::from(ql.0))
 }
 
-/// The tool in hand for `instance`: its quality and tool skill.
+/// What practice with `hand` adds to work at `skill`: nothing for a tool of a kind that
+/// isn't in `tool_practice`.
+fn practice(content: &Content, hand: ToolInHand, skill: Pts) -> Pts {
+    let kind = hand.kind.map(|kind| content.tool_kinds.name(kind));
+    let mut own = content.tuning.core.tool_practice.iter();
+    let own = own.find(|own| Some(own.kind.as_str()) == kind);
+    own.map_or(Pts::ZERO, |own| super::gain::share(own.share, skill))
+}
+
+/// The tool in hand for `instance`: its quality, kind and tool skill.
 #[must_use]
 pub fn in_hand(content: &Content, bank: &Bank, instance: InstanceId, ql: Ql) -> ToolInHand {
-    let skill = bank
-        .instances
-        .get(&instance)
-        .and_then(|i| content.items.get(i.item).tool.as_ref())
-        .and_then(|t| t.skill);
+    let held = bank.instances.get(&instance);
+    let tool = held.and_then(|i| content.items.get(i.item).tool.as_ref());
     ToolInHand {
         instance,
         ql,
-        skill,
+        kind: tool.map(|t| t.kind),
+        skill: tool.and_then(|t| t.skill),
     }
 }
 

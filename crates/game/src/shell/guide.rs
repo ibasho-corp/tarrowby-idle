@@ -806,8 +806,8 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
         ui.bench.clear();
         ui.bench.metal = metal;
         let action = sim.content.actions.find(&place.action);
-        let of = action.map(|(id, _)| bench_list::metal_of(&sim.content, id));
-        ui.bench.listed = of;
+        let of = action.and_then(|(id, _)| bench_list::metal_of(&sim.content, id));
+        ui.bench.listed = of.map(Some);
     } else {
         ui.bench.leave();
     }

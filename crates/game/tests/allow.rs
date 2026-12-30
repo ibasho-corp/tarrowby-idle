@@ -860,7 +860,7 @@ fn the_stop_says_what_is_switched_off() {
     let why = rule.lacking(&sim.world.bank, Pick::Best);
     assert_eq!(
         pages::refusal_text(&sim, &why, &text),
-        "Out of allowed fuel. Birch log is switched off"
+        "No allowed fuel left. Birch log is switched off"
     );
     set(&mut sim, (Taker::Any, fuel), Allow::Nothing, "fuel");
     let rule = allow::rule(&content, &sim.world, Taker::Any, fuel);
@@ -960,7 +960,7 @@ fn what_lacks_leads_to_where_it_is_had_unless_the_list_would_help() {
     // Only charcoal is held, which is off by itself.
     sim.world.bank.stacks.retain(|key, _| key.item == charcoal);
     assert_eq!(lacks(&sim), list);
-    assert_eq!(why(&sim), "Out of allowed fuel. Charcoal is switched off");
+    assert_eq!(why(&sim), "No allowed fuel left. Charcoal is switched off");
 }
 
 /// The files of the rules that may read which items have a tag without asking `allow::Rule`

@@ -3,7 +3,7 @@
 //! rules' own (`rules::rarity`).
 
 use rules::content::Content;
-use rules::content::kinds::action::ActionKind;
+use rules::content::kinds::action::{ActionKind, Input};
 use rules::ids::ItemId;
 use rules::rarity::gives::{self, TierGives};
 use rules::rarity::{Picked, gives_rare, pass};
@@ -40,6 +40,33 @@ pub fn recipes(sim: &Sim, what: Holding) -> Vec<ActionId> {
     takes.sort_by_key(|&id| (super::needs_level(content.actions.get(id)), id));
     takes.dedup();
     takes
+}
+
+/// Whether there is any of [`recipes`] for `what`: the bank asks for each rare slot in
+/// each frame, so the recipes that take the item at all are found first.
+pub fn goes_in(sim: &Sim, what: Holding) -> bool {
+    let (content, bank) = (&sim.content, &sim.world.bank);
+    let item = match what {
+        Holding::Stack(key) => key.item,
+        Holding::Instance(id) => match bank.instances.get(&id) {
+            Some(held) => held.item,
+            None => return false,
+        },
+    };
+    let tags = &content.items.get(item).tags;
+    let of_it = |input: &Input| match input {
+        Input::Item { item: own, .. } => *own == item,
+        Input::Tag { tag, .. } => tags.contains(tag),
+    };
+    let mut takes = content
+        .actions
+        .iter()
+        .filter(|(_, def)| def.inputs.iter().any(of_it));
+    takes.any(|(id, def)| {
+        let mut pages = content.pages.iter();
+        pass::most(content, bank, def, what) > 0
+            && pages.any(|(_, page)| super::listed(sim, page, id).is_some())
+    })
 }
 
 /// A kind of rare thing the recipe shown can take.

@@ -29,7 +29,7 @@ use super::draughts::Sure;
 use super::food::share;
 use super::need::{self, NeedView, Want};
 use super::yard::{self, YardUi, YardView};
-use super::{BarView, Place, item_name, refusal_text, running, workbench};
+use super::{BarView, Place, item_in_line, item_name, refusal_text, running, workbench};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
@@ -518,10 +518,13 @@ fn note(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> (String, Option<
         return (ctx.text_with("home.fire_of", &[("fuel", &fuel)]), None);
     }
     if let Some(fuel) = world.projects.fires.get(&p).and_then(|f| f.feed) {
-        let what = item_name(content, fuel, text);
         let out = world.projects.fires[&p].out;
         // check-text: not a data name, text keys
-        let key = if out { "home.out_of" } else { "home.ready" };
+        let (key, what) = if out {
+            ("home.out_of", item_in_line(content, fuel, text))
+        } else {
+            ("home.ready", item_name(content, fuel, text))
+        };
         return (ctx.text_with(key, &[("fuel", &what)]), None);
     }
     let key = if fires::hearth(content, world, p).is_some() {
@@ -601,9 +604,10 @@ fn fire_view(
     let lit = fires::lit(content, world, p);
     let state = match (lit, feed) {
         (Some((_, heat)), _) => ctx.text_with("home.lit", &[("share", &share(heat, fmt))]),
-        (None, Some(item)) if fire.is_some_and(|f| f.out) => {
-            ctx.text_with("home.out_of", &[("fuel", &item_name(content, item, text))])
-        }
+        (None, Some(item)) if fire.is_some_and(|f| f.out) => ctx.text_with(
+            "home.out_of",
+            &[("fuel", &item_in_line(content, item, text))],
+        ),
         (None, Some(_)) => text.get("home.lights"),
         (None, None) => text.get("home.pick_fuel"),
     };

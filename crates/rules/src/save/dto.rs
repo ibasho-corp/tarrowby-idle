@@ -108,6 +108,13 @@ impl<'a> Loader<'a> {
         self.orphans.insert(key, text);
     }
 
+    /// Whether the skill `id`, which is none now, was cut: the content still has its
+    /// name (`was.<id>`).
+    #[must_use]
+    pub fn cut(&self, id: &str) -> bool {
+        self.content.text.contains_key(&format!("was.{id}"))
+    }
+
     /// The skill `id` is now, renamed or not.
     pub fn skill(&mut self, id: &str) -> Option<SkillId> {
         let c = self.content;
@@ -1286,12 +1293,16 @@ impl SavePart for World {
     }
 }
 
-/// The points of the skills of `saved`: of those that are one now, the most.
+/// The points of the skills of `saved`: of those that are one now, the most. Those of
+/// no skill are kept aside, and noted if it was cut.
 fn skills_from(world: &mut World, saved: BTreeMap<String, u32>, load: &mut Loader<'_>) {
     let mut set = BTreeSet::new();
     for (name, raw) in saved {
         let Some(id) = load.skill(&name) else {
             load.orphan(format!("skill:{name}"), &raw);
+            if load.cut(&name) && Pts(raw) > Pts::points(1) {
+                load.notes.cut.push(name);
+            }
             continue;
         };
         let now = &load.content.skills.get(id).id;

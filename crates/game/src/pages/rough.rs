@@ -3,13 +3,15 @@
 
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::item::ItemDef;
-use rules::gear;
+use rules::gear::{self, Work};
 use rules::refusal::Refusal;
-use rules::{ItemId, Pts, Sim};
+use rules::{ItemId, Pts, Ql, Sim, improve};
 use serde::Serialize;
 
 use super::need::{self, NeedView, Want};
-use super::{item_in_line, refusal_text};
+use super::{gear_facts, item_in_line, refusal_text};
+use crate::fmt::Fmt;
+use crate::shell::intent::Intent;
 use crate::text::Text;
 
 /// What to make in place of a free tool.
@@ -53,6 +55,52 @@ pub fn better(sim: &Sim, item: ItemId) -> Option<ItemId> {
         fits.then(|| (levels.max().unwrap_or(Pts::ZERO), made))
     });
     made.min().map(|(_, made)| made)
+}
+
+/// What the sheet of a thing offers to have a better one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    /// To work on it.
+    Upgrade,
+    /// To make this one: the free one gets no better.
+    Make(ItemId),
+}
+
+impl Offer {
+    /// What the sheet of `item` offers, wherever it is told of.
+    pub fn of(sim: &Sim, item: ItemId) -> Option<Offer> {
+        let upgrades = || improve::action_for(&sim.content, item).map(|_| Offer::Upgrade);
+        better(sim, item).map(Offer::Make).or_else(upgrades)
+    }
+
+    /// The label of its button.
+    pub fn label(self, text: &Text<'_>) -> String {
+        // check-text: not player text, text keys
+        text.get(match self {
+            Offer::Upgrade => "bank.upgrade",
+            Offer::Make(_) => "bank.better",
+        })
+    }
+
+    /// Where the better one is made; none for an upgrade, which goes by the thing.
+    pub fn way(self, sim: &Sim) -> Option<Intent> {
+        match self {
+            Offer::Upgrade => None,
+            Offer::Make(made) => need::way(sim, Want::Item(made)),
+        }
+    }
+}
+
+/// What the sheet of the free `item` says of it, a line each: of what it is and what
+/// that does, and that it goes no further than `best`. Nothing for what isn't free.
+pub fn says(sim: &Sim, item: ItemId, best: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec<String> {
+    if !gear::rough(&sim.content, item) {
+        return Vec::new();
+    }
+    let line = gear_facts::metal_named(&sim.content, item, Work::All, text, fmt);
+    let words = [("ql", &fmt.ql(best.0) as _)];
+    let most = text.ctx().text_with("bank.no_better", &words);
+    line.into_iter().chain([most]).collect()
 }
 
 /// Where a better one than the free `item` is made, in words.

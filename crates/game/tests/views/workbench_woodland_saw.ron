@@ -43,7 +43,7 @@
             locked: true,
             active: false,
             selected: false,
-            note: "Out of oak log",
+            note: "No oak log left",
             best: Some(("7.95", 0)),
             toward: None,
             progress: None,

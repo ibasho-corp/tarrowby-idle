@@ -29,7 +29,8 @@ pub fn pan(set: &mut Set<'_>) {
     let x = 4 + shake;
     set.fire(15);
     set.tool("item.frying_pan", BACK, pose, (x, y));
-    let up = set.arc(TOSS, LAND, 19);
+    // As high as the picture shows all of it.
+    let up = set.arc(TOSS, LAND, 13);
     // The food slides a beat behind the pan.
     let slides = if shakes {
         [1, 0, 1, 2][at(set.t / 4, 4)]
@@ -150,7 +151,7 @@ pub fn bake(set: &mut Set<'_>) {
     let slide = set.go(20, 38, -46, 0) - set.go(FLIP + 6, 74, 0, 46);
     let lift = set.go(38, 44, 0, 1) + set.arc(44, 58, 5);
     set.prop("peel", slide, stone - 2 - lift);
-    let up = set.arc(FLIP, LAND, 15) + if set.in_(40, FLIP) { 2 } else { 0 };
+    let up = set.arc(FLIP, LAND, 13) + if set.in_(40, FLIP) { 2 } else { 0 };
     let flip = (set.t >= i32::midpoint(FLIP, LAND)) != (set.turn % 2 == 1);
     let bit = set.icon(set.work.makes, 0, stone - 8 - up);
     bit.flip = flip;

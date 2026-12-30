@@ -4,6 +4,7 @@
 
 use crate::pages::PlanView;
 use crate::pages::bank::{BAND, OTHER, SlotMark};
+use crate::pages::character::CharacterBody;
 use crate::pages::collection::item::IN_HEAD;
 use crate::pages::grove::GroveView;
 use crate::pages::homestead::HomesteadView;
@@ -15,11 +16,11 @@ use crate::pages::plots::{self, PlotsView};
 use crate::pages::roads::RoadsView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
-use crate::pages::sheet::{UPGRADE, UPKEEP, WEAR};
+use crate::pages::sheet::{HeldView, UPGRADE, UPKEEP, WEAR};
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::pages::yard::Go;
-use crate::pages::{bag, camps, cards, grove};
+use crate::pages::{bag, bank_sort, camps, cards, grove};
 use crate::skin::widget;
 use crate::text::Text;
 
@@ -207,24 +208,33 @@ fn start(plan: &PlanView, text: &Text<'_>) -> String {
         .text_with("hint.start_next", &[("next", next), ("gives", gives)])
 }
 
+/// The hint of the bank's or the pantry's button `item`.
+fn bank_button(item: u32, bank: &crate::pages::bank::BankView, text: &Text<'_>) -> Option<String> {
+    match item {
+        bank_sort::WAY => Some(text.get("hint.way")),
+        OTHER => {
+            bank.detail.as_ref()?.used.as_ref()?.other?;
+            Some(text.get("hint.other"))
+        }
+        BAND..OTHER => {
+            let bands = bank.detail.iter().flat_map(|d| &d.bands);
+            let mut on = bands.filter(|b| BAND + u32::from(b.band) == item);
+            let lit = on.next()?.lit;
+            // check-text: not player text, text keys
+            Some(text.get(if lit { "hint.band_off" } else { "hint.band" }))
+        }
+        _ => None,
+    }
+}
+
 /// The hint of what is `over` on `page`, where the page has its own words.
 fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
     match page {
         _ if over == PICK && matches!(page, PageView::Workbench(_) | PageView::Upgrade(_)) => {
             Some(text.get("hint.pick"))
         }
-        PageView::Bank(bank)
-            if over.widget == widget::BUTTON.0 && (BAND..OTHER).contains(&over.item) =>
-        {
-            let bands = bank.detail.iter().flat_map(|d| &d.bands);
-            let mut on = bands.filter(|b| BAND + u32::from(b.band) == over.item);
-            let lit = on.next()?.lit;
-            // check-text: not player text, text keys
-            Some(text.get(if lit { "hint.band_off" } else { "hint.band" }))
-        }
-        PageView::Bank(bank) if over.widget == widget::BUTTON.0 && over.item == OTHER => {
-            bank.detail.as_ref()?.used.as_ref()?.other?;
-            Some(text.get("hint.other"))
+        PageView::Bank(bank) if over.widget == widget::BUTTON.0 => {
+            bank_button(over.item, bank, text)
         }
         PageView::Bank(bank) if over.widget == widget::SLOT.0 => {
             let slot = bank.slot(u16::try_from(over.item).ok()?)?;
@@ -300,17 +310,43 @@ fn of_page(over: HoverRef, page: &PageView, text: &Text<'_>) -> Option<String> {
             let go = over.item == crate::pages::treasure::item::GO;
             Some(text.get(if go { "hint.trail" } else { "hint.open_casket" }))
         }
-        PageView::Kit(_) => kit(over, text),
+        PageView::Kit(page) => {
+            let held = page.detail.as_ref().and_then(|d| d.held.as_ref());
+            kit(over, held, text)
+        }
+        PageView::Sheet(_) | PageView::Character(_) if over.widget == widget::RECIPE.0 => {
+            opens_skill(over.item, page)
+        }
         PageView::Sheet(_) | PageView::Character(_) if over.widget == widget::BUTTON.0 => {
+            let detail = match page {
+                PageView::Sheet(page) => page.detail.as_ref(),
+                PageView::Character(page) => page.detail.as_ref(),
+                _ => None,
+            };
             match over.item {
                 UPKEEP => Some(text.get("hint.upkeep")),
-                UPGRADE => Some(text.get("hint.upgrade_thing")),
+                UPGRADE => Some(text.get(better(detail.and_then(|d| d.held.as_ref())))),
                 WEAR => Some(text.get("hint.wear")),
                 _ => None,
             }
         }
         _ => None,
     }
+}
+
+/// What opens the skill of row `item` of `page`, if it is locked: the row is its name and
+/// a padlock.
+fn opens_skill(item: u32, page: &PageView) -> Option<String> {
+    let at = usize::try_from(item).ok()?;
+    let row = match page {
+        PageView::Sheet(page) => page.groups.iter().flat_map(|g| &g.skills).nth(at),
+        PageView::Character(page) => match &page.body {
+            CharacterBody::Tree(rows) => rows.get(at),
+            _ => None,
+        },
+        _ => None,
+    };
+    row?.opens.clone()
 }
 
 /// The hint of what is `over` on the Great beasts tab: Fight, or the fight's own.
@@ -321,14 +357,23 @@ fn beasts(over: HoverRef, page: &BeastsView, text: &Text<'_>) -> Option<String> 
     }
 }
 
-/// The hint of what is `over` on the Tools page's list.
-fn kit(over: HoverRef, text: &Text<'_>) -> Option<String> {
+/// The key of the hint of `held`'s button for a better one.
+fn better(held: Option<&HeldView>) -> &'static str {
+    // check-text: not player text, text keys
+    match held {
+        Some(held) if held.better.is_some() => "hint.better_thing",
+        _ => "hint.upgrade_thing",
+    }
+}
+
+/// The hint of what is `over` on the Tools page's list, which tells of `held`.
+fn kit(over: HoverRef, held: Option<&HeldView>, text: &Text<'_>) -> Option<String> {
     // check-text: not player text, text keys
     let key = match over.item {
         _ if over.widget == widget::RECIPE.0 => "hint.kit",
         _ if over.widget != widget::BUTTON.0 => return None,
         UPKEEP => "hint.upkeep",
-        UPGRADE => "hint.upgrade_thing",
+        UPGRADE => better(held),
         _ => "hint.kit_pick",
     };
     Some(text.get(key))
@@ -726,8 +771,12 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
     // check-text: not player text, text keys
     Some(text.get(match over.item {
         SEARCH => "hint.bench_search",
-        CAN_MAKE if filters.can_make.lit => "hint.can_make_off",
-        CAN_MAKE => "hint.can_make",
+        CAN_MAKE => match (filters.patients, filters.can_make.lit) {
+            (false, false) => "hint.can_make",
+            (false, true) => "hint.can_make_off",
+            (true, false) => "hint.can_treat",
+            (true, true) => "hint.can_treat_off",
+        },
         ORDER => "hint.order",
         METAL => "hint.metal",
         USES => "hint.uses",

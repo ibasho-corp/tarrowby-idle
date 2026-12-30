@@ -13,9 +13,7 @@ pub enum SkillKind {
     /// A skill with actions of its own.
     #[default]
     Main,
-    /// A tool's skill, raised by using the tool.
-    Tool,
-    /// A fighting skill.
+    /// A fighting skill; a weapon's is raised by using it as a tool too.
     Combat,
     /// A skill raised by others, with no actions.
     Passive,

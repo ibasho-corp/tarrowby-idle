@@ -7,11 +7,13 @@
 
 use std::path::Path;
 
-use game::pages::bank::{BankView, Do, SlotMark};
+use game::pages::bank::{BankLayout, BankView, Do, SlotMark};
+use game::pages::bank_sort;
 use game::pages::shop::{BUY, CANCEL, ShopView};
 use game::session::Session;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
+use game::shell::layout::Head;
 use game::shell::modal::hit;
 use game::skin::widget;
 use game::text::Text;
@@ -920,4 +922,141 @@ fn a_sheet_says_what_a_thing_takes_and_what_cant_be_sold() {
     assert!(bone.facts.iter().all(|f| f.coins.is_none()), "{bone:?}");
     let jacket = sheet(Holding::Instance(instance));
     assert_eq!(jacket.buttons.len(), 6, "{:?}", jacket.buttons);
+}
+
+/// Clicks `widget`'s hit `item`.
+fn press(h: &mut H, widget: WidgetKey, item: usize) {
+    let (x, y) = centre(h, widget, item);
+    h.click(x, y);
+}
+
+/// Opens the menu of orders and picks its row `row`.
+fn order(h: &mut H, row: usize) {
+    press(h, widget::BUTTON, bank_sort::SORT as usize);
+    assert!(bank(h).sort.menu.is_some());
+    press(h, widget::MODAL, row);
+    assert!(bank(h).sort.menu.is_none(), "a pick closes it");
+}
+
+/// The bank is sorted by name, quality, amount or value, either way round, with the
+/// search and the tabs, and each of the two pages in its own way (ticket 0711).
+#[test]
+fn the_slots_are_sorted_as_the_player_likes() {
+    let mut h = on(&PageRef::Bank);
+    // Better than the tools of a new world.
+    grant(&mut h, &["branch", "shaft", "handle"], 9);
+    let own = items(&h);
+    let first = bank(&h).sort;
+    assert_eq!(first.by.label, "Sort: Default");
+    assert!(first.way.is_none() && !first.by.lit);
+    press(&mut h, widget::BUTTON, bank_sort::SORT as usize);
+    let menu = bank(&h).sort.menu.expect("the menu");
+    let rows: Vec<_> = menu.rows.iter().map(|r| r.label.as_str()).collect();
+    assert_eq!(rows, ["Default", "Name", "Quality", "Amount", "Value"]);
+    // A click elsewhere closes it and does nothing else.
+    press(&mut h, widget::SLOT, 0);
+    assert!(bank(&h).sort.menu.is_none() && bank(&h).picked.is_none());
+    // The best first, then the worst.
+    let ql = |h: &H| -> Vec<u32> { bank(h).slots.iter().map(|s| s.ql_raw).collect() };
+    order(&mut h, 2);
+    let best = ql(&h);
+    assert!(best.is_sorted_by(|a, b| a >= b), "{best:?}");
+    assert!(best.first() > best.last());
+    let way = bank(&h).sort.way.expect("the way round");
+    assert_eq!((way.label.as_str(), way.lit), ("Best first", false));
+    press(&mut h, widget::BUTTON, bank_sort::WAY as usize);
+    assert!(ql(&h).is_sorted());
+    assert_eq!(bank(&h).sort.way.unwrap().label, "Worst first");
+    // By name, on a tab too.
+    order(&mut h, 1);
+    let named = |h: &H| -> Vec<String> {
+        let names = items(h).into_iter().map(|id| item_name(h, &id));
+        names.map(|name| name.to_lowercase()).collect()
+    };
+    let whole = named(&h);
+    assert!(whole.is_sorted(), "{whole:?}");
+    press(&mut h, widget::TAB, 2);
+    let some = named(&h);
+    assert!(some.is_sorted() && some.len() < whole.len() && !some.is_empty());
+    press(&mut h, widget::TAB, 0);
+    // The pantry is as it was, and the bank is as the player left it.
+    go(&mut h, &PageRef::Pantry);
+    assert!(bank(&h).sort.way.is_none());
+    go(&mut h, &PageRef::Bank);
+    assert_eq!(named(&h), whole);
+    order(&mut h, 0);
+    assert_eq!(items(&h), own);
+}
+
+/// The price of all of it has its name beside it, however long the price is and
+/// whatever the slots are sorted by.
+#[test]
+fn the_total_keeps_its_name_in_every_order() {
+    let mut h = on(&PageRef::Bank);
+    let name = h.ctx().text("bank.fact.worth").to_string();
+    let session = h.screen_mut::<Shell>().unwrap().session_mut();
+    let items = session.sim.content.items.iter();
+    let stacks = items.filter(|(id, def)| def.stack && !session.sim.content.in_pantry(*id));
+    let (_, dear) = stacks.max_by_key(|(_, def)| def.value).unwrap();
+    let dear = dear.id.clone();
+    grant(&mut h, &[&dear], 200_000);
+    assert!(bank(&h).worth > 100_000_000, "{}", bank(&h).worth);
+    for row in 0..5 {
+        order(&mut h, row);
+        let foot = BankLayout::of(&Shell::layout(h.ctx(), Head::Plain).page).foot;
+        let words = h.game().buffer().texts();
+        let named = words
+            .iter()
+            .any(|run| run.text == name && run.rect.y >= foot.y - 4);
+        assert!(named, "order {row}");
+    }
+}
+
+/// Work that adds to a slot doesn't move it under the pointer; a new thing goes
+/// where it belongs, and all is sorted anew when the page is opened again.
+#[test]
+fn a_slot_keeps_its_place_while_amounts_change() {
+    let mut h = on(&PageRef::Bank);
+    let of = |h: &H, ids: &[&str]| -> Vec<String> {
+        let mut all = items(h);
+        all.retain(|id| ids.contains(&id.as_str()));
+        all
+    };
+    grant(&mut h, &["branch"], 9);
+    grant(&mut h, &["shaft"], 5);
+    order(&mut h, 3);
+    let all = ["branch", "shaft", "handle"];
+    assert_eq!(of(&h, &all), ["branch", "shaft"]);
+    grant(&mut h, &["shaft"], 50);
+    assert_eq!(of(&h, &all), ["branch", "shaft"], "it stays");
+    grant(&mut h, &["handle"], 7);
+    assert_eq!(of(&h, &all), ["branch", "handle", "shaft"]);
+    go(&mut h, &PageRef::Pantry);
+    go(&mut h, &PageRef::Bank);
+    assert_eq!(of(&h, &all), ["shaft", "branch", "handle"]);
+    // A click is on the slot that is drawn there.
+    press(&mut h, widget::SLOT, 0);
+    let view = bank(&h);
+    assert_eq!(view.picked.unwrap().holding, view.slots[0].holding);
+}
+
+/// A link to a thing in a long sorted pantry scrolls to where it lies.
+#[test]
+fn a_link_finds_its_slot_in_the_players_order() {
+    let mut h = on(&PageRef::Pantry);
+    h.show_debug("cheat_hoard");
+    h.steps(2);
+    order(&mut h, 2);
+    let sim = shell(&h).session().sim.clone();
+    let holds = game::pages::bank::holdings(&sim, true);
+    let cols = bank(&h).cols;
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    for holding in holds.into_iter().step_by(97) {
+        let words = Text::over(&ctx, &sim.content.text);
+        let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
+        game::pages::bank::show(ui, &sim, holding, cols, &words);
+        h.steps(1);
+        let view = bank(&h);
+        assert!(view.slots.iter().any(|s| s.holding == holding));
+    }
 }

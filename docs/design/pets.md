@@ -26,7 +26,7 @@ bought, sold, lost or killed.
   hour. By **1,080 hours** it has come for certain. The average is 360 hours.
 - What counts is the time worked in the skill of the job: every attempt, a miss
   too, and the time a worn tool is brought back to its best. A fight counts for
-  Fighting. A parent skill or a tool's skill gets nothing from it.
+  Fighting. A parent skill gets nothing from it.
 - Food, Rested, tools and characteristics change nothing about it.
 - Hours are kept for every skill from the start, so a pet added later counts
   what was worked before.
@@ -74,7 +74,7 @@ The whole list, 39 pets, 29 of them for skills with work today, is in the
 private files; the public ones hold stand-ins for the skills with public work.
 
 No pet for the parents whose children do the work (Tailoring, Devotion,
-Thievery), the tool skills or the arms.
+Thievery) or the arms.
 
 ## 4. On screen
 

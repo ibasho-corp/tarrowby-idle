@@ -71,17 +71,17 @@
         // Ticket 0512: a skill's sheet names the page it rises on, and its
         // button goes there.
         (
-            name: "a tool's skill says where it rises",
-            steps: [act("Confirm"), debug("click_sidebar_tools__tab_1__recipe_1"), wait(0.1)],
+            name: "a weapon's skill says where it rises",
+            steps: [act("Confirm"), debug("click_sidebar_arms__recipe_1"), wait(0.1)],
             expect: [
-                Is("/scene/data/page/Sheet/detail/skill/id", "pickaxe"),
-                Is("/scene/data/page/Sheet/detail/rises/0/2/page", "mining"),
+                Is("/scene/data/page/Sheet/detail/skill/id", "axes"),
+                Is("/scene/data/page/Sheet/detail/rises/0/2/page", "woodcutting"),
             ],
         ),
         (
             name: "and its button goes there",
-            steps: [act("Confirm"), debug("click_sidebar_tools__tab_1__recipe_1__button_0"), wait(0.1)],
-            expect: [Is("/scene/data/header/page", "mining")],
+            steps: [act("Confirm"), debug("click_sidebar_arms__recipe_1__button_0"), wait(0.1)],
+            expect: [Is("/scene/data/header/page", "woodcutting")],
         ),
         // Ticket 0405: an hour away (the `cheat_away_1h` channel, until a
         // script can pass time) shows the catch-up bar while it is
@@ -130,14 +130,14 @@
             ],
         ),
         (
-            name: "make 1 makes one thing and the work before goes on",
+            name: "make 1 works once and the work before goes on",
             steps: [
                 act("Confirm"), debug("cheat_kit_slice"), debug("click_card_0"), wait(0.2),
                 debug("click_sidebar_carpentry__recipe_0__button_61"), wait(0.3),
             ],
             expect: [
                 Is("/scene/data/page/Workbench/detail/one_runs", "true"),
-                Is("/scene/data/page/Workbench/detail/after", "Makes 1, then back to Birch tree"),
+                Is("/scene/data/page/Workbench/detail/after", "Makes 3-4, then back to Birch tree"),
             ],
         ),
         // Ticket 0406: the bank shows the new world's log stack and tools,
@@ -310,7 +310,7 @@
             steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(30.0), wait(30.0)],
             expect: [
                 Is("/scene/data/header/active", "null"),
-                Is("/scene/data/header/stopped", "Stopped: out of birch log"),
+                Is("/scene/data/header/stopped", "Stopped: no birch log left"),
             ],
         ),
         (

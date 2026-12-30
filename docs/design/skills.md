@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **63 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716) plus **7 characteristics**, all
+- **52 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -28,7 +28,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 - New actions **unlock at whole numbers** ("Needs Blacksmithing 20"), so
   crossing a whole number is the "level up" moment.
 - Skills sit in a **tree**: children feed their parent, the parent helps its
-  children. **Tool skills** rise whenever a tool is used.
+  children.
 - **Characteristics** (our names for Wurm's body, mind and soul stats) rise
   far more slowly from every linked skill and act as small global bonuses.
 
@@ -152,7 +152,7 @@ being trained directly.
 
 For comparison: a Melvor skill from 1 to 99 takes very roughly 100-250
 hours of play. One of our skills to 99 is slower (~800 h), but we have
-63 of them, most rise passively alongside others, and the steps that
+52 of them, most rise passively alongside others, and the steps that
 matter early (to 30 and 50) are fast.
 
 ### Optional: the novice curve (D08)
@@ -168,7 +168,8 @@ helpers:
 | Helper | Proposed size |
 |---|---|
 | Parent skill | + parent ÷ 10 (Smithing 30 gives Blacksmithing +3) |
-| Tool skill | + tool skill ÷ 10 (Hammer 20 gives +2) |
+| Practice with a hand tool | + 1 to 5% of the skill itself, in work with one of the nine hand tools of §6 (Mining 60 gives +3) [tune] |
+| A weapon used as a tool | + its skill ÷ 10 (Axes 20 gives felling +2) |
 | Tool quality | from +0 (QL 0) to about +10 (QL 100) [tune] |
 | Linked characteristic | 0 at 10, +2 at 40, +5 at 100 [tune] |
 | Familiarity with this action | up to +5 at Familiarity 100 |
@@ -231,15 +232,12 @@ branches. Every other skill has work that trains it.
 | Tailoring | Cloth tailoring, Leatherworking |
 | Alchemy | Healing |
 | Devotion | Prayer, Channeling |
-| Shields | Shield blows |
-| Butchering | Carving knife, Skinning knife |
 | Thievery | Lockpicking, Stealing, Traps |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Foraging,
 Climbing, Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
 Cooking, Meditation, Fighting, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
-Hunting**, **Storytelling**, Ranching and the tools' skills (Hammer, Pickaxe,
-Saw, Shovel, Rake, Scythe, Sickle, Stone chisel).
+Hunting**, **Storytelling**, Shields, Butchering and Ranching.
 
 ### 5.1 What was cut, merged and added (ticket 0222)
 
@@ -289,8 +287,14 @@ one a player would name:
 **Cut later** (ticket 0675): **Locksmithing**, with its tab, its locks and its
 strongboxes: "lets just cut it from 1.0".
 
+**Cut later** (Nick, 2026-12-25, ticket 0715): the ten **tool skills** (Hammer,
+Pickaxe, Saw, Carving knife, Skinning knife, Shovel, Rake, Scythe, Sickle, Stone
+chisel), with the numbers balanced around their being gone;
+and **Shield blows**, which nothing used. Bare hands stays for now.
+
 An old save keeps the higher of two levels that became one. Things that are no
-more are paid for, with a line in the log. A pet that came by a skill that is no
+more are paid for, with a line in the log, and so are the lessons in a skill
+that was cut. A pet that came by a skill that is no
 more stays (`pets.md` §3).
 
 ### 5.2 The three new skills
@@ -330,19 +334,22 @@ skill tree names them first under "Not started yet", each with a sentence.
   better ones draw more people, and listeners leave gifts and give a small
   bonus for a while. It is tied to no religion.
 
-## 6. Tool skills
+## 6. Work with a hand tool
 
-Tool skills (Hammer, Saw, Pickaxe, Shovel, Rake, Scythe, Sickle, Stone
-chisel, the knives, a weapon's skill when it is used as a tool) have
-**no page of their own**. They:
+A tool has no skill of its own (ticket 0715). What practice with it gave is part of
+the work's skill: work done with a **hammer, pickaxe, saw, carving knife, shovel,
+rake, scythe, sickle or stone chisel** counts the skill as a little higher in its
+effective skill (`tool_practice` in `tuning/core.ron`): **5%**, but **3.5%** with a
+hammer, **2%** with a saw and **1%** with a stone chisel, which are used for only a
+part of a craft's work [tune]. Work with any other tool, or with none, doesn't.
 
-- rise on every action that uses the tool (**50%** of that action's
-  gain [tune]),
-- add tool skill ÷ 10 to that action's effective skill,
-- are listed on the **Tools** page and in the tool's tooltip.
+A **weapon used as a tool** has a skill, the weapon's. Felling with a hatchet:
 
-Example: felling a tree with a hatchet trains Woodcutting, Axes and the
-characteristics Might and Quickness.
+- gives Axes **50%** of what the felling gains [tune],
+- adds Axes ÷ 10 to the felling's effective skill.
+
+So felling a tree trains Woodcutting, Axes and the characteristics Might and
+Quickness.
 
 ## 7. Characteristics
 
@@ -390,7 +397,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 63 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 52 skills fit on **30 pages
 in 8 groups**.
 
 **Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,
@@ -432,7 +439,7 @@ menu, on the skill tree, and on a tab ("Opens at Carpentry 8").
 | Husbandry | Farming, Ranch (Ranching) |
 | Combat | Combat (Fighting and its modes), Arms (6 weapon and shield skills), Archery, **Ghost Hunting**, Thievery |
 | Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
-| Character | Character (characteristics, the skill tree, Talents), Tools (tool skills), **Storytelling** |
+| Character | Character (characteristics, the skill tree, Talents), Tools (every kind of tool), **Storytelling** |
 
 Plus fixed rows: Bank, Pantry, Shop and Homestead over the groups; Collection,
 Log and Settings under them.

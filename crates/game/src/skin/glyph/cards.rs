@@ -60,6 +60,9 @@ pub fn tab_row_by_search(
     Kit::new(skin, look, buf).tabs(tabs, (r.x, r.y - 6), right);
 }
 
+/// How large the picture of a card at work is: one of many, one of four, one of three.
+pub const AT_WORK: [(i32, i32); 3] = [(218, 84), (218, 156), (304, 172)];
+
 /// Where a page's cards go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Grid {
@@ -357,10 +360,10 @@ impl CardPainter<'_> {
     fn window(&self, r: PxRect, tall: bool) -> PxRect {
         let w = r.w - 2 * PAD;
         let h = match (tall, self.card.locked.is_some()) {
-            (false, _) => 84,
+            (false, _) => AT_WORK[0].1,
             (true, true) => 200,
-            (true, false) if w <= NARROW => 156,
-            (true, false) => 172,
+            (true, false) if w <= NARROW => AT_WORK[1].1,
+            (true, false) => AT_WORK[2].1,
         };
         Rect::new(r.x + PAD, r.y + PAD, w, h)
     }

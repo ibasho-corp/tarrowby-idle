@@ -6,7 +6,8 @@
 //! ```
 //!
 //! A day away gathering and a day away fighting, caught up; the longest
-//! absence that counts, of a character at their best; the frames of
+//! absence that counts, of a character at their best; when the work and the
+//! load that take longest to tell of would end, with a full bank; the frames of
 //! the pages a player looks at, updated and drawn into the frame's buffer
 //! (the window's own drawing isn't in it); and a save of a full bank. Each
 //! is the median of a few runs. It fails when one is over its budget, and
@@ -21,10 +22,12 @@ use game::session::Session;
 use game::shell::Shell;
 use game::skin::ground::{Ground, SETTLE, turn_on};
 use rules::combat::FightCmd;
+use rules::content::kinds::action::ActionKind;
 use rules::event::Discard;
 use rules::kitchen::{Larder, taste};
 use rules::state::{Activity, Until};
-use rules::units::Pts;
+use rules::units::{Pts, Ql};
+use rules::work::ends::{ends, load_ends};
 use rules::{Command, Refusal, Sim};
 use shuyi::prelude::test::Harness;
 
@@ -196,6 +199,8 @@ fn run() -> Result<bool, String> {
         say("a taste", slowest.unwrap_or_default(), ms(1));
     }
 
+    forecasts(&mut say, &gather, ms(8));
+
     frames(&mut say, ms(4))?;
 
     let mut full = busy(felling)?;
@@ -211,6 +216,41 @@ fn run() -> Result<bool, String> {
     Ok(all)
 }
 
+/// The slowest answers to when a load and when other work ends, told to `say`, with
+/// much of all there is in the bank, everything built and every skill at its best.
+fn forecasts(say: &mut impl FnMut(&str, Duration, Duration), sim: &Sim, most: Duration) {
+    let mut sim = sim.clone();
+    let content = std::sync::Arc::clone(&sim.content);
+    for (item, def) in content.items.iter() {
+        let n = if def.stack { 30_000 } else { 2 };
+        sim.world.grant(&content, item, n, Ql(40 * Ql::SCALE));
+    }
+    for (project, _) in content.projects.iter() {
+        let built = &mut sim.world.projects.built;
+        built.insert(project, Ql(50 * Ql::SCALE));
+    }
+    sim.world.skills.fill(Pts::points(99));
+    sim.world.activity = Activity::Idle;
+    for (what, loads) in [
+        ("a forecast, a load", true),
+        ("a forecast, other work", false),
+    ] {
+        let all = content.actions.iter();
+        let all = all.filter(|(_, def)| (def.kind == ActionKind::Burn) == loads);
+        let slowest = all.map(|(action, _)| {
+            let ask = |(): &mut ()| {
+                drop(black_box(if loads {
+                    load_ends(&sim, action)
+                } else {
+                    ends(&sim, (action, None, Until::Forever), &[])
+                }));
+            };
+            median(3, || (), ask)
+        });
+        say(what, slowest.max().unwrap_or_default(), most);
+    }
+}
+
 /// Two seconds of frames of each page, the work running, on the ground they
 /// stand on in the game, told to `say` with the `most` a frame may take.
 fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
@@ -220,6 +260,38 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
         ("a frame, a workbench", "click_card_0__sidebar_smithing"),
         ("a frame, a full bank", "click_card_0__sidebar_bank"),
         ("a frame, a full pantry", "click_card_0__sidebar_pantry"),
+        (
+            "a frame, a full bank by name",
+            "click_card_0__sidebar_bank__button_60__modal_1",
+        ),
+        (
+            "a frame, a full bank by quality",
+            "click_card_0__sidebar_bank__button_60__modal_2",
+        ),
+        (
+            "a frame, a full bank by amount",
+            "click_card_0__sidebar_bank__button_60__modal_3",
+        ),
+        (
+            "a frame, a full bank by value",
+            "click_card_0__sidebar_bank__button_60__modal_4",
+        ),
+        (
+            "a frame, a full pantry by name",
+            "click_card_0__sidebar_pantry__button_60__modal_1",
+        ),
+        (
+            "a frame, a full pantry by quality",
+            "click_card_0__sidebar_pantry__button_60__modal_2",
+        ),
+        (
+            "a frame, a full pantry by amount",
+            "click_card_0__sidebar_pantry__button_60__modal_3",
+        ),
+        (
+            "a frame, a full pantry by value",
+            "click_card_0__sidebar_pantry__button_60__modal_4",
+        ),
         ("a frame, a fight", "click_sidebar_combat__creature_1"),
         ("a frame, 350 recipes", LONG),
         ("a frame, 350, can make", LONG_CAN_MAKE),

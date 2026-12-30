@@ -86,8 +86,7 @@ fn window(ctx: &Ctx<Data>, sim: &Sim, open: ToolOpen) -> (ModalView, AllowView) 
 /// The Tools page's list, with row `row` picked.
 fn kit(ctx: &Ctx<Data>, sim: &Sim, row: usize) -> KitView {
     let mut pages = sim.content.pages.iter().map(|(_, page)| page);
-    let own = |tab: &rules::content::kinds::page::TabDef| tab.layout == Some(PageLayout::Kit);
-    let page = pages.find(|p| p.tabs.iter().any(own));
+    let page = pages.find(|p| p.layout == PageLayout::Kit);
     let page = page.unwrap_or_else(|| panic!("no page lists the tools"));
     let page = PageRef::Page(page.id.clone());
     let mut ui = UiState::on(page.clone());

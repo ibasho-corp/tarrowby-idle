@@ -587,6 +587,11 @@ fn scene<'a>(work: &'a Work<'a>, stage: Stage, now: u64) -> Vec<Bit<'a>> {
     set.bits
 }
 
+/// How thick the frame of the picture of `motion` is: nothing is drawn over it.
+fn edge(motion: Motion) -> i32 {
+    if motion.outdoors() { 8 } else { 4 }
+}
+
 /// Paints `work` in the window `within`.
 pub fn paint(skin: &dyn Skin, work: &Work<'_>, within: PxRect, look: &Look, buf: &mut GlyphBuffer) {
     let motion = work.motion;
@@ -600,8 +605,7 @@ pub fn paint(skin: &dyn Skin, work: &Work<'_>, within: PxRect, look: &Look, buf:
         live::strike(skin, work.tool, mark, within, how, look, buf);
         return;
     }
-    // Inside its frame.
-    let edge = if motion.outdoors() { 6 } else { 4 };
+    let edge = edge(motion);
     let (w, h) = (within.w - 2 * edge, within.h - 2 * edge);
     let room = Rect::new(within.x + edge, within.y + edge, w, h);
     let (focus, stage) = set_in(skin, work, within, room);

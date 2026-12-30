@@ -215,6 +215,16 @@ words typed in the search box.
   grows with quality. Shown only where food is made.
 - **All ingredients**: only recipes that take one kind of ingredient, as a
   kind or by name, from a menu of the eleven the tab uses most.
+- **Metal** (tickets 0665 and 0712): a tab that makes several things each in several
+  metals lists one metal at a time. Any tab gets the menu by what it makes; today they
+  are Smithing's Tools, Weapons, Armor and Jewelry. It begins with the best metal
+  with at least half its recipes open, or the one the player last chose on any of
+  these tabs. **All metals** lists everything. A thing made of one metal only is under
+  the metal of its lump (a crown under evenbright). A thing of no metal (a cut gem,
+  dragonscale) is listed under every metal. Smelting, planks and trees have one recipe
+  for each material, so a menu would hide all but one. Cloth, leather and bows are
+  different things, not one thing in several materials; there All ingredients does it.
+- Healing's list counts and searches **patients** (Nick, 2026-12-25), the others recipes.
 - Under the list, how many are listed of how many, and **Clear filters**.
 - A row is one line: icon, name, and at the right what the list is sorted by,
   the level or the food value. Before it, a lock and the level needed when the
@@ -259,8 +269,8 @@ and in look.
 |---|---|
 | **Roadbuilding** | Roads: a map of your land, home in its middle, a road to each place and what it gives there; the road picked at the right with its three grades, the stretch being laid, what that still takes (a click goes where it is had), how long it takes, how long the material lasts, and the button that lays it. Yard: a workbench. The page of each place has a tag with what its road gives, and a click on it shows the road |
 | **Combat** | area picker; your panel (wounds by kind, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); swing bars; a one-line fight log; the loot line and corpse queue. A fight is shown whole on one tab: with a great beast on Great beasts, any other, a camp's too, on Places; another tab has a button that goes there ([`combat.md`](combat.md) §10, §14) |
-| **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, and an item panel with actions (sell, lock, upgrade); planned: sorting, own tabs, filters, split, where from and what uses |
-| **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search and pick; the meal in the header leads here |
+| **Bank** | slot grid (icon, count, QL mark, rarity frame), search, tabs by kind, a menu of orders at its foot (`economy.md` §3), and an item panel with actions (sell, lock, upgrade); planned: own tabs, filters, split, where from and what uses |
+| **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search, order and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, the travelling merchant's cart, and a tab of lessons with a row for every skill (`economy.md` §6) |
 | **Collection** | a tab of pets (a tile each, those to come in shadow) and one of rare finds; the one picked told of on vellum. In the sidebar after the first hour of work, a pet or a find ([`pets.md`](pets.md) §4) |
 | **Homestead** | the yard over the whole width at the top: everything built stands in it ([`stations.md`](stations.md) §6); under it every station and project as a tray with one line of what goes on in it; the one picked with its quality and what it gives, and side by side its fire or its loads and its next grade: what the rest takes, how far it is, Build. A click in the yard picks the tray. In the sidebar once there is something to build or to load. Later the notice board of contracts |
@@ -268,8 +278,8 @@ and in look.
 | **Farming / Ranch** | plot cards with growth bars; a row for each pen with its animals standing in it, and a sheet of the one picked |
 | **Shrine / Meditation** | deity, faith, favor and alignment; prayers left today; enchant list; path ladder with the next level's wait |
 | **Character** | characteristics with 3 decimals, the whole skill tree, Talents, path and deity |
-| **Tools** | its first tab lists every kind of tool some work takes, in two columns: the one in use with its quality and what its metal gives, one of none held, and with a padlock one whose work is closed, with what opens it. The one picked is told of on vellum: what it adds, Upgrade, and each work it is for, a click away from the window that picks another. Auto-repair at the top. The second tab is the sheet of tool skills |
-| **Arms / Tool skills** | sheets of passive skills (weapon and tool skills): a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
+| **Tools** | every kind of tool some work takes, in two columns: the one in use with its quality and what its metal gives, one of none held, and with a padlock one whose work is closed, with what opens it. The one picked is told of on vellum: what it adds, Upgrade, and each work it is for, a click away from the window that picks another. Auto-repair at the top |
+| **Arms** | a sheet of the weapon and shield skills: a tile each, the picked one told of on vellum with what is held for it, a button that upgrades it, one that puts a weapon or a shield in hand ("Use in fights"), and a way to where it rises, and what hasn't begun, dim. At the list's foot the switch **Auto-repair** |
 | **Log** | everything that happened, the away reports, rates per hour |
 | **Almanac** | generated from the game's data: for any item, where it comes from and what uses it; for any creature, where and what it drops |
 | **Settings** | the volumes, fullscreen, less movement, the guide, toast kinds, save export and import, the credits, the version (no keys: §5) |
