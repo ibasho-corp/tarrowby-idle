@@ -20,7 +20,9 @@ fn there<T>(it: Option<T>) -> T {
 fn world() -> Option<H> {
     let mut h = in_the_world();
     item(&h, "rawhide")?;
-    for skill in ["leatherworking", "alchemy", "foraging", "healing"] {
+    let skills = ["leatherworking", "alchemy", "foraging", "healing"];
+    // The oak and the honey that some of the work takes are had from these.
+    for skill in skills.into_iter().chain(["woodcutting", "cooking"]) {
         let sim = &there(h.screen::<Shell>()).session().sim;
         let (skill, _) = there(sim.content.skills.find(skill));
         let to = Pts::points(31);

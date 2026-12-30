@@ -413,8 +413,8 @@ fn adds(sim: &Sim, there: &Thing) -> (i64, Pts) {
 enum Job {
     /// An action.
     Action(ActionId),
-    /// The upgrading of a thing by an action.
-    Upgrade(ActionId, InstanceId),
+    /// The upgrading of a thing, or of its station, by an action.
+    Upgrade(ActionId, Option<InstanceId>),
     /// The farm's work, on this plot.
     Plot(ActionId, Option<u8>),
     /// Cooking a dish of this skill in what is this kind of tool.
@@ -511,15 +511,14 @@ fn kind_of(sim: &Sim, job: Job) -> Option<(ToolKind, bool)> {
         Job::Plot(action, plot) => farm::tool(sim, action, plot).map(|kind| (kind, false)),
         Job::Vessel(kind, _) => Some((kind, true)),
         Job::Upgrade(action, thing) => {
-            let held = sim.world.bank.instances.get(&thing)?;
-            let profile = improve::profile(content, content.actions.get(action), held.item)?;
+            let improve::Over { profile, pass, .. } = improve::over(sim, action, thing)?;
             // The tool of the step under way, else of the next that takes one.
-            let from = usize::from(held.pass.at).min(profile.steps.len());
+            let from = usize::from(pass.at).min(profile.steps.len());
             let (before, after) = profile.steps.split_at(from);
             let mut steps = after.iter().chain(before);
             steps.find_map(|step| match step.uses {
                 ImproveStep::Tool(kind) => Some((kind, true)),
-                ImproveStep::Material(_) => None,
+                ImproveStep::Material(_) | ImproveStep::Inputs => None,
             })
         }
     }

@@ -413,7 +413,8 @@ fn what_is_closed_says_what_opens_it() {
     };
     let opens = |id: &str| rows.iter().find(|r| r.id == id).unwrap().opens.clone();
     assert_eq!(opens("bowcraft").as_deref(), Some("Opens at Carpentry 10"));
-    assert_eq!(opens("healing").as_deref(), Some("Opens at Alchemy 3"));
+    let healing = "Opens at Foraging 9 and Alchemy 3";
+    assert_eq!(opens("healing").as_deref(), Some(healing));
     assert_eq!(opens("carpentry"), None);
     // Every skill that can be worked at all is open or says what opens it.
     let sim = &shell(&h).session().sim;

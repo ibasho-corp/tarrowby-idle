@@ -4,7 +4,7 @@
 //! functions the game's own pages go by.
 
 use rules::content::Content;
-use rules::content::kinds::action::{ActionDef, Req};
+use rules::content::kinds::action::{ActionDef, Input, Req};
 use rules::content::kinds::crop::CropDef;
 use rules::content::kinds::page::PageLayout;
 use rules::content::kinds::shop::{Give, Offer};
@@ -14,7 +14,7 @@ use rules::ids::{
 };
 use rules::ranch::work::is_for_kind;
 use rules::units::{Mult, Pts, Ql};
-use rules::{caskets, farm, fires, lessons, shop};
+use rules::{caskets, farm, fires, improve, lessons, shop};
 use serde::Serialize;
 
 use super::index::{self, Lives};
@@ -329,6 +329,18 @@ impl Writer<'_> {
             }
         }
         self.station(project, page);
+        if let Some(action) = improve::action_of(content, project) {
+            let own = self.of.index.needs.get(&Entry::Project(project));
+            let own = own.into_iter().flatten();
+            let own = own.filter(|need| need.role == Role::Upgrade);
+            let each = |what: Entry| match (what, content.actions.get(action).inputs.first()) {
+                (Entry::Item(_), Some(Input::Item { count, .. })) => self.takes_n(*count),
+                _ => String::new(),
+            };
+            let rows = own.map(|need| (need.at, each(need.at), String::new()));
+            page.sections
+                .push(self.section("almanac.upgrading", rows.collect::<Vec<_>>()));
+        }
         if let Some(&action) = self.of.index.builders.get(&project) {
             page.recipes = vec![self.recipe(action, None)];
             page.recipes_title = self.text.get("almanac.builds_from");

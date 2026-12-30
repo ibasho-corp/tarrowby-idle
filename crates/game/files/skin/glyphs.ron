@@ -80,7 +80,6 @@
     "skill.weaponsmithing": ('w', "iron"),
     "skill.armoursmithing": ('a', "iron"),
     "skill.jewelry_making": ('j', "iron"),
-    "skill.tailoring": ('T', "bark"),
     "skill.cloth_tailoring": ('c', "bark"),
     "skill.leatherworking": ('l', "bark"),
     "skill.alchemy": ('A', "bark"),
@@ -91,7 +90,6 @@
     "skill.forestry": ('f', "moss"),
     "skill.ranching": ('a', "moss"),
     "skill.meditation": ('m', "parchment"),
-    "skill.devotion": ('R', "parchment"),
     "skill.prayer": ('p', "parchment"),
     "skill.channeling": ('c', "parchment"),
     "skill.ghost_hunting": ('G', "parchment"),
@@ -105,7 +103,6 @@
     "skill.knives": ('K', "warning"),
     "skill.shields": ('S', "warning"),
     "skill.archery": ('A', "warning"),
-    "skill.thievery": ('T', "warning"),
     "skill.lockpicking": ('l', "warning"),
     "skill.stealing": ('s', "warning"),
 

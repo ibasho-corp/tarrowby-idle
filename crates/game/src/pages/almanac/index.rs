@@ -357,7 +357,8 @@ impl Index {
     /// Whether `action` is work the player can be told of: one of a system
     /// that has landed.
     pub fn is_work(def: &ActionDef) -> bool {
-        !LATER.contains(&def.kind)
+        // Upgrading a station is told of on the station's page.
+        !LATER.contains(&def.kind) && def.upgrades.is_none()
     }
 
     fn need(&mut self, by: Entry, what: Entry, role: Role, count: u32) {
@@ -411,6 +412,22 @@ impl Index {
             for kind in content.tool_kinds.ids() {
                 if in_use::works_with(content, id, kind) {
                     self.need(by, Entry::Tool(kind), Role::Tool, 0);
+                }
+            }
+        }
+        for (_, def) in content.actions.iter() {
+            let Some((project, profile)) = def.upgrades else {
+                continue;
+            };
+            let by = Entry::Project(project);
+            for step in &content.improve.get(profile).steps {
+                if let ImproveStep::Tool(kind) = step.uses {
+                    self.need(by, Entry::Tool(kind), Role::Upgrade, 0);
+                }
+            }
+            for input in &def.inputs {
+                if let Input::Item { item, .. } = *input {
+                    self.need(by, Entry::Item(item), Role::Upgrade, 0);
                 }
             }
         }
@@ -785,7 +802,7 @@ fn upgrade_tools(content: &Content, def: &ActionDef) -> BTreeSet<ToolKind> {
     let steps = profiles.flat_map(|profile| &profile.steps);
     let tools = steps.filter_map(|step| match step.uses {
         ImproveStep::Tool(kind) => Some(kind),
-        ImproveStep::Material(_) => None,
+        ImproveStep::Material(_) | ImproveStep::Inputs => None,
     });
     tools.collect()
 }

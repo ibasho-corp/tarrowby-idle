@@ -161,7 +161,12 @@ fn caster(logs: u32, bait: u32) -> Sim {
     let files = [("tiny.ron", TINY), ("finds.ron", &*helps)];
     let files = files.map(|(path, text)| ContentFile { path, text });
     let content = Content::build(&files).unwrap_or_else(|e| panic!("{e:?}"));
-    walker_in(Arc::new(content), logs, bait)
+    let mut sim = walker_in(Arc::new(content), logs, bait);
+    // Oak is sawn by who can fell it.
+    let felling = sim.content.skills.names.get("woodcutting");
+    let felling = felling.unwrap_or_else(|| panic!("no woodcutting"));
+    sim.world.skills[usize::from(felling.0)] = Pts::points(10);
+    sim
 }
 
 /// What is held of the bait it was given.
@@ -310,6 +315,101 @@ fn with_no_room_for_it_the_character_stops() {
     assert_eq!(doing(&sim), "nothing");
     let stops = events.iter().filter(|e| matches!(e, Event::Stopped { .. }));
     assert_eq!(stops.count(), 1, "{events:?}");
+}
+
+/// A character that felled birches until the bank was full, and stands idle: with
+/// `before`, after that gathering, which has no room either.
+fn felled_full(before: Option<&str>, until: Until) -> Sim {
+    let mut sim = Sim::new(with_finds(), 3);
+    for skill in &mut sim.world.skills {
+        *skill = Pts::points(60);
+    }
+    if let Some(before) = before {
+        start(&mut sim, before, Until::Forever);
+        pass(&mut sim, 1);
+    }
+    start(&mut sim, "fell_birch", until);
+    // Full of other things, before the first log is in.
+    give(&mut sim, "log_oak", 5);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    sim
+}
+
+/// The stops told of in `events`.
+fn stops(events: &[Event]) -> usize {
+    let stops = events.iter().filter(|e| matches!(e, Event::Stopped { .. }));
+    stops.count()
+}
+
+#[test]
+fn gathering_that_stopped_by_itself_is_gone_back_to() {
+    let all = [None, Some("walk")].map(|before| (before, Until::Forever));
+    for (before, until) in all.into_iter().chain([(None, Until::Count(99))]) {
+        for gone in [false, true] {
+            let mut sim = felled_full(before, until);
+            if gone {
+                away(&mut sim, 600);
+                sim.world.away = None;
+            } else {
+                pass(&mut sim, 600);
+            }
+            assert_eq!(doing(&sim), "nothing", "{before:?}");
+            // Saved and opened again, with room made, the logs are sawn up.
+            let mut sim = loaded(&sim, |text| text);
+            sim.world.bank.slots += 9;
+            start(&mut sim, "saw_plank_oak", Until::Forever);
+            assert_eq!(next(&sim), Some("fell_birch"), "{before:?}");
+            if gone {
+                away(&mut sim, 600);
+            } else {
+                pass(&mut sim, 600);
+            }
+            assert_eq!(doing(&sim), "fell_birch", "{before:?}, away: {gone}");
+        }
+    }
+}
+
+/// So many asked for, or one, is over once it is done: that didn't stop, and never goes on.
+#[test]
+fn gathering_done_as_asked_is_over() {
+    for until in [Until::Count(2), Until::Due] {
+        let mut sim = Sim::new(with_finds(), 3);
+        for _ in 0..2 {
+            start(&mut sim, "walk", until);
+            pass(&mut sim, 600);
+            assert_eq!(doing(&sim), "nothing", "{until:?}");
+        }
+        give(&mut sim, "log_birch", 3);
+        start(&mut sim, "saw_plank_birch", Until::Forever);
+        assert_eq!(next(&sim), None, "{until:?}");
+        pass(&mut sim, 600);
+        assert_eq!(doing(&sim), "nothing", "{until:?}");
+    }
+}
+
+#[test]
+fn a_full_bank_starts_no_gathering_over_and_over() {
+    let mut sim = felled_full(None, Until::Forever);
+    let mut gone = sim.clone();
+    let events = pass(&mut sim, 3_600);
+    assert_eq!((doing(&sim), stops(&events)), ("nothing", 1), "{events:?}");
+    let fell = action(&sim, "fell_birch");
+    assert_eq!(sim.world.gathering, Some(fell), "remembered, not begun");
+    assert!(!events.contains(&Event::WentBack { to: fell }));
+    let report = away(&mut gone, 3_600);
+    assert_eq!(report.went_back.len(), 0);
+    assert_eq!(gone.world.activity, sim.world.activity);
+    assert_eq!(gone.world.bank, sim.world.bank);
+    // Room or not, an idle character stays so until the player begins something.
+    sim.world.bank.slots += 9;
+    assert_eq!(pass(&mut sim, 60), []);
+    assert_eq!(doing(&sim), "nothing");
+    // Work that ends with the bank full stops once, and says so.
+    start(&mut sim, "saw_plank_oak", Until::Count(1));
+    give(&mut sim, "plank_oak", 1);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let events = pass(&mut sim, 3_600);
+    assert_eq!((doing(&sim), stops(&events)), ("nothing", 1), "{events:?}");
 }
 
 #[test]

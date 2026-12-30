@@ -369,6 +369,35 @@ fn a_great_beast_is_fought_on_its_own_tab() {
     assert!(beasts(&h).beasts.len() > 1);
 }
 
+/// The menu of traps goes with its beast, and what the page leads to answers again.
+#[test]
+fn an_open_trap_menu_closes_when_the_beast_leaves() {
+    for menu in [traps::item::KIND, traps::item::FROM] {
+        let Some((mut h, _)) = before_the_king() else {
+            return;
+        };
+        h.show_debug("cheat_traps");
+        h.steps(3);
+        click_hit(&mut h, widget::BUTTON, menu);
+        h.steps(2);
+        let open = |h: &H| {
+            h.screen::<Shell>()
+                .is_some_and(|s| s.ui().bench.menu.is_some())
+        };
+        assert!(open(&h));
+        sim(&mut h).world.hunt.uniques.here = None;
+        h.steps(3);
+        assert!(beasts(&h).traps.is_none() && beasts(&h).here.is_none());
+        assert!(!open(&h), "it holds the page's links");
+        let hits = h.game().buffer().hits();
+        let link = hits.iter().find(|hit| hit.widget == widget::ALMANAC);
+        let link = link.unwrap_or_else(|| panic!("no portrait")).rect;
+        h.click(link.x + 4, link.y + 4);
+        h.steps(3);
+        assert!(matches!(page(&h), PageView::Almanac(_)));
+    }
+}
+
 /// While it is fought the Places tab has no half of the fight, only the way to it,
 /// and so has the header's strip.
 #[test]

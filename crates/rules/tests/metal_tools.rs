@@ -705,7 +705,7 @@ fn the_forecast_of_an_upgrade_goes_by_the_tool_picked() {
         let own = pick(&sim, "saw", Some("carpentry"), picked);
         run(&mut sim, &own);
         let to = Until::QlAtLeast(Ql(30 * Ql::SCALE));
-        rules::improve::forecast(&sim, action(&sim, "improve_wood"), worked, to).unwrap()
+        rules::improve::forecast(&sim, action(&sim, "improve_wood"), Some(worked), to).unwrap()
     };
     let alone = ahead(&["saw_steel"], None);
     let both = ["saw_iron", "saw_steel"];

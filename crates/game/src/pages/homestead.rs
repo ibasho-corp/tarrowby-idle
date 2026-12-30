@@ -20,7 +20,7 @@ use rules::projects::{self, ProjectCmd};
 use rules::refusal::Refusal;
 use rules::state::{Pick, Until};
 use rules::units::{Mult, Pts, Ql};
-use rules::{Command, Sim};
+use rules::{Command, Sim, improve};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
@@ -30,7 +30,7 @@ use super::food::share;
 use super::fuel;
 use super::need::{self, NeedView, Want};
 use super::yard::{self, YardUi, YardView};
-use super::{BarView, Place, item_in_line, item_name, refusal_text, running, workbench};
+use super::{BarView, Place, item_in_line, item_name, refusal_text, running, upgrade, workbench};
 use crate::fmt::Fmt;
 use crate::pages::almanac::Entry;
 use crate::shell::intent::{Intent, PageRef};
@@ -47,6 +47,8 @@ pub mod item {
     pub const AGAIN: u32 = 1;
     /// To the recipes that are loaded here.
     pub const CHOOSE: u32 = 2;
+    /// To the upgrade of the grade that stands.
+    pub const UPGRADE: u32 = 4;
     /// To the next of the fuels.
     pub const MORE: u32 = 3;
     /// No fire; the fuels follow it.
@@ -235,6 +237,9 @@ pub struct StationView {
     pub gives: Vec<String>,
     /// Whether it stands.
     pub stands: bool,
+    /// The button to its upgrade, and where that is; none for one that has no quality.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<(String, Place)>,
     /// Its fire, where it has a hearth.
     pub fire: Option<FireView>,
     /// Its loads, where it has rooms.
@@ -450,7 +455,7 @@ pub fn gives(def: &ProjectDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec<String
 }
 
 /// The name of station or project `p`.
-fn name_of(content: &Content, p: ProjectId, text: &Text<'_>) -> String {
+pub fn name_of(content: &Content, p: ProjectId, text: &Text<'_>) -> String {
     text.get(&format!("project.{}", content.projects.get(p).id))
 }
 
@@ -531,6 +536,14 @@ fn note(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> (String, Option<
         let done = world.projects.going.get(&project).map_or(0, |g| g.done);
         let words = [("done", &done as _), ("all", &pieces as _)];
         return (ctx.text_with("home.building", &words), Some((done, pieces)));
+    }
+    let top = projects::grade(content, world, p).map(|(top, _)| top);
+    let upgrades = |a: ActionId| content.actions.get(a).upgrades.map(|(p, _)| p);
+    let raised = running(sim).filter(|(a, _)| top.is_some() && upgrades(*a) == top);
+    if let Some((action, far)) = raised {
+        let ql = improve::quality(sim, action, None).unwrap_or_default();
+        let words = ctx.text_with("home.upgrading", &[("ql", &fmt.ql(ql.0))]);
+        return (words, Some(far));
     }
     let loads = world.projects.rooms.get(&p);
     let mut loads: Vec<_> = loads.map_or_default(|r| r.loads.iter().flatten().collect());
@@ -945,6 +958,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> HomesteadVi
                 gives(def, ql.copied().unwrap_or(given), text, fmt)
             }),
             stands: grade.is_some(),
+            upgrade: grade.and_then(|(top, _)| {
+                let place = upgrade::place_of(sim, top)?;
+                Some((text.get("home.upgrade"), place))
+            }),
             fire: fire_view(sim, p, &ui.homestead, text, fmt),
             loads: loads_view(sim, p, text, fmt),
             next: next_view(sim, p, text, fmt),
@@ -980,6 +997,10 @@ pub fn input(view: &HomesteadView, ui: &mut UiState, pointer: &PointerInput) -> 
         return Vec::new();
     };
     let station = ProjectId(d.station);
+    if hit.item == item::UPGRADE {
+        let place = d.upgrade.as_ref().map(|(_, place)| place);
+        return place.map(super::workbench::visit).into_iter().collect();
+    }
     let run = |cmd| vec![Intent::Run(Command::Project(cmd))];
     let at = |first: u32| usize::try_from(hit.item.checked_sub(first)?).ok();
     if let Some(n) = at(item::ROOM) {

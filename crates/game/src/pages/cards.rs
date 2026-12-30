@@ -72,6 +72,10 @@ pub struct CardView {
     /// there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub speeds: Vec<String>,
+    /// When it stops, and what goes on then: of the card at work and of the one the
+    /// pointer is over.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub stops: Vec<String>,
     /// How far the taming it is has come, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trust: Option<String>,
@@ -194,6 +198,7 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         active: run.is_some(),
         about: about(sim, def, text),
         speeds: speeds(sim, def, (plan.without, &plan_view.uses), text),
+        stops: Vec::new(),
         trust: super::ranch::trust(sim, def, text),
         new: plan_view.familiarity.done == 0,
         plan: plan_view,

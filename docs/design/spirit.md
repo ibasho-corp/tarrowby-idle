@@ -49,10 +49,14 @@ first.
 
 ## 2. Faith
 
+**Devotion is a level, raised at the shrine** (decided 2026-12-28, ticket 0748), and no skill: it is
+not in the list of skills, no work trains it by the way, and it comes with the shrine. How prayer
+raises it, and what it has to do with the faith below, is worked out with the shrine.
+
 | What | Proposed [tune] |
 |---|---|
 | Range | 0-100 (4 decimals, shown with 2) |
-| Prayer | a 30 s action on the Shrine page; trains Prayer (and Devotion) |
+| Prayer | a 30 s action on the Shrine page; trains Prayer |
 | Daily allowance | the first **5 prayers** of each game day give full faith, the next 5 a quarter, then none (the skill still rises) |
 | Faith per full prayer | about 1.0 at faith 0, 0.5 at 50, 0.2 at 90; +25% at an altar of your deity |
 | Pace target | faith **30 in about a week** of daily prayers, 60 in about six weeks, 90 in about five months |

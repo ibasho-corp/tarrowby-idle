@@ -14,6 +14,8 @@ pub enum RawImproveStep {
     Tool(String),
     /// One item with a tag, used up.
     Material(String),
+    /// What the action takes, all of it, used up.
+    Inputs,
 }
 
 /// A step as content writes it.
@@ -68,6 +70,7 @@ pub fn resolve(raw: &RawImprove, at: &Origin, cx: &mut Cx) -> ImproveDef {
         uses: match &s.uses {
             RawImproveStep::Tool(kind) => ImproveStep::Tool(cx.tool_kind(at, kind)),
             RawImproveStep::Material(tag) => ImproveStep::Material(cx.tag(at, tag)),
+            RawImproveStep::Inputs => ImproveStep::Inputs,
         },
     };
     let steps = raw.steps.iter().map(&mut step).collect();

@@ -204,5 +204,8 @@ mod tests {
         for warning in &content.warnings {
             assert!(warning.warning, "{warning}");
         }
+        // The stand-ins too: a build of them alone only warns of it.
+        let early = rules::content::opens::early(&content);
+        assert!(early.is_empty(), "opens before what it needs: {early:#?}");
     }
 }

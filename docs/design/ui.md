@@ -183,8 +183,8 @@ which opens this tab on the thing.
 
 **Show** (ticket 0738), beside Select, turns what each tray of the bank and of the pantry says at its foot: the
 **name**, as in a new game, or the **quality** with its gem. One choice for both pages, kept when the game is closed;
-it works with every order, search and tab, and while things are chosen. The border of rare things, the count and the
-other marks stay in both. A name has two short lines in the smallest letters. What the first has no room for goes in
+it works with every order, search and tab, and while things are chosen. The picture keeps its place and its size
+(ticket 0751), and the border of rare things, the count and the other marks stay in both. A name has two short lines in the smallest letters. What the first has no room for goes in
 the second, and a second line that is still too long slides slowly to its end and back, with a long rest at its start
 (one too long by three pixels or less stands still, over the edge of its line);
 with less movement set it ends in an ellipsis. The hint under the page says the whole name and the quality of the tray
@@ -214,14 +214,16 @@ until it stops by itself and why, and about how many more it makes: "Runs out in
 lump · about 240 more", "Bank full in 40m 10s", "Done in 1m 58s". It names what comes first of all
 that can end it, by the same rules as the work: what is switched off, the quality picked, the
 misses, the fire, the room. The same is in the bar at the top of the window, as much of it as there
-is room for, and in the report of a time away when the work still goes on. Work that nothing ends
-says nothing. Code: `rules::work::ends`, `pages/ends.rs`.
+is room for, and in the report of a time away when the work still goes on. A card has it in the slip
+beside it (ticket 0750). A round of plots, trees or animals has no time that can be told: the bar says
+"Stops when nothing is left to do". Work that nothing ends says nothing. Code: `rules::work::ends`, `pages/ends.rs`.
 
 **What goes on then** (ticket 0741; the rule is `actions-and-time.md` §1). Beside it, before Start
 and while it runs, is the gathering that follows: "Then back to: Nettles". A recipe leaves out the
 count first where there is no room for all; a road has it beside the button; a fight has it as
 the last line of its log; the ranch has it over the button of the rounds, clear of the products; a building, the
-farm's foot and the grove's line have it where they say how long the work takes. When it happens a notice says both: "Stopped: no iron ore left. Back to
+farm's foot and the grove's line have it where they say how long the work takes. The Upgrade tab has it as the last line of its foot, the bar at the top
+after when the work ends, where there is room (ticket 0750). When it happens a notice says both: "Stopped: no iron ore left. Back to
 Nettles". It never opens the full bank's window, as the character goes on. The report of a time
 away has a line for each: "Stopped after 3h 12m: no iron ore left", "Then back to: Nettles, for
 4h 48m".

@@ -739,7 +739,7 @@ fn goods(sim: &Sim) -> Vec<Command> {
     let all = content.improve.iter().flat_map(|(_, profile)| {
         let steps = profile.steps.iter().filter_map(|s| match s.uses {
             ImproveStep::Material(tag) => Some(tag),
-            ImproveStep::Tool(_) => None,
+            ImproveStep::Tool(_) | ImproveStep::Inputs => None,
         });
         steps.chain([profile.restore])
     });
@@ -1809,6 +1809,15 @@ fn homestead(sim: &mut Sim, top: bool) {
         };
         if let Some((_, grade)) = picked {
             world.projects.built.insert(grade, built);
+            // Who has the best grade has the skill that builds it, and so may upgrade it.
+            let mut works = content.actions.iter().map(|(_, a)| a);
+            let raise = works.find(|a| top && a.project == Some(grade));
+            for req in raise.into_iter().flat_map(|a| &a.requires) {
+                if let Req::Skill(skill, level) = req {
+                    let own = &mut world.skills[usize::from(skill.0)];
+                    *own = (*own).max(*level);
+                }
+            }
         }
         parts.extend(def.parts.iter().flat_map(|part| &part.inputs));
     }

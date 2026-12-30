@@ -6,6 +6,7 @@
 use rules::combat::{CombatEvent, FightCmd};
 use rules::gear::GearCmd;
 use rules::state::Activity;
+use rules::units::Wounds;
 use rules::{Command, Event, Ql, Sim, Sink};
 
 /// Counts the kills of one creature.
@@ -372,4 +373,81 @@ fn the_word_of_a_foes_condition_tells_what_it_changes() {
             assert!(!["hardy", "sickly"].contains(&id), "no {id}");
         }
     }
+}
+
+/// Lets the fight of `h` go on with no input, the pointer where it is, for ten seconds
+/// at least and until some blows were seen: at every fourth frame, `frames` of them at
+/// most, the words drawn are the wounds of both sides as the rules have them. Returns how
+/// many different wounds of a foe were drawn.
+fn told_as_it_is(h: &mut crate::H, frames: u32, what: &str) -> usize {
+    let mut seen = std::collections::BTreeSet::new();
+    for n in 0..frames {
+        if n > 150 && seen.len() > 3 {
+            break;
+        }
+        // A hurt character would rest most of the time.
+        let shell = h
+            .screen_mut::<game::shell::Shell>()
+            .unwrap_or_else(|| panic!("no shell"));
+        let body = &mut shell.session_mut().sim.world.body;
+        if body.wounds > Ql(50 * Ql::SCALE) {
+            body.wounds = Ql::ZERO;
+        }
+        h.steps(4);
+        let shell = h
+            .screen::<game::shell::Shell>()
+            .unwrap_or_else(|| panic!("no shell"));
+        let sim = &shell.session().sim;
+        let fmt = game::fmt::Fmt::from_text(|key| h.ctx().text(key).to_owned());
+        let words = |now: Wounds, of: Wounds| {
+            let (now, of) = (fmt.ql(now.0), fmt.ql(of.0));
+            let parts = [("wounds", &now as _), ("of", &of as _)];
+            h.ctx().text_with("combat.wounds", &parts)
+        };
+        let Activity::Fighting(fight) = &sim.world.activity else {
+            continue;
+        };
+        let own = words(sim.world.body.wounds.into(), Ql::MAX.into());
+        assert!(painted(h, &own), "{what}: the character's {own}");
+        let Some(foe) = &fight.foe else { continue };
+        let its = words(foe.wounds, rules::combat::health(&sim.content, foe));
+        assert!(painted(h, &its), "{what}: the foe's {its}");
+        seen.insert(foe.wounds);
+    }
+    seen.len()
+}
+
+#[test]
+fn the_wounds_drawn_are_the_fights_wherever_the_pointer_rests() {
+    use game::skin::widget;
+    // One creature is fought by a click on it, or any of the place's; then nothing is
+    // touched, the pointer on the row clicked or on a creature that may come.
+    for (slot, rests) in [(1, 1), (0, 0), (0, 1)] {
+        let mut h = crate::in_the_world();
+        h.show_debug("click_sidebar_combat");
+        h.steps(3);
+        let row = |slot| game::pages::combat::target(0, slot);
+        crate::click_hit(&mut h, widget::CREATURE, row(slot));
+        let (x, y) = crate::hit_px(&h, widget::CREATURE, row(rests)).expect("its row");
+        h.point(x, y);
+        h.steps(2);
+        let what = format!("slot {slot}, the pointer on {rests}");
+        let seen = told_as_it_is(&mut h, 1_350, &what);
+        let shell = h.screen::<game::shell::Shell>().expect("the shell");
+        let doing = &shell.session().sim.world.activity;
+        assert!(seen > 2, "{what}: {seen} blows were seen, {doing:?}");
+    }
+    // A camp's defenders, one after another.
+    let mut h = crate::in_the_world();
+    h.show_debug("cheat_skill_50");
+    h.steps(2);
+    h.show_debug("click_sidebar_combat__place_0__creature_1");
+    h.steps(30);
+    h.show_debug("cheat_camp");
+    h.steps(10);
+    h.show_debug("click_button_40");
+    let (x, y) =
+        crate::hit_px(&h, widget::CREATURE, game::pages::combat::target(0, 1)).unwrap_or_default();
+    h.point(x, y);
+    assert!(told_as_it_is(&mut h, 1_350, "a camp") > 2);
 }

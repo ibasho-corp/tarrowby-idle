@@ -44,13 +44,14 @@ use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
 use crate::fires::{self, Fire, FireDto};
 use crate::ids::{ActionId, ItemId, ProjectId};
+use crate::improve::REFUSED_NOT_UPGRADABLE;
 use crate::luck::{BURN_DRAWS, draws, ppb_hit, span};
 use crate::mods::Modifier;
 use crate::records;
 use crate::refusal::Refusal;
-use crate::save::dto::{Loader, SavePart, TimerDto};
+use crate::save::dto::{Loader, PassDto, SavePart, TimerDto};
 use crate::sim::Sim;
-use crate::state::{Bank, Instance, Lot, Pick, Rarity, Stack, StackKey, Way, World};
+use crate::state::{Bank, Instance, Lot, Pass, Pick, Rarity, Stack, StackKey, Way, World};
 use crate::time::Hooks;
 use crate::units::{Fine, Mult, Pts, Ql, Worth, mul_div};
 use crate::work::gain::{self, Gains, Lesson};
@@ -175,6 +176,9 @@ pub struct Projects {
     /// The rooms of each station with a load, or whose switch was set.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rooms: BTreeMap<ProjectId, Rooms>,
+    /// The upgrade passes part way (`crate::improve`), by the grade they are over.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub passes: BTreeMap<ProjectId, Pass>,
     /// The fires the player asked for.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fires: BTreeMap<ProjectId, Fire>,
@@ -196,6 +200,17 @@ pub enum ProjectEvent {
         project: ProjectId,
         /// Its quality.
         ql: Ql,
+    },
+    /// An upgrade pass over a station ended.
+    Raised {
+        /// The grade that stands.
+        project: ProjectId,
+        /// Its quality before.
+        from: Ql,
+        /// Its quality now.
+        ql: Ql,
+        /// Whether no step of the pass missed.
+        clean: bool,
     },
     /// A load is done.
     Burnt {
@@ -241,6 +256,23 @@ pub fn grade(content: &Content, world: &World, p: ProjectId) -> Option<(ProjectI
     });
     let best = grades.max_by_key(|&(_, grade)| grade);
     best.or_else(|| standing(content, world, p).then_some((p, 1)))
+}
+
+/// The quality of `project`, a grade of a station that was built and stands: what
+/// upgrading raises. Why there is none, if there isn't: a better grade stands, it isn't
+/// built, or it is one given at the start, which has no quality.
+pub fn quality_of(content: &Content, world: &World, project: ProjectId) -> Result<Ql, Refusal> {
+    let station = content.projects.get(project).station.as_ref();
+    let top = station.and_then(|s| grade(content, world, s.of));
+    match (station, top) {
+        (Some(own), Some((_, top))) if top > own.grade => {
+            return Err(Refusal::Rule(REFUSED_BETTER_STANDS));
+        }
+        (Some(_), Some((top, _))) if top == project => {}
+        _ => return Err(Refusal::NoStation(project)),
+    }
+    let built = world.projects.built.get(&project).copied();
+    built.ok_or(Refusal::Rule(REFUSED_NOT_UPGRADABLE))
 }
 
 /// How many times what a station of quality `ql` gives counts: 5 to 10.
@@ -341,6 +373,12 @@ pub(crate) fn set_piece(
     let average = going.ql_sum / u64::from(done.max(1));
     let ql = Ql(u32::try_from(average).unwrap_or(u32::MAX)).min(Ql::MAX);
     world.projects.going.remove(&project);
+    // A pass over the grade that stood ends with it.
+    if let Some(station) = &content.projects.get(project).station {
+        let of = |p: ProjectId| content.projects.get(p).station.as_ref().map(|s| s.of);
+        let passes = &mut world.projects.passes;
+        passes.retain(|&p, _| p == project || of(p) != Some(station.of));
+    }
     pay_back(content, world, project, sink);
     let slots = more_slots(content, world, project);
     world.bank.slots = world.bank.slots.saturating_add(slots);
@@ -1095,6 +1133,9 @@ pub struct ProjectsDto {
     /// The rooms, by station id.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rooms: BTreeMap<String, RoomsDto>,
+    /// The upgrade passes part way, by the id of the grade.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub passes: BTreeMap<String, PassDto>,
     /// The fires, by station id.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub fires: BTreeMap<String, FireDto>,
@@ -1138,6 +1179,11 @@ impl SavePart for Projects {
                 .rooms
                 .iter()
                 .map(|(p, r)| (name(p), rooms(r)))
+                .collect(),
+            passes: self
+                .passes
+                .iter()
+                .map(|(p, pass)| (name(p), PassDto::of(*pass)))
                 .collect(),
             fires: self
                 .fires
@@ -1195,6 +1241,14 @@ impl SavePart for Projects {
                 projects.rooms.insert(p, here);
             }
         }
+        for (name, pass) in dto.passes {
+            match load.project(&name) {
+                Some(p) => {
+                    projects.passes.insert(p, pass.back());
+                }
+                None => load.orphan(format!("project_pass:{name}"), &pass),
+            }
+        }
         for (name, fire) in dto.fires {
             let back = load.project(&name).zip(fire.back(load));
             match back {
@@ -1247,6 +1301,10 @@ pub(crate) fn adopt(dto: &mut ProjectsDto, kind: &str, id: &str, text: &str) -> 
         }),
         "project_rooms" => ron::from_str(text).is_ok_and(|rooms| {
             dto.rooms.entry(id.to_owned()).or_insert(rooms);
+            true
+        }),
+        "project_pass" => ron::from_str(text).is_ok_and(|pass| {
+            dto.passes.entry(id.to_owned()).or_insert(pass);
             true
         }),
         "project_fire" => ron::from_str(text).is_ok_and(|fire| {

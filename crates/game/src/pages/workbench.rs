@@ -582,7 +582,8 @@ fn called(
     (count, "bench.search_hint", "bench.no_match")
 }
 
-/// The levels the first of `metal`'s `actions` waits for, while none of them is open.
+/// The highest level the first of `metal`'s `actions` waits for, while none of them is
+/// open: the menu has room for one, and the recipe says them all.
 fn metal_lock(
     sim: &Sim,
     actions: &[ActionId],
@@ -594,8 +595,13 @@ fn metal_lock(
     let mut own = own.filter(|&a| bench_list::metal_of(content, a) == Some(metal));
     let first = own.next()?;
     let shut = !sim.unlocked(first) && !own.any(|a| sim.unlocked(a));
-    let asked = &content.actions.get(first).requires;
-    shut.then(|| super::levels_of(sim, asked, text)).flatten()
+    let asked = content.actions.get(first).requires.iter();
+    let waits = asked.filter_map(|req| match req {
+        Req::Skill(skill, level) if sim.world.skill(*skill) < *level => Some((*skill, *level)),
+        _ => None,
+    });
+    let last = waits.max_by_key(|&(_, level)| level).filter(|_| shut);
+    last.map(|last| super::level_text(sim, last, text))
 }
 
 /// What stands round the long list of a tab's `actions`, `shown` of them
@@ -901,6 +907,10 @@ pub fn takes(sim: &Sim, def: &ActionDef, item: rules::ItemId) -> bool {
 fn uses(sim: &Sim, def: &ActionDef, text: &Text<'_>) -> Vec<(IconRef, String, Place)> {
     let content = &sim.content;
     let mut out = Vec::new();
+    // A station that stands can be upgraded.
+    if let Some(place) = def.project.and_then(|p| super::upgrade::place_of(sim, p)) {
+        out.push((action_icon(content, def), text.get("home.upgrade"), place));
+    }
     for (_, page) in content.pages.iter() {
         for (tab, (_, actions)) in (0u8..).zip(super::tabs(sim, page)) {
             for action in actions.into_iter().map(|a| content.actions.get(a)) {

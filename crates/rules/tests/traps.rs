@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rules::combat::threat::{Threat, standing, threat, trapped};
-use rules::combat::{self, CombatEvent, FightCmd, pace, trap};
+use rules::combat::{self, CombatEvent, FightCmd, health, pace, trap};
 use rules::command::Holding;
 use rules::content::fixtures::{FOOD, HUNT, TINY};
 use rules::content::kinds::item::TrapDef;
@@ -12,8 +12,10 @@ use rules::content::{ContentFile, taken};
 use rules::hunt::uniques::Here;
 use rules::in_use::{InUse, Role};
 use rules::state::Activity;
+use rules::units::Wounds;
 use rules::{AreaId, Command, Content, Event, ItemId, Mult, Pts, Ql, Refusal, Sim, Sink};
 use shuyi_core::TurnRules;
+use shuyi_core::timer::Countdown;
 
 const TRAPS: &str = r#"(
     items: [
@@ -339,6 +341,41 @@ fn a_hurt_great_beast_is_met_with_a_trap_only_after_a_rest() {
     run(&mut sim, &Command::Fight(FightCmd::Flee));
     run(&mut sim, &Command::Advance { steps: 1_200 });
     assert_eq!(used(&engage(&mut sim, "old_boar")), 0);
+}
+
+/// Spikes leave a beast that a rest let come back nearly beaten its last point.
+#[test]
+fn spikes_leave_a_worn_down_great_beast_its_last_point() {
+    // What it has left as it comes, and what the spikes leave it.
+    let point = Wounds::SCALE;
+    for (left, stays) in [(5 * point, point), (point, point), (point / 2, point / 2)] {
+        let mut sim = setter(20, ("spikes", 50, 100));
+        beast(&mut sim);
+        engage(&mut sim, "old_boar");
+        let health = fight(&sim)
+            .foe
+            .as_ref()
+            .map(|foe| health(&sim.content, foe));
+        let health = health.unwrap_or_else(|| panic!("no foe"));
+        let old_boar = sim.content.creatures.names.get("old_boar").unwrap();
+        let now = sim.world.now;
+        let kept = sim.world.hunt.beasts.entry(old_boar).or_default();
+        (kept.wounds, kept.left_at) = (health.less(Wounds(left)), now);
+        let Activity::Fighting(bout) = &mut sim.world.activity else {
+            panic!("no fight");
+        };
+        (bout.foe, bout.volley, bout.resting) = (None, None, true);
+        bout.between = Countdown::new(1);
+        let mut away = sim.clone();
+        assert_eq!(used(&run(&mut sim, &Command::Advance { steps: 1 })), 1);
+        let foe = fight(&sim).foe.as_ref().unwrap();
+        // A step of the rest healed it by a hair.
+        let has = health.less(foe.wounds).0;
+        assert!((stays..stays + 100).contains(&has), "{left}: {has}");
+        run(&mut sim, &Command::Advance { steps: 59 });
+        catch_up(&mut away, 1, 60);
+        assert_eq!(away.world.activity, sim.world.activity, "{left} left");
+    }
 }
 
 fn catch_up(sim: &mut Sim, seconds: u32, steps: u32) {

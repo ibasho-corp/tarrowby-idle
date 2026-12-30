@@ -51,6 +51,8 @@ skill. Part 2: the slot and its two settings on the fight page, what a trap does
 - [x] The word for how strong a creature is and its Skill / hr count the trap, and the setting goes on without:
   `the_rating_counts_the_trap_and_the_setting_does_not`, `the_rating_and_the_skill_an_hour_told_count_the_trap`,
   `the_word_for_how_strong_a_creature_is_counts_the_trap`.
+- [x] An open trap menu closes with its beast, and spikes leave a hurt great beast its last point of health:
+  `an_open_trap_menu_closes_when_the_beast_leaves`, `spikes_leave_a_worn_down_great_beast_its_last_point`.
 - [x] A scenario in `play.ron`.
 - [x] Icons for the spike, the jaw and the net trap, in each metal.
 

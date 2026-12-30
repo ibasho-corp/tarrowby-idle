@@ -533,15 +533,10 @@ mod tests {
         assert_eq!(first_page(&sim), PageRef::Page("woodland".to_owned()));
         // Every action needs Woodcutting 90: the page has a padlock, and the
         // new shell opens on another.
-        let text = fixtures::TINY
-            .replace(
-                r#"requires: [Skill("woodcutting", "{m.tier_req}")],"#,
-                r#"requires: [Skill("woodcutting", "90")],"#,
-            )
-            .replace(
-                r#"tool: (kind: "saw", need: Required),"#,
-                r#"requires: [Skill("woodcutting", "90")], tool: (kind: "saw", need: Required),"#,
-            );
+        let text = fixtures::TINY.replace(
+            r#"requires: [Skill("woodcutting", "{m.tier_req}")],"#,
+            r#"requires: [Skill("woodcutting", "90")],"#,
+        );
         let file = rules::content::ContentFile {
             path: "locked.ron",
             text: &text,

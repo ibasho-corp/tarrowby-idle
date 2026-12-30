@@ -48,13 +48,7 @@ fn works(content: &Content) -> impl Iterator<Item = &ActionDef> {
 #[test]
 fn no_skill_of_the_menu_is_without_work() {
     let content = content();
-    // A family's head may rise by its branches alone.
-    let worked = |skill| content.actions_of_skill.contains_key(&skill);
-    let branch = |skill| {
-        let mut all = content.skills.iter();
-        all.any(|(id, def)| def.parent == Some(skill) && worked(id))
-    };
-    let has = |skill| worked(skill) || branch(skill);
+    let has = |skill| content.actions_of_skill.contains_key(&skill);
     let mut idle = BTreeSet::new();
     for (_, page) in content.pages.iter() {
         // A page that has no work at all yet is not in the menu.
@@ -127,8 +121,29 @@ fn cooking_opens_something_new_all_the_way_up() {
 #[test]
 fn masonry_opens_something_new_all_the_way_up() {
     if content().actions.find("cut_stone_block").is_some() {
-        opens_something_new("masonry", 3, 6, |_| true);
+        // A station's upgrade is no work of its own: it opens with the station (below).
+        opens_something_new("masonry", 3, 6, |def| def.upgrades.is_none());
     }
+}
+
+/// The upgrade of each grade of a station asks for just what building that grade does
+/// (ticket 0746).
+#[test]
+fn a_station_is_upgraded_from_the_level_it_is_built_at() {
+    let content = content();
+    let mut looked = 0;
+    for (_, def) in content.actions.iter() {
+        let Some((project, _)) = def.upgrades else {
+            continue;
+        };
+        let mut builds = content.actions.iter().map(|(_, build)| build);
+        let build = builds.find(|build| build.project == Some(project));
+        let asks = build.map(|build| &build.requires);
+        assert_eq!(Some(&def.requires), asks, "{}", def.id);
+        assert!(!def.requires.is_empty(), "{}", def.id);
+        looked += 1;
+    }
+    assert!(looked > 0);
 }
 
 /// The skill called `name` opens work that is `among` those looked at from the start to 90
@@ -771,6 +786,43 @@ fn with_what_was_cut(content: &Content, file: &mut SaveFile, taught: &BTreeMap<&
     }
 }
 
+/// Tailoring, Thievery and Devotion are pages alone (ticket 0748): their skills stand by
+/// themselves, and a save keeps the level and the lessons of each.
+#[test]
+fn a_save_from_before_the_pages_were_no_skills_keeps_what_their_skills_had() {
+    let content = content();
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let sim = Sim::new(content.clone(), 3);
+    let mut file = SaveFile::of(&sim, &made, &SaveMeta::default());
+    let pages = [
+        ("tailoring", ["cloth_tailoring", "leatherworking"]),
+        ("thievery", ["lockpicking", "stealing"]),
+        ("shrine", ["prayer", "channeling"]),
+    ];
+    for (n, id) in (20..).zip(pages.iter().flat_map(|(_, own)| own)) {
+        file.world.skills.insert((*id).to_owned(), Pts::points(n).0);
+        file.world.lessons.insert((*id).to_owned(), 2);
+    }
+    for id in ["tailoring", "thievery", "devotion"] {
+        file.world.skills.insert(id.to_owned(), Pts::points(60).0);
+    }
+    let read = save::from_text(content.clone(), &file.to_text());
+    let (now, _, notes) = read.unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(notes.cut.len(), 3, "{:?}", notes.cut);
+    assert_eq!(notes.joined, []);
+    for (n, (page, id)) in (20..).zip(pages.iter().flat_map(|(p, own)| own.map(|id| (p, id)))) {
+        let (skill, def) = content.skills.find(id).unwrap_or_else(|| panic!("no {id}"));
+        assert_eq!(now.world.skill(skill), Pts::points(n), "{id}");
+        assert_eq!(now.world.lessons.count(skill), 2, "{id}");
+        assert_eq!(def.parent, None, "{id}");
+        let (_, page) = content
+            .pages
+            .find(page)
+            .unwrap_or_else(|| panic!("no {page}"));
+        assert!(page.hosts.len() == 2 && page.hosts.contains(&skill), "{id}");
+    }
+}
+
 /// The fighting styles, Baking, Herb picking, the tools' skills and Shield blows in one save
 /// (tickets 0705, 0714 to 0716): each that was joined goes to its own skill and none into
 /// another's, those that were cut leave nothing, the lessons of all are paid back in one sum,
@@ -885,7 +937,10 @@ fn a_save_with_all_that_was_joined_or_cut_loses_none_of_it() {
 }
 
 /// What was cut in ticket 0715: the tools' skills and one nothing used.
-const CUT: [&str; 11] = [
+const CUT: [&str; 14] = [
+    "tailoring",
+    "thievery",
+    "devotion",
     "hammer",
     "pickaxe",
     "saw",

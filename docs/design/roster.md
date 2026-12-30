@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**51 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, ticket 0714 Herb picking part of Foraging, and ticket 0716 the three fighting styles part of Fighting. Ticket 0715 cut the ten tool skills and Shield blows.
+**48 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, ticket 0714 Herb picking part of Foraging, and ticket 0716 the three fighting styles part of Fighting. Ticket 0715 cut the ten tool skills and Shield blows, and ticket 0748 Tailoring, Thievery and Devotion, which had no work of their own.
 
 ## 1. Rules this roster follows
 
@@ -51,7 +51,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Crafting | **Carpentry** | slice | Carpentry, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowcraft | Bows and arrows for Archery (`wood.md` §6). Tabs: Bows / Arrows / Upgrade |
 | Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Tools / Traps / Weapons / Armour / Jewelry / Upgrade |
-| Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Twist string and rope; spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
+| Crafting | **Tailoring** | p2 | Cloth tailoring, Leatherworking | Twist string and rope; spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
 | Crafting | **Alchemy** | p2 | Alchemy, Healing | Herbs into dressings, salves, dyes and tonics, great beasts' blood into elixirs; Healing uses them, in a fight and on callers. Tabs: Alchemy / Jars / Healing / Medicine bag |
 | Kitchen | **Cooking** | slice | Cooking | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill |
 | Kitchen | **Butchery** | p2 | Butchering | Corpse queue from combat and husbandry; butcher for meat, hide, fat, bone. Tabs: Corpse queue |
@@ -62,8 +62,8 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
 | Combat | **Archery** | p3 | Archery | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
 | Combat | **Ghost Hunting** | next | Ghost hunting | Prepare candles, salt, bells and herbs against the ghosts of a haunted place (ticket 0228) |
-| Combat | **Thievery** | p3 | Thievery, Lockpicking, Stealing | Pick locks on found chests, lift purses at fairs. Tabs: Locks / Stealing |
-| Faith | **Shrine** | p2 | Devotion, Prayer, Channeling | Pray (daily diminishing faith), ordain, enchant with favor. Tabs: Prayer / Channeling |
+| Combat | **Thievery** | p3 | Lockpicking, Stealing | Pick locks on found chests, lift purses at fairs. Tabs: Locks / Stealing |
+| Faith | **Shrine** | p2 | Prayer, Channeling | Pray (daily diminishing faith), ordain, enchant with favor. Tabs: Prayer / Channeling |
 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
 | Character | **Character** | slice | the 7 characteristics | Characteristics, the full skill tree, Talents, path, deity. It hosts no skill of its own. Tabs: Characteristics / Skill tree / Talents |
 | Character | **Tools** | slice | none | Every kind of tool with the one in use, and the switch that keeps gear up |
@@ -148,9 +148,8 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `weaponsmithing` | Weaponsmithing | Smithing | production | smithing | Might, Quickness | p2 | Smith sword, sickle and scythe blades, axe, hammer and spear heads and arrowheads; Assemble weapons |
 | `armoursmithing` | Armoursmithing | Smithing | production | smithing | Might, Endurance | p3 | Smith chain and plate armour and metal shields |
 | `jewelry_making` | Jewelry making | Smithing | production | smithing | Finesse, Reason | p3 | Smith gold ring; Smith silver ring; Smith bracelet; Smith necklace; Set a gem; Smith silver mirror; Smith a deity statuette (our own deities). |
-| `tailoring` | Tailoring | - | production | tailoring | Finesse, Quickness | p2 | Trained through Cloth tailoring and Leatherworking |
-| `cloth_tailoring` | Cloth tailoring | Tailoring | production | tailoring | Quickness, Finesse | p2 | Spin wool into yarn (spindle / spinning wheel); Weave cloth on the loom; Cut square piece of cloth; Make string of cloth; Sew cloth shirt; Sew cloth hood; Sew cloth gloves; Sew a sack [verify]. *Note: upgrading cloth: steam, darn, brush, press (`quality.md` §5)* |
-| `leatherworking` | Leatherworking | Tailoring | production | tailoring | Might, Finesse | p2 | Tan hide into leather; Make leather gloves; Make leather boots; Make leather cap; Make leather jacket; Make a saddle; Make a bridle; Make a backpack [verify] |
+| `cloth_tailoring` | Cloth tailoring | - | production | tailoring | Quickness, Finesse | p2 | Spin wool into yarn (spindle / spinning wheel); Weave cloth on the loom; Cut square piece of cloth; Make string of cloth; Sew cloth shirt; Sew cloth hood; Sew cloth gloves; Sew a sack [verify]. *Note: upgrading cloth: steam, darn, brush, press (`quality.md` §5)* |
+| `leatherworking` | Leatherworking | - | production | tailoring | Might, Finesse | p2 | Tan hide into leather; Make leather gloves; Make leather boots; Make leather cap; Make leather jacket; Make a saddle; Make a bridle; Make a backpack [verify] |
 | `alchemy` | Alchemy | - | production | alchemy | Reason, Attunement | p2 | Make a dressing; Boil a salve; Boil a dye; Steep a tonic in a jar |
 | `healing` | Healing | Alchemy | support_tool | alchemy | Resolve, Quickness | p2 | Dress a wound; Put on a salve; Treat a caller. *Note: Idle: the medicine bag works by itself in a fight* |
 
@@ -181,18 +180,16 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Fight with a knife made for it |
 | `shields` | Shields | - | combat | arms | Endurance, Might | slice (passive) | Block with any shield |
 | `archery` | Archery | - | combat | archery | Finesse, Resolve | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee, with any bow |
-| `thievery` | Thievery | - | support_tool | thievery | Quickness, Finesse | p3 | Trained through Lockpicking, Stealing |
-| `lockpicking` | Lockpicking | Thievery | support_tool | thievery | Finesse, Reason | p3 | Pick a found chest's lock; Pick a padlock; Pick a door lock. *Note: Gains only on success (wurm-to-idle.md)* |
-| `stealing` | Stealing | Thievery | support_tool | thievery | Quickness, Resolve | p3 | Lift a purse at the fair; Steal from a merchant stall; Steal from a raider camp. *Note: Needs 15 Finesse* |
+| `lockpicking` | Lockpicking | - | support_tool | thievery | Finesse, Reason | p3 | Pick a found chest's lock; Pick a padlock; Pick a door lock. *Note: Gains only on success (wurm-to-idle.md)* |
+| `stealing` | Stealing | - | support_tool | thievery | Quickness, Resolve | p3 | Lift a purse at the fair; Steal from a merchant stall; Steal from a raider camp. *Note: Needs 15 Finesse* |
 | `ghost_hunting` | Ghost hunting | - | combat | ghost_hunting | Resolve, Reason | next | Hunt ghosts at night with candles, salt, bells and herbs (ticket 0228) |
 
 ### Faith
 
 | Id | Shown as | Parent | Kind | Page | Main, second characteristic | Phase | Typical actions |
 |---|---|---|---|---|---|---|---|
-| `devotion` | Devotion | - | religion | shrine | Resolve, Reason | p2 | Trained through Prayer and Channeling |
-| `prayer` | Prayer | Devotion | religion | shrine | Attunement, Endurance | p2 | Pray at an altar; Pray in the open; Sacrifice items at an altar; Bless a statuette [verify]. |
-| `channeling` | Channeling | Devotion | religion | shrine | Attunement, Reason | p3 | Cast Quickhand or Lessonmark on a tool; Cast Kindled Blade on a weapon; Cast Hearthward on armour; Cast Larder's Grace on food; Link favor with another priest [verify]. |
+| `prayer` | Prayer | - | religion | shrine | Attunement, Endurance | p2 | Pray at an altar; Pray in the open; Sacrifice items at an altar; Bless a statuette [verify]. |
+| `channeling` | Channeling | - | religion | shrine | Attunement, Reason | p3 | Cast Quickhand or Lessonmark on a tool; Cast Kindled Blade on a weapon; Cast Hearthward on armour; Cast Larder's Grace on food; Link favor with another priest [verify]. |
 | `meditation` | Meditation | - | passive | meditation | Attunement, Resolve | p2 | Meditate on a meditation rug; Meditate at a quiet spot; Answer a path question; Use a path ability. *Note: Five original paths replace Love/Hate/Knowledge/Power/Insanity* |
 
 ### Character
@@ -206,5 +203,4 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 - [verify] Which skill smelting trains (Smithing or none).
 - [verify] What a training post teaches, and up to where (the Arms page).
 - **Decided** (Nick, 2026-12-23, ticket 0382): Knives is a weapon group on Arms alone; the carving knife is a tool, on Tools.
-- For Nick (ticket 0222): three more skills could merge into their parents (Cloth tailoring into Tailoring, Prayer into Devotion, Stealing into Thievery), which would leave 49. Kept until he says.
 - Archaeology could become 'Delving' if the art direction wants more distance from other games.

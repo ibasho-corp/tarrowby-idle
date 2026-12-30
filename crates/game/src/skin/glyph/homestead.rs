@@ -164,6 +164,14 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &HomesteadView, d: &StationView, r: PxRe
     let x = tray.x + LARGE + S3 + 2;
     let right = r.x + r.w - PAD;
     let mut end = right;
+    // Beside the name, so that the lines under it have the whole width.
+    if let Some((label, _)) = &d.upgrade {
+        let w = kit.width(Face::Body, label) + 2 * PAD;
+        let button = Rect::new(right - w, r.y + S2, w, S4);
+        let hit = (widget::HOMESTEAD, item::UPGRADE);
+        kit.button(label, button, Press::Quiet, hit);
+        end = button.x - S3;
+    }
     if let Some((ql, band)) = &d.ql {
         end -= kit.width(Face::Name, ql) + 22;
         kit.quality_in(Face::Name, *band, ql, (end, r.y + 12), Ink::Script);
@@ -377,8 +385,8 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
     let lack = next.lack.as_ref().filter(|_| next.locked.is_some());
     // Under it what goes on after.
     let line = if let Some(then) = &next.then {
-        let then = kit.fitted(Face::Note, then, right - x);
-        kit.text(Face::Note, &then, x, line, Ink::Ochre);
+        let (face, then) = kit.fitted_in(&[Face::Note, Face::Small], then, right - x);
+        kit.text(face, &then, x, line, Ink::Ochre);
         line - note
     } else {
         line
@@ -433,7 +441,8 @@ fn line(count: usize, h: i32) -> i32 {
 }
 
 /// What the rest takes over `r` ([`grid`]). So many things that they would stand
-/// in three columns or more, too narrow for their words, are a list instead.
+/// in three columns or more, too narrow for their words, are a list instead, and so
+/// are those with too little height for two lines each.
 fn paint_needs(kit: &mut Kit<'_>, needs: &[NeedView], r: PxRect) {
     let (cols, rows) = grid(needs.len(), (r.w, r.h));
     if cols > 2 {
@@ -441,6 +450,14 @@ fn paint_needs(kit: &mut Kit<'_>, needs: &[NeedView], r: PxRect) {
         for (n, need) in (0..).zip(needs) {
             let (x, y) = (r.x + n % 2 * wide, r.y + n / 2 * tall);
             kit.need_row(need, Rect::new(x, y, wide - S4, tall), On::Leather);
+        }
+        return;
+    }
+    if r.h / rows < NEED.0 && cols == 1 {
+        let tall = (r.h / rows).min(LINE.1);
+        for (n, need) in (0..).zip(needs) {
+            let at = Rect::new(r.x, r.y + n * tall, r.w, tall);
+            kit.need_row(need, at, On::Leather);
         }
         return;
     }

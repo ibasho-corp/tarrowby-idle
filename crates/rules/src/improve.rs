@@ -24,6 +24,10 @@
 //! `Q` is the thing's quality, `q` the tool's (with what its tier and its metal add) or the
 //! material's average.
 //!
+//! A station that was built is upgraded the same way (ticket 0746), by an action of its
+//! grade's own that names it (`upgrades`) and has no target: its quality is
+//! [`Projects::built`](crate::projects::Projects::built), and it never wears.
+//!
 //! While the character works or fights, what it uses is restored by itself
 //! once it has lost `upkeep_from` ([`upkeep`]), never above its best.
 
@@ -33,19 +37,20 @@ use std::sync::Arc;
 
 use crate::allow::{self, Rule, Taker};
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, ActionKind};
+use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::content::kinds::improve::{ImproveDef, ImproveStepDef};
 use crate::content::kinds::tuning::CoreTuning;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
-use crate::ids::{ActionId, InstanceId, ItemId, TagId};
+use crate::ids::{ActionId, InstanceId, ItemId, ProjectId, Table, TagId};
+use crate::projects::{self, ProjectEvent};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults, mul_div};
 use crate::work::check::{self, Parts};
 use crate::work::gain::{self, Gains, Lesson};
-use crate::work::plan::{Pace, Plan, Source, Take, an_hour, attempt, of_stack};
+use crate::work::plan::{Pace, Plan, Source, Take, an_hour, attempt, lacking_in, of_stack};
 use crate::work::{familiarity, use_up};
 
 /// The text key of an upgrade refused for a thing the action doesn't work on, or
@@ -83,6 +88,15 @@ pub struct RestorePlan {
     pub to: Ql,
 }
 
+/// What an upgrade uses up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuff {
+    /// Any of a kind.
+    Kind(TagId),
+    /// An item: a station's own material.
+    Item(ItemId),
+}
+
 /// What an upgrade would come to, at the present skill.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Forecast {
@@ -92,28 +106,29 @@ pub struct Forecast {
     pub passes: u32,
     /// The time, in steps.
     pub steps: u64,
-    /// The units of each kind of material it uses up.
-    pub uses: Vec<(TagId, u64)>,
+    /// The units of each material it uses up.
+    pub uses: Vec<(Stuff, u64)>,
     /// The material that runs out first and stops it.
-    pub runs_out: Option<TagId>,
+    pub runs_out: Option<Stuff>,
     /// The quality it gets to.
     pub reaches: Ql,
 }
 
 impl Forecast {
-    /// Counts one more unit of `tag` used.
-    fn count(&mut self, tag: TagId) {
-        match self.uses.iter_mut().find(|(t, _)| *t == tag) {
-            Some((_, n)) => *n += 1,
-            None => self.uses.push((tag, 1)),
+    /// Counts `units` more of `what` used.
+    fn count(&mut self, what: Stuff, units: u32) {
+        let units = u64::from(units);
+        match self.uses.iter_mut().find(|(w, _)| *w == what) {
+            Some((_, n)) => *n += units,
+            None => self.uses.push((what, units)),
         }
     }
 }
 
-/// Takes a unit of `take` from `bank`, a forecast's copy.
+/// Takes the units of `take` from `bank`, a forecast's copy.
 fn take_from(bank: &mut Bank, take: &Take) {
     if let Source::Stack(key) = take.from {
-        bank.take_as(key, 1, take.way);
+        bank.take_as(key, take.count.into(), take.way);
     }
 }
 
@@ -176,7 +191,7 @@ pub fn materials(content: &Content, action: ActionId) -> BTreeSet<TagId> {
     let steps = items.filter_map(|item| Some(&profile(content, def, item)?.steps));
     let uses = steps.flatten().filter_map(|step| match step.uses {
         ImproveStep::Material(tag) => Some(tag),
-        ImproveStep::Tool(_) => None,
+        ImproveStep::Tool(_) | ImproveStep::Inputs => None,
     });
     uses.collect()
 }
@@ -234,6 +249,91 @@ pub fn finished(core: &CoreTuning, ql: Ql, limit: Ql, gained: Ql, clean: bool) -
     ql.add_capped(gained).min(limit).max(ql)
 }
 
+/// What an action upgrades: a thing, or a station that was built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Over<'a> {
+    /// The steps of its passes.
+    pub profile: &'a ImproveDef,
+    /// The item; none for a station.
+    pub item: Option<ItemId>,
+    /// Its quality.
+    pub ql: Ql,
+    /// The best it has been: a station never wears.
+    pub best: Ql,
+    /// The pass under way over it.
+    pub pass: Pass,
+}
+
+/// What `action` over `target` upgrades, or over the station it is for.
+#[must_use]
+pub fn over(sim: &Sim, action: ActionId, target: Option<InstanceId>) -> Option<Over<'_>> {
+    let content = &*sim.content;
+    let def = content.actions.get(action);
+    if let Some((project, profile)) = def.upgrades {
+        let ql = projects::quality_of(content, &sim.world, project).ok()?;
+        return Some(Over {
+            profile: content.improve.get(profile),
+            item: None,
+            ql,
+            best: ql,
+            pass: pass_over(&sim.world, project),
+        });
+    }
+    let held = sim.world.bank.instances.get(&target?)?;
+    Some(Over {
+        profile: profile(content, def, held.item)?,
+        item: Some(held.item),
+        ql: held.ql,
+        best: held.best,
+        pass: held.pass,
+    })
+}
+
+/// Gives each upgrade of a station what the building of that grade asks for: it opens with
+/// the grade it is for, never before its material does.
+pub(crate) fn open_with_builds(content: &mut Content) {
+    let asks = |project: ProjectId| {
+        let mut builds = content.actions.iter().map(|(_, def)| def);
+        let build = builds.find(|def| def.project == Some(project));
+        build.map_or_default(|def| def.requires.clone())
+    };
+    let actions = content.actions.iter().map(|(_, def)| {
+        let mut def = def.clone();
+        if let Some((project, _)) = def.upgrades {
+            for req in asks(project) {
+                if !def.requires.contains(&req) {
+                    def.requires.push(req);
+                }
+            }
+        }
+        (def.id.clone(), def)
+    });
+    content.actions = Table::new(actions.collect::<Vec<_>>());
+}
+
+/// The action that upgrades station `project`, a grade of it.
+#[must_use]
+pub fn action_of(content: &Content, project: ProjectId) -> Option<ActionId> {
+    let mut actions = content.actions.iter();
+    let found = actions.find(|(_, def)| def.upgrades.is_some_and(|(p, _)| p == project));
+    found.map(|(id, _)| id)
+}
+
+/// The quality of what `action` upgrades: `target`, or the station it is for.
+#[must_use]
+pub fn quality(sim: &Sim, action: ActionId, target: Option<InstanceId>) -> Option<Ql> {
+    match sim.content.actions.get(action).upgrades {
+        Some(_) => Some(over(sim, action, None)?.ql),
+        None => Some(sim.world.bank.instances.get(&target?)?.ql),
+    }
+}
+
+/// The pass under way over station `project`.
+fn pass_over(world: &World, project: ProjectId) -> Pass {
+    let pass = world.projects.passes.get(&project);
+    pass.copied().unwrap_or_default()
+}
+
 /// The plan of one attempt of `def` over `target`, for work that goes on
 /// `until` then: it is brought back to its best, whatever the skill, then
 /// upgraded.
@@ -249,6 +349,18 @@ pub(crate) fn plan(
         ..attempt(sim, action, None, def.difficulty, Pace::Tool(EVEN))
     };
     let bank = &sim.world.bank;
+    if let Some((project, _)) = def.upgrades {
+        if let Err(why) = projects::quality_of(&sim.content, &sim.world, project) {
+            return barred(sim, def, refused(why));
+        }
+        if let Some(Over {
+            profile, ql, pass, ..
+        }) = over(sim, action, None)
+        {
+            let plan = step(sim, action, profile, (None, ql), pass.at, bank);
+            return barred(sim, def, limited(plan, ql));
+        }
+    }
     let held = target.and_then(|t| bank.instances.get(&t));
     let Some(held) = held else {
         return barred(sim, def, refused(Refusal::NoTarget));
@@ -266,12 +378,17 @@ pub(crate) fn plan(
     if profile.steps.is_empty() {
         return refused(Refusal::Rule(REFUSED_NOT_UPGRADABLE));
     }
-    let thing = (held.item, held.ql);
-    let mut plan = step(sim, action, profile, thing, held.pass.at, bank);
-    if plan.upgrade.is_some_and(|u| held.ql >= u.limit) {
+    let thing = (Some(held.item), held.ql);
+    let plan = step(sim, action, profile, thing, held.pass.at, bank);
+    barred(sim, def, limited(plan, held.ql))
+}
+
+/// `plan`, refused first of all for a thing of quality `ql` at the limit of the skill.
+fn limited(mut plan: Plan, ql: Ql) -> Plan {
+    if plan.upgrade.is_some_and(|u| ql >= u.limit) {
         plan.missing.insert(0, Refusal::Rule(REFUSED_AT_LIMIT));
     }
-    barred(sim, def, plan)
+    plan
 }
 
 /// Whether a thing of quality `ql` that was at `best` is upgraded from where
@@ -354,20 +471,16 @@ fn restoring(
     }
 }
 
-/// One attempt of each step of a pass of `action` over `target`, in order,
-/// as each would go once it is at its best; empty for a thing it can't raise.
+/// One attempt of each step of a pass of `action` over `target`, or over the station it
+/// is for, in order, as each would go once it is at its best; empty for a thing it can't
+/// raise.
 #[must_use]
-pub fn steps(sim: &Sim, action: ActionId, target: InstanceId) -> Vec<Plan> {
+pub fn steps(sim: &Sim, action: ActionId, target: Option<InstanceId>) -> Vec<Plan> {
     let bank = &sim.world.bank;
-    let held = bank.instances.get(&target);
-    let found = held.and_then(|held| {
-        let def = sim.content.actions.get(action);
-        Some((held, profile(&sim.content, def, held.item)?))
-    });
-    let Some((held, profile)) = found else {
+    let Some(over) = over(sim, action, target) else {
         return Vec::new();
     };
-    let thing = (held.item, held.best);
+    let (thing, profile) = ((over.item, over.best), over.profile);
     let barred = sim.barred(sim.content.actions.get(action));
     let all = (0u8..).zip(&profile.steps);
     let all = all.map(|(at, _)| step(sim, action, profile, thing, at, bank));
@@ -378,13 +491,13 @@ pub fn steps(sim: &Sim, action: ActionId, target: InstanceId) -> Vec<Plan> {
     .collect()
 }
 
-/// The step `at` of a pass by `profile` over an `item` of quality `ql`,
+/// The step `at` of a pass by `profile` over an `item`, or a station, of quality `ql`,
 /// with the tools and materials of `bank`.
 fn step(
     sim: &Sim,
     action: ActionId,
     profile: &ImproveDef,
-    (item, ql): (ItemId, Ql),
+    (item, ql): (Option<ItemId>, Ql),
     at: u8,
     bank: &Bank,
 ) -> Plan {
@@ -412,13 +525,17 @@ fn step(
             };
             (None, take, lacking)
         }
+        ImproveStep::Inputs => match own_material(sim, action, bank) {
+            Ok(take) => (None, Some(take), Refusal::NoTarget),
+            Err(why) => (None, None, why),
+        },
     };
     let with = hand.map(|t| {
         let held = bank.instances.get(&t.instance);
         t.ql.add_capped(held.map_or(Ql::ZERO, |held| gear::more_ql(content, held)))
     });
     let with = with.or(take.as_ref().map(|t| t.ql));
-    let material = content.items.get(item).material;
+    let material = item.and_then(|item| content.items.get(item).material);
     let material = material.map_or(Pts::ZERO, |m| content.materials.get(m).improve_difficulty);
     let difficulty = core.upgrade_difficulty.at(i64::from(ql.0));
     let difficulty = Pts(difficulty.0.saturating_add(material.0));
@@ -440,6 +557,18 @@ fn step(
     }
 }
 
+/// What a step of `action` that uses its own material takes of `bank`, or why it can't.
+fn own_material(sim: &Sim, action: ActionId, bank: &Bank) -> Result<Take, Refusal> {
+    let pick = sim.world.settings.pick(action);
+    let own = sim.content.actions.get(action).inputs.first();
+    let Some(&Input::Item { item, count, .. }) = own else {
+        return Err(Refusal::NoTarget);
+    };
+    let found = bank.pick_item_as(item, (count.into(), None), pick);
+    let take = found.map(|(key, way)| of_stack(bank, key, count, way));
+    take.ok_or_else(|| lacking_in(Refusal::NoInputs(item), pick))
+}
+
 /// What an attempt planned as `plan` does to its thing, `success` or not;
 /// says why the work stops, if it does. The work is on `target` `until`
 /// then.
@@ -452,6 +581,24 @@ pub(crate) fn apply(
     sink: &mut dyn Sink,
 ) -> Option<StopReason> {
     let core = &content.tuning.core;
+    if let Some((project, _)) = content.actions.get(plan.action).upgrades {
+        let up = plan.upgrade?;
+        let ql = world.projects.built.get_mut(&project)?;
+        let pass = world.projects.passes.entry(project).or_default();
+        let done = advance(core, up, (ql, pass), success);
+        let ql = *ql;
+        if pass.is_none() {
+            world.projects.passes.remove(&project);
+        }
+        let (from, clean) = done?;
+        sink.push(Event::Project(ProjectEvent::Raised {
+            project,
+            from,
+            ql,
+            clean,
+        }));
+        return ended(up, ql, until);
+    }
     let instance = target?;
     let held = world.bank.instances.get_mut(&instance)?;
     if let Some(restore) = plan.restore {
@@ -466,30 +613,48 @@ pub(crate) fn apply(
         return met.then_some(StopReason::UntilMet);
     }
     let up = plan.upgrade?;
-    held.pass.missed |= !success;
-    if success {
-        held.pass.gained = held.pass.gained.add_capped(up.part);
-    }
-    held.pass.at = up.at + 1;
-    if held.pass.at < up.of {
-        return None;
-    }
-    let pass = std::mem::take(&mut held.pass);
-    let from = held.ql;
-    held.ql = finished(core, from, up.limit, pass.gained, !pass.missed);
+    let (from, clean) = advance(core, up, (&mut held.ql, &mut held.pass), success)?;
     held.best = held.best.max(held.ql);
+    let ql = held.ql;
     sink.push(Event::Improved {
         instance,
         item: held.item,
         from,
-        ql: held.ql,
-        clean: !pass.missed,
+        ql,
+        clean,
     });
+    ended(up, ql, until)
+}
+
+/// Sets the step `up` of the pass over a thing of quality `ql` aside, a `success` or not.
+/// At the end of the pass the quality rises; says what it was, and whether none missed.
+fn advance(
+    core: &CoreTuning,
+    up: UpgradePlan,
+    (ql, pass): (&mut Ql, &mut Pass),
+    success: bool,
+) -> Option<(Ql, bool)> {
+    pass.missed |= !success;
+    if success {
+        pass.gained = pass.gained.add_capped(up.part);
+    }
+    pass.at = up.at + 1;
+    if pass.at < up.of {
+        return None;
+    }
+    let pass = std::mem::take(pass);
+    let from = *ql;
+    *ql = finished(core, from, up.limit, pass.gained, !pass.missed);
+    Some((from, !pass.missed))
+}
+
+/// Why work `until` then ends with a pass that brought its thing to `ql`, if it does.
+fn ended(up: UpgradePlan, ql: Ql, until: Until) -> Option<StopReason> {
     match until {
-        Until::QlAtLeast(ql) if held.ql >= ql => Some(StopReason::UntilMet),
+        Until::QlAtLeast(goal) if ql >= goal => Some(StopReason::UntilMet),
         // Work with no end goes on: the skill it teaches raises the limit.
         Until::Forever => None,
-        _ => (held.ql >= up.limit).then(at_limit),
+        _ => (ql >= up.limit).then(at_limit),
     }
 }
 
@@ -544,40 +709,35 @@ pub(crate) fn upkeep(
     steps
 }
 
-/// The kind `why` says there is none of.
-fn out_of(why: &Refusal) -> Option<TagId> {
+/// What `why` says there is none of.
+fn out_of(why: &Refusal) -> Option<Stuff> {
     match why {
         Refusal::NoneOf(tag) | Refusal::NoneIn(tag, _) | Refusal::NoneAllowed(_, tag, _) => {
-            Some(*tag)
+            Some(Stuff::Kind(*tag))
         }
+        Refusal::NoInputs(item) | Refusal::NoInputsIn(item, _) => Some(Stuff::Item(*item)),
         _ => None,
     }
 }
 
-/// What upgrading `target` by `action` `until` then would come to with
-/// what the bank holds: the expected values at the present skill, drawing
-/// nothing; at most [`MOST_PASSES`] passes. `None` for a thing it can't
-/// work on.
-#[must_use]
-pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -> Option<Forecast> {
+/// The part of the bank that `profile`'s work by `def` can use: a full bank costs a forecast
+/// no more than a bare one.
+fn in_play(sim: &Sim, def: &ActionDef, profile: &ImproveDef) -> Bank {
     let content = &*sim.content;
-    let core = &content.tuning.core;
-    if action.0 >= content.actions.len() {
-        return None;
-    }
-    let held = sim.world.bank.instances.get(&target)?;
-    let profile = profile(content, content.actions.get(action), held.item)?;
-    // Only what the steps use, so a full bank costs no more than a bare one.
     let tags = profile.steps.iter().filter_map(|s| match s.uses {
         ImproveStep::Material(tag) => Some(tag),
-        ImproveStep::Tool(_) => None,
+        ImproveStep::Tool(_) | ImproveStep::Inputs => None,
     });
     let tags: BTreeSet<TagId> = tags.chain([profile.restore]).collect();
     let used = tags
         .iter()
         .filter_map(|tag| content.items_with_tag.get(tag));
-    let used: BTreeSet<&ItemId> = used.flatten().collect();
-    let mut bank = Bank {
+    let own = def.inputs.iter().filter_map(|input| match input {
+        Input::Item { item, .. } => Some(item),
+        Input::Tag { .. } => None,
+    });
+    let used: BTreeSet<&ItemId> = used.flatten().chain(own).collect();
+    Bank {
         stacks: used
             .into_iter()
             .flat_map(|&i| sim.world.bank.stacks_of(i))
@@ -585,7 +745,34 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
             .collect(),
         instances: sim.world.bank.instances.clone(),
         ..Bank::default()
-    };
+    }
+}
+
+/// What upgrading `target`, or the station `action` is for, by it `until` then would come to with
+/// what the bank holds: the expected values at the present skill, drawing
+/// nothing; at most [`MOST_PASSES`] passes. `None` for a thing it can't
+/// work on.
+#[must_use]
+pub fn forecast(
+    sim: &Sim,
+    action: ActionId,
+    target: Option<InstanceId>,
+    until: Until,
+) -> Option<Forecast> {
+    let content = &*sim.content;
+    let core = &content.tuning.core;
+    if action.0 >= content.actions.len() {
+        return None;
+    }
+    let def = content.actions.get(action);
+    let Over {
+        profile,
+        item,
+        ql,
+        best,
+        pass,
+    } = over(sim, action, target)?;
+    let mut bank = in_play(sim, def, profile);
     let (goal, most) = match until {
         Until::QlAtLeast(ql) => (ql, u32::MAX),
         Until::Count(n) => (Ql::MAX, n),
@@ -593,15 +780,15 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
         Until::Forever => (Ql::MAX, u32::MAX),
     };
     let mut out = Forecast {
-        reaches: held.ql,
+        reaches: ql,
         ..Forecast::default()
     };
-    let Pass { mut at, .. } = held.pass;
+    let Pass { mut at, .. } = pass;
     // What the pass has on average so far, what it has if no step misses,
     // and the odds of that.
-    let mut mean = u64::from(held.pass.gained.0);
+    let mut mean = u64::from(pass.gained.0);
     let mut whole = mean;
-    let mut odds = if held.pass.missed {
+    let mut odds = if pass.missed {
         Chance::ZERO
     } else {
         Chance::ONE
@@ -609,28 +796,32 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
     let of = |x: u64, odds: Chance| mul_div(x, odds.0.into(), Chance::ONE.0.into());
     let mut attempts = 0;
     // First back to its best.
-    while out.reaches < goal.min(held.best) && attempts < most {
-        let thing = (out.reaches, held.best);
+    while out.reaches < goal.min(best) && attempts < most {
+        let thing = (out.reaches, best);
         let plan = restoring(sim, action, profile, thing, &bank);
         let (Some(take), Some(restore)) = (plan.takes.first(), plan.restore) else {
             if goes_on(sim, profile, thing, until) {
                 break;
             }
-            out.runs_out = Some(profile.restore);
+            out.runs_out = Some(Stuff::Kind(profile.restore));
             return Some(out);
         };
         take_from(&mut bank, take);
-        out.count(profile.restore);
+        out.count(Stuff::Kind(profile.restore), 1);
         out.steps += u64::from(plan.steps);
         out.restores += 1;
         out.reaches = restore.to;
         attempts += 1;
     }
-    if !raises(sim, action, held.item) {
+    let raised = item.map_or_else(
+        || sim.barred(def).is_empty(),
+        |item| raises(sim, action, item),
+    );
+    if !raised {
         return Some(out);
     }
     while out.passes < MOST_PASSES && out.reaches < goal && attempts < most {
-        let plan = step(sim, action, profile, (held.item, out.reaches), at, &bank);
+        let plan = step(sim, action, profile, (item, out.reaches), at, &bank);
         let up = plan.upgrade?;
         if out.reaches >= up.limit {
             break;
@@ -639,11 +830,13 @@ pub fn forecast(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -
             out.runs_out = out_of(why);
             break;
         }
-        if let ImproveStep::Material(tag) = up.uses {
-            for take in &plan.takes {
-                take_from(&mut bank, take);
-            }
-            out.count(tag);
+        for take in &plan.takes {
+            take_from(&mut bank, take);
+            let what = match up.uses {
+                ImproveStep::Material(tag) => Stuff::Kind(tag),
+                _ => Stuff::Item(take.item),
+            };
+            out.count(what, take.count);
         }
         out.steps += u64::from(plan.steps);
         attempts += 1;

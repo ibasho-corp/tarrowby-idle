@@ -180,7 +180,7 @@ fn a_stone_set_in_a_ring_makes_the_work_it_is_for_faster() {
     if !there_is {
         return;
     }
-    let mut sim = at(&content, 3, 40);
+    let mut sim = at(&content, 3, 60);
     let (ring, _) = there(content.actions.find("set_topaz_ring_silver"));
     give(&mut sim, "ring_silver", 60);
     let stone = item(&sim, "cut_topaz");

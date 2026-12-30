@@ -82,7 +82,7 @@ fn sheet(h: &H) -> SheetView {
 /// Every trade at `level`.
 fn skilled(h: &mut H, level: u32) {
     let sim = sim(h);
-    for id in ["smithing", "blacksmithing", "carpentry"] {
+    for id in ["smithing", "blacksmithing", "carpentry", "masonry"] {
         let (skill, _) = there(sim.content.skills.find(id));
         sim.world.skills[usize::from(skill.0)] = Pts::points(level);
     }
@@ -750,6 +750,82 @@ fn every_word_of_the_tab_is_whole_for_every_thing() {
                     run.text
                 );
             }
+        }
+    }
+}
+
+/// Every station built, each at quality 40, and what they take (ticket 0746).
+fn built(h: &mut H) {
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        cheats::run(shell.session_mut(), cheats::HOMESTEAD_TOP);
+    }
+    h.steps(1);
+}
+
+#[test]
+fn a_station_is_upgraded_from_its_tray_and_from_the_stations_tab() {
+    let mut h = in_the_world();
+    skilled(&mut h, 60);
+    built(&mut h);
+    let page = game::shell::intent::PageRef::Homestead;
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        shell.ui_mut().page = page.clone();
+        shell.ui_mut().homestead.pick("forge");
+    }
+    h.leave_pointer();
+    let up = game::pages::homestead::item::UPGRADE;
+    click_hit(&mut h, widget::HOMESTEAD, up);
+    let named = detail(&h).name;
+    assert!(named.ends_with("forge"), "{named}");
+    assert_eq!(detail(&h).ql, "40.00");
+    assert!(
+        detail(&h).effect.starts_with("At quality"),
+        "{}",
+        detail(&h).effect
+    );
+    click_hit(&mut h, widget::BUTTON, 0);
+    assert!(detail(&h).foot.progress.is_some());
+    assert!(view(&h).things.iter().any(|row| row.progress.is_some()));
+    let action = sim(&mut h).world.activity.action();
+    let def = there(action.map(|a| sim(&mut h).content.actions.get(a).clone()));
+    assert!(def.upgrades.is_some(), "{}", def.id);
+    // The tray says so meanwhile.
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        shell.ui_mut().page = page;
+    }
+    h.leave_pointer();
+    let PageView::Homestead(yard) = &shell(&h).view().page else {
+        panic!("not the homestead");
+    };
+    let tray = there(yard.trays.iter().find(|t| t.id == "forge"));
+    assert_eq!(tray.note, "Upgrading, quality 40.00");
+}
+
+#[test]
+fn every_word_of_the_tab_is_whole_for_every_station() {
+    let mut h = in_the_world();
+    skilled(&mut h, 60);
+    open(&mut h, "masonry");
+    let tab = upgrade_tab(&h);
+    click_hit(&mut h, widget::TAB, tab);
+    assert_eq!(
+        view(&h).empty.as_deref(),
+        Some("Nothing to upgrade yet. Build a station first.")
+    );
+    built(&mut h);
+    let all = view(&h).things;
+    assert!(all.len() > 5, "{all:?}");
+    for thing in all {
+        if let Some(shell) = h.screen_mut::<Shell>() {
+            shell.ui_mut().upgrade.station = thing.station;
+        }
+        h.leave_pointer();
+        let told = detail(&h);
+        assert_eq!(told.name, thing.name);
+        assert!(told.steps.iter().all(|s| s.need.source.is_some()));
+        for run in h.game().buffer().texts() {
+            let whole = !run.cut && !run.text.contains('…');
+            assert!(whole, "{}: {:?}", thing.name, run.text);
         }
     }
 }

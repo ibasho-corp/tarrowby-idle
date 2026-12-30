@@ -311,6 +311,7 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
     let FootView {
         first,
         second,
+        then,
         warns,
         toward,
         progress,
@@ -318,6 +319,7 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         uses,
         button,
         leads: _,
+        endless: _,
     } = &d.foot;
     kit.patch(
         r,
@@ -341,15 +343,29 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
     kit.button(&button.label, at, press, (widget::BUTTON, 0));
     let (left, wide) = (r.x + PAD, at.x - S3 - r.x - PAD);
     let ink = |warn: bool, quiet: Ink| if warn { Ink::Danger } else { quiet };
-    let middle = r.y + r.h / 2;
+    // What goes on after it has the last line, over which the others move up.
+    let third = then.as_ref().map(|then| kit.fitted(Face::Note, then, wide));
+    let over = match (&third, progress) {
+        (None, _) => 0,
+        (Some(_), Some(_)) => 1,
+        (Some(_), None) => kit.some_lines(Face::Note, second, wide - S3, 2).len(),
+    };
+    let over = i32::try_from(over).unwrap_or(0);
+    let middle = r.y + r.h / 2 - over * S2;
     if let &Some((done, of)) = progress {
         let words = kit.fitted(Face::Body, first, wide);
-        kit.text(Face::Body, &words, left, middle - 38, Ink::Parchment);
+        // Clear of the foot's edge.
+        let top = middle - 38 + 3 * over;
+        kit.text(Face::Body, &words, left, top, Ink::Parchment);
         let bar = Rect::new(left, middle - 10, wide, BAR);
         kit.bar(bar, done.into(), of.into(), Tone::Work);
         let words = kit.fitted(Face::Note, second, wide);
         let ink = ink(warns[1], Ink::Tan);
         kit.text(Face::Note, &words, left, middle + 14, ink);
+        if let Some(third) = third {
+            let low = middle + 14 + kit.line_height(Face::Note);
+            kit.text(Face::Note, &third, left, low, Ink::Tan);
+        }
         if let Some(tip) = tip(bar, done, of) {
             live::embers(skin, tip, look, buf);
         }
@@ -370,6 +386,10 @@ fn foot(skin: &dyn Skin, d: &UpgradeDetail, r: PxRect, look: &Look, buf: &mut Gl
         return;
     }
     let mut low = middle + 2;
+    if let Some(third) = third {
+        let y = middle + 2 + over * kit.line_height(Face::Note);
+        kit.text(Face::Note, &third, left, y, Ink::Tan);
+    }
     if uses.is_some() {
         let room = Rect::new(left, low, wide - S3, 2 * kit.line_height(Face::Note));
         let ink = ink(warns[1], Ink::Tan);

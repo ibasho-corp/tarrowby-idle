@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **51 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715, 52 until 0737) plus **7 characteristics**, all
+- **48 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715, 52 until 0737, 51 until 0748) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -211,6 +211,21 @@ game is in bold, at its own level; the rest is proposed:
 | | | Gold ore | 50 | Anvil (a project) | 40 |
 | | | The three star metals (ours) | 70 / 80 / 90 | Large anvil | 60 |
 
+**A thing never opens before its parts** (ticket 0747). What work opens at is the highest level it
+asks of any skill. By then everything it needs can be had: each part (of a kind, one that fits), its
+tool, its station, and what those need in turn. Compared are:
+
+- a part made in the same skill: by that skill's level;
+- a part from another skill, a shop, a field or a fight: by the number of the level, so what takes a
+  log felled at 15 asks for 15 of something. Work that opens a trade keeps its low level and asks for
+  the other skill beside it ("Leatherworking 5, Woodcutting 15");
+- what the character starts with is there at once. What only makes work better or faster (a jar, bait)
+  isn't needed for it, luck (a casket) is no way to get a part, a corpse is cut up whatever left it,
+  and upgrading a station opens with the station.
+
+The same work in a better material opens no earlier. The content's check names each breach with both
+levels (`content/opens.rs`), so a build with one fails.
+
 ## 5. The skill tree
 
 Every skill has at most one parent. A child's gain also gives its parent
@@ -218,9 +233,8 @@ Every skill has at most one parent. A child's gain also gives its parent
 parent). The parent then helps every child through effective skill (+ parent
 ÷ 10).
 
-A family is one kind of work and its branches. Tailoring,
-Devotion and Thievery have no work of their own: they rise through their
-branches. Every other skill has work that trains it.
+A family is one kind of work and its branches, and every parent has work of its own.
+What only gathers skills is the name of a page: Tailoring, Thievery, the Shrine (ticket 0748).
 
 | Parent | Children |
 |---|---|
@@ -229,15 +243,13 @@ branches. Every other skill has work that trains it.
 | Archaeology | Restoration |
 | Carpentry | Boatbuilding |
 | Smithing | Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making |
-| Tailoring | Cloth tailoring, Leatherworking |
 | Alchemy | Healing |
-| Devotion | Prayer, Channeling |
-| Thievery | Lockpicking, Stealing |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Foraging,
 Climbing, Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
 Cooking, Meditation, Fighting, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
-Hunting**, **Storytelling**, Shields, Butchering and Ranching.
+Hunting**, **Storytelling**, Shields, Butchering, Ranching, Cloth tailoring, Leatherworking,
+Lockpicking, Stealing, Prayer and Channeling.
 
 ### 5.1 What was cut, merged and added (ticket 0222)
 
@@ -294,6 +306,11 @@ the Smithing page, and are used in fights ([`combat.md`](combat.md) §15).
 Pickaxe, Saw, Carving knife, Skinning knife, Shovel, Rake, Scythe, Sickle, Stone
 chisel), with the numbers balanced around their being gone;
 and **Shield blows**, which nothing used. Bare hands stays for now.
+
+**Cut later** (decided 2026-12-28, ticket 0748): **Tailoring**, **Thievery** and **Devotion**, which
+had no work of their own. Tailoring and Thievery are names of pages. Cloth tailoring, Leatherworking,
+Lockpicking, Stealing, Prayer and Channeling are skills without a parent. Devotion becomes a level
+raised at the shrine, when the shrine is built ([`spirit.md`](spirit.md) §2).
 
 An old save keeps the higher of two levels that became one. Things that are no
 more are paid for, with a line in the log, and so are the lessons in a skill
@@ -401,7 +418,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 51 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 48 skills fit on **30 pages
 in 8 groups**.
 
 **Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,
@@ -442,7 +459,7 @@ menu, on the skill tree, and on a tab ("Opens at Carpentry 8").
 | Kitchen | Cooking, Butchery |
 | Husbandry | Farming, Ranch (Ranching) |
 | Combat | Combat (Fighting and its modes), Arms (6 weapon and shield skills), Archery, **Ghost Hunting**, Thievery |
-| Faith | Shrine (Devotion, Prayer, Channeling), Meditation |
+| Faith | Shrine (Prayer, Channeling), Meditation |
 | Character | Character (characteristics, the skill tree, Talents), Tools (every kind of tool), **Storytelling** |
 
 Plus fixed rows: Bank, Pantry, Shop and Homestead over the groups; Collection,

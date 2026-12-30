@@ -339,7 +339,7 @@ fn a_template_problem_names_its_line_and_material() {
 
 #[test]
 fn reachability_warns_on_stand_ins_and_refuses_a_private_build() {
-    let bad = "(\n  actions: [\n    (id: \"glue\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Tag(tag: \"tool\")], outputs: [(item: \"saw\")]),\n    (id: \"burn\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"plank_oak\")], outputs: [(item: \"hatchet\")]),\n  ],\n  text: {\"action.glue\": \"Glue\", \"action.burn\": \"Burn\"},\n)";
+    let bad = "(\n  actions: [\n    (id: \"glue\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Tag(tag: \"tool\")], outputs: [(item: \"saw\")]),\n    (id: \"burn\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"plank_birch\")], outputs: [(item: \"hatchet\")]),\n  ],\n  text: {\"action.glue\": \"Glue\", \"action.burn\": \"Burn\"},\n)";
     let built = with(bad).expect("warnings only");
     assert!(built.warnings.is_empty(), "{:#?}", built.warnings);
     let lonely = "(\n  items: [(id: \"gem\", weight: \"1g\", value: \"0.01c\", icon: \"x\")],\n  actions: [\n    (id: \"cut\", skill: \"carpentry\", kind: Make, time: \"1s\", difficulty: \"1\", base_gain: \"0.01\",\n     inputs: [Item(item: \"gem\")], outputs: [(item: \"saw\")]),\n  ],\n  text: {\"action.cut\": \"Cut\", \"item.gem\": \"Gem\", \"item.gem.about\": \"Shiny.\"},\n)";
@@ -450,4 +450,64 @@ fn item_renames_point_at_items() {
     let built = with(good).expect("a good rename");
     let renamed = built.renames.get(RenameKind::Item, "log_white_birch");
     assert_eq!(renamed, Some("log_birch"));
+}
+
+/// Work of Carpentry at level `at` (none: no level asked) that takes `takes` and makes a cut blade
+/// or a fine saw, and the texts of all three.
+fn blade_and_saw(blade: &str, saw: &str) -> String {
+    let work = |id: &str, requires: &str, takes: &str, makes: &str| {
+        format!(
+            "    (id: \"{id}\", skill: \"carpentry\", kind: Make, tab: \"saw\", time: \"4s\", difficulty: \"1\", \
+             base_gain: \"0.05\", requires: [{requires}], inputs: [{takes}], outputs: [(item: \"{makes}\")]),"
+        )
+    };
+    let log = "Item(item: \"log_birch\", count: 1)";
+    [
+        "(items: [",
+        "    (id: \"cut_blade\", stack: true, weight: \"1kg\", value: \"0.90c\", icon: \"x\"),",
+        "    (id: \"fine_saw\", stack: true, weight: \"1kg\", value: \"0.90c\", icon: \"x\"),",
+        "], actions: [",
+        &work("cut_blade", blade, log, "cut_blade"),
+        &work(
+            "fit_fine_saw",
+            saw,
+            "Item(item: \"cut_blade\", count: 1)",
+            "fine_saw",
+        ),
+        "], text: {\"item.cut_blade\": \"Cut blade\", \"item.cut_blade.about\": \"A blade.\",",
+        "    \"item.fine_saw\": \"Fine saw\", \"item.fine_saw.about\": \"A saw.\",",
+        "    \"action.cut_blade\": \"Cut a blade\", \"action.fit_fine_saw\": \"Fit a saw\"})",
+    ]
+    .join("\n")
+}
+
+#[test]
+fn nothing_opens_before_what_it_needs() {
+    let strict = BuildOptions {
+        strict: true,
+        ..BuildOptions::default()
+    };
+    let level = |skill: &str, at: u32| format!("Skill(\"{skill}\", \"{at}\")");
+    let (six, five) = (level("carpentry", 6), level("carpentry", 5));
+    for (saw, opens) in [("", 1), (&*five, 5)] {
+        let bad = blade_and_saw(&six, saw);
+        let errors = with_options(&bad, &strict).expect_err("a saw before its blade");
+        let words =
+            format!("action `fit_fine_saw` opens at {opens}, before its `cut_blade`, had from 6");
+        assert_problem(&errors, 6, &words);
+        assert_eq!(errors.len(), 1, "{errors:#?}");
+        // The stand-ins only warn.
+        assert_eq!(with(&bad).expect("a warning only").warnings.len(), 1);
+    }
+    // Another skill's level doesn't stand for the one that makes the part.
+    let other = format!("{five}, {}", level("woodcutting", 9));
+    let errors = with_options(&blade_and_saw(&six, &other), &strict).expect_err("still before");
+    assert_problem(&errors, 6, "opens at 5, before its `cut_blade`, had from 6");
+    // A part from another skill goes by the number of its level.
+    let nine = level("woodcutting", 9);
+    let both = format!("{}, {nine}", level("carpentry", 2));
+    assert!(with_options(&blade_and_saw(&both, &both), &strict).is_ok());
+    let errors = with_options(&blade_and_saw(&both, &six), &strict).expect_err("before the wood");
+    assert_problem(&errors, 6, "opens at 6, before its `cut_blade`, had from 9");
+    assert!(with_options(&blade_and_saw(&six, &six), &strict).is_ok());
 }

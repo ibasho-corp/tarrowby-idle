@@ -276,7 +276,7 @@ impl Almanac {
             sim,
             text,
             fmt,
-            levels: RefCell::default(),
+            waits: RefCell::default(),
             asks: RefCell::default(),
             takes: RefCell::default(),
             roles: RefCell::default(),
@@ -480,10 +480,10 @@ struct Writer<'a> {
     sim: &'a Sim,
     text: &'a Text<'a>,
     fmt: &'a Fmt,
-    /// What the levels of the skill whose page this is are called.
-    levels: RefCell<BTreeMap<Pts, String>>,
-    /// What a level of each other skill asked for is called, in parts: the level goes between
-    /// them. A long page asks for hundreds, and to fill in a text is what costs the most.
+    /// What each thing asked for is called: a long page asks for the same ones many
+    /// times, and to fill in a text is what costs the most.
+    waits: RefCell<BTreeMap<Req, String>>,
+    /// The same of a level of each skill, in parts: the level goes between them.
     asks: RefCell<BTreeMap<SkillId, Vec<String>>>,
     /// How many are taken, in words, by the number.
     takes: RefCell<BTreeMap<u32, String>>,
@@ -503,21 +503,24 @@ impl Writer<'_> {
         let row = self
             .of
             .row_with(self.sim, entry, self.text, |req| match req {
-                Req::Skill(skill, level) if self.on == Entry::Skill(skill) => {
-                    let mut levels = self.levels.borrow_mut();
-                    let own = levels.entry(level);
-                    own.or_insert_with(|| self.level(level)).clone()
-                }
-                Req::Skill(skill, level) => {
+                Req::Skill(skill, level) if self.on != Entry::Skill(skill) => {
                     let mut asks = self.asks.borrow_mut();
                     let own = asks.entry(skill);
                     let words = own.or_insert_with(|| {
                         let words = super::needs_skill(self.sim, skill, LEVEL, self.text);
                         words.split(LEVEL).map(str::to_owned).collect()
                     });
-                    words.join(&level.whole().to_string())
+                    let level = level.whole().to_string();
+                    words.join(&level)
                 }
-                _ => refusal_text(self.sim, &Refusal::Locked(req), self.text),
+                _ => {
+                    let mut waits = self.waits.borrow_mut();
+                    let words = |req: &Req| match req {
+                        Req::Skill(_, level) => self.level(*level),
+                        _ => refusal_text(self.sim, &Refusal::Locked(req.clone()), self.text),
+                    };
+                    waits.entry(req).or_insert_with_key(words).clone()
+                }
             });
         let Entry::Skill(skill) = entry else {
             return row;
@@ -531,8 +534,8 @@ impl Writer<'_> {
         Row { locked, ..row }
     }
 
-    /// `locked`, what opens `skill`, on the page of the only skill it names: its
-    /// level alone.
+    /// `locked`, what opens `skill`, on the page of a skill it names: the level
+    /// alone, by itself or beside those of others.
     fn of_own(&self, skill: SkillId, locked: String) -> String {
         let Entry::Skill(own) = self.on else {
             return locked;
@@ -547,12 +550,16 @@ impl Writer<'_> {
         let Some(level) = levels.min() else {
             return locked;
         };
-        let words = super::level_text(self.sim, (own, level), self.text);
-        let words = [("levels", &words as _)];
+        let words_of_own = super::level_text(self.sim, (own, level), self.text);
+        let words = [("levels", &words_of_own as _)];
         if self.text.ctx().text_with("open.at", &words) == locked {
             self.level(level)
         } else {
-            locked
+            let alone = [("level", &level.whole() as _)];
+            locked.replace(
+                &words_of_own,
+                &self.text.ctx().text_with("open.own", &alone),
+            )
         }
     }
 
@@ -939,8 +946,8 @@ impl Writer<'_> {
             }
         };
         let of_it = content.items.iter().filter(|(of, def)| {
-            let there = index.from.contains_key(of);
-            there && def.material == Some(metal)
+            // The cheaper question first: there are over a thousand items.
+            def.material == Some(metal) && index.from.contains_key(of)
         });
         let of_it: Vec<(ItemId, &str)> = of_it.filter_map(|(of, d)| Some((of, kind(d)?))).collect();
         for key in [

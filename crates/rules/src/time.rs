@@ -115,12 +115,13 @@ pub(crate) fn advance_by(sim: &mut Sim, mut left: u64, sink: &mut dyn Sink) {
         sink.begin(sim);
         let mut guard = 0u8;
         while let Some(h) = ORDER.iter().find(|h| (h.next_due)(sim) == 0) {
-            let busy = work::is_busy(&sim.world);
+            let (busy, left) = (work::is_busy(&sim.world), work::unfinished(sim));
             (h.fire)(sim, &mut sink);
             // The one place all that ends by itself passes through.
             if busy && sim.world.activity.is_idle() {
                 work::ended(sim, &mut sink);
             }
+            work::note_ended(sim, left);
             guard += 1;
             debug_assert!(guard < 64, "a clock restarted at length 0");
             if guard >= 64 {

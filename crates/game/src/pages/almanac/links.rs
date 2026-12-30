@@ -41,6 +41,9 @@ pub fn item(sim: &Sim, item: ItemId) -> Option<Entry> {
 /// it makes, else the work itself.
 pub fn work(sim: &Sim, action: ActionId) -> Option<Entry> {
     let def = sim.content.actions.get(action);
+    if let Some((project, _)) = def.upgrades {
+        return Some(Entry::Project(project));
+    }
     if !Index::is_work(def) || !kitchen::knows(&sim.content, &sim.world, action) {
         return None;
     }

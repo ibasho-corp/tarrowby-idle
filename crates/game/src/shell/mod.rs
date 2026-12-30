@@ -129,6 +129,7 @@ pub struct Shell {
 fn stops(header: &mut HeaderView, ui: &UiState, sim: &Sim, text: &Text<'_>, fmt: &Fmt) {
     if let Some(active) = &mut header.active {
         active.ends = ui.ends.strip(sim, text, fmt);
+        active.then = ui.ends.then(sim, text);
     }
     header.stopped = ui.stopped.as_ref().map(|why| {
         let why = toasts::stop_words(why, sim, text);
@@ -1190,10 +1191,14 @@ impl Shell {
         let clicking =
             !self.script.is_empty() || ctx.debug_view.on().any(|id| id.starts_with(cheats::CLICK));
         // A great beast comes once the fighter is ready, luck to the work before
-        // time passes, a fire where there is fuel and the level for it.
+        // time passes, a fire where there is fuel and the level for it. The best stations
+        // raise the skills that build them, so they come after the level of all.
+        let level = on.iter().any(|id| id == cheats::SKILL_50);
         on.sort_by_key(|id| {
             let lit = id == cheats::HOMESTEAD_LIT;
-            (id == cheats::AWAY_1H, id.starts_with(cheats::BEAST) || lit)
+            let top = level && id == cheats::HOMESTEAD_TOP;
+            let late = id.starts_with(cheats::BEAST) || lit;
+            (id == cheats::AWAY_1H, late, top)
         });
         for id in on {
             // Time passes once the clicks asked for with it are played.

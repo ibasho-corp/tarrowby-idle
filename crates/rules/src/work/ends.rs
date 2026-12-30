@@ -30,7 +30,7 @@ use crate::farm;
 use crate::fires;
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, ProjectId};
-use crate::improve;
+use crate::improve::{self, Stuff};
 use crate::projects::{self, ProjectCmd};
 use crate::roads;
 use crate::sim::Sim;
@@ -91,7 +91,7 @@ pub fn ends(
     let (action, target, until) = job;
     let def = sim.content.actions.get(action);
     if def.kind == ActionKind::Improve {
-        return upgrade(sim, action, target?, until);
+        return upgrade(sim, action, target, until);
     }
     if nothing_ends(sim, action, until) {
         return None;
@@ -200,10 +200,11 @@ pub fn load_ends(sim: &Sim, action: ActionId) -> Option<Ends> {
 }
 
 /// [`ends`] of an upgrade, by [`improve::forecast`].
-fn upgrade(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -> Option<Ends> {
+fn upgrade(sim: &Sim, action: ActionId, target: Option<InstanceId>, until: Until) -> Option<Ends> {
     let says = improve::forecast(sim, action, target, until)?;
     let why = match (says.runs_out, until) {
-        (Some(tag), _) => StopReason::OutOfAny(tag),
+        (Some(Stuff::Kind(tag)), _) => StopReason::OutOfAny(tag),
+        (Some(Stuff::Item(item)), _) => StopReason::OutOfInputs(item),
         // The skill it teaches raises the limit.
         (None, Until::Forever) => return None,
         (None, Until::QlAtLeast(ql)) if says.reaches < ql => improve::at_limit(),
@@ -218,14 +219,27 @@ fn upgrade(sim: &Sim, action: ActionId, target: InstanceId, until: Until) -> Opt
     })
 }
 
+/// Whether `action` is a round of what is due, plots, trees or stores: it ends when
+/// there is no more, at a time nobody can tell.
+#[must_use]
+pub fn is_round(content: &Content, action: ActionId) -> bool {
+    let rounds = content.actions.get(action).herd.as_ref();
+    rounds.is_some_and(|herd| herd.rounds)
+        || farm::plans(content, action)
+        || crate::grove::round(content) == Some(action)
+}
+
 /// Whether it is plain that nothing ends `action`, or nothing it uses up does: a round
 /// of plots, trees or animals ends when none is due, a vein goes back to its rock.
 fn nothing_ends(sim: &Sim, action: ActionId, until: Until) -> bool {
     let content = &*sim.content;
     let def = content.actions.get(action);
     let other = match def.kind {
-        ActionKind::Tend | ActionKind::Grow | ActionKind::Burn => true,
-        _ => def.vein.is_some() || def.herd.is_some() || farm::plans(content, action),
+        ActionKind::Grow | ActionKind::Burn => true,
+        // Shoeing uses nails up; the rest of the care nothing.
+        ActionKind::Tend if def.inputs.is_empty() => true,
+        _ if def.herd.is_some() && def.inputs.is_empty() => true,
+        _ => def.vein.is_some() || farm::plans(content, action),
     };
     let stacks = || {
         let mut outs = def.outputs.iter();

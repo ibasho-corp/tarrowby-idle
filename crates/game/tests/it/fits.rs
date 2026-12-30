@@ -930,6 +930,30 @@ fn what_a_trap_is_set_for_is_said_whole() {
     found.none();
 }
 
+/// Combat says the name of any weapon held whole.
+#[test]
+fn the_name_of_each_weapon_is_whole_on_combat() {
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat");
+    h.steps(8);
+    let content = sim(&mut h).unwrap().content.clone();
+    let mut found = Found::default();
+    for (item, def) in content.items.iter() {
+        let equip = def.equip.as_ref();
+        let Some(equip) = equip.filter(|e| e.weapon.is_some()) else {
+            continue;
+        };
+        let world = &mut sim(&mut h).unwrap().world;
+        let id = world.new_instance();
+        let held = Instance::new(item, Ql(88 * Ql::SCALE + 8_800));
+        world.bank.instances.insert(id, held);
+        world.equipped.insert(equip.slot, id);
+        h.steps(1);
+        found.look(&mut h, &def.id, false);
+    }
+    found.none();
+}
+
 /// The menus of a list's kinds of ingredient and of its metals are as tall as eleven
 /// of them and the row for all have room under it.
 #[test]

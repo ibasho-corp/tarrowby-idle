@@ -16,6 +16,8 @@ use rules::Holding;
 use rules::allow::Taker;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::ids::ActionId;
+use rules::state::Rarity;
+use rules::units::Ql;
 use shuyi::ui::frame::Hit;
 
 use crate::{H, click_hit, hit_px};
@@ -278,6 +280,19 @@ fn back_from_the_book_the_bench_is_as_it_was_and_work_goes_on() {
     let Some(place) = place else {
         return;
     };
+    // The bank of that world is full, so it may lack what the work takes.
+    let work = sim.content.actions.iter();
+    let work = work.map(|(_, def)| def).find(|def| def.id == place.action);
+    let bank = &mut shell(&mut h).session_mut().sim.world.bank;
+    for input in &work.unwrap_or_else(|| panic!("no work")).inputs {
+        let item = match input {
+            Input::Item { item, .. } => *item,
+            Input::Tag { tag, .. } => sim.content.items_with_tag[tag][0],
+        };
+        if sim.content.items.get(item).stack {
+            bank.put(item, Rarity::Common, 400, Ql(40 * Ql::SCALE));
+        }
+    }
     let ui = shell(&mut h).ui_mut();
     guide::go_to(ui, &sim, &place);
     ui.bench.search.query = "a".to_owned();

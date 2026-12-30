@@ -58,6 +58,34 @@ is firing pottery, and the pit kiln takes minutes.
 | Stone store | stone store 1 | 25 | 30 x 20 s | 3 stone block, 1 flagstone, 1 lime mortar | 16 bank slots |
 | Slate store | stone store 2 | 48 | 60 x 25 s | 6 brick, 4 roof slate, 2 lime mortar | 32 bank slots |
 
+**Upgrading** (ticket 0746). A station that was built is upgraded where it stands, as a tool is
+([`quality.md`](quality.md) §5), and works meanwhile. **Upgrade** on its tray, on Homestead or on the
+Stations tab, leads to Masonry's **Upgrade** tab.
+
+- A pass is five steps: cut, trim, lay, dress and smooth. Four use a stone chisel, laying uses a few of the
+  station's main material: the first in the table.
+- The limit is that of your Masonry. A miss loses its step and its material, and never quality.
+- What it gives rises at every 20 quality: the sheet says what the next one gives.
+- An upgrade opens at the level its grade is built at, and has a padlock before.
+- The campfire, small forge and charcoal yard given at the start have no quality: they aren't upgraded.
+- The same grade can still be built again. For the same quality that takes more material than upgrading.
+- The quality of the pit kiln, the yards and the stores changes nothing, and the sheet says so.
+
+Measured from the quality it is built at to the best the skill allows, materials and tools about as good
+(`crates/game/tests/upgrade_stations.rs`):
+
+| Forge | Masonry | Quality | Main material, against building it | Time, building / upgrading |
+| --- | --- | --- | --- | --- |
+| Stone | 15 | 13 to 33 | 0.6 times | 9 min / 47 min |
+| Stone | 35 | 30 to 54 | 1.6 times | 4 min / 1 h 46 |
+| Brick | 35 | 30 to 54 | 0.7 times | 17 min / 1 h 46 |
+| Brick | 55 | 48 to 72 | 1.8 times | 9 min / 4 h 01 |
+| Great | 60 | 52 to 76 | 1.3 times | 36 min / 4 h 36 |
+| Great | 80 | 70 to 91 | 2.5 times | 19 min / 6 h 48 |
+| Master | 85 | 74 to 94 | 1.5 times | 56 min / 6 h 19 |
+
+The best of a grade never gives more than the next grade as it is built at the same Masonry (a test).
+
 "Faster" is more jobs an hour, and never more skill an hour. "One more" is a
 chance that a job makes one more of what stacks. The work of Cooking's Baking tab is
 done at the campfire or the oven, and ore is smelted at the forge or the smelter: at whichever of the two

@@ -1505,7 +1505,7 @@ impl Bot {
                 ImproveStep::Tool(kind) if self.best_tool(kind).is_none() => {
                     return self.tool(kind, job, 1);
                 }
-                ImproveStep::Tool(_) => {}
+                ImproveStep::Tool(_) | ImproveStep::Inputs => {}
                 ImproveStep::Material(tag) => {
                     let each = steps.iter().filter(|s| s.uses == step.uses).count() as u64;
                     let item = self.tagged(tag, &[])?;

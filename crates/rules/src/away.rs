@@ -103,6 +103,9 @@ pub struct AwayReport {
     /// Each instance upgraded: its quality before and after.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub upgraded: BTreeMap<InstanceId, (Ql, Ql)>,
+    /// Each station upgraded: its quality before and after.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub raised: BTreeMap<ProjectId, (Ql, Ql)>,
     /// The quality each worn instance got back, summed.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<InstanceId, Ql>,
@@ -476,6 +479,12 @@ impl AwayReport {
     /// Notes what came of building and of the stations.
     fn burnt(&mut self, event: &ProjectEvent) {
         match *event {
+            ProjectEvent::Raised { from, ql, .. } if from == ql => {}
+            ProjectEvent::Raised {
+                project, from, ql, ..
+            } => {
+                self.raised.entry(project).or_insert((from, ql)).1 = ql;
+            }
             ProjectEvent::Built { project, .. } => {
                 self.built.insert(project);
             }
@@ -547,6 +556,7 @@ impl AwayReport {
             used,
             made,
             upgraded,
+            raised,
             restored,
             things,
             cant_restore,
@@ -626,7 +636,7 @@ impl AwayReport {
         self.owned(coats, took_over);
         self.pets.extend(pets);
         self.no_room.extend(no_room);
-        self.stations([built, went_out, waits, ran_dry]);
+        self.stations(raised, [built, went_out, waits, ran_dry]);
         self.found_later(finds, first);
         self.at = at;
     }
@@ -665,8 +675,13 @@ impl AwayReport {
     }
 
     /// Adds what came of building and of the stations in the run after this one:
-    /// built, out, waiting for room, and with nothing to load.
-    fn stations(&mut self, [built, went_out, waits, ran_dry]: [BTreeSet<ProjectId>; 4]) {
+    /// `raised` in quality, built, out, waiting for room, and with nothing to load.
+    fn stations(
+        &mut self,
+        raised: BTreeMap<ProjectId, (Ql, Ql)>,
+        [built, went_out, waits, ran_dry]: [BTreeSet<ProjectId>; 4],
+    ) {
+        moved_on(&mut self.raised, raised);
         self.built.extend(built);
         self.went_out.extend(went_out);
         self.waits.extend(waits);
@@ -1013,6 +1028,7 @@ mod tests {
             used: BTreeMap::from([(key, 4)]),
             made: 1,
             upgraded: BTreeMap::from([(InstanceId(1), (Ql(1), Ql(2)))]),
+            raised: BTreeMap::from([(ProjectId(1), (Ql(1), Ql(2)))]),
             restored: BTreeMap::from([(InstanceId(1), Ql(7))]),
             things: BTreeMap::from([(InstanceId(1), ItemId(5))]),
             cant_restore: BTreeMap::from([(ItemId(3), TagId(0))]),

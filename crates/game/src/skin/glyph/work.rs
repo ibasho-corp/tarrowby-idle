@@ -117,12 +117,14 @@ impl<'a> Work<'a> {
         profile: &'a rules::content::kinds::improve::ImproveDef,
         thing: &'a str,
     ) -> Vec<Self> {
-        use rules::state::ImproveStep::{Material, Tool};
+        use rules::state::ImproveStep::{Inputs, Material, Tool};
         let first = |step| {
             let mut items = content.items.iter();
             let one = items.find(|(_, d)| match step {
                 Tool(kind) => d.tool.as_ref().is_some_and(|t| t.kind == kind),
                 Material(tag) => d.tags.contains(&tag),
+                // The action's own: here any stone.
+                Inputs => d.tags.contains(&profile.restore),
             });
             one.map(|(_, d)| d.icon.as_str())
         };
@@ -131,7 +133,7 @@ impl<'a> Work<'a> {
             let motion = Motion::of_step(&step.id);
             match step.uses {
                 Tool(_) => Work::on(motion, first(step.uses), None, thing),
-                Material(_) => Work::on(motion, None, first(step.uses), thing),
+                Material(_) | Inputs => Work::on(motion, None, first(step.uses), thing),
             }
         });
         work.collect()
