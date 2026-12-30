@@ -415,10 +415,14 @@ fn an_upgrade_never_takes_what_is_off() {
             }
             let had = count(&sim, &off);
             if restores {
-                let far = improve::forecast(&sim, action, thing, Until::QlAtLeast(ql(90)));
+                let far = improve::forecast(&sim, action, Some(thing), Until::QlAtLeast(ql(90)));
                 let far = far.unwrap_or_else(|| panic!("{at}: no forecast"));
-                assert_eq!(far.uses, [(tag, 2)], "{at}: the forecast");
-                assert_eq!(far.runs_out, Some(tag), "{at}");
+                assert_eq!(
+                    far.uses,
+                    [(improve::Stuff::Kind(tag), 2)],
+                    "{at}: the forecast"
+                );
+                assert_eq!(far.runs_out, Some(improve::Stuff::Kind(tag)), "{at}");
             }
             run(&mut sim, &start, &at);
             let events = run(&mut sim, &Command::Advance { steps: 60 * MINUTE }, &at);

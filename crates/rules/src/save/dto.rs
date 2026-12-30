@@ -590,6 +590,9 @@ pub struct ReportDto {
     /// Each instance upgraded, by its number: its quality before and after.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub upgraded: BTreeMap<u32, MovedDto>,
+    /// Each station upgraded, by the id of its grade: its quality before and after.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub raised: BTreeMap<String, MovedDto>,
     /// The quality each worn instance got back, by its number.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub restored: BTreeMap<u32, u32>,
@@ -766,6 +769,30 @@ pub struct MovedDto {
     pub before: u32,
     /// After.
     pub after: u32,
+}
+
+impl MovedDto {
+    /// The qualities it is of.
+    const fn back(self) -> (Ql, Ql) {
+        (Ql(self.before), Ql(self.after))
+    }
+}
+
+/// The rows of [`moved_dto`] again.
+fn moved_back<I: Ord>(rows: BTreeMap<I, MovedDto>) -> BTreeMap<I, (Ql, Ql)> {
+    rows.into_iter().map(|(id, m)| (id, m.back())).collect()
+}
+
+/// The qualities `rows` moved from and to, saved, each by its `id`.
+fn moved_dto<K: Copy, I: Ord>(
+    rows: &BTreeMap<K, (Ql, Ql)>,
+    id: impl Fn(K) -> I,
+) -> BTreeMap<I, MovedDto> {
+    let rows = rows.iter().map(|(&k, (before, after))| {
+        let (before, after) = (before.0, after.0);
+        (id(k), MovedDto { before, after })
+    });
+    rows.collect()
 }
 
 /// A count of one stack's units, saved.
@@ -1237,6 +1264,26 @@ pub struct PassDto {
     pub missed: bool,
     /// The quality its good steps add, in ten-thousandths.
     pub gained: u32,
+}
+
+impl PassDto {
+    /// Of `pass`.
+    pub(crate) const fn of(pass: Pass) -> PassDto {
+        PassDto {
+            at: pass.at,
+            missed: pass.missed,
+            gained: pass.gained.0,
+        }
+    }
+
+    /// The pass it is of.
+    pub(crate) fn back(self) -> Pass {
+        Pass {
+            at: self.at,
+            missed: self.missed,
+            gained: Ql(self.gained).min(Ql::MAX),
+        }
+    }
 }
 
 /// A timer, saved: its length and what is left, in steps.
@@ -1809,11 +1856,7 @@ impl SavePart for Bank {
                 .map(|(e, p)| (content.enchants.names.name(*e).to_owned(), p.0))
                 .collect(),
             locked: i.locked,
-            pass: (!i.pass.is_none()).then_some(PassDto {
-                at: i.pass.at,
-                missed: i.pass.missed,
-                gained: i.pass.gained.0,
-            }),
+            pass: (!i.pass.is_none()).then_some(PassDto::of(i.pass)),
         };
         let piles = self.bundles.iter();
         let piles = piles.flat_map(|(key, piles)| piles.iter().map(move |pile| (key, pile)));
@@ -1938,11 +1981,7 @@ impl SavePart for Bank {
                     rarity,
                     enchants,
                     locked: i.locked,
-                    pass: pass.map_or(Pass::default(), |p| Pass {
-                        at: p.at,
-                        missed: p.missed,
-                        gained: Ql(p.gained).min(Ql::MAX),
-                    }),
+                    pass: pass.map_or(Pass::default(), PassDto::back),
                 },
             );
             load.instances.insert(id);
@@ -2131,6 +2170,10 @@ fn work_dto(w: &Work, content: &Content) -> WorkDto {
                 kind: "material".to_owned(),
                 id: content.tags.name(t).to_owned(),
             },
+            ImproveStep::Inputs => StepDto {
+                kind: "inputs".to_owned(),
+                id: String::new(),
+            },
         }),
     }
 }
@@ -2184,6 +2227,7 @@ fn work_from(w: WorkDto, load: &mut Loader<'_>) -> Option<Work> {
         Some(s) => Some(match s.kind.as_str() {
             "tool" => ImproveStep::Tool(load.content.tool_kinds.get(&s.id)?),
             "material" => ImproveStep::Material(load.tag(&s.id)?),
+            "inputs" => ImproveStep::Inputs,
             _ => return None,
         }),
     };
@@ -2620,17 +2664,8 @@ impl SavePart for AwayReport {
                 .collect(),
             used: self.used.iter().map(|(key, n)| count(key, *n, 0)).collect(),
             made: self.made,
-            upgraded: self
-                .upgraded
-                .iter()
-                .map(|(id, (from, ql))| {
-                    let moved = MovedDto {
-                        before: from.0,
-                        after: ql.0,
-                    };
-                    (id.0, moved)
-                })
-                .collect(),
+            raised: moved_dto(&self.raised, |p| content.projects.names.name(p).to_owned()),
+            upgraded: moved_dto(&self.upgraded, |id| id.0),
             restored: self.restored.iter().map(|(id, ql)| (id.0, ql.0)).collect(),
             things: self.things.iter().map(|(id, i)| (id.0, item(*i))).collect(),
             cant_restore: self
@@ -2723,8 +2758,8 @@ impl SavePart for AwayReport {
             }
         }
         let upgraded = dto.upgraded.into_iter();
-        let upgraded = upgraded.map(|(id, m)| (InstanceId(id), (Ql(m.before), Ql(m.after))));
-        report.upgraded = upgraded.collect();
+        report.upgraded = upgraded.map(|(id, m)| (InstanceId(id), m.back())).collect();
+        report.raised = known(moved_back(dto.raised), |name| load.project(name));
         let ran_out = dto.ran_out.into_iter().map(|(name, at)| (name, Steps(at)));
         report.ran_out = known(ran_out, |name| load.item(name));
         let restored = dto.restored.into_iter();

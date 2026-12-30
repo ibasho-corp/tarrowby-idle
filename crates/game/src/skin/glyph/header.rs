@@ -12,6 +12,7 @@
 
 use shuyi::prelude::{GlyphBuffer, Rect};
 
+use super::workbench::ends_line;
 use crate::pages::bank::Fact;
 use crate::pages::in_use::ToolHead;
 use crate::pages::yard::YardView;
@@ -302,15 +303,16 @@ fn strip(kit: &mut Kit<'_>, active: &ActiveStrip, x: i32, strap: Rect, (room, la
         let at = Rect::new((end + S2 + 1) / 2 * 2, strap.y + (strap.h - 28) / 2, w, 28);
         kit.button(label, at, Press::Quiet, (widget::HEADER, header::STOP));
         // When it stops by itself, as much of it as there is room for.
-        if let Some(ends) = &active.ends {
-            let from = at.x + at.w + S3;
-            let full = format!("{} · {}", ends.text, ends.more);
-            let ways = [full.as_str(), &ends.text, &ends.short];
-            let ways = ways.iter().skip(usize::from(ends.more.is_empty()));
-            let mut fits = ways.filter(|way| kit.width(Face::Note, way) <= last - from);
-            if let Some(words) = fits.next() {
+        let from = at.x + at.w + S3;
+        let room = last - from;
+        let (ends, then) = (active.ends.as_ref(), active.then.as_deref());
+        if ends.is_some() || then.is_some() {
+            let cut = ends.filter(|ends| kit.width(Face::Note, &ends.text) > room);
+            let short = cut.map(|ends| ends.short.clone());
+            let words = short.or_else(|| ends_line(kit, (ends, then), room));
+            if let Some(words) = words.filter(|way| kit.width(Face::Note, way) <= room) {
                 let y = kit.middle(Face::Note, strap);
-                kit.text(Face::Note, words, from, y, Ink::Tan);
+                kit.text(Face::Note, &words, from, y, Ink::Tan);
             }
         }
     }

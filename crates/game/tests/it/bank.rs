@@ -1093,6 +1093,44 @@ fn a_tray_says_the_name_or_the_quality() {
     assert_eq!(bank(&h).says, Says::Quality, "one choice for both");
 }
 
+/// The pictures on the trays keep their place and their size, whichever is written under
+/// them (ticket 0751), in the bank and in the pantry.
+#[test]
+fn the_pictures_stand_still_when_names_turn_to_qualities() {
+    let mut h = on(&PageRef::Bank);
+    let drawn = |h: &H| {
+        let buf = h.game().buffer();
+        let trays: Vec<_> = buf
+            .hits()
+            .iter()
+            .filter(|hit| hit.widget == widget::SLOT)
+            .collect();
+        let sprites = buf.sprites();
+        let icons = sprites
+            .iter()
+            .filter(|s| s.dest.w == s.dest.h && s.dest.w >= 32);
+        let on_tray = icons.filter(|s| {
+            let (x, y) = (s.dest.x + s.dest.w / 2, s.dest.y + s.dest.h / 2);
+            trays.iter().any(|tray| tray.rect.contains(x, y))
+        });
+        on_tray.map(|s| (s.src, s.dest)).collect::<Vec<_>>()
+    };
+    for page in [PageRef::Bank, PageRef::Pantry] {
+        go(&mut h, &page);
+        h.steps(1);
+        let before = (bank(&h).says, drawn(&h));
+        press(&mut h, widget::BUTTON, SHOW as usize);
+        let after = (bank(&h).says, drawn(&h));
+        assert_ne!(before.0, after.0);
+        assert_eq!(before.1, after.1, "{page:?}");
+        // The public files have no pictures.
+        let bundle = &h.ctx().game.bundle;
+        if bundle.is_private(&bundle.display_path("skin/icons.ron")) {
+            assert!(before.1.len() >= bank(&h).slots.len().min(8), "{page:?}");
+        }
+    }
+}
+
 /// Work that adds to a slot doesn't move it under the pointer; a new thing goes
 /// where it belongs, and all is sorted anew when the page is opened again.
 #[test]

@@ -10,7 +10,7 @@ use rules::combat::FightCmd;
 use rules::content::Content;
 use rules::content::ContentFile;
 use rules::content::fixtures::{TINY, UPGRADE, dear, with_upgrade};
-use rules::improve::{self, finished, part};
+use rules::improve::{self, Stuff, finished, part};
 use rules::save::{SaveMeta, from_text, to_text};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Instance, Pass, Pick, Rarity, StackKey, Until};
@@ -317,12 +317,12 @@ fn an_upgrade_and_its_forecast_use_the_quality_picked() {
     }
     let action = action(&sim, "improve_wood");
     let of = |sim: &Sim| {
-        let steps = improve::steps(sim, action, now(sim, SAW));
+        let steps = improve::steps(sim, action, Some(now(sim, SAW)));
         let taken: Vec<Ql> = steps.iter().flat_map(|p| &p.takes).map(|t| t.ql).collect();
         let forecast = there(improve::forecast(
             sim,
             action,
-            now(sim, SAW),
+            Some(now(sim, SAW)),
             Until::Forever,
         ));
         (taken, forecast)
@@ -425,13 +425,13 @@ fn a_worn_thing_is_caught_up_first_then_upgraded_in_one_go() {
     let said = there(improve::forecast(
         &sim,
         action(&sim, "improve_wood"),
-        SAW,
+        Some(SAW),
         until,
     ));
     assert_eq!(said.restores, 2);
     assert!(said.passes > 0 && said.reaches >= ql(24), "{said:?}");
     let plank = there(sim.content.tags.get("plank"));
-    assert!(said.uses.contains(&(plank, 2)), "{said:?}");
+    assert!(said.uses.contains(&(Stuff::Kind(plank), 2)), "{said:?}");
     done(sim.apply(&upgrade(&sim, SAW, until)));
     let mut best = there_is(&sim).best;
     let mut events = Vec::new();
@@ -473,7 +473,12 @@ fn a_crude_thing_gets_back_to_its_best_and_stops_there() {
     let crude = the(&sim, "crude_saw");
     assert_eq!(held(&sim, crude).ql, ql(5));
     let improve = action(&sim, "improve_wood");
-    let said = there(improve::forecast(&sim, improve, crude, Until::Forever));
+    let said = there(improve::forecast(
+        &sim,
+        improve,
+        Some(crude),
+        Until::Forever,
+    ));
     assert_eq!((said.passes, said.reaches), (0, ql(5)));
 }
 
@@ -607,8 +612,16 @@ fn its_best_never_goes_past_it_with_nothing_to_bring_it_back_with() {
         assert_eq!(sim.check(&its_best), Err(Refusal::NoneOf(plank(&sim))));
         let improve = action(&sim, "improve_wood");
         let until = Until::QlAtLeast(ql(20));
-        let said = there(improve::forecast(&sim, improve, now(&sim, SAW), until));
-        assert_eq!((said.passes, said.runs_out), (0, Some(plank(&sim))));
+        let said = there(improve::forecast(
+            &sim,
+            improve,
+            Some(now(&sim, SAW)),
+            until,
+        ));
+        assert_eq!(
+            (said.passes, said.runs_out),
+            (0, Some(Stuff::Kind(plank(&sim))))
+        );
         assert!(!improve::skips_restoring(&sim, held(&sim, SAW), until));
     }
     // Asked for more than its best, it goes on from where it is.
@@ -857,7 +870,7 @@ fn the_forecast_is_what_comes_of_it() {
     let sim = carpenter(0, 30, 400, 40);
     let improve = action(&sim, "improve_wood");
     let until = Until::QlAtLeast(ql(35));
-    let said = improve::forecast(&sim, improve, now(&sim, SAW), until).unwrap();
+    let said = improve::forecast(&sim, improve, Some(now(&sim, SAW)), until).unwrap();
     assert!(said.reaches >= ql(35) && said.runs_out.is_none());
     let (mut steps, mut passes, mut logs) = (0, 0, 0);
     for seed in 0..200 {
@@ -882,8 +895,8 @@ fn the_forecast_is_what_comes_of_it() {
     near(said.uses[0].1, logs);
     // Short of logs it says which runs out, and how far they go.
     let sim = carpenter(0, 30, 2, 0);
-    let short = improve::forecast(&sim, improve, now(&sim, SAW), until).unwrap();
-    assert_eq!(short.runs_out, sim.content.tags.get("log"));
+    let short = improve::forecast(&sim, improve, Some(now(&sim, SAW)), until).unwrap();
+    assert_eq!(short.runs_out, sim.content.tags.get("log").map(Stuff::Kind));
     assert_eq!((short.passes, short.uses[0].1), (2, 2));
     assert!(short.reaches > ql(20) && short.reaches < ql(35));
 }

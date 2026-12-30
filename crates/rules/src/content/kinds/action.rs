@@ -9,7 +9,7 @@ use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::casket::{RawVein, VeinDef, resolve_vein};
 use crate::ids::{
-    ActionId, ItemId, LootId, ProjectId, SkillId, SpeciesId, TagId, ToolKind, TrackId,
+    ActionId, ImproveId, ItemId, LootId, ProjectId, SkillId, SpeciesId, TagId, ToolKind, TrackId,
 };
 use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps, Worth};
 
@@ -379,6 +379,10 @@ pub struct RawAction {
     /// is the project's, piece by piece, and a miss uses nothing.
     #[serde(default)]
     pub project: Option<String>,
+    /// For an `Improve`: the grade of a station it upgrades, and the profile of its passes.
+    /// Its `inputs` are what a step that uses them takes.
+    #[serde(default)]
+    pub upgrades: Option<(String, String)>,
     /// What it has to do with the ranch's animals.
     #[serde(default)]
     pub herd: Option<RawHerd>,
@@ -453,6 +457,8 @@ pub struct ActionDef {
     pub icon: Option<String>,
     /// For a `Build`: the project it sets pieces of.
     pub project: Option<ProjectId>,
+    /// For an `Improve`: the grade of a station it upgrades, and by which profile.
+    pub upgrades: Option<(ProjectId, ImproveId)>,
     /// What it has to do with the ranch's animals.
     pub herd: Option<HerdDef>,
     /// For a rock face: what it uncovers.
@@ -598,6 +604,16 @@ fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
             format!(
                 "action `{}` sets pieces of a project: it must be a `Build` with no \
                  `inputs`, which are the project's",
+                raw.id
+            ),
+        );
+    }
+    if raw.upgrades.is_some() && (raw.kind != ActionKind::Improve || raw.inputs.is_empty()) {
+        cx.error(
+            at,
+            Some("upgrades"),
+            format!(
+                "action `{}` upgrades a station: it must be an `Improve` with `inputs`",
                 raw.id
             ),
         );
@@ -749,6 +765,10 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         hidden: raw.hidden,
         icon: raw.icon.clone(),
         project: cx.opt(at, raw.project.as_ref(), Cx::project),
+        upgrades: raw
+            .upgrades
+            .as_ref()
+            .map(|(p, profile)| (cx.project(at, p), cx.improve(at, profile))),
         herd: raw.herd.as_ref().map(|h| resolve_herd(h, at, cx)),
         face: raw.face.as_ref().map(RawFace::built),
         vein: raw.vein.as_ref().map(|v| resolve_vein(v, at, cx)),

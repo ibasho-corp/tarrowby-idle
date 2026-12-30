@@ -1218,6 +1218,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         } => Some(action_icon(content, content.actions.get(*action)).id),
         Event::Project(
             ProjectEvent::Built { project, .. }
+            | ProjectEvent::Raised { project, .. }
             | ProjectEvent::Dry {
                 station: project, ..
             },
@@ -1697,6 +1698,13 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     let stands = |p| name(rules::projects::grade(content, &sim.world, p).map_or(p, |(top, _)| top));
     match *news {
         ProjectEvent::Built { project, .. } => Some(Part::Built(name(project))),
+        ProjectEvent::Raised { from, ql, .. } if from == ql => None,
+        ProjectEvent::Raised {
+            project,
+            from,
+            ql,
+            clean,
+        } => Some(Part::Upgraded(name(project), (from.0, ql.0), clean)),
         ProjectEvent::Burnt {
             station,
             waits: true,

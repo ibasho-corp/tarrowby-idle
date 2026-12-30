@@ -649,29 +649,22 @@ fn level_asked(req: &Req) -> Option<Pts> {
 }
 
 /// What opens `skill`, in words, while none of its work can be done and it was
-/// never raised: as the menu says it of a page. A skill with no work of its own has
-/// that of the skills under it.
+/// never raised: as the menu says it of a page.
 fn locked(sim: &Sim, skill: SkillId, text: &Text<'_>) -> Option<String> {
     let content = &sim.content;
     if sim.world.skill(skill) > content.skills.get(skill).start {
         return None;
     }
-    let works = |of: SkillId| content.actions_of_skill.get(&of).into_iter().flatten();
-    let mut all: Vec<ActionId> = works(skill).copied().collect();
-    if all.is_empty() {
-        let under = content.skills.iter();
-        let under = under.filter(|(_, def)| def.parent == Some(skill));
-        all = under.flat_map(|(id, _)| works(id)).copied().collect();
-    }
+    let all = content.actions_of_skill.get(&skill);
+    let all = all.map_or(&[][..], Vec::as_slice);
     if all.iter().any(|&a| sim.unlocked(a)) {
         return None;
     }
     let asked = all.iter().map(|&a| &content.actions.get(a).requires[..]);
     let mut asked: Vec<&[Req]> = asked.collect();
     // None of its work is open, so its own level can't rise and opens nothing.
-    let own = |s: SkillId| s == skill || content.skills.get(s).parent == Some(skill);
     let waits =
-        |req: &Req| matches!(req, Req::Skill(s, at) if own(*s) && sim.world.skill(*s) < *at);
+        |req: &Req| matches!(req, Req::Skill(s, at) if *s == skill && sim.world.skill(*s) < *at);
     if asked.iter().any(|reqs| !reqs.iter().any(waits)) {
         asked.retain(|reqs| !reqs.iter().any(waits));
     }

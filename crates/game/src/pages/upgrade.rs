@@ -14,14 +14,14 @@ use std::ops::Range;
 
 use rules::allow::{self, Taker};
 use rules::content::Content;
-use rules::content::kinds::action::ActionKind;
+use rules::content::kinds::action::{ActionKind, Input};
 use rules::content::kinds::improve::ImproveDef;
 use rules::content::kinds::page::PageLayout;
-use rules::ids::{InstanceId, ItemId, TagId};
-use rules::improve::{self, Forecast};
+use rules::ids::{InstanceId, ItemId, ProjectId, TagId};
+use rules::improve::{self, Forecast, Stuff};
 use rules::in_use::InUse;
 use rules::refusal::Refusal;
-use rules::state::{Activity, ImproveStep, Instance, Pick, StackKey, Until, Work};
+use rules::state::{Activity, ImproveStep, Instance, Pass, Pick, StackKey, Until, Work};
 use rules::units::{Ql, apply_mults};
 use rules::work::check::tool_bonus;
 use rules::work::plan::Plan;
@@ -36,14 +36,131 @@ use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
 use super::rough::{self, BetterView};
 use super::workbench::list_cells;
-use super::{gear_facts, item_name, refusal_text, toward};
+use super::{Place, gear_facts, homestead, item_in_line, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
-use crate::pages::almanac::links;
+use crate::pages::almanac::{Entry, links};
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
 use crate::view::{ButtonView, IconRef, Motion, ScrollView, TabView};
+
+/// What the tab tells of: a thing held, or a station that was built, by the action that
+/// upgrades it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Subject {
+    Thing(InstanceId),
+    Station(ActionId),
+}
+
+impl Subject {
+    /// What work on it names as its target.
+    const fn target(self) -> Option<InstanceId> {
+        match self {
+            Subject::Thing(id) => Some(id),
+            Subject::Station(_) => None,
+        }
+    }
+}
+
+/// A subject as it is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Held {
+    /// The thing; none for a station.
+    thing: Option<Instance>,
+    /// The station's grade.
+    station: Option<ProjectId>,
+    ql: Ql,
+    best: Ql,
+    pass: Pass,
+}
+
+impl Held {
+    /// `of` as `sim` has it, if it is there.
+    fn of(sim: &Sim, of: Subject) -> Option<Held> {
+        match of {
+            Subject::Thing(id) => {
+                let thing = sim.world.bank.instances.get(&id)?.clone();
+                Some(Held {
+                    ql: thing.ql,
+                    best: thing.best,
+                    pass: thing.pass,
+                    thing: Some(thing),
+                    station: None,
+                })
+            }
+            Subject::Station(action) => {
+                let over = improve::over(sim, action, None)?;
+                Some(Held {
+                    thing: None,
+                    station: sim.content.actions.get(action).upgrades.map(|(p, _)| p),
+                    ql: over.ql,
+                    best: over.best,
+                    pass: over.pass,
+                })
+            }
+        }
+    }
+
+    /// Whether it can be made better than its best by `action` as things are.
+    fn raises(&self, sim: &Sim, action: ActionId) -> bool {
+        match &self.thing {
+            Some(thing) => improve::raises(sim, action, thing.item),
+            None => sim.unlocked(action),
+        }
+    }
+
+    /// Whether work `until` then upgrades it from where it is, though it is worn.
+    fn skips_restoring(&self, sim: &Sim, until: Until) -> bool {
+        let thing = self.thing.as_ref();
+        thing.is_some_and(|thing| improve::skips_restoring(sim, thing, until))
+    }
+
+    /// Its best in words, while it is worn.
+    fn worn(&self, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+        super::best(self.thing.as_ref()?, text, fmt)
+    }
+
+    fn name(&self, content: &Content, text: &Text<'_>) -> String {
+        match (&self.thing, self.station) {
+            (Some(thing), _) => item_name(content, thing.item, text),
+            (None, Some(p)) => homestead::name_of(content, p, text),
+            (None, None) => String::new(),
+        }
+    }
+
+    fn icon(&self, content: &Content) -> IconRef {
+        match (&self.thing, self.station) {
+            (Some(thing), _) => IconRef::new(content.items.get(thing.item).icon.clone()),
+            (None, Some(p)) => homestead::icon_of(content, p),
+            (None, None) => IconRef::default(),
+        }
+    }
+
+    fn rarity(&self) -> u8 {
+        let rarity = self.thing.as_ref().map(|thing| thing.rarity);
+        rarity.map_or(0, crate::shell::toasts::tier_of)
+    }
+}
+
+/// Where the upgrade of station `project` is; none for one that has no quality to raise.
+pub fn place_of(sim: &Sim, project: ProjectId) -> Option<Place> {
+    let content = &sim.content;
+    let action = improve::action_of(content, project)?;
+    improve::over(sim, action, None)?;
+    let (page, tab) = tab_of(sim, action)?;
+    let action = content.actions.get(action).id.clone();
+    Some(Place { page, tab, action })
+}
+
+/// The page and the tab of it that list `action`.
+fn tab_of(sim: &Sim, action: ActionId) -> Option<(String, u8)> {
+    sim.content.pages.iter().find_map(|(_, page)| {
+        let tabs = (0u8..).zip(super::tabs(sim, page));
+        let mut tabs = tabs.filter(|(_, (_, actions))| actions.contains(&action));
+        tabs.next().map(|(tab, _)| (page.id.clone(), tab))
+    })
+}
 
 /// The tab's `BUTTON` items; Start is 0, as on every workbench.
 pub mod item {
@@ -98,7 +215,7 @@ impl Aim {
 
     /// Whether it can be chosen for `held`, which work `raises` or not,
     /// under `limit`.
-    fn open(self, held: &Instance, raises: bool, limit: Ql) -> bool {
+    fn open(self, held: &Held, raises: bool, limit: Ql) -> bool {
         let worn = held.ql < held.best;
         match self {
             Aim::Best => worn,
@@ -113,8 +230,8 @@ impl Aim {
 /// What a forecast rests on: it is worked out again when any of it changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Basis {
-    thing: InstanceId,
-    held: Instance,
+    on: Subject,
+    held: Held,
     until: Until,
     /// Of each step, its odds, its length, what it adds, and the units left.
     steps: Vec<(u32, u32, Ql, u64)>,
@@ -129,13 +246,15 @@ struct Basis {
 pub struct UpgradeUi {
     /// The thing picked.
     pub picked: Option<InstanceId>,
+    /// The station picked, by the action that upgrades it.
+    pub station: Option<ActionId>,
     /// Where it goes as its number changes.
     pub follow: Follow,
     /// How far to go.
     pub aim: Aim,
     /// The thing the pointer went down on: the list may move before it
     /// comes up.
-    pressed: Option<InstanceId>,
+    pressed: Option<Subject>,
     /// What it would take, and what that was worked out from.
     forecast: Option<(Basis, Forecast)>,
 }
@@ -157,6 +276,9 @@ pub fn rows_in(cells: i32) -> usize {
 pub struct ThingRow {
     /// It, for commands.
     pub instance: Option<InstanceId>,
+    /// A station: the action that upgrades it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub station: Option<ActionId>,
     /// Its name.
     pub name: String,
     /// Its icon.
@@ -179,6 +301,14 @@ pub struct ThingRow {
     pub selected: bool,
     /// The running attempt on it: steps done of its length.
     pub progress: Option<(u32, u32)>,
+}
+
+impl ThingRow {
+    /// What it is of.
+    fn on(&self) -> Option<Subject> {
+        let station = self.station.map(Subject::Station);
+        self.instance.map(Subject::Thing).or(station)
+    }
 }
 
 /// How far a step of the pass is.
@@ -224,6 +354,12 @@ pub struct FootView {
     pub first: String,
     /// Its second.
     pub second: String,
+    /// What goes on when the work is over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
+    /// Whether nothing ends the work, as far as can be told.
+    #[serde(skip)]
+    pub endless: bool,
     /// Which of them are a warning.
     pub warns: [bool; 2],
     /// What it waits for, and where it is had.
@@ -340,7 +476,7 @@ pub fn shown(sim: &Sim, ui: &UiState) -> Option<ActionId> {
 }
 
 /// The action the Upgrade tab `ui` shows works by, and the thing it tells of.
-fn look(sim: &Sim, ui: &UiState) -> (Option<ActionId>, Option<InstanceId>) {
+fn look(sim: &Sim, ui: &UiState) -> (Option<ActionId>, Option<Subject>) {
     let trades = trades(sim, ui);
     if trades.is_empty() {
         return (None, None);
@@ -350,15 +486,23 @@ fn look(sim: &Sim, ui: &UiState) -> (Option<ActionId>, Option<InstanceId>) {
         &ui.upgrade,
         &things(sim, &InUse::of(sim), &ui.upgrade, &trades),
     );
-    let held = thing.and_then(|id| sim.world.bank.instances.get(&id));
-    let own = held.and_then(|i| trade(sim, &trades, i.item));
+    let own = thing.and_then(|on| works_by(sim, &trades, on));
     (own.or_else(|| trades.first().copied()), thing)
 }
 
-/// The thing the Upgrade tab `ui` shows tells of, and the action that works on it.
-pub fn told(sim: &Sim, ui: &UiState) -> Option<(ActionId, InstanceId)> {
+/// The action the Upgrade tab `ui` shows works by, and the thing it tells of, if that is
+/// no station.
+pub fn told(sim: &Sim, ui: &UiState) -> Option<(ActionId, Option<InstanceId>)> {
     let (action, thing) = look(sim, ui);
-    Some((action?, thing?))
+    Some((action?, thing?.target()))
+}
+
+/// The one of `trades` that works on `on`.
+fn works_by(sim: &Sim, trades: &[ActionId], on: Subject) -> Option<ActionId> {
+    match on {
+        Subject::Thing(id) => trade(sim, trades, sim.world.bank.instances.get(&id)?.item),
+        Subject::Station(action) => Some(action),
+    }
 }
 
 /// The one of `trades` that works on `item`.
@@ -376,7 +520,14 @@ fn things(
     in_use: &InUse<'_>,
     ui: &UpgradeUi,
     trades: &[ActionId],
-) -> Vec<(InstanceId, u64)> {
+) -> Vec<(Subject, u64)> {
+    let station = |a: &ActionId| sim.content.actions.get(*a).upgrades.is_some();
+    if trades.iter().any(station) {
+        let built = trades
+            .iter()
+            .filter(|&&a| improve::over(sim, a, None).is_some());
+        return built.map(|&a| (Subject::Station(a), 1)).collect();
+    }
     let bank = &sim.world.bank.instances;
     let used = |id: InstanceId| in_use.uses(Holding::Instance(id));
     let works = |item: ItemId| trade(sim, trades, item).is_some();
@@ -403,37 +554,45 @@ fn things(
         all.extend(shown.map(|id| (true, item, id, left)));
     }
     all.sort_unstable();
-    all.into_iter().map(|(_, _, id, n)| (id, n)).collect()
+    let all = all.into_iter();
+    all.map(|(_, _, id, n)| (Subject::Thing(id), n)).collect()
 }
 
 /// The work done on a thing now, if any is.
-fn work_on(sim: &Sim) -> Option<(&Work, InstanceId)> {
-    match &sim.world.activity {
-        Activity::Working(work) => Some((work, work.target?)),
-        _ => None,
-    }
+fn work_on(sim: &Sim) -> Option<(&Work, Subject)> {
+    let Activity::Working(work) = &sim.world.activity else {
+        return None;
+    };
+    let station = sim.content.actions.get(work.action).upgrades;
+    let station = station.map(|_| Subject::Station(work.action));
+    Some((work, work.target.map(Subject::Thing).or(station)?))
 }
 
 /// The one of `things` that is told of: the one picked, else the one worked
 /// on, else the first.
-fn subject(sim: &Sim, ui: &UpgradeUi, things: &[(InstanceId, u64)]) -> Option<InstanceId> {
-    let there = |id: &InstanceId| things.iter().any(|(own, _)| own == id);
+fn subject(sim: &Sim, ui: &UpgradeUi, things: &[(Subject, u64)]) -> Option<Subject> {
+    let there = |id: &Subject| things.iter().any(|(own, _)| own == id);
     let worked = work_on(sim).map(|(_, id)| id);
-    let named = ui.picked.filter(there).or(worked.filter(there));
+    let picked = [
+        ui.picked.map(Subject::Thing),
+        ui.station.map(Subject::Station),
+    ];
+    let picked = picked.into_iter().flatten().find(there);
+    let named = picked.or(worked.filter(there));
     named.or_else(|| things.first().map(|&(id, _)| id))
 }
 
 /// How the work on `thing` by `action` goes, if it runs.
-fn runs(sim: &Sim, action: ActionId, thing: InstanceId) -> Option<&Work> {
+fn runs(sim: &Sim, action: ActionId, thing: Subject) -> Option<&Work> {
     let (work, on) = work_on(sim)?;
     (on == thing && work.action == action).then_some(work)
 }
 
 /// How far the one told of, `held`, is to go: as chosen, or for a worn one
 /// that can't go there, back to its best.
-fn aim(sim: &Sim, ui: &UpgradeUi, action: ActionId, held: &Instance) -> Aim {
+fn aim(sim: &Sim, ui: &UpgradeUi, action: ActionId, held: &Held) -> Aim {
     let limit = improve::limit(&sim.content, &sim.world, action);
-    let open = |aim: Aim| aim.open(held, improve::raises(sim, action, held.item), limit);
+    let open = |aim: Aim| aim.open(held, held.raises(sim, action), limit);
     match ui.aim {
         aim if open(aim) => aim,
         _ if open(Aim::Best) => Aim::Best,
@@ -443,15 +602,15 @@ fn aim(sim: &Sim, ui: &UpgradeUi, action: ActionId, held: &Instance) -> Aim {
 }
 
 /// When work on `thing` stops: as the work running does, else as chosen.
-fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: InstanceId) -> Until {
+fn until(sim: &Sim, ui: &UpgradeUi, action: ActionId, thing: Subject) -> Until {
     if let Some(work) = runs(sim, action, thing) {
         return work.until;
     }
-    let Some(held) = sim.world.bank.instances.get(&thing) else {
+    let Some(held) = Held::of(sim, thing) else {
         return Until::Forever;
     };
     let limit = improve::limit(&sim.content, &sim.world, action);
-    aim(sim, ui, action, held).until(held.best, limit)
+    aim(sim, ui, action, &held).until(held.best, limit)
 }
 
 /// How many units of `tag` that `action` may use the bank holds unlocked for
@@ -465,6 +624,17 @@ fn stock(sim: &Sim, (action, tag): (ActionId, TagId), pick: Pick) -> (u64, u64) 
     stacks.fold((0, 0), |(count, sum), (_, stack)| {
         (count + stack.count_of(pick), sum + stack.ql_sum)
     })
+}
+
+/// How many of the steps that take the station's own material what the bank holds is
+/// enough for, how many units it holds, and what a step takes.
+fn own_stock(sim: &Sim, action: ActionId, pick: Pick) -> Option<(u64, u64, ItemId, u32)> {
+    let own = sim.content.actions.get(action).inputs.first()?;
+    let &Input::Item { item, count, .. } = own else {
+        return None;
+    };
+    let held = picks::held(sim, item, pick);
+    Some((held / u64::from(count.max(1)), held, item, count))
 }
 
 /// How many units of `tag` the bank holds for `action` and `pick`.
@@ -486,13 +656,13 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         ui.upgrade.forecast = None;
         return;
     };
-    let held = thing.and_then(|id| Some((id, sim.world.bank.instances.get(&id)?)));
+    let held = thing.and_then(|on| Some((on, Held::of(sim, on)?)));
     let Some((thing, held)) = held else {
         ui.upgrade.forecast = None;
         return;
     };
     let until = until(sim, &ui.upgrade, action, thing);
-    let steps = improve::steps(sim, action, thing).into_iter();
+    let steps = improve::steps(sim, action, thing.target()).into_iter();
     let pick = sim.world.settings.pick(action);
     let mut sum = 0;
     let steps = steps.filter_map(|plan| {
@@ -504,17 +674,20 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
                 left
             }
             ImproveStep::Tool(_) => 0,
+            // Its quality is in what the step adds.
+            ImproveStep::Inputs => own_stock(sim, action, pick).map_or(0, |own| own.1),
         };
         Some((plan.chance.0, plan.steps, up.part, left))
     });
     let basis = Basis {
-        thing,
-        held: held.clone(),
+        on: thing,
         until,
         steps: steps.collect(),
         pick: (pick, sum),
-        restores: improve::restores(&sim.content, held.item)
+        restores: (held.thing.as_ref())
+            .and_then(|thing| improve::restores(&sim.content, thing.item))
             .map_or(0, |tag| units(sim, (action, tag), Pick::Best)),
+        held,
     };
     if ui
         .upgrade
@@ -524,7 +697,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
     {
         return;
     }
-    let forecast = improve::forecast(sim, action, thing, until);
+    let forecast = improve::forecast(sim, action, thing.target(), until);
     ui.upgrade.forecast = forecast.map(|f| (basis, f));
 }
 
@@ -535,12 +708,7 @@ pub fn go(ui: &mut UiState, sim: &Sim, thing: InstanceId) {
     let Some(action) = held.and_then(|i| improve::action_for(content, i.item)) else {
         return;
     };
-    let found = content.pages.iter().find_map(|(_, page)| {
-        let tabs = (0u8..).zip(super::tabs(sim, page));
-        let mut tabs = tabs.filter(|(_, (_, actions))| actions.contains(&action));
-        tabs.next().map(|(tab, _)| (page.id.clone(), tab))
-    });
-    if let Some((page, tab)) = found {
+    if let Some((page, tab)) = tab_of(sim, action) {
         ui.page = PageRef::Page(page);
         ui.tabs.insert(ui.page.clone(), tab);
         ui.scrolls.remove(&ui.page);
@@ -568,44 +736,52 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
     let window = ScrollView::new(ui.scroll(), shown_rows, things.len());
     let first = usize::from(window.first);
     let in_sight = |n: usize| things.len() <= WORDED || (first..first + shown_rows).contains(&n);
-    let row = |(n, &(id, count)): (usize, &(InstanceId, u64))| {
+    let row = |(n, &(on, count)): (usize, &(Subject, u64))| {
+        let station = match on {
+            Subject::Station(action) => Some(action),
+            Subject::Thing(_) => None,
+        };
         if !in_sight(n) {
             return Some(ThingRow {
-                instance: Some(id),
-                selected: Some(id) == picked,
+                instance: on.target(),
+                station,
+                selected: Some(on) == picked,
                 ..ThingRow::default()
             });
         }
-        let held = sim.world.bank.instances.get(&id)?;
-        let own = trade(sim, &trades, held.item)?;
-        let def = sim.content.actions.get(own);
+        let held = Held::of(sim, on)?;
+        let own = works_by(sim, &trades, on)?;
         let limit = improve::limit(&sim.content, &sim.world, own);
-        let steps = improve::profile(&sim.content, def, held.item);
-        let raised = steps.is_some_and(|p| !p.steps.is_empty());
+        let over = improve::over(sim, own, on.target());
+        let raised = over.is_some_and(|over| !over.profile.steps.is_empty());
+        let used = on.target().map(Holding::Instance);
+        let used = used.is_some_and(|thing| in_use.uses(thing));
         // check-text: not player text, text keys
         let note = match () {
             () if raised && held.ql >= limit => "upgrade.row_limit",
-            () if in_use.uses(Holding::Instance(id)) => "use.mark",
+            () if station.is_some() => "upgrade.stands",
+            () if used => "use.mark",
             () => "upgrade.spare",
         };
-        let work = work_on(sim).filter(|(_, on)| *on == id);
+        let work = work_on(sim).filter(|(_, worked)| *worked == on);
         Some(ThingRow {
-            instance: Some(id),
-            name: item_name(&sim.content, held.item, text),
-            icon: IconRef::new(sim.content.items.get(held.item).icon.clone()),
+            instance: on.target(),
+            station,
+            name: held.name(&sim.content, text),
+            icon: held.icon(&sim.content),
             count: match i64::try_from(count) {
                 Ok(..=1) => String::new(),
                 n => fmt.count(n.unwrap_or(i64::MAX)),
             },
             ql: fmt.ql(held.ql.0),
             band: ql_band(held.ql.0),
-            rarity: crate::shell::toasts::tier_of(held.rarity),
-            note: match super::best(held, text, &fmt) {
+            rarity: held.rarity(),
+            note: match held.worn(text, &fmt) {
                 Some(best) => text.ctx().text_with("upgrade.worn", &[("best", &best)]),
                 None => text.get(note),
             },
-            used: in_use.uses(Holding::Instance(id)),
-            selected: Some(id) == picked,
+            used,
+            selected: Some(on) == picked,
             progress: work.map(|(w, _)| (w.timer.elapsed(), w.timer.length())),
         })
     };
@@ -621,7 +797,15 @@ pub fn build(sim: &Sim, ui: &UiState, action: ActionId, text: &Text<'_>) -> Upgr
         tabs: super::tab_views(sim, page, &tabs, shown, text),
         tab: u8::try_from(shown).unwrap_or(u8::MAX),
         things: things.iter().enumerate().filter_map(row).collect(),
-        empty: things.is_empty().then(|| text.get("upgrade.none")),
+        empty: things.is_empty().then(|| {
+            let station = sim.content.actions.get(action).upgrades.is_some();
+            // check-text: not player text, text keys
+            text.get(if station {
+                "upgrade.none_station"
+            } else {
+                "upgrade.none"
+            })
+        }),
         quality: text.get("bank.fact.quality"),
         detail: picked.and_then(|id| maker.detail(id, ui)).map(Box::new),
     }
@@ -649,12 +833,11 @@ impl Maker<'_> {
     }
 
     /// The detail of `thing`.
-    fn detail(&self, thing: InstanceId, ui: &UiState) -> Option<UpgradeDetail> {
+    fn detail(&self, thing: Subject, ui: &UiState) -> Option<UpgradeDetail> {
         let Maker { sim, text, fmt, .. } = *self;
         let content = &sim.content;
-        let def = content.actions.get(self.action);
-        let held = sim.world.bank.instances.get(&thing)?;
-        let profile = improve::profile(content, def, held.item)?;
+        let held = &Held::of(sim, thing)?;
+        let profile = improve::over(sim, self.action, thing.target())?.profile;
         let run = runs(sim, self.action, thing);
         let restoring = run.is_some_and(|work| work.step.is_none());
         let until = until(sim, self.ui, self.action, thing);
@@ -669,14 +852,16 @@ impl Maker<'_> {
             _ => limit,
         };
         let goal = goal.max(held.best);
-        let plans = improve::steps(sim, self.action, thing);
+        let plans = improve::steps(sim, self.action, thing.target());
         let steps = self.steps(profile, held, &plans);
-        let best = super::best(held, text, fmt);
+        let best = held.worn(text, fmt);
         let aims = self.aims(held, profile, until);
-        let foot = self.foot(thing, held, profile, (&plans, &steps), ui);
+        let mut foot = self.foot(thing, held, profile, (&plans, &steps), ui);
+        let short = |(_, f): &(_, Forecast)| f.runs_out.is_some();
+        foot.endless = until == Until::Forever && !self.ui.forecast.as_ref().is_some_and(short);
         let start = Command::Start {
             action: self.action,
-            target: Some(thing),
+            target: thing.target(),
             until,
         };
         let now = plans.get(usize::from(held.pass.at));
@@ -692,14 +877,14 @@ impl Maker<'_> {
         let mut motion = step.map(|step| Motion::of_step(&step.id));
         if restoring {
             motion = Some(Motion::Fit);
-            let plan = sim.plan_until(self.action, Some(thing), until).ok();
+            let plan = sim.plan_until(self.action, thing.target(), until).ok();
             let takes = plan.and_then(|p| Some(p.takes.first()?.item));
             using = (None, takes.map(icon));
         }
         let so_far = fmt.ql(held.pass.gained.0);
         let whole = fmt.ql(held.best.0);
         let to_best = |key| text.ctx().text_with(key, &[("ql", &whole)]);
-        let first = best.is_some() && !improve::skips_restoring(sim, held, until);
+        let first = best.is_some() && !held.skips_restoring(sim, until);
         let pass = match (held.pass.at, held.pass.missed) {
             _ if profile.steps.is_empty() => to_best("upgrade.only_best"),
             _ if first => to_best("upgrade.first_best"),
@@ -716,40 +901,46 @@ impl Maker<'_> {
         };
         Some(UpgradeDetail {
             start: (foot.button.enabled && !foot.leads).then_some(start),
-            name: item_name(content, held.item, text),
-            icon: links::item_icon(sim, held.item),
+            name: held.name(content, text),
+            icon: match (&held.thing, held.station) {
+                (Some(thing), _) => links::item_icon(sim, thing.item),
+                (None, p) => held.icon(content).with_book(p.map(Entry::Project)),
+            },
             ql: fmt.ql(held.ql.0),
             ql_raw: held.ql.0,
             best_raw: held.best.0,
             best,
             band: ql_band(held.ql.0),
-            rarity: crate::shell::toasts::tier_of(held.rarity),
+            rarity: held.rarity(),
             restoring,
             goal: goal.0,
             limit: limit.0,
             facts: self.facts(&plans),
             effect: self.effect(held, goal),
-            metal: gear_facts::metal_named(content, held.item, rules::gear::Work::All, text, fmt),
+            metal: held.thing.as_ref().and_then(|thing| {
+                gear_facts::metal_named(content, thing.item, rules::gear::Work::All, text, fmt)
+            }),
             aims,
             steps,
             pass,
             pick: picks::build(sim, ui, self.action, text, fmt)
                 .filter(|_| !profile.steps.is_empty()),
             foot,
-            better: rough::better_view(sim, held.item, text),
+            better: (held.thing.as_ref())
+                .and_then(|thing| rough::better_view(sim, thing.item, text)),
             motion,
             using,
         })
     }
 
     /// The buttons of how far `held`, of `profile`, can go; it goes `until` then.
-    fn aims(&self, held: &Instance, profile: &ImproveDef, until: Until) -> Vec<(Aim, ButtonView)> {
+    fn aims(&self, held: &Held, profile: &ImproveDef, until: Until) -> Vec<(Aim, ButtonView)> {
         let Maker { sim, text, .. } = *self;
         let lit = match until {
             Until::Forever => Aim::On,
             _ => aim(sim, self.ui, self.action, held),
         };
-        let raises = improve::raises(sim, self.action, held.item);
+        let raises = held.raises(sim, self.action);
         let aims = Aim::ALL.iter().filter(|aim| match aim {
             Aim::Best => held.ql < held.best,
             _ => !profile.steps.is_empty(),
@@ -787,7 +978,7 @@ impl Maker<'_> {
     }
 
     /// The steps of `profile` over `held`, planned as `plans`.
-    fn steps(&self, profile: &ImproveDef, held: &Instance, plans: &[Plan]) -> Vec<StepView> {
+    fn steps(&self, profile: &ImproveDef, held: &Held, plans: &[Plan]) -> Vec<StepView> {
         let Maker { sim, text, fmt, .. } = *self;
         let content = &sim.content;
         let icon = |item: ItemId| IconRef::new(content.items.get(item).icon.clone());
@@ -802,7 +993,7 @@ impl Maker<'_> {
             let used = used.map(|t| t.item);
             let used = used.or_else(|| Some(plan.takes.first()?.item));
             // What there is of it in the game, without one.
-            let want = want_of(step.uses, self.action);
+            let want = want_of(&sim.content, step.uses, self.action);
             let fits = want.items(content);
             let words = match step.uses {
                 ImproveStep::Material(tag) => {
@@ -811,6 +1002,15 @@ impl Maker<'_> {
                     let (n, what) = (fmt.count(n), stuff(content, tag, text));
                     text.ctx()
                         .text_with("upgrade.held", &[("n", &n), ("what", &what)])
+                }
+                ImproveStep::Inputs => {
+                    let own = own_stock(sim, self.action, self.pick());
+                    own.map_or_default(|(_, n, item, each)| {
+                        let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
+                        let what = item_in_line(content, item, text);
+                        let words = [("n", &each as _), ("what", &what as _), ("held", &n as _)];
+                        text.ctx().text_with("upgrade.takes", &words)
+                    })
                 }
                 ImproveStep::Tool(kind) => {
                     if let Some(item) = used {
@@ -858,6 +1058,9 @@ impl Maker<'_> {
         match uses {
             ImproveStep::Material(tag) => units(self.sim, (self.action, tag), self.pick()),
             ImproveStep::Tool(_) => u64::MAX,
+            ImproveStep::Inputs => {
+                own_stock(self.sim, self.action, self.pick()).map_or(0, |own| own.0)
+            }
         }
     }
 
@@ -871,10 +1074,22 @@ impl Maker<'_> {
     /// The words of what the steps still to come over `held` lack, if any
     /// does: a pass can't end without every one.
     // check-text: not a data name, the refusal's words in the player's language
-    fn lacks(&self, profile: &ImproveDef, held: &Instance, steps: &[StepView]) -> Option<String> {
+    fn lacks(&self, profile: &ImproveDef, held: &Held, steps: &[StepView]) -> Option<String> {
         let Maker { sim, text, .. } = *self;
         let (step, _) = profile.steps.iter().zip(steps).find(|(_, s)| s.missing)?;
+        let still = usize::from(held.pass.at)..profile.steps.len();
+        let n = Self::uses(profile, still, step.uses);
         let tag = match step.uses {
+            ImproveStep::Inputs => {
+                let (_, has, item, each) = own_stock(sim, self.action, self.pick())?;
+                if has == 0 {
+                    return Some(refusal_text(sim, &Refusal::NoInputs(item), text));
+                }
+                let n = n * u64::from(each);
+                let what = item_in_line(&sim.content, item, text);
+                let words = [("n", &n as _), ("what", &what as _)];
+                return Some(text.ctx().text_with("upgrade.needs_some", &words));
+            }
             ImproveStep::Tool(kind) => {
                 return Some(refusal_text(sim, &Refusal::NoTool(kind), text));
             }
@@ -883,8 +1098,6 @@ impl Maker<'_> {
         if units(sim, (self.action, tag), self.pick()) == 0 {
             return Some(refusal_text(sim, &self.none_of(tag), text));
         }
-        let still = usize::from(held.pass.at)..profile.steps.len();
-        let n = Self::uses(profile, still, step.uses);
         let what = stuff(&sim.content, tag, text);
         let words = [("n", &n as _), ("what", &what as _)];
         Some(text.ctx().text_with("upgrade.needs_some", &words))
@@ -892,10 +1105,13 @@ impl Maker<'_> {
 
     /// What `held` is better for at quality `goal`; nothing to say at the
     /// quality it has.
-    fn effect(&self, held: &Instance, goal: Ql) -> String {
-        if goal <= held.ql {
-            return String::new();
+    fn effect(&self, held: &Held, goal: Ql) -> String {
+        if let Some(station) = held.station {
+            return self.station_effect(station, held.ql, goal);
         }
+        let Some(held) = held.thing.as_ref().filter(|held| goal > held.ql) else {
+            return String::new();
+        };
         let Maker { sim, text, fmt, .. } = *self;
         let (content, ctx) = (&sim.content, text.ctx());
         let def = content.items.get(held.item);
@@ -953,12 +1169,33 @@ impl Maker<'_> {
         ctx.text_with("upgrade.effect_shield", &words)
     }
 
+    /// What station `p` of quality `now` gives at `goal`, or at the next quality that
+    /// changes it.
+    fn station_effect(&self, p: ProjectId, now: Ql, goal: Ql) -> String {
+        let (text, fmt) = (self.text, self.fmt);
+        let def = self.sim.content.projects.get(p);
+        let gives = |ql: Ql| homestead::gives(def, ql, text, fmt);
+        let higher = (0..=100).map(|n| Ql(n * Ql::SCALE)).filter(|&ql| ql > now);
+        let next = higher.into_iter().find(|&ql| gives(ql) != gives(now));
+        let Some(next) = next else {
+            return text.get("upgrade.effect_none");
+        };
+        let at = next.max(goal);
+        // Only what the quality changes: a fire is as hot in a poor one.
+        let has = gives(now);
+        let better = gives(at).into_iter().filter(|words| !has.contains(words));
+        let to = better.collect::<Vec<_>>().join(" · ");
+        let ql = fmt.ql(at.0);
+        let words = [("ql", &ql as _), ("to", &to as _)];
+        text.ctx().text_with("upgrade.effect_gear", &words)
+    }
+
     /// The foot under `thing`, `held`, whose steps are `plans` and `steps`.
     // check-text: not a data name, the step's words in the player's language
     fn foot(
         &self,
-        thing: InstanceId,
-        held: &Instance,
+        thing: Subject,
+        held: &Held,
         profile: &ImproveDef,
         (plans, steps): (&[Plan], &[StepView]),
         ui: &UiState,
@@ -992,7 +1229,7 @@ impl Maker<'_> {
             };
         }
         let until = until(sim, self.ui, self.action, thing);
-        if held.ql < held.best && !improve::skips_restoring(sim, held, until) {
+        if held.ql < held.best && !held.skips_restoring(sim, until) {
             return self.worn(profile, (first, second, short));
         }
         if profile.steps.is_empty() {
@@ -1100,8 +1337,12 @@ impl Maker<'_> {
         let (ql, time) = (fmt.ql(f.reaches.0), fmt.duration_steps(f.steps));
         let words = [("ql", &ql as _), ("time", &time as _)];
         let first = ctx.text_with("upgrade.needs", &words);
-        if let Some(tag) = f.runs_out {
-            let what = stuff(content, tag, text);
+        let named = |what: Stuff| match what {
+            Stuff::Kind(tag) => stuff(content, tag, text),
+            Stuff::Item(item) => item_in_line(content, item, text),
+        };
+        if let Some(what) = f.runs_out {
+            let what = named(what);
             // At work the bar over the page says when, and the quality by then has no
             // line of its own.
             let ends = at_work.and_then(|ui| ui.ends.now(self.sim, text, fmt));
@@ -1112,9 +1353,9 @@ impl Maker<'_> {
             let words = [("time", &time as _), ("what", &what as _)];
             return (first, ctx.text_with("ends.runs_out", &words), true);
         }
-        let uses = f.uses.iter().map(|&(tag, n)| {
+        let uses = f.uses.iter().map(|&(what, n)| {
             let n = fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-            format!("{n} {}", stuff(content, tag, text))
+            format!("{n} {}", named(what))
         });
         let list = uses.collect::<Vec<_>>().join(", ");
         (
@@ -1126,8 +1367,14 @@ impl Maker<'_> {
 }
 
 /// What a step of upgrading by `action` uses, as something wanted.
-const fn want_of(uses: ImproveStep, action: ActionId) -> Want {
+fn want_of(content: &Content, uses: ImproveStep, action: ActionId) -> Want {
     match uses {
+        ImproveStep::Inputs => match content.actions.get(action).inputs.first() {
+            Some(&Input::Item { item, .. }) => Want::Item(item),
+            Some(&Input::Tag { tag, .. }) => Want::Tag(tag, Taker::Action(action)),
+            // Content without any isn't built.
+            None => Want::Food,
+        },
         ImproveStep::Material(tag) => Want::Tag(tag, Taker::Action(action)),
         ImproveStep::Tool(kind) => Want::Tool(kind),
     }
@@ -1158,14 +1405,17 @@ pub fn input(view: &UpgradeView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         intents.push(Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX)));
     }
-    let thing = |hit| view.things.get(item_of(hit, widget::RECIPE)?)?.instance;
+    let thing = |hit| view.things.get(item_of(hit, widget::RECIPE)?)?.on();
     if pointer.pressed {
         ui.upgrade.pressed = thing(pointer.over);
     }
     if item_of(pointer.clicked, widget::RECIPE).is_some() {
         let pressed = ui.upgrade.pressed.take();
         if let Some(picked) = pressed.or_else(|| thing(pointer.clicked)) {
-            ui.upgrade.picked = Some(picked);
+            match picked {
+                Subject::Thing(id) => ui.upgrade.picked = Some(id),
+                Subject::Station(action) => ui.upgrade.station = Some(action),
+            }
         }
     }
     let pressed = pointer.clicked.filter(|hit| hit.widget == widget::BUTTON);
@@ -1184,6 +1434,8 @@ pub fn input(view: &UpgradeView, ui: &mut UiState, pointer: &PointerInput) -> Ve
             if follow::counted(*id) {
                 ui.upgrade.follow.take();
             }
+        } else if let Some(Command::Start { action, .. }) = &detail.start {
+            ui.upgrade.station = Some(*action);
         }
         intents.extend(press(detail));
     } else if let Some(n) = nth(item::AIM)

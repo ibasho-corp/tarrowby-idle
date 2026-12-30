@@ -4,4 +4,7 @@
     (id: "raise_forge_2", skill: "masonry", kind: Build, tab: "stations", project: "forge_2", icon: "station.forge_2",
      time: "15s", min_time: "6s", difficulty: "6", base_gain: "0.05",
      requires: [Skill("mining", "7")], tool: (kind: "hammer", need: Required)),
+    (id: "upgrade_forge_2", skill: "masonry", kind: Improve, tab: "improve", upgrades: ("forge_2", "station"),
+     icon: "station.forge_2", time: "16s", min_time: "6s", difficulty: "0", base_gain: "0.05",
+     inputs: [Item(item: "rock_shard", count: 4)]),
 ])

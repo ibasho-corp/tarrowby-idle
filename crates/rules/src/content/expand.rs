@@ -2,7 +2,7 @@
 //! with `over: ["birch", "oak"]` stands for one row per material, its
 //! strings filled with `{m}` (the material's id), `{m.<var>}` (one of the
 //! material's values or `vars`), a sum on one (`{m.rank+12}`,
-//! `{m.worth*7+115}`: [`sum`]) and `{M}` (its display text). Text keys and
+//! `{m.worth*7+115}`, `{m.rank+1>lump}`: [`sum`]) and `{M}` (its display text). Text keys and
 //! their text are filled the same way, over the materials of the template
 //! rows their keys name.
 //!
@@ -61,8 +61,15 @@ fn times_plus(value: &str, by: i128, add: i128) -> Option<String> {
 
 /// What `{m.<ask>}` stands for: a material's value, or one times a whole
 /// number, plus or minus a whole number (`rank`, `rank+12`, `slow*18`,
-/// `worth*7+115`), in that order and with no spaces.
+/// `worth*7+115`), in that order and with no spaces. After a `>` comes the least it may
+/// be, a whole number or a value (`rank+11>35`, `rank+1>lump`).
 fn sum(ask: &str, info: &MatInfo) -> Option<String> {
+    if let Some((ask, least)) = ask.split_once('>') {
+        let own = sum(ask, info)?;
+        let least = info.vars.get(least).map_or(least, String::as_str);
+        let [a, b] = [own.parse::<i64>().ok()?, least.parse().ok()?];
+        return Some(a.max(b).to_string());
+    }
     let end = ask.find(['*', '+', '-']).unwrap_or(ask.len());
     let (var, rest) = ask.split_at(end);
     let value = info.vars.get(var)?;
@@ -366,7 +373,19 @@ mod tests {
         assert_eq!(filled("{m.slow*18}s"), Ok("22.50s".into()));
         assert_eq!(filled("{m.slow*2-3}"), Ok("-0.50".into()));
         assert_eq!(filled("{m.cold*2+1}"), Ok("-5".into()));
-        for bad in ["name+1", "rank+", "rank*x", "rank+1*2", "none+1", "rank**2"] {
+        assert_eq!(filled("{m.rank+1>35}"), Ok("35".into()));
+        assert_eq!(filled("{m.rank+16>35}"), Ok("36".into()));
+        assert_eq!(filled("{m.cold+1>rank}"), Ok("20".into()));
+        for bad in [
+            "name+1",
+            "rank+",
+            "rank*x",
+            "rank+1*2",
+            "none+1",
+            "rank**2",
+            "rank>none",
+            "slow>1",
+        ] {
             assert_eq!(filled(&format!("{{m.{bad}}}")), Err(bad.into()));
         }
     }

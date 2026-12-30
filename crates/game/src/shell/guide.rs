@@ -1009,6 +1009,10 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     if place.action.is_empty() {
         return;
     }
+    let action = sim.content.actions.find(&place.action);
+    if let Some((id, _)) = action.filter(|(_, def)| def.upgrades.is_some()) {
+        ui.upgrade.station = Some(id);
+    }
     ui.aim = Some((place.action.clone(), false));
     let area = |id: &str| {
         let mut path = hunt::path(sim).into_iter();

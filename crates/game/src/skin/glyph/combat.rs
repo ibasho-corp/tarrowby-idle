@@ -765,8 +765,18 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         let from = right - kit.width(Face::Note, &weapon.ql) - 22;
         kit.quality(Face::Note, weapon.band, &weapon.ql, from, head);
         let after = at.0 + kit.width(Face::Name, &you.title) + S3;
-        let name = kit.fitted(Face::Note, &weapon.name, from - S2 - after);
-        kit.text_right(Face::Note, &name, from - S1, head, Ink::Tan);
+        let names = kit.some_lines(Face::Note, &weapon.name, from - S2 - after, 2);
+        // Two lines stand over the trays, from the patch's top.
+        let step = kit.line_height(Face::Note);
+        let mut line = if names.len() > 1 {
+            at.1 - 2 * step
+        } else {
+            head
+        };
+        for name in &names {
+            kit.text_right(Face::Note, name, from - S1, line, Ink::Tan);
+            line += step;
+        }
         if let Some(shield) = &you.shield {
             let tray = Rect::new(x + 40 + S2, y, 40, 40);
             kit.item(&shield.icon.id, false, tray, Rim::of_rarity(shield.rarity));

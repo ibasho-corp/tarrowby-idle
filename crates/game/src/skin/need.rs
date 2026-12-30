@@ -104,17 +104,27 @@ impl Kit<'_> {
         } else {
             (&need.amount, &need.has)
         };
-        let wide = if need.leads() {
-            self.link_width(Face::Note, count)
-        } else {
-            self.width(Face::Note, count)
-        };
-        let from = r.x + r.w - wide;
-        self.need_words(need, count, (Face::Note, ink), (from, y), wide);
         let x = icon.x + icon.w + S2;
         let mark = if need.chosen { 18 + S2 } else { 0 };
-        let name = self.fitted(Face::Note, name, from - S2 - mark - x);
-        let end = self.text(Face::Note, &name, x, y, stands_out);
+        let wide = |face| {
+            if need.leads() {
+                self.link_width(face, count)
+            } else {
+                self.width(face, count)
+            }
+        };
+        // Both smaller where the name has no room beside the count.
+        let all = x + self.width(Face::Note, name) + mark + S2 + wide(Face::Note);
+        let face = if all > r.x + r.w {
+            Face::Small
+        } else {
+            Face::Note
+        };
+        let wide = wide(face);
+        let from = r.x + r.w - wide;
+        self.need_words(need, count, (face, ink), (from, y), wide);
+        let name = self.fitted(face, name, from - S2 - mark - x);
+        let end = self.text(face, &name, x, y, stands_out);
         if need.chosen {
             self.sieve(end + S2, r.y + (r.h - 16) / 2);
         }

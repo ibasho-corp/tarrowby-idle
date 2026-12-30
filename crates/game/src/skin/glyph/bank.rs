@@ -312,8 +312,8 @@ fn back(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
 /// for each tray if they were filled one by one.
 // check-text: not a data name, the view's words in the player's language
 fn fill_slots(kit: &mut Kit<'_>, slots: &[(&SlotView, PxRect)], quality: bool) {
-    // Low and to the left, clear of the count; the band is the mark's alone.
-    let icon = |at: PxRect| Rect::new(at.x + 8, at.y + if quality { 8 } else { 2 }, 48, 48);
+    // To the left, clear of the count; at one place whatever is written under it.
+    let icon = |at: PxRect| Rect::new(at.x + 8, at.y + 2, 48, 48);
     for (slot, at) in slots {
         kit.icon(&slot.icon.id, false, icon(*at));
     }

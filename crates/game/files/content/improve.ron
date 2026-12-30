@@ -19,6 +19,15 @@
         (id: "sand", uses: Material("grit")),
         (id: "oil", uses: Material("grease")),
     ]),
+    // A station (ticket 0746): what is cracked is cut out, and laid anew with its own material, which
+    // the action names. It never wears, so nothing brings it back.
+    (id: "station", restore: "stone", steps: [
+        (id: "cut", uses: Tool("stone_chisel")),
+        (id: "trim", uses: Tool("stone_chisel")),
+        (id: "lay", uses: Inputs),
+        (id: "dress", uses: Tool("stone_chisel")),
+        (id: "smooth", uses: Tool("stone_chisel")),
+    ]),
     // Only brought back to their best: stone things until their trade comes,
     // and crude ones of stone and of wood.
     (id: "stone", restore: "stone"),

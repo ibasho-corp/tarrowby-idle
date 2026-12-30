@@ -222,6 +222,29 @@ pub(crate) fn note_left(sim: &mut Sim, left: Option<(ActionId, Until)>) {
     }
 }
 
+/// The gathering under way, as [`left_by`] has it, if more of it was asked for than the
+/// attempt that ends now brings: so many that are done, or an errand, are over for good.
+pub(crate) fn unfinished(sim: &Sim) -> Option<ActionId> {
+    let (action, until) = left_by(sim)?;
+    let more = match (until, &sim.world.activity) {
+        (Until::Count(n), Activity::Working(w)) if w.action == action => {
+            w.done.saturating_add(1) < n
+        }
+        (Until::Forever | Until::Count(_), _) => true,
+        _ => false,
+    };
+    more.then_some(action)
+}
+
+/// Notes the gathering that was under way (`left`, by [`unfinished`]) if it stopped by
+/// itself, and no other goes on. Only once [`ended`] had its say: it goes back to the one
+/// before, never at once to the one that just stopped.
+pub(crate) fn note_ended(sim: &mut Sim, left: Option<ActionId>) {
+    if left.is_some() && left_by(sim).is_none() {
+        sim.world.gathering = left;
+    }
+}
+
 /// Gathering of `action` with no end, which uses nothing up.
 fn gather(content: &Content, action: ActionId) -> Activity {
     Activity::Working(Work {
@@ -237,7 +260,7 @@ fn gather(content: &Content, action: ActionId) -> Activity {
     })
 }
 
-/// The last gathering that was left for something else, to go on with no end.
+/// The last gathering that was left or stopped by itself, to go on with no end.
 pub(crate) fn gathering(sim: &Sim) -> Option<Activity> {
     let last = sim.world.gathering?;
     Some(gather(&sim.content, last))
@@ -245,7 +268,7 @@ pub(crate) fn gathering(sim: &Sim) -> Option<Activity> {
 
 /// What the character did ended by itself, whatever it was and why, and nothing
 /// waited for it: it goes back to the last gathering that was left for something
-/// else, if that can go on. This is the one rule for all endings
+/// else or stopped before ([`note_ended`]), if that can go on. This is the one rule for all endings
 /// (`docs/design/actions-and-time.md`): the time loop and `Sim::run` ask for it when
 /// the character has become idle, so no work has to.
 pub(crate) fn ended(sim: &mut Sim, sink: &mut dyn Sink) {
@@ -406,10 +429,7 @@ pub(crate) fn begin_with(
     sink: &mut dyn Sink,
 ) -> Result<(), Refusal> {
     ready(sim, (action, target, until), &rare)?;
-    let there = |q| {
-        let item = target.and_then(|t| sim.world.bank.instances.get(&t));
-        item.is_some_and(|i| i.ql >= q)
-    };
+    let there = |q| improve::quality(sim, action, target).is_some_and(|ql| ql >= q);
     if until == Until::Count(0) || matches!(until, Until::QlAtLeast(q) if there(q)) {
         let content = Arc::clone(&sim.content);
         combat::leave(&content, &mut sim.world, sink);

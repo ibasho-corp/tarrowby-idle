@@ -203,11 +203,17 @@ pub fn shown(
         add_opened(away, ui.news.away_rows(text), text);
         // Work that went on the whole time says when it stops.
         let kept = text.get("away.kept_on");
+        let mut then = None;
         if let Some(line) = away.summary.iter_mut().find(|line| **line == kept)
             && let Some(ends) = ui.ends.now(sim, text, fmt)
         {
             let ends = [("ends", &ends.text as _)];
             *line = text.ctx().text_with("away.kept_on_ends", &ends);
+            then = ui.ends.then(sim, text);
+        }
+        if let Some(then) = then {
+            let at = away.summary.iter().position(|line| line.starts_with(&kept));
+            away.summary.insert(at.map_or(0, |at| at + 1), then);
         }
         let shown = crate::skin::glyph::modal::away_rows(away, region);
         let all = crate::skin::glyph::modal::away_total(away, region);
@@ -617,6 +623,10 @@ pub fn headline(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> String {
     match report.activity_at_start {
         Some(action) => {
             let def = content.actions.get(action);
+            if let Some((project, _)) = def.upgrades {
+                let item = pages::homestead::name_of(content, project, text).to_lowercase();
+                return ctx.text_with("shell.upgrading", &[("item", &item)]);
+            }
             // The one thing upgraded is what the player set going.
             let mut things = report.upgraded.keys();
             if let (ActionKind::Improve, Some(id), None) = (def.kind, things.next(), things.next())
@@ -1416,7 +1426,25 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
     });
     let restored: Vec<_> = restored.collect();
     let upgraded = report.upgraded.iter().filter_map(row);
-    restored.into_iter().chain(upgraded).collect()
+    let raised = report.raised.iter().map(|(&p, &(from, to))| {
+        let (before, after) = (fmt.ql(from.0), fmt.ql(to.0));
+        let gained = fmt.ql(to.sub_floor(from).0);
+        let words = [("before", &before as _), ("after", &after as _)];
+        AwayRow {
+            lack: None,
+            paid: None,
+            id: sim.content.projects.get(p).id.clone(),
+            icon: pages::homestead::icon_of(&sim.content, p),
+            name: pages::homestead::name_of(&sim.content, p, text),
+            value: ctx.text_with("away.change", &words),
+            note: ctx.text_with("away.gained", &[("gained", &gained)]),
+            rarity: 0,
+            raw: (i64::from(from.0), i64::from(to.0)),
+            spent: false,
+        }
+    });
+    let raised: Vec<_> = raised.collect();
+    restored.into_iter().chain(upgraded).chain(raised).collect()
 }
 
 /// A row of a skill or characteristic that moved `before` to `after`.

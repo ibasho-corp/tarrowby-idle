@@ -15,6 +15,7 @@ pub mod fixtures;
 pub mod givers;
 pub mod kinds;
 pub mod load;
+pub mod opens;
 pub mod pack;
 pub mod pantry;
 pub mod scan;
@@ -284,6 +285,7 @@ impl Content {
         content.renames = renames(&raws.renames, &mut cx);
         content.old_pets = kinds::pet::resolve_old(&raws.pets, &content, &mut cx);
         content.gone = gone(&raws.gone, &content.text, &mut cx);
+        crate::improve::open_with_builds(&mut content);
         content.index();
         crate::shop::packs(&mut content);
         crate::lessons::offers(&mut content);

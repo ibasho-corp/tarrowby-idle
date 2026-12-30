@@ -6,6 +6,15 @@
 
 use std::sync::Arc;
 
+use game::fmt::Fmt;
+use game::pages::{source, upgrade};
+use game::shell::guide;
+use game::shell::intent::{ModalOpen, PageRef, page_view};
+use game::shell::modal;
+use game::shell::state::UiState;
+use game::skin::widget;
+use game::text::Text;
+use game::view::{HoverRef, ModalBody, PageView};
 use rules::combat::FightCmd;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::event::StopReason;
@@ -17,7 +26,7 @@ use rules::ranch::{Animal, RanchCmd};
 use rules::roads::Laid;
 use rules::state::{Activity, Rarity, Until};
 use rules::veins::Vein;
-use rules::work::ends::{ends, ends_now, load_ends};
+use rules::work::ends::{ends, ends_now, is_round, load_ends};
 use rules::{ActionId, AnimalId, Coins, Command, Content, Event, ItemId, Pts, Ql, Sim};
 use shuyi::core::TurnRules;
 
@@ -59,13 +68,16 @@ fn ready(content: &Arc<Content>, action: ActionId, over: u32, times: u64) -> Opt
     for skill in own.map(|(skill, _)| skill).chain([def.skill]) {
         sim.world.skills[usize::from(skill.0)] = Pts::points(level);
     }
+    // An upgrade is of the grade that stands, a build of the one after it.
+    let raised = def.upgrades.map(|(p, _)| p);
     for (id, project) in content.projects.iter() {
         let own = def
             .project
+            .or(raised)
             .and_then(|p| content.projects.get(p).station.as_ref());
         let same = own.zip(project.station.as_ref());
         let before = same.is_none_or(|(own, its)| own.of != its.of || its.grade < own.grade);
-        if before && Some(id) != def.project {
+        if (before && Some(id) != def.project) || Some(id) == raised {
             sim.world.projects.built.insert(id, ql(50));
         }
     }
@@ -597,5 +609,213 @@ fn every_fight_given_up_goes_back_to_gathering() {
             sim.world.equipped.clear();
             must_gather(sim, &format!("{} {creature:?}", def.id));
         }
+    }
+}
+
+/// The page of `action`, opened as a link to it does, the pointer on its card.
+fn opened(sim: &Sim, action: ActionId, text: &Text<'_>) -> UiState {
+    let def = sim.content.actions.get(action);
+    let place = source::place_of_work(sim, action);
+    let place = place.unwrap_or_else(|| panic!("{} is on no page", def.id));
+    let mut ui = UiState::on(PageRef::Bank);
+    guide::go_to(&mut ui, sim, &place);
+    if let PageView::Cards(page) = page_view(&ui.page, text, sim, &ui) {
+        let card = page.cards.iter().position(|card| card.action == def.id);
+        ui.hover = card.map(|n| HoverRef {
+            widget: widget::CARD.0,
+            item: u32::try_from(n).unwrap_or(u32::MAX),
+        });
+    }
+    ui
+}
+
+/// All the page of `ui` says, and what the bar at the top says of when the work ends
+/// and what goes on then.
+fn told(sim: &Sim, ui: &mut UiState, text: &Text<'_>, fmt: &Fmt) -> (String, [String; 2]) {
+    let page = game::pages::ends::page(sim, ui, text, fmt);
+    let said = serde_json::to_string(&page).unwrap_or_else(|e| panic!("{e}"));
+    let when = ui.ends.strip(sim, text, fmt).map(|ends| ends.text);
+    let then = ui.ends.then(sim, text);
+    (said, [when.unwrap_or_default(), then.unwrap_or_default()])
+}
+
+/// Whether `said` has a time at which something ends (`Runs out in 2h 14m`).
+fn has_time(said: &str) -> bool {
+    [
+        "Runs out in ",
+        " runs out in ",
+        "Done in ",
+        "Stops in ",
+        "Bank full in ",
+    ]
+    .iter()
+    .any(|words| said.contains(words))
+}
+
+/// What comes after all work here.
+const THEN: &str = "Then back to: Nettles";
+
+/// The rule of ticket 0750, over the whole content: work that can end says when, and
+/// what goes on then, on its page before it begins, there and in the bar at the top
+/// while it goes on. New work is in here by itself.
+#[test]
+fn whatever_ends_says_when_and_what_comes_then() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let (mut timed, mut rounds, mut endless) = (0, 0, Vec::new());
+    for (action, def) in content.actions.iter() {
+        // Beside the work, planted, and on a thing: the last has a test of its own.
+        let other = [ActionKind::Burn, ActionKind::Grow, ActionKind::Improve];
+        if other.contains(&def.kind) || def.id == GATHERING {
+            continue;
+        }
+        let mut sim = set_up(&content, action);
+        let round = is_round(&content, action);
+        let until = match def.project {
+            None if !round => Until::Forever,
+            _ => Until::Due,
+        };
+        let id = &def.id;
+        let ends = ends(&sim, (action, None, until), &[]);
+        let mut ui = opened(&sim, action, &text);
+        let (before, _) = told(&sim, &mut ui, &text, &fmt);
+        let start = Command::Start {
+            action,
+            target: None,
+            until,
+        };
+        sim.apply(&start).unwrap_or_else(|e| panic!("{id}: {e:?}"));
+        ui.ends.forget();
+        let (during, [when, then]) = told(&sim, &mut ui, &text, &fmt);
+        match ends {
+            // It goes on without what runs out, and says so once that is used.
+            Some(ends) if ends.goes_on => {
+                assert!(has_time(&during) && has_time(&when), "{id}: {when}");
+                assert!(then.is_empty(), "{id}: {then}");
+            }
+            Some(_) => {
+                for (at, said) in [("before", &before), ("at work", &during)] {
+                    assert!(has_time(said), "{id}, {at}, says no time: {said}");
+                    assert!(said.contains(THEN), "{id}, {at}, says no then: {said}");
+                }
+                assert!(has_time(&when) && then == THEN, "{id}: {when}, {then}");
+                timed += 1;
+            }
+            None if round => {
+                assert!(before.contains(THEN) && during.contains(THEN), "{id}");
+                assert_eq!(when, text.get("ends.round"), "{id}");
+                assert_eq!(then, THEN, "{id}");
+                rounds += 1;
+            }
+            None => {
+                let uses = !def.inputs.is_empty() && def.without.is_none();
+                assert!(!uses && def.project.is_none(), "{id} ends untold");
+                assert!(!during.contains(THEN) && then.is_empty(), "{id}: {then}");
+                endless.push(id.as_str());
+            }
+        }
+    }
+    println!(
+        "{timed} say when, {rounds} are rounds, {} never end",
+        endless.len()
+    );
+    assert!(timed > 60 && rounds > 0, "{timed} {rounds}");
+}
+
+/// The same for upgrading, whose page has a forecast of its own.
+#[test]
+fn an_upgrade_says_what_comes_then() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let mut done = 0;
+    let improves = content.actions.iter();
+    for (action, def) in improves.filter(|(_, def)| def.kind == ActionKind::Improve) {
+        let mut sim = set_up(&content, action);
+        for (item, def) in content.items.iter() {
+            let (n, at) = if def.stack { (200, 60) } else { (1, 5) };
+            give(&mut sim, item, n, ql(at));
+        }
+        let start = |target| Command::Start {
+            action,
+            target,
+            until: Until::QlAtLeast(ql(90)),
+        };
+        let things = sim.world.bank.instances.entries().map(|(id, ..)| id);
+        let things: Vec<_> = things.collect();
+        let mut can = things.into_iter();
+        let Some(thing) = can.find(|&id| sim.check(&start(Some(id))).is_ok()) else {
+            continue;
+        };
+        let mut ui = UiState::on(PageRef::Bank);
+        upgrade::go(&mut ui, &sim, thing);
+        let mut said = |sim: &Sim| {
+            upgrade::settle(sim, &mut ui);
+            ui.ends.forget();
+            told(sim, &mut ui, &text, &fmt)
+        };
+        let (before, _) = said(&sim);
+        assert!(before.contains(THEN), "{}: {before}", def.id);
+        sim.apply(&start(Some(thing)))
+            .unwrap_or_else(|e| panic!("{}: {e:?}", def.id));
+        let (during, [when, then]) = said(&sim);
+        assert!(during.contains(THEN), "{}: {during}", def.id);
+        assert!(has_time(&when) && then == THEN, "{}: {when}", def.id);
+        done += 1;
+    }
+    assert!(done > 0, "nothing could be upgraded");
+}
+
+/// The report of a time away in which work went on says when it ends and what comes
+/// then; of a round, what it waits for.
+#[test]
+fn the_report_of_a_time_away_says_when_and_what_comes_then() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let cells = shuyi::prelude::Rect::new(0, 0, 100, 40);
+    let region = game::shell::layout::Region::new(cells, (8, 16));
+    let butcher = content.actions.iter();
+    let butcher = butcher.filter(|(_, def)| def.kind == ActionKind::Butcher);
+    let kept = text.get("away.kept_on");
+    for (action, def) in butcher {
+        let mut sim = set_up(&content, action);
+        let start = Command::Start {
+            action,
+            target: None,
+            until: Until::Forever,
+        };
+        let mut events = Vec::new();
+        for command in [
+            start,
+            Command::Away { seconds: 10 },
+            Command::CatchUp { steps: 600 },
+        ] {
+            let came = sim.apply(&command);
+            events.extend(came.unwrap_or_else(|e| panic!("{}: {e:?}", def.id)));
+        }
+        let report = events.into_iter().find_map(|event| match event {
+            Event::AwayOver(report) => Some(report),
+            _ => None,
+        });
+        let mut ui = UiState::on(PageRef::Bank);
+        ui.open(ModalOpen::Away(
+            report.unwrap_or_else(|| panic!("no report")),
+        ));
+        ui.ends.settle(&sim);
+        let shown = modal::shown(&sim, &ui, &region, &text, &fmt);
+        let Some(ModalBody::Away(away)) = shown.map(|shown| shown.body) else {
+            panic!("no report");
+        };
+        let at = away.summary.iter().position(|line| line.starts_with(&kept));
+        let at = at.unwrap_or_else(|| panic!("{}: {:?}", def.id, away.summary));
+        assert!(
+            has_time(&away.summary[at]),
+            "{}: {:?}",
+            def.id,
+            away.summary
+        );
+        assert_eq!(away.summary[at + 1], THEN, "{}", def.id);
     }
 }

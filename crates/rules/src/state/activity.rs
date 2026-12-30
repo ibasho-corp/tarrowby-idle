@@ -121,4 +121,6 @@ pub enum ImproveStep {
     Tool(ToolKind),
     /// One unit of a stack with this tag.
     Material(TagId),
+    /// What the action itself takes.
+    Inputs,
 }

@@ -260,6 +260,12 @@
                 Is("/scene/data/page/Bank/says", "Quality"),
             ],
         ),
+        // Ticket 0751: Show turns back, too.
+        (
+            name: "a second click shows the names again",
+            steps: [act("Confirm"), debug("click_sidebar_bank__tab_2__button_62__button_62"), wait(0.2)],
+            expect: [Is("/scene/data/page/Bank/says", "Name")],
+        ),
         // Ticket 0735: what is only for selling is shown alone, chosen and sold after one
         // question; what sells only in bundles stays, and so does the filter.
         (
@@ -383,6 +389,16 @@
                 Is("/scene/data/page/Combat/place/foes/0/active", "true"),
                 Has("/scene/data/page/Combat/fight/foe/threat"),
                 Has("/scene/data/page/Combat/blows/0/words"),
+            ],
+        ),
+        // Ticket 0749: the pointer rests on the creature clicked, and the page shows the
+        // one that is fought, not one unhurt.
+        (
+            name: "a creature that is fought isn't told of in its own place",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_1"), wait(4.0)],
+            expect: [
+                Is("/scene/data/page/Combat/preview", "null"),
+                Has("/scene/data/page/Combat/fight/foe/wounds_text"),
             ],
         ),
         // Ticket 0737: a trap picked in the fight page's slot is used for the
@@ -642,6 +658,35 @@
                 Is("/scene/data/header/active/action", "improve_metal"),
                 Is("/scene/data/page/Upgrade/detail/steps/0/state", "Done"),
                 Is("/scene/data/page/Upgrade/detail/motion", "Quench"),
+            ],
+        ),
+        // Ticket 0750: the tab and the bar at the top say what goes on after an upgrade.
+        (
+            name: "an upgrade says which gathering goes on after it",
+            steps: [act("Confirm"), debug("cheat_goods,cheat_skill_50"), wait(0.1), debug("click_card_0__sidebar_smithing__tab_improve__button_0"), wait(1.0)],
+            expect: [
+                Is("/scene/data/page/Upgrade/detail/foot/then", "Then back to: Birch tree"),
+                Is("/scene/data/header/active/then", "Then back to: Birch tree"),
+            ],
+        ),
+        (
+            name: "the bar at the top says that a round ends when nothing is due",
+            steps: [act("Confirm"), debug("cheat_ranch"), debug("click_card_0__sidebar_ranch__ranch_0"), wait(1.0)],
+            expect: [
+                Is("/scene/data/header/active/ends/text", "Stops when nothing is left to do"),
+                Is("/scene/data/header/active/then", "Then back to: Birch tree"),
+            ],
+        ),
+        // Ticket 0746: a station's tray leads to its upgrade, which goes as a tool's does.
+        (
+            name: "a station is upgraded from its tray",
+            steps: [act("Confirm"), debug("cheat_skill_50,cheat_homestead_top"), wait(0.1), debug("click_sidebar_homestead__recipe_1__home_4__button_0"), wait(14.0)],
+            expect: [
+                Is("/scene/data/header/page", "masonry"),
+                Is("/scene/data/header/active/action", "upgrade_forge_5"),
+                Is("/scene/data/page/Upgrade/detail/name", "Master forge"),
+                Is("/scene/data/page/Upgrade/detail/steps/0/state", "Done"),
+                Is("/scene/data/page/Upgrade/detail/steps/2/missing", "false"),
             ],
         ),
         // Ticket 0691: a recipe is better with a crucible, starts without one, and

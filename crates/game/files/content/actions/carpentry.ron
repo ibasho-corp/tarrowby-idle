@@ -3,6 +3,7 @@
 (actions: [
     (id: "saw_plank_{m}", over: ["birch", "pine", "oak"], skill: "carpentry", kind: Make, tab: "carpentry",
      time: "4s", min_time: "1.5s", difficulty: "{m.difficulty}", base_gain: "0.03",
+     requires: [Skill("woodcutting", "{m.tier_req}")],
      tool: (kind: "saw", need: Required),
      inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (3, 4))]),
     (id: "carve_shaft", skill: "carpentry", kind: Make, tab: "carpentry",

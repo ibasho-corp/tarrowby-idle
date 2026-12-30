@@ -1251,7 +1251,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 51 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 48 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1503,7 +1503,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (51 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (48 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON, about a third of that packed; a test asserts a maxed fixture stays under 512 KB
   as it is stored, packed (`localStorage` is ~5 MB; ADR-0021).
 
@@ -1822,7 +1822,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Carpentry | Crafting | Workbench | carpentry, boatbuilding (Carpentry, Joinery, Boatbuilding, Upgrade) | M1 (carpentry) |
 | Bowcraft | Crafting | Workbench | bowcraft | M2 |
 | Smithing | Crafting | Workbench | smithing, blacksmithing, weaponsmithing, armoursmithing, jewelry_making (Smelt, Blacksmithing, Weapons, Armour, Jewelry, Improve) | M1 (smelt, blacksmithing) |
-| Tailoring | Crafting | Workbench | tailoring, cloth_tailoring, leatherworking | M2 |
+| Tailoring | Crafting | Workbench | cloth_tailoring, leatherworking | M2 |
 | Alchemy | Crafting | Workbench | alchemy, healing | M2 |
 | Cooking | Kitchen | Kitchen / Workbench | cooking (Hot food, Baking, Beverages, Dairy, Mill, Discover) | M2 |
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
@@ -1831,9 +1831,9 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Combat | Combat | Combat | fighting (three styles), weaponless | M1 (one area) |
 | Arms | Combat | Sheet | 8 weapon, knife and shield skills (practice dummy actions) | M1 (sheet), M2 |
 | Archery | Combat | Cards | archery | M2 |
-| Thievery | Combat | Cards | thievery, lockpicking, stealing, traps | M2 |
+| Thievery | Combat | Cards | lockpicking, stealing | M2 |
 | Ghost Hunting | Combat | Cards for now | ghost_hunting (ticket 0228) | M2 |
-| Shrine | Faith | Shrine | devotion, prayer, channeling | M2 |
+| Shrine | Faith | Shrine | prayer, channeling | M2 |
 | Meditation | Faith | Meditation | meditation | M2 |
 | Character | Character | Character | characteristics, skill tree, talents | M1 (basic), M3 |
 | Tools | Character | Kit | every kind of tool, the switch that keeps gear up | M1 (sheet), M2 |

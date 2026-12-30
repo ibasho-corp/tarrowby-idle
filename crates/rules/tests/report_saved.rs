@@ -108,6 +108,9 @@ fn full(c: &Content) -> AwayReport {
         used: BTreeMap::from([(stack, 8)]),
         made: 9,
         upgraded: BTreeMap::from([(InstanceId(4), (Ql(10), Ql(11)))]),
+        raised: (c.projects.names.ids().take(1))
+            .map(|p| (p, (Ql(10), Ql(11))))
+            .collect(),
         restored: BTreeMap::from([(InstanceId(5), Ql(12))]),
         things: BTreeMap::from([(InstanceId(4), saw), (InstanceId(5), log)]),
         cant_restore: BTreeMap::from([(saw, there(c.tags.get("log")))]),

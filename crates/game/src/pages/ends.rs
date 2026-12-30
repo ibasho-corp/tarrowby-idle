@@ -3,6 +3,7 @@
 //! work it out ([`rules::work::ends`]) when something is changed and every 20 seconds,
 //! more often near the end, and it counts down between.
 
+use rules::content::kinds::action::ActionKind;
 use rules::roads;
 use rules::state::{Activity, Until};
 use rules::units::Steps;
@@ -10,13 +11,14 @@ use rules::work::{
     self,
     ends::{self, Ends},
 };
-use rules::{ActionId, Sim, StopReason};
+use rules::{ActionId, Command, Sim, StopReason};
 use serde::Serialize;
 
 use crate::fmt::Fmt;
 use crate::shell::intent;
 use crate::shell::state::UiState;
 use crate::shell::toasts::stop_words;
+use crate::skin::widget;
 use crate::text::Text;
 use crate::view::PageView;
 
@@ -105,9 +107,17 @@ impl EndsUi {
         }
     }
 
-    /// When the work under way stops.
+    /// When the work under way stops, or what a round of what is due waits for.
     pub fn now(&self, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<EndsView> {
         let told = self.now.as_ref()?;
+        if told.ends.is_none() && ends::is_round(&sim.content, told.job.0) {
+            let round = text.get("ends.round");
+            return Some(EndsView {
+                text: round.clone(),
+                short: round,
+                ..EndsView::default()
+            });
+        }
         let mut ends = told.ends.clone()?;
         ends.steps = ends
             .steps
@@ -117,8 +127,21 @@ impl EndsUi {
 
     /// The same beside the work's own bar, which says it where this attempt is the last.
     pub fn strip(&self, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Option<EndsView> {
-        let ends = self.now.as_ref()?.ends.as_ref()?;
-        (ends.attempts > 1).then(|| self.now(sim, text, fmt))?
+        let told = self.now.as_ref()?;
+        // A pass of an upgrade is several steps, each with a bar of its own.
+        let steps = sim.content.actions.get(told.job.0).kind == ActionKind::Improve;
+        let last = told.ends.as_ref().is_some_and(|ends| ends.attempts <= 1) && !steps;
+        (!last).then(|| self.now(sim, text, fmt))?
+    }
+
+    /// What goes on after the work under way, if something ends it.
+    pub fn then(&self, sim: &Sim, text: &Text<'_>) -> Option<String> {
+        let told = self.now.as_ref()?;
+        let stops = match &told.ends {
+            Some(ends) => !ends.goes_on,
+            None => ends::is_round(&sim.content, told.job.0),
+        };
+        stops.then(|| then(sim, None, text))?
     }
 
     /// When `action` would, begun to go on `until` then.
@@ -232,7 +255,13 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
                 d.ends = ends.map(|ends| words(sim, ActionId(d.id), &ends, text, fmt));
                 return;
             }
-            if d.rare.as_ref().is_some_and(|r| !r.picked.is_empty()) || d.one_runs {
+            if d.one_runs {
+                return;
+            }
+            // Rare things go in one at a time.
+            if d.rare.as_ref().is_some_and(|r| !r.picked.is_empty()) {
+                let one = (ActionId(d.id), Until::Due);
+                d.then = then(sim, (!d.active).then_some(one), text);
                 return;
             }
             let until = if d.builds { Until::Due } else { Until::Forever };
@@ -244,6 +273,23 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
         }
         PageView::Cards(_) | PageView::Grove(_) | PageView::Pens(_) | PageView::Plots(_) => {
             return of_rounds(sim, ui, page, text, fmt);
+        }
+        PageView::Upgrade(page) => {
+            let Some(d) = page.detail.as_mut() else {
+                return;
+            };
+            // Its own forecast says when.
+            let job = match (&d.foot.progress, &d.start) {
+                (Some(_), _) => None,
+                (None, &Some(Command::Start { action, until, .. })) if d.foot.button.enabled => {
+                    Some((action, until))
+                }
+                _ => return,
+            };
+            // Upgrading on and on ends only where something runs out.
+            let forever = d.foot.endless;
+            d.foot.then = (!forever).then(|| then(sim, job, text)).flatten();
+            return;
         }
         PageView::Homestead(page) => {
             let Some(next) = page.detail.as_mut().and_then(|d| d.next.as_mut()) else {
@@ -291,7 +337,7 @@ fn fill(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: 
 
 /// The same on a page of cards, whose work has no end but may run out of what speeds
 /// it up, and on those of a round of what is due: what goes on after it.
-fn of_rounds(sim: &Sim, ui: &UiState, page: &mut PageView, text: &Text<'_>, fmt: &Fmt) {
+fn of_rounds(sim: &Sim, ui: &mut UiState, page: &mut PageView, text: &Text<'_>, fmt: &Fmt) {
     match page {
         PageView::Cards(page) => {
             // How long what speeds it up lasts, before what comes then.
@@ -304,6 +350,13 @@ fn of_rounds(sim: &Sim, ui: &UiState, page: &mut PageView, text: &Text<'_>, fmt:
                 && !card.speeds.is_empty()
             {
                 card.speeds.insert(1, format!("{}.", ends.text));
+            }
+            let over = ui.hover.filter(|over| over.widget == widget::CARD.0);
+            let over = over.and_then(|over| usize::try_from(over.item).ok());
+            for (n, card) in page.cards.iter_mut().enumerate() {
+                if card.active || over == Some(n) && card.locked.is_none() {
+                    card.stops = stops(sim, ui, (ActionId(card.id), card.active), (text, fmt));
+                }
             }
         }
         PageView::Grove(page) => {
@@ -327,6 +380,33 @@ fn of_rounds(sim: &Sim, ui: &UiState, page: &mut PageView, text: &Text<'_>, fmt:
         }
         _ => {}
     }
+}
+
+/// When the work of a card, `active` or begun now, stops and what goes on then; nothing
+/// for work that nothing ends or that goes on without what runs out.
+fn stops(
+    sim: &Sim,
+    ui: &mut UiState,
+    (action, active): (ActionId, bool),
+    (text, fmt): (&Text<'_>, &Fmt),
+) -> Vec<String> {
+    if sim.content.actions.get(action).without.is_some() {
+        return Vec::new();
+    }
+    let mut ends = None;
+    tell(
+        sim,
+        ui,
+        (action, Until::Forever, active),
+        &mut ends,
+        (text, fmt),
+    );
+    let Some(ends) = ends else {
+        return Vec::new();
+    };
+    let next = then(sim, (!active).then_some((action, Until::Forever)), text);
+    let said = [ends.text].into_iter().chain(next);
+    said.map(|words| format!("{words}.")).collect()
 }
 
 /// Whether the character does `action` now.

@@ -282,6 +282,10 @@ from level 5 of each trade:
 | Cloth | steam (cooking pot), patch (cloth), darn (thread), hem (needle), press (flat iron) | any cloth |
 | Leather | scrape (carving knife), patch (leather), stitch (laces), oil (fat or oil), burnish (cloth) | any leather |
 
+**Stations** (Masonry, ticket 0746): cut, trim (stone chisel), lay (the station's own material), dress,
+smooth (stone chisel). The rules are the same; a station has no rarity and doesn't wear
+([`stations.md`](stations.md) §2).
+
 **Later trades** (rows come with each trade; the kettle, the iron and the like
 come with them):
 

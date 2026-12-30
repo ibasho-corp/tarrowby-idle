@@ -73,7 +73,7 @@ pub struct World {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub behind: Vec<Activity>,
     /// The gathering that was last under way when the player began something
-    /// else: whatever ends by itself goes back to it (`work::ended`). Left out
+    /// else, or when it stopped by itself: whatever ends by itself goes back to it (`work::ended`). Left out
     /// until there was one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gathering: Option<ActionId>,

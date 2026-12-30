@@ -73,8 +73,7 @@ pets of one skill count once. One whose skill was cut gives nothing now.
 The whole list, 39 pets, 29 of them for skills with work today, is in the
 private files; the public ones hold stand-ins for the skills with public work.
 
-No pet for the parents whose children do the work (Tailoring, Devotion,
-Thievery) or the arms.
+No pet for the arms.
 
 ## 4. On screen
 

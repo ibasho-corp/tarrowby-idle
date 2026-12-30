@@ -503,6 +503,16 @@ pub fn sample(group: &str) -> Phrase {
 /// now.
 fn step_done(sim: &Sim, events: &[Event]) -> Option<Motion> {
     let content = &sim.content;
+    let work = match &sim.world.activity {
+        Activity::Working(work) => Some(work),
+        _ => None,
+    };
+    if let Some(over) = work.and_then(|w| {
+        let station = content.actions.get(w.action).upgrades.is_some();
+        improve::over(sim, w.action, None).filter(|_| station)
+    }) {
+        return last_step(&over);
+    }
     let ended = events.iter().find_map(|e| match e {
         Event::Improved { instance, .. } => Some(*instance),
         _ => None,
@@ -518,11 +528,15 @@ fn step_done(sim: &Sim, events: &[Event]) -> Option<Motion> {
     }
     let held = sim.world.bank.instances.get(&on)?;
     let action = improve::action_for(content, held.item)?;
-    let profile = improve::profile(content, content.actions.get(action), held.item)?;
-    let at = usize::from(held.pass.at);
-    let step = match at {
-        0 => profile.steps.last(),
-        at => profile.steps.get(at - 1),
+    last_step(&improve::over(sim, action, Some(on))?)
+}
+
+/// How the step before the one the pass over `over` is at moved.
+fn last_step(over: &improve::Over<'_>) -> Option<Motion> {
+    let steps = &over.profile.steps;
+    let step = match usize::from(over.pass.at) {
+        0 => steps.last(),
+        at => steps.get(at - 1),
     };
     Some(Motion::of_step(&step?.id))
 }
@@ -613,7 +627,12 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             let step = step.filter(|_| def.kind == ActionKind::Improve);
             stroke(step.unwrap_or_else(|| Motion::of(content, def, true)))
         }
-        Event::Improved { from, ql, .. } if ql > from => phrase::BETTER,
+        Event::Improved { from, ql, .. }
+        | Event::Project(ProjectEvent::Raised { from, ql, .. })
+            if ql > from =>
+        {
+            phrase::BETTER
+        }
         Event::Project(ProjectEvent::Built { .. })
         | Event::Farm(FarmEvent::Cleared { .. })
         | Event::Vein(VeinEvent::Dry { .. } | VeinEvent::Step { .. }) => phrase::BETTER,

@@ -79,7 +79,7 @@ fn at(
         }
         let steps = profile.steps.iter().filter_map(|s| match s.uses {
             ImproveStep::Material(tag) => Some(tag),
-            ImproveStep::Tool(_) => None,
+            ImproveStep::Tool(_) | ImproveStep::Inputs => None,
         });
         for tag in steps.chain([profile.restore]) {
             // What is used until the player says otherwise.
@@ -430,13 +430,16 @@ fn all_that_upgrading_takes_can_be_had_without_a_fight() {
     });
     let had: Vec<_> = made.chain(sold).collect();
     for (_, profile) in content.improve.iter() {
+        // A station's own material is what it was built from.
         let steps = profile.steps.iter().map(|s| s.uses);
+        let steps = steps.filter(|&uses| uses != ImproveStep::Inputs);
         for uses in steps.chain([ImproveStep::Material(profile.restore)]) {
             let fits = |item: &rules::ItemId| {
                 let def = content.items.get(*item);
                 match uses {
                     ImproveStep::Material(tag) => def.tags.contains(&tag),
                     ImproveStep::Tool(kind) => def.tool.as_ref().is_some_and(|t| t.kind == kind),
+                    ImproveStep::Inputs => false,
                 }
             };
             assert!(had.iter().any(fits), "{}: {uses:?}", profile.id);

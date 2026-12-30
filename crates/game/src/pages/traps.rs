@@ -263,13 +263,18 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Option<Trap
 }
 
 /// What the pointer asks of the slot and its menus; `None` when it isn't theirs. An open
-/// menu takes the page's click that closes it.
+/// menu takes the page's click that closes it, and is shut once its slot is gone.
 pub fn input(
     view: Option<&TrapsView>,
     ui: &mut UiState,
     pointer: &PointerInput,
 ) -> Option<Vec<Intent>> {
-    let view = view?;
+    let Some(view) = view else {
+        if let Some(BenchMenu::Trap | BenchMenu::TrapFrom) = ui.bench.menu {
+            ui.bench.menu = None;
+        }
+        return None;
+    };
     let on = |w| pointer.clicked.filter(|hit| hit.widget == w);
     let row = on(widget::MODAL).and_then(|hit| usize::try_from(hit.item).ok());
     let run = |command| Intent::Run(Command::Fight(command));

@@ -13,9 +13,11 @@ use super::kinds::casket::VeinDef;
 use super::kinds::shop::Give;
 use super::kinds::skill::SkillKind;
 use super::load::Raws;
+use super::opens::{self, Opener};
 use super::{BuildOptions, Content};
 use crate::ids::{ItemId, TagId};
 use crate::state::ImproveStep;
+use crate::units::Pts;
 
 /// Every check, in order.
 pub fn all(
@@ -29,6 +31,8 @@ pub fn all(
     curves(content, raws, cx);
     practice(content, raws, options, cx);
     reachable(content, raws, options, cx);
+    parts_first(content, raws, options, cx);
+    better_later(content, raws, options, cx);
     builds(content, raws, cx);
     serving(content, raws, cx);
     wares(content, raws, cx);
@@ -201,6 +205,8 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
                     };
                     (had.iter().any(of_kind), content.tool_kinds.name(kind))
                 }
+                // The action's, looked at above.
+                ImproveStep::Inputs => continue,
             };
             if !ok {
                 let message = format!(
@@ -234,6 +240,53 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
                 None,
                 message,
             );
+        }
+    }
+}
+
+/// Nothing opens before what it needs ([`opens::early`]).
+fn parts_first(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
+    for early in opens::early(content) {
+        let (what, id, at) = match early.by {
+            Opener::Work(id) => {
+                let at = &raws.actions[usize::from(id.0)].at;
+                ("action", &content.actions.get(id).id, at)
+            }
+            Opener::Crop(id) => {
+                let at = &raws.crops[usize::from(id.0)].at;
+                ("crop", &content.crops.get(id).id, at)
+            }
+        };
+        let [opens, had] = [early.at, early.part_at].map(Pts::whole);
+        let part = &early.part;
+        let message =
+            format!("{what} `{id}` opens at {opens}, before its `{part}`, had from {had}");
+        soft(cx, options, at, Some(&format!("\"{part}\"")), message);
+    }
+}
+
+/// The same work in a material of a higher tier opens no earlier.
+fn better_later(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
+    // The copies of a template are all written on its line.
+    let mut templates: BTreeMap<(usize, u32), Vec<_>> = BTreeMap::new();
+    for (row, (_, def)) in raws.actions.iter().zip(content.actions.iter()) {
+        let material = row.at.material.as_ref();
+        if let Some((_, m)) = material.and_then(|m| content.materials.find(m)) {
+            let copies = templates.entry((row.at.file, row.at.line)).or_default();
+            copies.push((m.tier, opens::own(def), def, &row.at));
+        }
+    }
+    for copies in templates.values() {
+        for (tier, level, def, at) in copies {
+            let better = copies.iter().filter(|(t, l, ..)| t > tier && l < level);
+            for (_, early, other, _) in better {
+                let (id, other) = (&def.id, &other.id);
+                let [level, early] = [level, early].map(|l| l.whole());
+                let message = format!(
+                    "action `{id}` opens at {level}, after `{other}` of a better material, at {early}"
+                );
+                soft(cx, options, at, None, message);
+            }
         }
     }
 }

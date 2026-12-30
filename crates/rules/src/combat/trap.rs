@@ -7,7 +7,8 @@
 //!
 //! ```text
 //! by       = 50% + the trap's quality                      a cure's own rule
-//! wounds   = its wounds x by, at most a quarter of the foe's health: it never kills
+//! wounds   = its wounds x by, at most a quarter of the foe's health: it never kills,
+//!            and leaves a hurt great beast its last point
 //! slows    = each swing of the foe takes its share x by longer, until the fight is over
 //! misses   = its blows x by, at least 1: so many of the foe's first swings miss
 //! ```
@@ -210,7 +211,9 @@ pub(crate) fn set(sim: &mut Sim, (fight, rested): (&mut Fight, bool), sink: &mut
     sink.push(Event::Used { key, count: 1 });
     let mut does = does(def, ql);
     if let (TrapDef::Wounds(by), Some(foe)) = (&mut does, &mut fight.foe) {
-        *by = (*by).min(Ql(health(content, foe).0 / MOST));
+        let health = health(content, foe);
+        let left = health.less(foe.wounds).less(Wounds(Wounds::SCALE));
+        *by = (*by).min(Ql((health.0 / MOST).min(left.0)));
         foe.wounds = foe.wounds.hurt(*by);
     }
     fight.trap = Some(Caught {

@@ -22,11 +22,13 @@ miss. So a night of it doesn't stop for want of room or metal.
 A tab with nothing open has a padlock and says what opens it. Weapons
 are open from the start, for the iron shortsword (its blade needs Blacksmithing 6, as the
 first weapons of Weaponsmithing do), armour at 8, jewelry at Smithing 8,
-bronze at Smithing 5.
+bronze at Smithing 8.
 
 ## 2. Metals
 
 A recipe over a metal opens at the metal's **rank** plus the thing's own step.
+It never opens before the level of Smithing that makes the metal (`lump` in the
+data: iron 1, bronze 8, steel 19, folded steel 34, sky steel 70; ticket 0747).
 Its difficulty is the metal's **hard** plus the step; it takes the metal's
 **slow** times the thing's time.
 
@@ -77,7 +79,7 @@ metals, and each is good at something:
 
 **A tool opens once its metal can be made.** Whoever has every skill at the level of a metal's
 first tool can make the metal, from its ores up: bronze at 8 (copper ore), steel at 19, hard
-silver at 42, black bronze at 71, sky steel at 71 (the ore's smelting). So **First tool** and
+silver at 42, black bronze at 71, sky steel at 70 (the ore's smelting). So **First tool** and
 **Hard** are the tools' own (`tool_rank`, `tool_hard`), and weapons and armor keep theirs above.
 Sky steel comes 2 levels after black bronze, because its scythe opens at 90 and no tool later.
 
@@ -217,6 +219,9 @@ steps: `1 + quality / 10`.
 | Amethyst | success when making, 0.4 of a step in points | defence, in points |
 | Topaz | gathering faster | swings faster |
 | Sapphire | kitchen and husbandry faster | wounds heal faster, 3 steps |
+
+Jewelry asks for the Smithing that makes its metal as well (gold 56). A stone is cut and set from
+the level it can be found at: amethyst 35, topaz 56, sapphire 60.
 
 Two rings add up, two of a kind too. Setting a stone never fails. A ring with
 no stone isn't worn: it only sells, or takes a stone. Jewelry never wears.

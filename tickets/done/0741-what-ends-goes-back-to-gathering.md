@@ -26,7 +26,7 @@ back to the last gathering that uses nothing up, never to a craft.
 
 ## Scope
 
-- `World.gathering`, saved: the last gathering a command put something else in the place of.
+- `World.gathering`, saved: the last gathering a command put something else in the place of, or that stopped by itself.
 - `work::ended`, asked for by the time loop and `Sim::run`, in no kind of work: it begins that gathering again.
 - "Then back to: ..." on a recipe, a road, a fight, a building, the farm, the ranch and the grove; one notice with
   why; a line each in the report of a time away.
@@ -52,4 +52,7 @@ back to the last gathering that uses nothing up, never to a craft.
   `the_last_bait_is_told_of_and_the_water_is_fished_on`, `without_what_only_speeds_it_up_gathering_goes_on_slower`.
 - [x] The line leaves the ranch's products and the trap's slot their places:
   `what_goes_on_after_the_rounds_leaves_every_product_its_place`, `a_fight_with_a_trap_says_what_goes_on_after_it`.
+- [x] A gathering that stopped by itself (a full bank) is remembered too, live and away, and a full bank starts none over
+  and over: `gathering_that_stopped_by_itself_is_gone_back_to`, `a_full_bank_starts_no_gathering_over_and_over`;
+  so many that are done stay done: `gathering_done_as_asked_is_over`.
 - [x] Scenarios in `play.ron`.

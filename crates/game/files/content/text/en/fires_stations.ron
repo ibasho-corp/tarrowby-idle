@@ -3,5 +3,10 @@
     "part.course": "Steps",
     "project.forge_2": "Stone forge",
     "action.raise_forge_2": "Stone forge",
+    "action.upgrade_forge_2": "Better quality for the forge",
+    "step.cut": "Cut",
+    "step.lay": "Lay",
+    "step.dress": "Dress",
+    "step.smooth": "Smooth",
     "made.masonry": "Built",
 })

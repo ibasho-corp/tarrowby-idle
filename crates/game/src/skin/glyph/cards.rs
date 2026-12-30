@@ -239,7 +239,7 @@ type Thing<'a> = (&'a str, &'a str, &'a str);
 struct Slip<'a> {
     parts: Vec<(&'a str, Vec<Thing<'a>>)>,
     /// What is said under them.
-    says: &'a [String],
+    says: Vec<&'a String>,
 }
 
 impl<'a> Slip<'a> {
@@ -266,7 +266,7 @@ impl<'a> Slip<'a> {
         let parts = parts.into_iter().filter(|(_, things)| !things.is_empty());
         Slip {
             parts: parts.collect(),
-            says: &card.speeds,
+            says: card.speeds.iter().chain(&card.stops).collect(),
         }
     }
 
@@ -319,7 +319,7 @@ impl<'a> Slip<'a> {
                 y += Self::ROW;
             }
         }
-        for says in self.says {
+        for says in &self.says {
             let room = Rect::new(x, y, right - x, r.y + r.h - y);
             y += kit.text_wrapped(Face::Note, says, room, Ink::Tan);
         }

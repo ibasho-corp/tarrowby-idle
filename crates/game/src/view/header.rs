@@ -143,6 +143,9 @@ pub struct ActiveStrip {
     /// When it stops by itself, and why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ends: Option<EndsView>,
+    /// What goes on then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
 }
 
 /// The pet beside the work.
@@ -373,7 +376,7 @@ fn next_level(sim: &Sim, skill: SkillId, text: &Text<'_>, fmt: &Fmt) -> Option<S
     let upgrades = sim.content.actions.get(work.action).kind == ActionKind::Improve;
     let plans = match (upgrades, work.target) {
         (true, _) if work.step.is_none() => return None,
-        (true, Some(thing)) => improve::steps(sim, work.action, thing),
+        (true, thing) => improve::steps(sim, work.action, thing),
         // A round is soon done; the fields' work is mostly of the soil.
         _ if farm::plans(&sim.content, work.action) => match work.until {
             Until::Due => return None,
@@ -451,6 +454,7 @@ fn strip(kind: ActiveKind, name: String, timer: Countdown, fmt: &Fmt) -> ActiveS
         left: fmt.duration_steps(u64::from(timer.remaining())),
         stop: None,
         ends: None,
+        then: None,
     }
 }
 
@@ -476,7 +480,10 @@ fn on_thing(sim: &Sim, work: &Work, text: &Text<'_>) -> Option<String> {
     if !upgrades {
         return None;
     }
-    let item = name(work.target?)?;
+    let item = match content.actions.get(work.action).upgrades {
+        Some((project, _)) => pages::homestead::name_of(content, project, text).to_lowercase(),
+        None => name(work.target?)?,
+    };
     // check-text: not player text, text keys
     let key = if work.step.is_none() {
         "shell.restoring"

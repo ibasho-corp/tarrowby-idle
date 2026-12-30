@@ -61,7 +61,7 @@ pub const TINY: &str = r#"(
          rarity: true),
         (id: "saw_plank_{m}", over: ["birch", "oak"], skill: "carpentry", kind: Make, tab: "saw",
          time: "4s", min_time: "1.5s", difficulty: "3", base_gain: "0.03",
-         tool: (kind: "saw", need: Required),
+         requires: [Skill("woodcutting", "{m.tier_req}")], tool: (kind: "saw", need: Required),
          inputs: [Item(item: "log_{m}", count: 1)], outputs: [(item: "plank_{m}", count: (4, 4))]),
     ],
     improve: [(id: "wood", restore: "plank", steps: [

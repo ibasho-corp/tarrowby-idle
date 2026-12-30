@@ -10,7 +10,8 @@
 //! on a creature under it that one (`FightCmd::Engage`); on a style fights
 //! that way; Flee stops the fight (`FightCmd::Flee`). Every one is a hit the
 //! painter records (`PLACE`, `CREATURE`, `BUTTON`). What the pointer is over
-//! in the list is told of in the foe's place ([`CombatView::preview`]).
+//! in the list is told of in the foe's place ([`CombatView::preview`]), unless
+//! it is fought: then the foe itself stands there.
 //!
 //! The world keeps no history of a fight, so the shell hands each frame's
 //! events to [`note`], which keeps in [`LootLine`] the last kill's drops,
@@ -1246,7 +1247,23 @@ fn mark_best(foes: &mut [FoeRow], text: &Text<'_>) {
     }
 }
 
-/// The creature of `place`, at `row` of the path, the pointer is `over`.
+/// Whether the fight under way, or the one a dead character goes back to, is the
+/// answer to a click on `creature` in `area`: its foe, or one that may come.
+fn is_fought(sim: &Sim, area: AreaId, creature: CreatureId) -> bool {
+    let (Activity::Fighting(fight)
+    | Activity::Dead {
+        fight: Some(fight), ..
+    }) = &sim.world.activity
+    else {
+        return false;
+    };
+    let foe = fight.foe.as_ref().map(|foe| foe.creature);
+    foe == Some(creature) || (fight.area == area && fight.pick.is_none_or(|pick| pick == creature))
+}
+
+/// The creature of `place`, at `row` of the path, the pointer is `over`: none that is
+/// fought, whose own wounds and swings the panel shows. The pointer rests on it after
+/// the click that began the fight.
 fn preview(
     sim: &Sim,
     (row, place): (usize, &AreaRow),
@@ -1259,7 +1276,9 @@ fn preview(
     let foe = place.foes.get(slot.checked_sub(1)?);
     let creature = CreatureId(foe.filter(|_| at == row)?.creature);
     // The one fought is shown whole on its own tab.
-    if places::bout(sim).is_some_and(|here| here.creature == creature) {
+    if places::bout(sim).is_some_and(|here| here.creature == creature)
+        || is_fought(sim, AreaId(place.area), creature)
+    {
         return None;
     }
     let foe = Foe {

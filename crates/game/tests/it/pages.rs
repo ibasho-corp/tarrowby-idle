@@ -246,7 +246,11 @@ fn the_cards_view_is_its_golden() {
 #[test]
 fn the_workbench_view_is_its_golden() {
     let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
-    let (sim, ui) = tiny_world(1);
+    let (mut sim, ui) = tiny_world(1);
+    // Oak is sawn by who can fell it.
+    let felling = sim.content.skills.find("woodcutting");
+    let (felling, _) = felling.unwrap_or_else(|| panic!("no woodcutting"));
+    sim.world.skills[usize::from(felling.0)] = rules::Pts::points(10);
     let text = Text::over(&ctx, &sim.content.text);
     golden(
         "workbench_woodland_saw",

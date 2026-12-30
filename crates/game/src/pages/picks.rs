@@ -88,6 +88,10 @@ fn materials(sim: &Sim, action: ActionId) -> Vec<ItemId> {
         improve::materials(content, action)
             .into_iter()
             .flat_map(of)
+            .chain(def.inputs.iter().filter_map(|input| match input {
+                Input::Item { item, .. } => Some(*item),
+                Input::Tag { .. } => None,
+            }))
             .collect()
     } else {
         let inputs = rules::projects::inputs(content, &sim.world, def).iter();
