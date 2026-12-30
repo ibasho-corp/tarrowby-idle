@@ -12,7 +12,7 @@
 use rules::allow::Taker;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input};
-use rules::content::kinds::project::ProjectDef;
+use rules::content::kinds::project::{ProjectDef, StationDef};
 use rules::fires;
 use rules::ids::{ActionId, ItemId, ProjectId};
 use rules::mods::{Modifier, Op, Target};
@@ -400,6 +400,18 @@ fn mods_words(mods: &[Modifier], times: i64, text: &Text<'_>, fmt: &Fmt) -> Vec<
         _ => None,
     };
     mods.iter().filter_map(word).collect()
+}
+
+/// What makes work faster at `station` of quality `ql` with a fire of `heat`: its own
+/// help and what of the fire its hearth can use.
+pub fn faster_at(station: &StationDef, ql: Ql, heat: Mult) -> Mult {
+    let times = projects::station_times(ql);
+    let own = station.helps.iter().map(|m| match (&m.target, m.op) {
+        (Target::Speed(_), Op::Pct(by)) => i64::from(by).saturating_mul(times).saturating_neg(),
+        _ => 0,
+    });
+    let all = own.sum::<i64>() + i64::from(station.heat.min(heat).0);
+    Mult(u32::try_from(all.max(0)).unwrap_or(u32::MAX))
 }
 
 /// What `def` gives at quality `ql`, in words.

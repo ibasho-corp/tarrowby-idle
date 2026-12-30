@@ -232,3 +232,50 @@ fn every_page_is_whole(h: &mut H) {
         }
     }
 }
+
+/// Contents, a chapter, Contents: the first step of the way is another step, though it
+/// shows the same.
+#[test]
+fn the_first_contents_of_the_way_is_a_step_back() {
+    let mut h = crate::in_the_world();
+    page(&mut h, "almanac");
+    click_hit(&mut h, widget::BUTTON, item::CHAPTER);
+    h.steps(1);
+    click_hit(&mut h, widget::BUTTON, item::CONTENTS);
+    h.steps(1);
+    let ways = |h: &H| book_of(h).ways.map(|way| way.enabled);
+    assert_eq!(
+        (book_of(&h).trail.len(), ways(&h)),
+        (3, [true, false, false])
+    );
+    click_hit(&mut h, widget::BUTTON, item::STEP);
+    h.steps(1);
+    assert_eq!(
+        (book_of(&h).trail.len(), ways(&h)),
+        (1, [false, true, false])
+    );
+}
+
+/// A search that became the first step of a long way, or the first after the page of the
+/// game the book was opened from, gives way to the first pages when it is cleared.
+#[test]
+fn a_search_at_the_very_start_can_be_cleared() {
+    let mut h = crate::in_the_world();
+    let (all, _) = almanac(&mut h);
+    let two: Vec<Entry> = all.entries().take(2).collect();
+    page(&mut h, "almanac");
+    search(&mut h, "birch");
+    let ui = shell(&mut h).ui_mut();
+    for n in 0..199 {
+        book::open(ui, two[n % 2], None);
+    }
+    h.steps(2);
+    while book_of(&h).ways[0].enabled {
+        click_hit(&mut h, widget::BUTTON, item::BACK);
+        h.steps(1);
+    }
+    assert_eq!(spot(&mut h), Spot::Search("birch".to_owned()));
+    search(&mut h, "");
+    assert_eq!(spot(&mut h), Spot::Contents);
+    assert!(matches!(&*book_of(&h).leaf, Leaf::Contents(_)));
+}

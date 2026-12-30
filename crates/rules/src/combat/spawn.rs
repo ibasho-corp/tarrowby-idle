@@ -30,15 +30,25 @@ pub fn pick(
         let weights: Vec<u32> = foes.iter().map(|&(_, w)| w).collect();
         foes.get(pick_weighted(d[0], &weights)?)?.0
     };
-    let def = content.creatures.get(creature);
-    let mut weights = Vec::with_capacity(def.prefixes.len() + 1);
-    weights.push(content.tuning.combat.plain_weight);
-    weights.extend(def.prefixes.iter().map(|&p| content.prefixes.get(p).weight));
-    let prefix = match pick_weighted(d[1], &weights) {
-        None | Some(0) => None,
-        Some(i) => def.prefixes.get(i - 1).copied(),
-    };
-    Some((creature, prefix))
+    Some((creature, prefix(content, creature, d[1])))
+}
+
+/// How `creature` may come, plain first and then with each of its prefixes, and
+/// how often against the others.
+pub fn kinds(
+    content: &Content,
+    creature: CreatureId,
+) -> impl Iterator<Item = (Option<PrefixId>, u32)> + '_ {
+    let prefixes = content.creatures.get(creature).prefixes.iter();
+    let prefixes = prefixes.map(|&p| (Some(p), content.prefixes.get(p).weight));
+    std::iter::once((None, content.tuning.combat.plain_weight)).chain(prefixes)
+}
+
+/// The prefix `creature` comes with by raw draw `x`.
+#[must_use]
+pub fn prefix(content: &Content, creature: CreatureId, x: u32) -> Option<PrefixId> {
+    let weights: Vec<u32> = kinds(content, creature).map(|(_, w)| w).collect();
+    kinds(content, creature).nth(pick_weighted(x, &weights)?)?.0
 }
 
 /// The next foe comes, `rested` if a rest is just over: both swing clocks start

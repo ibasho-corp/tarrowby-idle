@@ -34,6 +34,15 @@ pub struct Drop {
     pub top: Ql,
 }
 
+/// The weight of a roll of `table` that gives nothing, with loot bonus `bonus`.
+pub(crate) fn nothing(table: &LootDef, bonus: Mult) -> u64 {
+    mul_div(
+        u64::from(table.nothing),
+        u64::from(Mult::SCALE),
+        u64::from(bonus.0.max(1)),
+    )
+}
+
 /// The drops `table` gives for the draws `rolls` (one pair per roll), with
 /// loot bonus `bonus`, a row with no quality range at `drop_ql`.
 #[must_use]
@@ -54,11 +63,7 @@ fn drops_between(
     drop_ql: (Ql, Ql),
     rolls: &[[u32; LOOT_DRAWS_PER_ROLL]],
 ) -> Vec<Drop> {
-    let nothing = mul_div(
-        u64::from(table.nothing),
-        u64::from(Mult::SCALE),
-        u64::from(bonus.0.max(1)),
-    );
+    let nothing = nothing(table, bonus);
     let mut weights = Vec::with_capacity(table.entries.len() + 1);
     weights.push(u32::try_from(nothing).unwrap_or(u32::MAX));
     weights.extend(table.entries.iter().map(|r| r.weight));

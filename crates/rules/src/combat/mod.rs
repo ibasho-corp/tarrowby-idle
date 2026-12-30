@@ -50,7 +50,7 @@ use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
 use crate::hunt;
-use crate::ids::{AreaId, CharId, CreatureId, ItemId, PrefixId, SkillId};
+use crate::ids::{AreaId, CharId, CreatureId, ItemId, LootId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
 use crate::medicine::{self, Moment};
@@ -1050,6 +1050,32 @@ pub fn struck(sim: &mut Sim, wounds: Ql, sink: &mut dyn Sink) {
     go_on(sim, fight, sink);
 }
 
+/// The loot tables rolled for a killed creature, plain or with a prefix, each as
+/// often as it stands there, and the bonus of them all.
+pub fn tables(
+    content: &Content,
+    (creature, prefix): (CreatureId, Option<PrefixId>),
+) -> (Mult, impl Iterator<Item = LootId> + use<>) {
+    let prefix = prefix.map(|p| content.prefixes.get(p));
+    let rolls = usize::from(prefix.map_or(1, |p| p.rolls));
+    let own = std::iter::repeat_n(content.creatures.get(creature).loot, rolls);
+    let bonus = prefix.map_or(Mult::ONE, |p| p.loot_bonus);
+    (bonus, own.chain(prefix.and_then(|p| p.extra)))
+}
+
+/// What a killed `foe` drops now, still to be brought in: a row with no quality of
+/// its own is between the two of `ql`.
+pub fn left(
+    content: &Content,
+    world: &mut World,
+    foe: (CreatureId, Option<PrefixId>),
+    ql: (Ql, Ql),
+) -> Vec<loot::Drop> {
+    let (bonus, tables) = tables(content, foe);
+    let drops = tables.flat_map(|table| loot::rolled(content, world, table, bonus, ql));
+    drops.collect()
+}
+
 /// The foe died: the kill is counted, its loot rolled into the bank, and the
 /// next one comes after its creature's `respawn`, or once the character has
 /// cut its corpses if that takes longer, and kept up what it fights with. A drop
@@ -1069,17 +1095,11 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     }));
     let def = content.creatures.get(foe.creature);
     let prefix = foe.prefix.map(|p| content.prefixes.get(p));
-    let extra = prefix.and_then(|p| p.extra);
     let drop_ql = content.tuning.combat.drop_ql;
-    let bonus = prefix.map_or(Mult::ONE, |p| p.loot_bonus);
     // The least and most quality of what a table says none of.
     let ql = content.areas.get(fight.area).ql;
     let ql = ql.unwrap_or((drop_ql, drop_ql));
-    let rolls = usize::from(prefix.map_or(1, |p| p.rolls));
-    let mut drops = Vec::new();
-    for table in std::iter::repeat_n(def.loot, rolls).chain(extra) {
-        drops.extend(loot::rolled(&content, world, table, bonus, ql));
-    }
+    let mut drops = left(&content, world, (foe.creature, foe.prefix), ql);
     // Of a lucky kill's drops the dearest is rare.
     let lucky = rarity::take_lucky(world).then(|| {
         let chance = loot::any_chance(content.loot.get(def.loot));

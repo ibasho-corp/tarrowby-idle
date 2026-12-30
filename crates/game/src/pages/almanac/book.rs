@@ -135,6 +135,8 @@ impl Eq for Own {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Kept {
     stop: Stop,
+    /// Which step of the way that was: two of them can show the same.
+    at: usize,
     now: u64,
     view: BookView,
     go: Option<Intent>,
@@ -539,7 +541,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
     let every = if long { LIST_FRESH } else { FRESH };
     let kept = book.kept.as_deref();
     let same = kept.filter(|k| k.stop.spot == stop.spot && k.stop.whole == stop.whole);
-    if same.is_some_and(|k| k.now / every == now / every) {
+    if same.is_some_and(|k| k.at == book.at && k.now / every == now / every) {
         return;
     }
     let fmt = Fmt::of(text.ctx());
@@ -582,9 +584,10 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
         all: [text.get("almanac.show_all"), text.get("almanac.show_fewer")],
         ..BookView::default()
     };
-    let stop = stop.clone();
+    let (stop, at) = (stop.clone(), book.at);
     book.kept = Some(Box::new(Kept {
         stop,
+        at,
         now,
         view,
         go,
@@ -683,9 +686,16 @@ pub fn searched(ui: &mut UiState) {
     let typed = ui.almanac.search.query.clone();
     match (query.is_empty(), searching) {
         (true, true) => {
+            let stops = &mut ui.almanac.stops;
             // cut: the search is over.
-            ui.almanac.stops.truncate(at);
-            show(ui, at - 1);
+            stops.truncate(at);
+            // On a long way the step before it may be forgotten, or be the page of the game
+            // the book was opened from, which clearing a search doesn't go back to.
+            if stops.last().is_none_or(|s| matches!(s.spot, Spot::Game(_))) {
+                stops.push(Stop::new(Spot::Contents));
+            }
+            let last = stops.len() - 1;
+            show(ui, last);
         }
         (true, false) => {}
         (false, true) => {

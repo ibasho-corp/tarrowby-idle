@@ -261,10 +261,8 @@ fn as_they_come(content: &Content, (creature, always, weight): Met) -> Vec<Met> 
     if always.is_some() {
         return vec![(creature, always, weight.saturating_mul(1_000))];
     }
-    let prefixes = content.creatures.get(creature).prefixes.iter();
-    let prefixes = prefixes.map(|&p| (Some(p), u64::from(content.prefixes.get(p).weight)));
-    let plain = (None, u64::from(content.tuning.combat.plain_weight));
-    let all: Vec<_> = std::iter::once(plain).chain(prefixes).collect();
+    let kinds = super::spawn::kinds(content, creature);
+    let all: Vec<_> = kinds.map(|(p, often)| (p, u64::from(often))).collect();
     let whole: u64 = all.iter().map(|&(_, often)| often).sum();
     // In thousandths, so that foes with more prefixes come no more often.
     let share = |often: u64| (often * 1_000).checked_div(whole).unwrap_or(1_000);

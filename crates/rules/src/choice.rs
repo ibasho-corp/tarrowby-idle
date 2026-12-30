@@ -40,7 +40,8 @@ pub struct Chosen {
     pub what: Holding,
     /// Whether the bundles of it are meant.
     pub packed: bool,
-    /// Units below this quality stay. Bundles go whatever they hold.
+    /// Units below this quality stay, a thing by itself by the best it had. Bundles go
+    /// whatever they hold.
     pub from: Ql,
     /// Units at or above this stay.
     pub to: Ql,
@@ -192,7 +193,10 @@ pub fn shares(sim: &Sim, used: &InUse<'_>, chosen: &[Chosen]) -> Vec<Share> {
             // One thing has no bundles: named so too, it would sell twice.
             Holding::Instance(_) if one.packed => {}
             Holding::Instance(id) => {
-                if let Some(own) = bank.instances.get(&id).filter(|own| way.holds(own.ql)) {
+                // A worn thing is as good as it is once mended, as for a sale of all below
+                // a quality.
+                let own = bank.instances.get(&id);
+                if let Some(own) = own.filter(|own| way.holds(own.best)) {
                     let key = StackKey {
                         rarity: own.rarity,
                         ..StackKey::common(own.item)

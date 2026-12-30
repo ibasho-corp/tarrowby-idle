@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rules::allow;
 use rules::content::Content;
-use rules::content::givers::{self, Giver, ONE};
+use rules::content::givers::{self, Giver, Share};
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::page::PageLayout;
@@ -188,9 +188,11 @@ pub struct Need {
 pub struct Gift {
     /// The thing, or in a list turned round the page that gives it.
     pub at: Entry,
-    /// How many one success brings on average, in thousandths; 0 where that
-    /// is for the skill to say.
-    pub milli: u64,
+    /// How often one success brings some, and how many; none where that is for
+    /// the skill to say.
+    pub share: Option<Share>,
+    /// Whether it is cut from what the giver leaves.
+    pub cut: bool,
 }
 
 /// What an item is measured against every other by ([`Index::tie`]).
@@ -238,8 +240,6 @@ pub struct Index {
     kin: Vec<Kin>,
 }
 
-/// One, in thousandths ([`Gift::milli`]).
-pub const ONE_MILLI: u64 = ONE;
 /// The most related items a page names.
 const RELATED: usize = 8;
 
@@ -484,12 +484,11 @@ impl Index {
     /// ([`Content::givers`]), and what the animals and the grove bring.
     fn gifts(&mut self, content: &Content) {
         let mut out: BTreeMap<ItemId, Vec<Gift>> = BTreeMap::new();
-        let mut add = |item: ItemId, at: Entry, milli: u64| {
+        let mut add = |item: ItemId, at: Entry, share: Option<Share>, cut: bool| {
             let own = out.entry(item).or_default();
-            // A shop with two offers of it gives the larger.
-            match own.iter_mut().find(|g| g.at == at) {
-                Some(there) => there.milli = there.milli.max(milli),
-                None => own.push(Gift { at, milli }),
+            // A shop may have two offers of it.
+            if !own.iter().any(|g| g.at == at && g.cut == cut) {
+                own.push(Gift { at, share, cut });
             }
         };
         for (&item, all) in &content.givers {
@@ -504,35 +503,33 @@ impl Index {
                 };
                 let work = |a| Index::is_work(content.actions.get(a));
                 if !matches!(at, Entry::Recipe(a) if !work(a)) {
-                    add(item, at, gives.milli);
+                    add(item, at, Some(gives.share), false);
                 }
             }
         }
+        let cut = givers::butchered(content);
         for (foe, _) in content.creatures.iter() {
             if home_of(content, foe).is_none() {
                 continue;
             }
-            let mut own: BTreeMap<ItemId, u64> = BTreeMap::new();
-            let givers::Leaves { drops, cuts } = givers::leaves(content, foe);
-            for (item, milli) in drops.into_iter().chain(cuts) {
-                *own.entry(item).or_default() += milli;
-            }
-            own.retain(|_, milli| *milli > 0);
-            for (item, milli) in own {
-                add(item, Entry::Creature(foe), milli);
+            let givers::Left { drops, cuts } = givers::left(content, foe, &cut);
+            for (all, cut) in [(drops, false), (cuts, true)] {
+                for (item, share) in all {
+                    add(item, Entry::Creature(foe), Some(share), cut);
+                }
             }
         }
         for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
             if let Some(store) = def.herd.as_ref().and_then(|herd| herd.store) {
-                add(store, Entry::Recipe(id), 0);
+                add(store, Entry::Recipe(id), None, false);
             }
             if let Some(tree) = &def.tree {
-                add(tree.log, Entry::Recipe(id), 0);
+                add(tree.log, Entry::Recipe(id), None, false);
             }
         }
         for (id, species) in content.species.iter() {
             for product in &species.gives {
-                add(product.item, Entry::Animal(id), ONE);
+                add(product.item, Entry::Animal(id), Some(Share::ONE), false);
             }
         }
         for (&item, all) in &out {

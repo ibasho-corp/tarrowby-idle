@@ -844,13 +844,14 @@ fn two_recipes_that_became_one_keep_what_both_saved_up() {
     for (one, other) in [("rivet", "nail"), ("peg", "tile")] {
         let mut sim = sim(17);
         let (first, second) = (format!("make_{one}"), format!("make_{other}"));
-        for (name, action, n, below, sell_rare) in
-            [(one, &first, 2, 40, true), (other, &second, 3, 25, false)]
-        {
+        for (name, action, (n, at), below, sell_rare) in [
+            (one, &first, (2, 20), 40, true),
+            (other, &second, (3, 12), 25, false),
+        ] {
             let rule = Rule {
                 below: Some(ql(below)),
                 sell_rare,
-                saved: BTreeMap::from([pile(&sim, name, n, ql(10 + below))]),
+                saved: BTreeMap::from([pile(&sim, name, n, ql(at))]),
             };
             let action = self::action(&sim, action);
             sim.world.autosell.insert(action, rule);
@@ -870,7 +871,7 @@ fn two_recipes_that_became_one_keep_what_both_saved_up() {
         assert_eq!((rule.below, rule.sell_rare), (Some(ql(25)), false));
         let pile = &rule.saved[&StackKey::common(item)];
         let sum: u64 = pile.first(u64::MAX).iter().map(|lot| lot.ql_sum).sum();
-        assert_eq!(sum, 2 * u64::from(ql(50).0) + 3 * u64::from(ql(35).0));
+        assert_eq!(sum, 2 * u64::from(ql(20).0) + 3 * u64::from(ql(12).0));
         // It is as large as one that was never apart, and sells as that does.
         assert!(pile.size > 0);
         assert_eq!(reopened(&opened).world, opened.world);
@@ -1029,4 +1030,71 @@ fn a_sale_is_said_to_any_sink_once() {
     }
     let plain = |e: &Event| matches!(e, Event::Sold { .. } | Event::Coins { .. });
     assert!(!sink.events.iter().any(plain));
+}
+
+/// Goods saved up under the old mark are not sold under a lower one: nine of quality 90
+/// go back when the mark comes down to 44, and with no room they wait and never sell.
+#[test]
+fn what_is_over_a_lowered_mark_is_never_sold() {
+    for (name, goods) in [("make_nail", "nail"), ("make_tile", "tile")] {
+        for (room, off) in [(true, false), (false, false), (true, true), (false, true)] {
+            let mut sim = sim(9);
+            let of = item(&sim, goods);
+            let single = !sim.content.items.get(of).stack;
+            below(&mut sim, name, 100);
+            let (key, nine) = pile(&sim, goods, 9, ql(90));
+            let id = action(&sim, name);
+            there(sim.world.autosell.get_mut(&id))
+                .saved
+                .insert(key, nine);
+            if !room {
+                sim.world.bank.slots = sim.world.bank.used(&sim.content);
+            }
+            if off {
+                done(say(&mut sim, name, AutoSell::Below(None)));
+            }
+            below(&mut sim, name, 44);
+            // Single things take no slot, so they always go back.
+            let returned = room || single;
+            assert_eq!(
+                saved(&sim, name, of),
+                if returned { 0 } else { 9 },
+                "{name}"
+            );
+            let sim = reopened(&sim);
+            let mut live = sim.clone();
+            let mut gone = sim.clone();
+            for sim in [&mut live, &mut gone] {
+                start(sim, name);
+            }
+            let mut events = Vec::new();
+            for _ in 0..12 {
+                events.extend(pass(&mut live, 300));
+            }
+            let report = away(&mut gone, 3_600, 7_777);
+            assert_eq!(live.world, gone.world, "{name}");
+            assert_eq!(reopened(&live).world, live.world, "{name}");
+            let all = sold(&events, of);
+            assert!(all.0 > 100, "{name}: {all:?}");
+            assert_eq!(report.sold[&of], all, "{name}");
+            // The nine are all still his, wherever they are: none he makes is as good.
+            let good = |at: Ql| at >= ql(89);
+            let bank = &live.world.bank;
+            let stacks = bank.stacks_of(of).map(|(_, s)| s.count_if(good));
+            let singles = held(&live, of).into_iter();
+            let singles = singles.filter(|((_, at), _)| good(*at)).map(|(_, n)| n);
+            let rule = there(live.world.autosell.get(&id));
+            let lots = rule.saved.values().flat_map(|pile| pile.first(u64::MAX));
+            let lots = lots.filter(|lot| good(lot.ql())).map(|lot| lot.count);
+            let nine = stacks.chain(singles).chain(lots).sum::<u64>();
+            assert_eq!(nine, 9, "{name}, room {room}, off {off}");
+            // Under a mark over them they go again, all that make a sale at once.
+            if !returned {
+                let mut sim = live.clone();
+                below(&mut sim, name, 100);
+                assert!(saved(&sim, name, of) < 10);
+                assert_eq!(reopened(&sim).world, sim.world, "{name}");
+            }
+        }
+    }
 }

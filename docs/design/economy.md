@@ -181,8 +181,9 @@ quality, off at first, and "Keep Rare", on at first.
   up** with the recipe: those worth 1c or more are sold ten at once, those worth less as soon as there are enough for a
   bundle, at the bank's size. Each sale pays the bank's price for all of it together, as a sale is paid in whole copper:
   a thing worth 1.9c brings 1c alone, and ten of them 19c.
-- What is saved up takes no slot, and no work uses it. "Take Back" puts it in the bank, and so does switching Sell Below
-  off. With no room in the bank it stays saved up, and the window says why.
+- What is saved up takes no slot, and no work uses it. "Take Back" puts it in the bank. A lower Sell Below puts back
+  what is saved up and not below it, and Off all of it (ticket 0744). With no room in the bank it stays saved up, and
+  the window says why; what isn't below the mark is never sold.
 - The recipe's sheet has the button "Auto-Sell Off"; while it sells it is lit and says under which quality ("Auto-Sell <"
   and the quality with its gem), and the line under the pointer says whether rare ones are kept. Its window has Sell Below Quality (steps of 5 and 1, and
   Off), Keep Rare, and Saved Up with how many there are of how many a sale takes.
@@ -214,7 +215,8 @@ Ticket 0735. In the bank and in the pantry.
   - **Quality**: below a whole number or from it on.
 - A filter never unticks anything. The quality looks
   inside a tray: it shows, and a tick means, only the copies of that quality. A tray keeps the last qualities
-  ticked of it. Bundles and a thing by itself go whole, by the quality they show.
+  ticked of it. Bundles go whole, by the quality they show. A thing by itself goes by the best quality it
+  had, as with Sell Below: a spare worn down to 25 that is 80 once repaired is not below 30.
 - The sheet says how many stacks and items are ticked, what they sell for, how many bundles they make and what those
   sell for, and what is left out: locked, in use, never sold, only in bundles, too few for a bundle, worth nothing.
 - What is locked or in use can't be ticked, and is let go of when it becomes so. It isn't ticked again by itself.
