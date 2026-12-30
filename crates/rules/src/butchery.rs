@@ -11,14 +11,19 @@
 //! missed goes down again by itself and never piles up (ticket 0654).
 //! Each attempt says what came of it ([`Event::Butchered`]).
 
+use std::cmp::Reverse;
+
 use crate::combat::Fight;
 use crate::content::kinds::action::Input;
 use crate::event::{Event, Sink};
-use crate::ids::{ActionId, CreatureId, ItemId};
+use crate::gear::{Rack, Work};
+use crate::ids::{ActionId, CreatureId, ItemId, ToolKind};
+use crate::mods::{self, Gathered};
 use crate::sim::Sim;
 use crate::state::{Rarity, Until};
 use crate::units::{Chance, Steps};
-use crate::work::{self, Job};
+use crate::work::plan::{self, Plan};
+use crate::work::{self, Job, check};
 
 /// The least chance at which the character cuts a corpse by itself: under it
 /// the corpse is left for when the skill is higher.
@@ -60,7 +65,13 @@ pub fn waiting(sim: &Sim) -> u64 {
 /// has room to cut, the one with the best chance, then the lowest id.
 #[must_use]
 pub fn best(sim: &Sim) -> Option<ActionId> {
-    // Looked for at every kill.
+    next(sim).map(|plan| plan.action)
+}
+
+/// The plan of the [`best`] cut. Looked for at every kill, so the chances come first,
+/// from bonuses gathered once, and only the likeliest is planned until one can be done.
+fn next(sim: &Sim) -> Option<Plan> {
+    let (content, world) = (&*sim.content, &sim.world);
     let kinds = sim.content.cuts.iter().copied().filter(|&cut| {
         let held = |input: &Input| match *input {
             Input::Item { item, .. } => sim.world.bank.stacks_of(item).any(|(_, s)| s.count > 0),
@@ -68,12 +79,32 @@ pub fn best(sim: &Sim) -> Option<ActionId> {
         };
         sim.content.actions.get(cut).inputs.iter().all(held)
     });
-    let open = kinds.filter_map(|action| {
-        let plan = sim.plan(action, None).ok()?;
-        (plan.missing.is_empty() && plan.chance >= LEAST).then_some((plan.chance, action))
+    let mut kinds = kinds.peekable();
+    kinds.peek()?;
+    let lasting: Vec<_> = mods::lasting(content, world).collect();
+    let mut rack: Option<(ToolKind, Rack<'_>)> = None;
+    let chances = kinds.map(|action| {
+        let def = content.actions.get(action);
+        let hand = def.tool.as_ref().and_then(|tool| {
+            if rack.as_ref().is_none_or(|(kind, _)| *kind != tool.kind) {
+                rack = Some((tool.kind, Rack::of(content, &world.bank, tool.kind)));
+            }
+            let (_, rack) = rack.as_ref()?;
+            let (id, ql) = rack.used(world, Work::At(action))?;
+            Some(check::in_hand(content, &world.bank, id, ql))
+        });
+        let with = (def, hand.map(|hand| hand.instance));
+        let help = Gathered::beside(lasting.clone(), content, world, with);
+        let odds = plan::odds((content, world), action, hand, def.difficulty, &help);
+        (odds.chance, action)
     });
-    open.reduce(|best, next| if next.0 > best.0 { next } else { best })
-        .map(|(_, action)| action)
+    let mut chances: Vec<(Chance, ActionId)> = chances.filter(|&(c, _)| c >= LEAST).collect();
+    // Of equal ones the first stays the first.
+    chances.sort_by_key(|&(chance, _)| Reverse(chance));
+    let mut plans = chances
+        .into_iter()
+        .filter_map(|(_, action)| sim.plan(action, None).ok());
+    plans.find(|plan| plan.missing.is_empty())
 }
 
 /// The steps from a kill of `creature` to the next foe, on average: its `respawn`,
@@ -149,9 +180,10 @@ pub(crate) fn cut(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> u32 
     if sim.world.settings.no_butcher {
         return 0;
     }
-    let Some(action) = best(sim) else {
+    let Some(plan) = next(sim) else {
         return 0;
     };
+    let action = plan.action;
     let job = Job {
         action,
         target: None,
@@ -162,7 +194,7 @@ pub(crate) fn cut(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> u32 
         success: false,
         got: Vec::new(),
     };
-    let Ok(done) = work::once(sim, job, None, &mut noted) else {
+    let Ok(done) = work::once_as(sim, (job, plan), None, &mut noted) else {
         return 0;
     };
     let Noted { success, got, .. } = noted;

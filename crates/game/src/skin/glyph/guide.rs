@@ -102,6 +102,9 @@ mod tests {
             if goal.recipe == Some("improve_metal") {
                 said.push(text("guide.lacks"));
             }
+            if goal.recipe.is_some() {
+                said.push(text("guide.sold"));
+            }
             for how in said {
                 let spec = crate::CONSOLE.sized(130, 29);
                 let mut buf = GlyphBuffer::with_spec(spec, Cell::new(' ', black, black));

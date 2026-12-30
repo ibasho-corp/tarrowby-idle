@@ -2,16 +2,18 @@
 //! is locked or in use, never more than was chosen, and for what was said before.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use proptest::prelude::*;
 use rules::bank_cmd::{BankCmd, sale_of};
 use rules::choice::{self, Chosen, Kept, Takes, kept};
-use rules::content::fixtures;
+use rules::content::{Content, ContentFile, fixtures};
 use rules::in_use::InUse;
 use rules::state::{Activity, Instance, Pick, Rarity, StackKey, Until};
+use rules::trade::Sale;
 use rules::units::{Coins, Ql};
 use rules::work::Source;
-use rules::{Command, Event, Holding, ItemId, Refusal, Sim, bundle};
+use rules::{Command, Event, Holding, InstanceId, ItemId, Refusal, Sim, bundle};
 use shuyi_core::TurnRules;
 
 const ALL: Ql = Ql(u32::MAX);
@@ -37,6 +39,19 @@ fn all_of(what: Holding) -> Chosen {
         count: u64::MAX,
     }
 }
+
+/// Two things worth nothing, and one that sells by itself.
+const DREGS: &str = r#"(
+    items: [
+        (id: "slag", stack: true, weight: "1kg", value: "0", icon: "s"),
+        (id: "shard", weight: "1kg", value: "0", icon: "s"),
+        (id: "ring", weight: "10g", value: "90.00c", icon: "r"),
+    ],
+    text: {
+        "item.slag": "Slag", "item.slag.about": "Slag.", "item.shard": "Shard",
+        "item.shard.about": "A shard.", "item.ring": "Ring", "item.ring.about": "A ring.",
+    },
+)"#;
 
 fn bank(sim: &mut Sim, cmd: BankCmd) -> Result<Vec<Event>, Refusal> {
     sim.apply(&Command::Bank(cmd))
@@ -133,6 +148,31 @@ fn a_cut_lies_between_the_whole_points_a_stack_keeps() {
 }
 
 #[test]
+fn a_thing_named_as_itself_and_as_a_bundle_sells_once() {
+    let mut sim = bare();
+    let mut saw = Instance::new(item(&sim, "saw"), ql(40));
+    saw.best = ql(60);
+    let id = InstanceId(7);
+    sim.world.bank.instances.insert(id, saw);
+    // The better one is the saw in use.
+    copies(&mut sim, "saw", 1, ql(90));
+    let own = all_of(Holding::Instance(id));
+    let once = choice::takes(&sim, &[own]);
+    assert_eq!(once.sale.count, 1);
+    let twice = vec![
+        own,
+        Chosen {
+            packed: true,
+            ..own
+        },
+    ];
+    assert_eq!(choice::takes(&sim, &twice), once);
+    let before = sim.world.coins.0;
+    bank(&mut sim, BankCmd::SellMany(twice)).unwrap();
+    assert_eq!(sim.world.coins.0 - before, once.sale.pays.0);
+}
+
+#[test]
 fn what_is_locked_or_used_after_it_was_chosen_stays() {
     let mut sim = bare();
     let log = item(&sim, "log_birch");
@@ -160,6 +200,47 @@ fn what_is_locked_or_used_after_it_was_chosen_stays() {
     let few = Err(Refusal::Rule(bundle::REFUSED_TOO_FEW));
     assert_eq!(bank(&mut sim, BankCmd::BundleMany(chosen)), few);
     assert_eq!(sim.hash(), hash);
+}
+
+#[test]
+fn what_is_worth_nothing_is_never_sold_by_a_choice() {
+    let files = [
+        ("tiny.ron", fixtures::TINY),
+        ("parts.ron", fixtures::PARTS),
+        ("upgrade.ron", fixtures::UPGRADE),
+        ("pantry.ron", fixtures::PANTRY),
+        ("dregs.ron", DREGS),
+    ];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    let content = Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}"));
+    let mut sim = Sim::new(Arc::new(content), 3);
+    let slag = item(&sim, "slag");
+    let slag = sim.world.bank.put(slag, Rarity::Common, 9, ql(50));
+    let shard = copies(&mut sim, "shard", 4, ql(50));
+    let dear = copies(&mut sim, "ring", 2, ql(50));
+    let worthless = [slag, shard].map(|key| all_of(Holding::Stack(key)));
+    let said = choice::takes(&sim, &worthless);
+    assert_eq!((said.units, said.sale), (13, Sale::default()));
+    assert_eq!(said.bundles, 0);
+    let before = sim.world.clone();
+    assert!(bank(&mut sim, BankCmd::SellMany(worthless.to_vec())).is_err());
+    assert_eq!(sim.world, before);
+    // With what pays, only that goes.
+    let mut all = worthless.to_vec();
+    all.push(all_of(Holding::Stack(dear)));
+    let said = choice::takes(&sim, &all);
+    assert_eq!((said.units, said.sale.count), (15, 2));
+    let coins = sim.world.coins.0;
+    let events = bank(&mut sim, BankCmd::SellMany(all)).unwrap();
+    let sales = events.iter().filter(|e| matches!(e, Event::Sold { .. }));
+    assert_eq!(sales.count(), 1);
+    assert_eq!(sim.world.coins.0 - coins, said.sale.pays.0);
+    assert_eq!(there(&sim, Holding::Stack(slag)), 9);
+    let left = |key: StackKey| {
+        let things = sim.world.bank.instances.of_with(key.item);
+        things.map(|(.., n)| n).sum::<u64>()
+    };
+    assert_eq!((left(shard), left(dear)), (4, 0));
 }
 
 #[test]

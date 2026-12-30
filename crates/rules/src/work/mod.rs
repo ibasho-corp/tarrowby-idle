@@ -670,6 +670,24 @@ pub(crate) fn once(
     length: Option<u32>,
     sink: &mut dyn Sink,
 ) -> Result<Once, StopReason> {
+    // 1. (Start refused an id the plan refuses: never here.)
+    let rares = match &sim.world.activity {
+        Activity::Working(work) if work.action == job.action => &work.rare[..],
+        _ => &[],
+    };
+    let plan = sim
+        .plan_job((job.action, job.target, job.until), rares)
+        .map_err(|why| stop_of(&why))?;
+    once_as(sim, (job, plan), length, sink)
+}
+
+/// [`once`] with its plan, made just now.
+pub(crate) fn once_as(
+    sim: &mut Sim,
+    (job, plan): (Job, Plan),
+    length: Option<u32>,
+    sink: &mut dyn Sink,
+) -> Result<Once, StopReason> {
     let Job {
         action,
         target,
@@ -682,10 +700,6 @@ pub(crate) fn once(
         _ => None,
     };
     let rares = own.as_deref().unwrap_or_default();
-    // 1. (Start refused an id the plan refuses: never here.)
-    let plan = sim
-        .plan_job((action, target, until), rares)
-        .map_err(|why| stop_of(&why))?;
     // 2.
     if let Some(refusal) = plan.missing.first() {
         return Err(stop_of(refusal));

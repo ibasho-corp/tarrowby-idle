@@ -220,6 +220,58 @@ fn a_heap_of_corpses_goes_down_between_foes() {
     assert_eq!(u64::from(cut) + held(&sim, "corpse_hare"), kills + 60);
 }
 
+/// The cut made is the likeliest of all that can be done, as when each is planned whole:
+/// whatever corpses, knives, skill and room there are.
+#[test]
+fn the_best_cut_is_the_likeliest_of_all_plans() {
+    let slow = |sim: &Sim| {
+        let mut best: Option<(Chance, ActionId)> = None;
+        for &cut in &sim.content.cuts {
+            let plan = sim.plan(cut, None).unwrap();
+            let can = plan.missing.is_empty() && plan.chance >= rules::butchery::LEAST;
+            if can && best.is_none_or(|(chance, _)| plan.chance > chance) {
+                best = Some((plan.chance, cut));
+            }
+        }
+        best.map(|(_, cut)| cut)
+    };
+    let mut luck = shuyi_core::rng::SimRng::stream(5, "cuts");
+    let mut seen = std::collections::BTreeSet::new();
+    for seed in 0..300 {
+        let mut below = |n: u32| luck.next_u32() % n;
+        let mut sim = at([1, 8, 30, 90][below(4) as usize], seed);
+        let content = sim.content.clone();
+        for &cut in &content.cuts {
+            for input in &content.actions.get(cut).inputs {
+                if let rules::content::kinds::action::Input::Item { item, .. } = input
+                    && below(3) > 0
+                {
+                    sim.world.grant(&content, *item, below(3), Ql(300_000));
+                }
+            }
+            sim.world.familiarity.insert(cut, below(400));
+        }
+        for (item, def) in content.items.iter() {
+            if (def.tool.is_some() || def.equip.is_some()) && below(4) == 0 {
+                sim.world
+                    .grant(&content, item, 1, Ql(below(90) * Ql::SCALE));
+            }
+        }
+        if below(3) == 0 {
+            sim.world.bank.slots = 0;
+        }
+        for stack in sim.world.bank.stacks.values_mut() {
+            stack.locked = below(4) == 0;
+        }
+        let best = rules::butchery::best(&sim);
+        assert_eq!(best, slow(&sim), "{seed}");
+        seen.insert(best);
+    }
+    // None at all, and each of the cuts there are.
+    let content = with_hunt();
+    assert_eq!(seen.len(), content.cuts.len() + 1, "{seen:?}");
+}
+
 #[test]
 fn a_hopeless_corpse_waits_for_a_better_hand() {
     let mut sim = at(2, 7);

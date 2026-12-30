@@ -151,10 +151,10 @@ fn speed_up(ctx: &mut Ctx<Data>) {
 /// Saves the open world, if one is open, which stands as `run` then.
 fn save(game: &mut Game<Data>, run: Run) {
     let now = clock::now_ms();
-    let Some(write) = game
-        .screen_mut::<Shell>()
-        .map(|screen| screen.prepare_save(now, run))
-    else {
+    let Some(write) = game.screen_mut::<Shell>().map(|screen| {
+        screen.finish_unseen();
+        screen.prepare_save(now, run)
+    }) else {
         return;
     };
     let result = saves::write(&mut game.ctx_mut().storage, &write);

@@ -24,6 +24,7 @@
 //!   units better by a fine band ([`crate::units::Fine`]) stay.
 //! - All else is as if it was kept: skill, records, luck and what is said of it.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -76,6 +77,33 @@ pub struct Rule {
     /// What waits until there is enough of it for a sale, whose size it has.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub saved: BTreeMap<StackKey, Pile>,
+}
+
+impl Rule {
+    /// Saves up `pile` too, with what there is of `key`.
+    fn join(&mut self, content: &Content, key: StackKey, pile: Pile) {
+        match self.saved.entry(key) {
+            Entry::Vacant(none) => {
+                none.insert(pile);
+            }
+            Entry::Occupied(own) => {
+                let own = own.into_mut();
+                own.join(pile);
+                measure(content, (key.item, key.rarity), own);
+            }
+        }
+    }
+
+    /// Takes in the rule of another recipe that is this one now: what both saved up, and
+    /// of what the player said the one that sells less.
+    fn merge(&mut self, content: &Content, other: Rule) {
+        // None sells nothing, so it is the lowest mark.
+        self.below = self.below.min(other.below);
+        self.sell_rare &= other.sell_rare;
+        for (key, pile) in other.saved {
+            self.join(content, key, pile);
+        }
+    }
 }
 
 /// The recipes the player said something of.
@@ -490,7 +518,8 @@ fn read(text: &str) -> (&str, Rule, BankDto) {
 }
 
 /// The rules of `saved` into `world`, whose bank is there. What is saved up for a recipe
-/// that is no more, or doesn't sell any more, goes to the bank.
+/// that is no more, or doesn't sell any more, goes to the bank. Two recipes, or two items,
+/// that are one now have what both saved up.
 pub(crate) fn load(saved: &[String], world: &mut World, load: &mut Loader<'_>) {
     for text in saved {
         let (action, mut rule, held) = read(text);
@@ -501,7 +530,7 @@ pub(crate) fn load(saved: &[String], world: &mut World, load: &mut Loader<'_>) {
             for mut pile in piles {
                 if action.is_some() {
                     measure(load.content, (key.item, key.rarity), &mut pile);
-                    rule.saved.insert(StackKey { tier: 0, ..key }, pile);
+                    rule.join(load.content, StackKey { tier: 0, ..key }, pile);
                 } else {
                     give_back(world, key, pile);
                 }
@@ -513,7 +542,12 @@ pub(crate) fn load(saved: &[String], world: &mut World, load: &mut Loader<'_>) {
         }
         world.bank.instances.append(held.instances);
         if let Some(action) = action.filter(|_| rule != Rule::default()) {
-            world.autosell.insert(action, rule);
+            match world.autosell.entry(action) {
+                Entry::Vacant(none) => {
+                    none.insert(rule);
+                }
+                Entry::Occupied(own) => own.into_mut().merge(load.content, rule),
+            }
         }
     }
 }

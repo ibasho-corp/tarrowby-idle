@@ -8,7 +8,8 @@
 //!
 //! - What is locked or in use is left out, also when it became so after it was chosen.
 //! - No more goes of a thing than was chosen: work may have brought more since.
-//! - What is worth less than a copper apiece isn't sold but in bundles.
+//! - What is worth less than a copper apiece isn't sold but in bundles, and what is worth
+//!   nothing at all stays: a choice never sells anything for 0.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,6 +81,15 @@ pub fn kept(sim: &Sim, used: &InUse<'_>, what: Holding, packed: bool) -> Option<
         Some(Kept::InUse)
     } else {
         (!sold(&sim.content, item)).then_some(Kept::NeverSold)
+    }
+}
+
+/// `sale`, or none of it when it pays nothing.
+fn paying(sale: Sale) -> Sale {
+    if sale.pays == Coins(0) {
+        Sale::default()
+    } else {
+        sale
     }
 }
 
@@ -170,6 +180,8 @@ pub fn shares(sim: &Sim, used: &InUse<'_>, chosen: &[Chosen]) -> Vec<Share> {
             }
             // A plain copy is chosen with its tray, by the item and rarity.
             Holding::Instance(id) if id.0 >= FIRST_COPY => {}
+            // One thing has no bundles: named so too, it would sell twice.
+            Holding::Instance(_) if one.packed => {}
             Holding::Instance(id) => {
                 if let Some(own) = bank.instances.get(&id).filter(|own| way.holds(own.ql)) {
                     let key = StackKey {
@@ -262,7 +274,7 @@ impl Share {
         };
         let mut takes = Takes {
             units,
-            sale,
+            sale: paying(sale),
             ..Takes::default()
         };
         if let Some(offer) = self.offer(sim, tray.as_ref()) {
@@ -368,15 +380,20 @@ pub(crate) fn sell(sim: &mut Sim, chosen: &[Chosen], sink: &mut dyn Sink) -> Res
                 let sale = bundle::sale_at(sim, key, count, better);
                 bundle::sell_off(sim, key, count, sale, sink)
             }
-            // What sells only in bundles stays.
+            // What sells only in bundles stays, and what is worth nothing.
             (Part::Units(way, count), _) => {
-                let sale = sale_at(sim, key, way, count, better);
+                let sale = paying(sale_at(sim, key, way, count, better));
                 if sale.count == 0 {
                     continue;
                 }
                 sell_units(sim, key, way, sale, sink)
             }
-            (Part::Things(_), Some(tray)) => sell_tray(sim, &tray, u64::MAX, better, sink),
+            (Part::Things(_), Some(tray)) => {
+                if paying(tray.sale_at(&sim.content, u64::MAX, better)).count == 0 {
+                    continue;
+                }
+                sell_tray(sim, &tray, u64::MAX, better, sink)
+            }
             (Part::Things(_), None) => continue,
         };
         paid.0 = paid.0.saturating_add(pays.0);

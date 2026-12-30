@@ -32,8 +32,11 @@ balance bots measure.
 
 A small **guide**, a slip of vellum at the foot of the sidebar, suggests the
 next step until the player puts it away. It never blocks anything. A click
-on it goes to where the step is done (ticket 0509). Its steps, each read
-from what the world has done:
+on it goes to where the step is done (ticket 0509). A step to make something
+also counts what was made since it was shown and sold by Auto-Sell; a step the
+player is sent back to, for the next recipe takes its goods, counts what is
+held, and says so when Auto-Sell sells them. Its steps, each read from what
+the world has done:
 
 | Chain | Steps |
 |---|---|

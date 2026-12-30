@@ -44,6 +44,7 @@ pub mod grove;
 pub mod homestead;
 pub mod hunt;
 pub mod in_use;
+mod kept;
 pub mod kit_list;
 pub mod kitchen;
 pub mod loads;

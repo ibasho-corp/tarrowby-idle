@@ -1002,16 +1002,35 @@ impl StackDto {
 
     /// It, as the bank keeps it.
     fn stack(&self) -> Stack {
+        // No unit is better than 100%: a damaged sum would be written as nonsense, and
+        // the next load would lose the stack.
+        let most = |count: u64| count.saturating_mul(Ql::MAX.0.into());
         let whole = Lot {
             count: self.count,
-            ql_sum: self.ql_sum,
+            ql_sum: self.ql_sum.min(most(self.count)),
         };
+        let bands = self.bands.iter();
+        let bands: Vec<_> = bands.map(|&(b, n, sum)| (b, n, sum.min(most(n)))).collect();
         let mut stack = match read_lots(&self.lots) {
             Some((lots, top)) if !lots.is_empty() => Stack::of_lots(whole, &lots, top),
-            _ => Stack::of_bands(whole, &self.bands, &self.tops),
+            _ => Stack::of_bands(whole, &bands, &self.tops),
         };
         stack.locked = self.locked;
         stack
+    }
+}
+
+/// Gives each of `things` a number of its own. In a damaged save two can have one: the
+/// first keeps it, and the other isn't lost.
+fn own_numbers(things: &mut [InstanceDto]) {
+    let last = things.iter().map(|i| i.id).max();
+    let mut spare = last.map_or(0, |last| last.saturating_add(1));
+    let mut seen = BTreeSet::new();
+    for thing in things {
+        if !seen.insert(thing.id) {
+            thing.id = spare;
+            spare = spare.saturating_add(1);
+        }
     }
 }
 
@@ -1830,6 +1849,7 @@ impl SavePart for Bank {
         let mut copies = Singles::default();
         read_copies(dto.copies, &mut copies, &mut bank, load);
         bank.instances.append(copies);
+        own_numbers(&mut dto.instances);
         for mut i in dto.instances {
             let (Some(item), Some(rarity)) = (load.item(&i.item), rarity_of(&i.rarity)) else {
                 let tier = rarity_of(&i.rarity).unwrap_or_default();

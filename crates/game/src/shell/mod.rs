@@ -97,7 +97,9 @@ pub struct Shell {
     session: Session,
     /// What the player is looking at.
     ui: UiState,
-    /// Commands that go on, one in each frame ([`Intent::RunAll`]).
+    /// Commands that go on, one in each frame ([`Intent::RunAll`]). All of them are done
+    /// before the player leaves the page, the game or the screen: none ever meets another
+    /// game ([`Shell::finish`]).
     rest: VecDeque<Command>,
     /// The view last built.
     view: ShellView,
@@ -396,6 +398,7 @@ impl Shell {
     /// Imports the save `text` in place of the open world, which is saved
     /// first and so becomes the previous save.
     fn import(&mut self, ctx: &mut Ctx<Data>, text: &str) {
+        self.finish(ctx);
         self.save(ctx);
         let content = ctx.game.own.clone();
         match saves::import(&mut ctx.storage, &content, text, clock::now_ms()) {
@@ -635,10 +638,39 @@ impl Shell {
         self.ui.guide.kept.write(ctx);
     }
 
+    /// Does `command` and says what came of it.
+    fn order(&mut self, ctx: &mut Ctx<Data>, command: &Command) {
+        match self.session.apply(command) {
+            Ok(events) => self.done(ctx, command, &events),
+            Err(refusal) => self.refused(ctx, &refusal),
+        }
+    }
+
+    /// Does at once all that goes on, one in each frame, and says what came of it.
+    fn finish(&mut self, ctx: &mut Ctx<Data>) {
+        let (rest, here) = (std::mem::take(&mut self.rest), !self.ui.elsewhere);
+        // Another window has the game: this one is never saved again.
+        for command in rest.iter().filter(|_| here) {
+            self.order(ctx, command);
+        }
+    }
+
+    /// Does at once all that goes on, where nobody looks any more: the window closes.
+    pub fn finish_unseen(&mut self) {
+        let (rest, here) = (std::mem::take(&mut self.rest), !self.ui.elsewhere);
+        for command in rest.iter().filter(|_| here) {
+            // One that is refused changes nothing.
+            let _ = self.session.apply(command);
+        }
+    }
+
     /// Carries out `intents`: the last of them that pauses saves and
     /// opens the game's menu.
     fn run(&mut self, ctx: &mut Ctx<Data>, intents: Vec<Intent>) -> Transition<Data> {
         let (mut pause, mut credits) = (false, false);
+        if intents.iter().any(Intent::leaves) {
+            self.finish(ctx);
+        }
         let rest = self.rest.pop_front().map(Intent::Run);
         for intent in intents.into_iter().chain(rest) {
             // Nothing is played here while another window has the game.
@@ -646,10 +678,7 @@ impl Shell {
                 continue;
             }
             match intent {
-                Intent::Run(command) => match self.session.apply(&command) {
-                    Ok(events) => self.done(ctx, &command, &events),
-                    Err(refusal) => self.refused(ctx, &refusal),
-                },
+                Intent::Run(command) => self.order(ctx, &command),
                 Intent::RunAll(all) => self.rest.extend(all),
                 Intent::Open(_)
                 | Intent::Guide
@@ -1309,6 +1338,7 @@ impl Screen<Data> for Shell {
             self.ui.finds.tick(input.ticks(), moved);
         }
         let kept = self.ui.guide.kept;
+        self.ui.guide.count(&self.session.sim, &out);
         self.ui.guide.tick(&self.session.sim, input.ticks());
         if self.ui.guide.kept != kept {
             self.ui.guide.kept.write(ctx);

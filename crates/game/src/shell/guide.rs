@@ -10,6 +10,10 @@
 //! chain done is left behind for good: what is used up later is not asked
 //! for again.
 //!
+//! A goal to make something also counts what was made since it was shown, for Auto-Sell
+//! may sell it at once. One the player is sent back to, for the next recipe takes it,
+//! counts only what is held, and says so when Auto-Sell sells it.
+//!
 //! A click on the note goes to the goal's page, its tab and its recipe;
 //! its close mark puts the guide away for this world. That, and the chain
 //! reached, are kept beside the save and not in it ([`Kept`]): they change
@@ -20,7 +24,8 @@ use rules::bots::Lesson;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionKind, Input, Req};
 use rules::content::kinds::shop::Give;
-use rules::ids::{ActionId, SkillId, TagId};
+use rules::event::Event;
+use rules::ids::{ActionId, ItemId, SkillId, TagId};
 use rules::ranch::breed;
 use rules::refusal::Refusal;
 use rules::state::{Lot, Pick, Rarity};
@@ -37,6 +42,7 @@ use crate::fmt::Fmt;
 use crate::pages::kitchen::{lists_recipes, shows_recipes};
 use crate::pages::workbench::takes;
 use crate::pages::{Place, bench_list, combat, hunt, tabs};
+use crate::session::FrameOut;
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
@@ -115,6 +121,24 @@ pub struct Goal {
     pub icon: &'static str,
     /// What it asks.
     pub mark: Mark,
+}
+
+impl Goal {
+    /// What is to be made for it, if it is a goal to make something.
+    fn makes(&self, sim: &Sim) -> Option<ItemId> {
+        let (Mark::Have(id, ..) | Mark::Bundle(id)) = self.mark else {
+            return None;
+        };
+        self.recipe?;
+        sim.content.items.find(id).map(|(item, _)| item)
+    }
+
+    /// Whether Auto-Sell sells some of what its recipe makes.
+    fn is_sold(&self, sim: &Sim) -> bool {
+        let recipe = self.recipe.and_then(|id| sim.content.actions.find(id));
+        let rule = recipe.and_then(|(action, _)| sim.world.autosell.get(&action));
+        rule.is_some_and(|rule| rule.below.is_some())
+    }
 }
 
 /// A goal on a page of cards or a fixed page.
@@ -390,6 +414,14 @@ fn bundled(sim: &Sim, id: &str) -> Option<u64> {
     Some(own.map(|key| sim.world.bank.bundled(*key).1).sum())
 }
 
+/// How many of `id` are saved up by Auto-Sell, not sold yet.
+fn saved_up(sim: &Sim, id: &str) -> Option<u64> {
+    let (item, _) = sim.content.items.find(id)?;
+    let saved = sim.world.autosell.values().flat_map(|rule| &rule.saved);
+    let own = saved.filter(|(key, _)| key.item == item);
+    Some(own.map(|(_, pile)| pile.count()).sum())
+}
+
 /// How many of `id` there are towards a bundle of it, and how many one takes.
 fn to_bundle(sim: &Sim, id: &str) -> Option<(u64, u64)> {
     /// The quality one is thought to have where there is none yet.
@@ -423,7 +455,7 @@ fn slots_bought(sim: &Sim) -> bool {
     })
 }
 
-/// How much of `mark` the world has, and how much it asks; `None` when the
+/// How much of `mark` the world has now, and how much it asks; `None` when the
 /// content doesn't have what it names (a goal that can't be done).
 pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
     let world = &sim.world;
@@ -442,7 +474,9 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
         Mark::Have(item, n, _) => (held(sim, item)?, u64::from(n)),
         Mark::Sold(action, item) => {
             let bundled = bundled(sim, item)?;
-            let gone = did(action)?.saturating_sub(held(sim, item)?.saturating_add(bundled));
+            let there = held(sim, item)?.saturating_add(bundled);
+            let there = there.saturating_add(saved_up(sim, item)?);
+            let gone = did(action)?.saturating_sub(there);
             (u64::from(gone >= 2 && bundled == 0), 1)
         }
         Mark::Bundle(item) => match to_bundle(sim, item)? {
@@ -536,9 +570,20 @@ fn doable(sim: &Sim, goal: &Goal) -> bool {
     page && progress(sim, goal.mark).is_some()
 }
 
-/// The goal `sim`'s world is at from chain `first` on, `at` the one shown
-/// before: its chain, and its place in [`goals`].
-pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usize)> {
+/// Where the guide stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stand {
+    /// The chain.
+    chain: usize,
+    /// The goal, by its place in [`goals`].
+    at: usize,
+    /// Whether the player is sent back to it for what the next one's recipe takes.
+    back: bool,
+}
+
+/// Where the guide stands in `sim`'s world as it was `kept`, `at` the goal shown before.
+fn current(sim: &Sim, kept: &Kept, at: Option<usize>) -> Option<Stand> {
+    let first = kept.chain;
     // cut: a count, no list.
     let mut before: usize = CHAINS.iter().take(first).map(|chain| chain.len()).sum();
     for (n, chain) in CHAINS.iter().enumerate().skip(first) {
@@ -548,13 +593,19 @@ pub fn current(sim: &Sim, first: usize, at: Option<usize>) -> Option<(usize, usi
             .enumerate()
             .rposition(|(i, goal)| {
                 let past = at.is_some_and(|at| before + i < at);
-                doable(sim, goal) && met(sim, goal, past)
+                kept.past == Some(goal.id)
+                    || doable(sim, goal) && (met(sim, goal, past) || kept.made_all(sim, goal))
             })
             .map_or(0, |i| i + 1);
         let next = chain[from..].iter().position(|goal| doable(sim, goal));
         if let Some(i) = next {
             let shown = at.and_then(|at| at.checked_sub(before));
-            return Some((n, before + supplied(sim, chain, from + i, shown)));
+            let to = supplied(sim, chain, from + i, shown);
+            return Some(Stand {
+                chain: n,
+                at: before + to,
+                back: to < from + i,
+            });
         }
         before += chain.len();
     }
@@ -605,9 +656,37 @@ pub struct GuideUi {
     pub done: Option<usize>,
     /// The ticks left of the line that says where the guide went.
     pub gone: u32,
+    /// Whether the player was sent back to the goal shown.
+    pub back: bool,
 }
 
 impl GuideUi {
+    /// Counts what `out` brought for the goal shown, sold or not.
+    pub fn count(&mut self, sim: &Sim, out: &FrameOut) {
+        let goal = self.at.and_then(|at| goals().nth(at));
+        let Some(goal) = goal.filter(|_| !self.back) else {
+            return;
+        };
+        let Some(item) = goal.makes(sim) else {
+            return;
+        };
+        let live = out.events.iter().map(|event| match event {
+            Event::Got { key, count, .. } if key.item == item => *count,
+            Event::Made { item: own, .. } if *own == item => 1,
+            _ => 0,
+        });
+        let away = out.away_over.iter().flat_map(|report| &report.got);
+        let away = away.filter(|(key, _)| key.item == item);
+        let came = live.chain(away.map(|(_, (n, _))| *n)).sum();
+        if came == 0 {
+            return;
+        }
+        // No more than it asks for, so that it isn't written for each one made.
+        let of = progress(sim, goal.mark).map_or(0, |(_, of)| of);
+        let made = self.kept.made_of(goal).saturating_add(came).min(of);
+        self.kept.made = Some((goal.id, made));
+    }
+
     /// `ticks` pass over `sim`'s world: a goal met is shown as done, then
     /// the next one comes in.
     pub fn tick(&mut self, sim: &Sim, ticks: u32) {
@@ -620,10 +699,26 @@ impl GuideUi {
             self.done = None;
             self.age = 0;
         }
-        let now = current(sim, self.kept.chain, self.at).map(|(chain, at)| {
-            self.kept.chain = chain;
-            at
+        let stand = current(sim, &self.kept, self.at);
+        self.back = stand.is_some_and(|stand| stand.back);
+        let goal = |at: Option<usize>| at.and_then(|at| goals().nth(at));
+        // Met by what was made, some of which is gone: it isn't asked for again, unless the
+        // next recipe takes it.
+        if let Some(was) = goal(self.at)
+            && self.kept.made_all(sim, was)
+            && !met(sim, was, false)
+        {
+            self.kept.past = Some(was.id);
+        }
+        let now = stand.map(|stand| {
+            if self.kept.chain != stand.chain {
+                self.kept.past = None;
+            }
+            self.kept.chain = stand.chain;
+            stand.at
         });
+        let shown = goal(now.filter(|_| !self.back)).map(|goal| goal.id);
+        self.kept.made = self.kept.made.filter(|(id, _)| Some(*id) == shown);
         if now.is_none() {
             // All done: work stopped later is not asked for again.
             self.kept.chain = CHAINS.len();
@@ -688,7 +783,7 @@ impl GuideUi {
         let at = self.done.or(self.at)?;
         let goal = goals().nth(at)?;
         let done = self.done.is_some();
-        let (n, of) = progress(sim, goal.mark)?;
+        let (n, of) = self.kept.progress(sim, goal)?;
         let n = if done { of } else { n.min(of) };
         let ctx = text.ctx();
         let short = short_of(sim, goal).filter(|_| !done);
@@ -705,6 +800,7 @@ impl GuideUi {
         // check-text: not player text, text keys
         let key = match (done, elsewhere) {
             (true, _) => "guide.done".to_owned(),
+            (false, _) if self.back && goal.is_sold(sim) => "guide.sold".to_owned(),
             (false, true) if lacks(sim, goal) => "guide.lacks".to_owned(),
             (false, true) => format!("guide.{}.again", goal.id),
             (false, false) => format!("guide.{}.how", goal.id),
@@ -972,6 +1068,10 @@ pub struct Kept {
     pub away: bool,
     /// The chain it reached, by its place in [`CHAINS`].
     pub chain: usize,
+    /// How many were made for the goal shown, by its id, since it was.
+    pub made: Option<(&'static str, u64)>,
+    /// The last goal of the chain, by its id, met by what was made and is gone.
+    pub past: Option<&'static str>,
 }
 
 impl Kept {
@@ -980,7 +1080,28 @@ impl Kept {
     const KEY: &str = "guide";
     /// What is written after the chain when it is put away.
     // check-text: not player text, a stored word
-    const AWAY: &str = " away";
+    const AWAY: &str = "away";
+    /// What is written before the id of [`Kept::past`].
+    // check-text: not player text, a stored mark
+    const PAST: char = '>';
+
+    /// How many were made for `goal` since it is shown.
+    fn made_of(&self, goal: &Goal) -> u64 {
+        let own = self.made.filter(|(id, _)| *id == goal.id);
+        own.map_or(0, |(_, n)| n)
+    }
+
+    /// How much of `goal` is there or was made for it, and how much it asks.
+    fn progress(&self, sim: &Sim, goal: &Goal) -> Option<(u64, u64)> {
+        let (n, of) = progress(sim, goal.mark)?;
+        Some((n.max(self.made_of(goal)), of))
+    }
+
+    /// Whether as many were made for `goal` as it asks for.
+    fn made_all(&self, sim: &Sim, goal: &Goal) -> bool {
+        let made = self.made_of(goal);
+        made > 0 && progress(sim, goal.mark).is_some_and(|(_, of)| made >= of)
+    }
 
     /// What `ctx`'s storage keeps; the start, for nothing or for what
     /// doesn't read.
@@ -995,7 +1116,7 @@ impl Kept {
         match session.guide() {
             "" => Kept {
                 away: session.sim.world.stats.completions > 0,
-                chain: 0,
+                ..Kept::default()
             },
             text => Kept::parse(text),
         }
@@ -1003,14 +1124,23 @@ impl Kept {
 
     /// What `text` says; the start, for what doesn't read.
     fn parse(text: &str) -> Kept {
-        let (chain, away) = match text.strip_suffix(Self::AWAY) {
-            Some(chain) => (chain, true),
-            None => (text, false),
+        let goal = |id: &str| goals().map(|goal| goal.id).find(|own| *own == id);
+        let mut parts = text.split(' ');
+        let chain = parts.next().and_then(|chain| chain.parse().ok());
+        let mut kept = Kept {
+            chain: chain.unwrap_or(0),
+            ..Kept::default()
         };
-        Kept {
-            away,
-            chain: chain.parse().unwrap_or(0),
+        for part in parts {
+            if part == Self::AWAY {
+                kept.away = true;
+            } else if let Some(id) = part.strip_prefix(Self::PAST) {
+                kept.past = goal(id);
+            } else if let Some((id, n)) = part.split_once(':') {
+                kept.made = goal(id).zip(n.parse().ok());
+            }
         }
+        kept
     }
 
     /// Keeps it in `ctx`'s storage. A write that fails costs a goal shown
@@ -1021,8 +1151,11 @@ impl Kept {
 
     /// The same as text.
     pub fn text(self) -> String {
-        let away = if self.away { Self::AWAY } else { "" };
-        format!("{}{away}", self.chain)
+        let mut parts = vec![self.chain.to_string()];
+        parts.extend(self.made.map(|(id, n)| format!("{id}:{n}")));
+        parts.extend(self.past.map(|id| format!("{}{id}", Self::PAST)));
+        parts.extend(self.away.then(|| Self::AWAY.to_owned()));
+        parts.join(" ")
     }
 }
 
@@ -1087,6 +1220,7 @@ mod tests {
     use super::*;
     use crate::shell::intent;
     use rules::content::fixtures;
+    use rules::state::StackKey;
     use rules::units::Ql;
 
     /// The game, and a new world on its content.
@@ -1304,12 +1438,157 @@ mod tests {
             let kept = Kept {
                 away: kept.0,
                 chain: kept.1,
+                ..Kept::default()
             };
             kept.write(&mut ctx);
             assert_eq!(Kept::read(&ctx), kept);
         }
         ctx.storage.write(Kept::KEY, "nonsense").unwrap();
         assert_eq!(Kept::read(&ctx), Kept::default());
+        // As it was written before what is made was counted.
+        assert_eq!(Kept::parse("3 away").text(), "3 away");
+        let kept = Kept {
+            away: true,
+            chain: 0,
+            made: Some(("planks", 2)),
+            past: Some("nails"),
+        };
+        assert_eq!(kept.text(), "0 planks:2 >nails away");
+        assert_eq!(Kept::parse(&kept.text()), kept);
+        assert_eq!(Kept::parse("0 gone:2 >gone"), Kept::default());
+    }
+
+    /// Has Auto-Sell sell all that `recipe` makes, or none of it.
+    fn auto_sell(sim: &mut Sim, recipe: &str, on: bool) {
+        use rules::autosell::Rule;
+        let (action, _) = sim.content.actions.find(recipe).unwrap();
+        let below = on.then_some(Ql::MAX);
+        let rule = Rule {
+            below,
+            ..Rule::default()
+        };
+        sim.world.autosell.insert(action, rule);
+    }
+
+    /// A frame in which `n` of `id` were made and sold at once.
+    fn sold_at_once(guide: &mut GuideUi, sim: &Sim, id: &str, n: u64) {
+        let (item, _) = sim.content.items.find(id).unwrap();
+        let got = Event::Got {
+            key: StackKey::common(item),
+            count: n,
+            ql: Ql::MIN_MADE,
+        };
+        let sold = Event::AutoSold {
+            item,
+            count: n,
+            coins: rules::Coins(1),
+        };
+        let out = FrameOut {
+            events: vec![got, sold],
+            ..FrameOut::default()
+        };
+        guide.count(sim, &out);
+    }
+
+    #[test]
+    fn goods_sold_as_they_are_made_meet_the_goal_to_make_them() {
+        let (ctx, mut sim) = game();
+        let content = sim.content.clone();
+        let text = Text::over(&ctx, &content.text);
+        let mut guide = GuideUi::default();
+        // What the nails take was made, and they are next.
+        give(&mut sim, "lump_iron", 1);
+        assert_eq!(shown(&mut guide, &sim), "nails");
+        auto_sell(&mut sim, "smith_nails", true);
+        sold_at_once(&mut guide, &sim, "nails", 3);
+        assert_eq!(shown(&mut guide, &sim), "nails");
+        assert_eq!(guide.view(&sim, &text).unwrap().progress, (3, 4));
+        // What was made counts on after the game was closed.
+        let mut guide = GuideUi {
+            kept: Kept::parse(&guide.kept.text()),
+            ..GuideUi::default()
+        };
+        assert_eq!(shown(&mut guide, &sim), "nails");
+        sold_at_once(&mut guide, &sim, "nails", 1);
+        assert_eq!(shown(&mut guide, &sim), "planks");
+        // They aren't asked for again before something takes them.
+        assert_eq!(shown(&mut guide, &sim), "planks");
+        sold_at_once(&mut guide, &sim, "plank_birch", 2);
+        assert_eq!(guide.view(&sim, &text).unwrap().progress, (2, 6));
+        // The crate takes nails, and those must be held.
+        give(&mut sim, "plank_birch", 6);
+        assert_eq!(shown(&mut guide, &sim), "nails");
+        sold_at_once(&mut guide, &sim, "nails", 9);
+        assert_eq!(shown(&mut guide, &sim), "nails");
+        let note = guide.view(&sim, &text).unwrap();
+        assert_eq!((note.progress, note.how), ((0, 4), text.get("guide.sold")));
+        auto_sell(&mut sim, "smith_nails", false);
+        let note = guide.view(&sim, &text).unwrap();
+        assert_eq!(note.how, text.get("guide.nails.how"));
+        give(&mut sim, "nails", 4);
+        assert_eq!(shown(&mut guide, &sim), "crate");
+        sold_at_once(&mut guide, &sim, "small_crate", 1);
+        assert_ne!(shown(&mut guide, &sim), "crate");
+        assert_eq!(guide.kept.chain, 1, "the chain is done");
+    }
+
+    #[test]
+    fn what_the_next_recipe_takes_is_asked_for_though_it_was_made() {
+        let (_, mut sim) = game();
+        let mut guide = GuideUi::default();
+        guide.kept.chain = chain_of("shards");
+        for (id, n) in [("rock_shard", 24), ("clay", 10), ("sand", 4)] {
+            give(&mut sim, id, n);
+        }
+        assert_eq!(shown(&mut guide, &sim), "daub");
+        auto_sell(&mut sim, "mix_daub", true);
+        sold_at_once(&mut guide, &sim, "daub", 8);
+        // The kiln is next, and is built of it.
+        assert_eq!(shown(&mut guide, &sim), "daub");
+        assert!(guide.back && guide.kept.made.is_none());
+        give(&mut sim, "daub", 8);
+        assert_eq!(shown(&mut guide, &sim), "kiln");
+    }
+
+    #[test]
+    fn a_report_of_a_time_away_counts_and_what_is_dug_must_be_held() {
+        let (_, mut sim) = game();
+        let mut guide = GuideUi::default();
+        give(&mut sim, "lump_iron", 1);
+        shown(&mut guide, &sim);
+        let (item, _) = sim.content.items.find("nails").unwrap();
+        let mut report = rules::away::AwayReport::default();
+        report.got.insert(StackKey::common(item), (7, 7));
+        let out = FrameOut {
+            away_over: Some(report),
+            ..FrameOut::default()
+        };
+        guide.count(&sim, &out);
+        assert_eq!(guide.kept.made, Some(("nails", 4)));
+        let mut guide = GuideUi::default();
+        guide.kept.chain = chain_of("pine");
+        assert_eq!(shown(&mut guide, &sim), "pine");
+        sold_at_once(&mut guide, &sim, "log_pine", 9);
+        assert_eq!(shown(&mut guide, &sim), "pine");
+    }
+
+    #[test]
+    fn crates_that_are_saved_up_arent_sold_yet() {
+        let (_, mut sim) = game();
+        let content = sim.content.clone();
+        let (action, _) = content.actions.find("make_small_crate").unwrap();
+        let (item, _) = content.items.find("small_crate").unwrap();
+        auto_sell(&mut sim, "make_small_crate", true);
+        let mut pile = rules::state::Pile::default();
+        let one = rules::state::Instance::new(item, Ql(20 * Ql::SCALE));
+        pile.singles.add(&one, 3);
+        let rule = sim.world.autosell.get_mut(&action).unwrap();
+        rule.saved.insert(StackKey::common(item), pile);
+        sim.world.familiarity.insert(action, 3);
+        let sold = Mark::Sold("make_small_crate", "small_crate");
+        assert_eq!(progress(&sim, sold), Some((0, 1)));
+        sim.world.autosell.get_mut(&action).unwrap().saved.clear();
+        assert_eq!(progress(&sim, sold), Some((1, 1)));
     }
 
     #[test]
@@ -1340,7 +1619,7 @@ mod tests {
     #[test]
     fn goals_a_content_lacks_are_passed_over() {
         let sim = Sim::new(fixtures::tiny(), 1);
-        let first = current(&sim, 0, None).and_then(|(_, at)| goals().nth(at));
+        let first = current(&sim, &Kept::default(), None).and_then(|stand| goals().nth(stand.at));
         // It has none of the first chain's pages: the first goal on a page
         // every world has.
         assert_eq!(first.map(|g| g.id), Some("slots"));

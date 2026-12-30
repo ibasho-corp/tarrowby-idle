@@ -2,6 +2,8 @@
 //! line on the bank's sheet and on the card of a find. The numbers are the
 //! rules' own (`rules::rarity`).
 
+use std::rc::Rc;
+
 use rules::content::Content;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::ids::ItemId;
@@ -16,6 +18,7 @@ use serde::Serialize;
 
 use super::Place;
 use super::food::share;
+use super::kept::OfItems;
 use crate::fmt::Fmt;
 use crate::shell::state::UiState;
 use crate::shell::toasts::{rarity_key, tier_of};
@@ -53,20 +56,29 @@ pub fn goes_in(sim: &Sim, what: Holding) -> bool {
             None => return false,
         },
     };
+    let takes = TAKES.with(|known| known.get(sim, item, || takes(content, item).into()));
+    takes.iter().any(|&id| {
+        let mut pages = content.pages.iter();
+        pass::most(content, bank, content.actions.get(id), what) > 0
+            && pages.any(|(_, page)| super::listed(sim, page, id).is_some())
+    })
+}
+
+thread_local! {
+    /// The work that takes each item.
+    static TAKES: OfItems<Rc<[ActionId]>> = const { OfItems::new() };
+}
+
+/// The work that takes `item`.
+fn takes(content: &Content, item: ItemId) -> Vec<ActionId> {
     let tags = &content.items.get(item).tags;
     let of_it = |input: &Input| match input {
         Input::Item { item: own, .. } => *own == item,
         Input::Tag { tag, .. } => tags.contains(tag),
     };
-    let mut takes = content
-        .actions
-        .iter()
-        .filter(|(_, def)| def.inputs.iter().any(of_it));
-    takes.any(|(id, def)| {
-        let mut pages = content.pages.iter();
-        pass::most(content, bank, def, what) > 0
-            && pages.any(|(_, page)| super::listed(sim, page, id).is_some())
-    })
+    let takes = content.actions.iter();
+    let takes = takes.filter(|(_, def)| def.inputs.iter().any(of_it));
+    takes.map(|(id, _)| id).collect()
 }
 
 /// A kind of rare thing the recipe shown can take.

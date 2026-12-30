@@ -581,9 +581,20 @@ impl Singles {
             let kinds = kinds.filter(|(kind, _)| items.binary_search(&kind.0).is_ok());
             found.extend(kinds.filter_map(|(_, all)| best(all)));
         } else {
-            let kinds = |&item| (item, Rarity::Common)..=(item, Rarity::Fantastic);
-            let all = items.iter().flat_map(|item| self.copies.range(kinds(item)));
-            found.extend(all.filter_map(|(_, all)| best(all)));
+            let mut left = items;
+            while let Some(&first) = left.first() {
+                let mut all = self.copies.range((first, Rarity::Common)..).peekable();
+                // On to the first there is, past all that there are no copies of.
+                let Some(&(&(there, _), _)) = all.peek() else {
+                    break;
+                };
+                left = &left[left.partition_point(|&item| item < there)..];
+                if left.first() == Some(&there) {
+                    let own = all.take_while(|(kind, _)| kind.0 == there);
+                    found.extend(own.filter_map(|(_, all)| best(all)));
+                    left = &left[1..];
+                }
+            }
         }
         found
     }

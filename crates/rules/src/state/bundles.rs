@@ -43,6 +43,12 @@ impl Pile {
         self.units.put_known(units, units.ql());
     }
 
+    /// Puts all of `other` in, whatever its size.
+    pub(crate) fn join(&mut self, other: Pile) {
+        self.units.join_known(&other.units);
+        self.singles.append(other.singles);
+    }
+
     /// Its things in the order they go, with how many each is: the worst first.
     #[must_use]
     pub fn in_order(&self) -> Vec<(InstanceId, u64)> {
@@ -138,9 +144,10 @@ impl Bank {
                 out.push(pile.split(take));
             }
         }
-        piles.retain(|pile| pile.count() > 0);
-        if piles.is_empty() {
-            self.bundles.remove(&key);
+        // With its worst units gone what is left of one may be like another now, which a
+        // save and a load would join.
+        for pile in self.bundles.remove(&key).unwrap_or_default() {
+            self.set_aside(key, pile);
         }
         out
     }

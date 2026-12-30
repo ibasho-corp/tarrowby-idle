@@ -187,6 +187,9 @@ quality, off at first, and "Keep Rare", on at first.
 - Skill, luck and records are as if the goods were kept. A full bank doesn't stop work whose goods are all sold.
 - Time away does the same, and its report and the log say how many were sold and for how much. No notice comes for a sale.
 - Gathering, building and upgrading have no Auto-Sell.
+- The guide counts goods sold this way for a goal to make them, not for what its next recipe takes.
+- When a later version makes two recipes one, the rule has what both saved up, the lower Sell Below (none, if either
+  had none), and Keep Rare if either had it.
 
 ### Choosing many
 
@@ -202,6 +205,9 @@ Ticket 0735. In the bank and in the pantry.
 - What is locked or in use can't be ticked, and is let go of when it becomes so. It isn't ticked again by itself.
 - **Sell** and **Turn into Bundles** ask once, with the count and the sum, and say when the work that runs would
   stop. The rules of a sale and of bundles are those above: each thing is sold and bundled with its own kind.
+- What is worth nothing, as a crude tool, stays and is counted with what sells only in bundles: a choice never sells
+  anything for 0. With nothing else ticked, **Sell** is dark. A thing's own Sell still lets it go for nothing.
+- A large sale takes a few frames. It is finished before the player leaves the page or the game, or opens another save.
 - What is ticked isn't saved, and goes when the player leaves the page.
 - Sorted by quality, a tray lies by its best copy with the best first, and by its worst with the worst first.
 

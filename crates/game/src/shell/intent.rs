@@ -223,6 +223,36 @@ pub enum Intent {
     Road(u16),
 }
 
+impl Intent {
+    /// Whether the player leaves the page, the screen or the game by it, or saves the game to
+    /// take it elsewhere: what still goes on is done first.
+    pub fn leaves(&self) -> bool {
+        matches!(
+            self,
+            Intent::Open(_)
+                | Intent::Guide
+                | Intent::Go(_)
+                | Intent::Upgrade(_)
+                | Intent::See(_)
+                | Intent::Bundles(_)
+                | Intent::Thing(_)
+                | Intent::Kit(_)
+                | Intent::Road(_)
+                | Intent::Almanac(_)
+                | Intent::Pet(_)
+                | Intent::OldPet(_)
+                | Intent::Coats(_)
+                | Intent::UseIn(..)
+                | Intent::Pause
+                | Intent::Credits
+                | Intent::Export
+                | Intent::Replace(_)
+                | Intent::PlayHere
+                | Intent::Leave(_)
+        )
+    }
+}
+
 /// The body page `page` shows, by the layout of its tab (a fixed page by its
 /// kind).
 /// Each page ticket swaps its line's empty view for its `build`.

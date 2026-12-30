@@ -2,6 +2,9 @@
 
 use game::pages::bank::{SlotMark, SlotView};
 use game::pages::bank_select::{ALL, BUNDLE, CLEAR, CUT, SELECT, SELL, STEP, SelectView};
+use game::session::Session;
+use game::session::saves;
+use game::session::system::Mail;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::skin::widget;
@@ -153,6 +156,137 @@ fn what_sells_only_in_bundles_is_left_by_a_sale_and_turned_into_them() {
     click_hit(&mut h, widget::MODAL, 0);
     h.steps(3);
     assert!(sim(&h).world.bank.bundled(stuff).0 > 0);
+}
+
+#[test]
+fn what_is_worth_nothing_is_only_told_of() {
+    let (mut h, tool, _) = selecting();
+    let content = sim(&h).content.clone();
+    let mut all = content.items.iter();
+    let crude = all
+        .find(|(_, def)| !def.stack && def.tool.is_some() && def.value == rules::units::Worth(0));
+    let crude = crude.unwrap_or_else(|| panic!("no crude tool")).0;
+    let world = &mut sim_mut(&mut h).world;
+    world.bank.instances.add(&Instance::new(crude, ql(20)), 4);
+    h.steps(2);
+    let what = Holding::Stack(StackKey::common(crude));
+    tick(&mut h, what);
+    let only = select(&h);
+    let ticked = units(&h);
+    assert!(ticked > 0);
+    let loose = h.ctx().text("bank.select.loose").to_owned();
+    assert!(!only.does[0].enabled && !only.does[1].enabled);
+    assert_eq!(only.left.len(), 1);
+    assert_eq!(
+        (&only.left[0].label, &only.left[0].value),
+        (&loose, &ticked.to_string())
+    );
+    press(&mut h, SELL);
+    assert!(shell(&h).view().modal.is_none(), "nothing to ask");
+    // With what sells, the question names only that.
+    tick(&mut h, Holding::Stack(tool));
+    let had = coins(&h);
+    press(&mut h, SELL);
+    assert!(shell(&h).view().modal.is_some());
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(3);
+    assert!(coins(&h) > had);
+    let left = sim(&h).world.bank.instances.of_with(crude);
+    assert_eq!(left.map(|(.., n)| n).sum::<u64>(), 4);
+}
+
+/// So many qualities of eight tools that their sale takes a frame each; it was agreed to,
+/// and the first may be gone.
+fn a_large_sale() -> (H, Vec<ItemId>) {
+    let mut h = crate::in_the_world();
+    let content = sim(&h).content.clone();
+    let cheap = |id| rules::trade::cheap(&content, (id, Rarity::Common), ql(10));
+    let dear = content.items.iter().filter(|(id, def)| {
+        !def.stack && def.tool.is_some() && !cheap(*id) && def.value > rules::units::Worth(0)
+    });
+    let dear: Vec<ItemId> = dear.map(|(id, _)| id).take(8).collect();
+    assert_eq!(dear.len(), 8);
+    let world = &mut sim_mut(&mut h).world;
+    world.bank.instances.clear();
+    world.bank.stacks.clear();
+    world.equipped.clear();
+    for &item in &dear {
+        for at in 0..3_001 {
+            let at = Ql(ql(10).0 + at * 100);
+            world.bank.instances.add(&Instance::new(item, at), 1);
+        }
+    }
+    go(&mut h, &PageRef::Bank);
+    h.steps(1);
+    press(&mut h, SELECT);
+    press(&mut h, ALL);
+    press(&mut h, SELL);
+    click_hit(&mut h, widget::MODAL, 0);
+    assert!(left(sim(&h), &dear) > 2 * 3_001, "it is not over yet");
+    (h, dear)
+}
+
+fn left(sim: &Sim, items: &[ItemId]) -> u64 {
+    let things = items
+        .iter()
+        .flat_map(|item| sim.world.bank.instances.of_with(*item));
+    things.map(|(.., n)| n).sum()
+}
+
+#[test]
+fn a_large_sale_is_over_before_the_player_leaves_the_page_or_the_game() {
+    // What is used stays, as when each frame has its part.
+    let (mut h, items) = a_large_sale();
+    h.steps(20);
+    let stays = left(sim(&h), &items);
+    assert!(stays <= 8, "{stays}");
+
+    let (mut h, items) = a_large_sale();
+    click_hit(&mut h, widget::HEADER, game::view::header::MENU);
+    assert_eq!(h.screens().last().copied(), Some("pause"));
+    let ctx = h.ctx();
+    let saved = saves::load(&ctx.storage, &ctx.game.own, None).unwrap();
+    let saved = left(&saved.session.sim, &items);
+    assert_eq!(saved, stays, "it is saved as sold");
+
+    let (mut h, items) = a_large_sale();
+    h.system(shuyi::platform::SystemEvent::Suspend);
+    assert_eq!(left(sim(&h), &items), stays);
+}
+
+#[test]
+fn a_large_sale_never_goes_on_in_another_game() {
+    let (mut h, items) = a_large_sale();
+    // The same goods in the other game.
+    let mut other = Session::new_game(sim(&h).content.clone(), 9);
+    other.sim.world.bank.instances.clear();
+    for &item in &items {
+        other
+            .sim
+            .world
+            .bank
+            .instances
+            .add(&Instance::new(item, ql(10)), 5);
+    }
+    other.sim.world.coins = rules::Coins(7);
+    let text = other.save_text(None);
+    // A game played for a while is asked about first.
+    sim_mut(&mut h).world.now = rules::Steps(60 * 60 * 60 * 2);
+    let shell = h.screen_mut::<Shell>().unwrap();
+    shell.mail.push(Mail::Import { played: 0, text });
+    h.steps(1);
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(10);
+    assert_eq!(
+        left(sim(&h), &items),
+        40,
+        "the other game has all of its own"
+    );
+    assert_eq!(coins(&h), 7, "and is paid for nothing");
+    // The game that was left sold all that was agreed to.
+    let ctx = h.ctx();
+    let before = saves::load_prev(&ctx.storage, &ctx.game.own, None).unwrap();
+    assert!(left(&before.session.sim, &items) <= 8, "what is used");
 }
 
 #[test]

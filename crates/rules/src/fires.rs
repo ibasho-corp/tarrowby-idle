@@ -242,9 +242,11 @@ fn all_at(content: &Content, world: &World, def: &ActionDef) -> Vec<ProjectId> {
         return Vec::new();
     };
     let serving = world.projects.built.keys().filter_map(|&p| {
-        let station = content.projects.get(p).station.as_ref()?;
+        let station = content.projects.get(p).station.as_ref();
+        // Few do: which grade stands is asked of those alone.
+        let station = station.filter(|station| station.serves(def))?;
         let stands = projects::grade(content, world, station.of).is_some_and(|(top, _)| top == p);
-        (stands && station.serves(def)).then_some(station.of)
+        stands.then_some(station.of)
     });
     let mut all: Vec<ProjectId> = serving.filter(|&p| p != named).collect();
     if all.is_empty() || projects::grade(content, world, named).is_some() {
