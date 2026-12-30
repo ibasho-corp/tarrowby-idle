@@ -30,6 +30,8 @@ The bank and the Tools page say so of a tool; the Almanac said it nowhere.
   Builds From: the thing itself, then the same in every other metal by level, each with what
   the metal gives.
 - Metal Bonus, on the page of a lump: Tools, Blades, Hammers and Armor.
+- Traps (ticket 0737) are on both lists: how much stronger than of iron, a row for each kind on
+  a lump's page, since the kinds differ.
 - What By Material names isn't among the Related Items.
 
 **Out:** jewelry, arrowheads and shields. A shield blocks the same in every metal.

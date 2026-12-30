@@ -37,6 +37,12 @@ pub fn flicker(now: u64) -> u8 {
     STEPS[step]
 }
 
+/// Whether words `over` pixels too wide for their line stand still, over its sides: a slide
+/// of a pixel or two looks like a fault.
+pub const fn stands(over: i32) -> bool {
+    over <= 3
+}
+
 /// How far to the left words `over` pixels too wide for their box stand at `now`: at
 /// their start for a good while, slowly to their end, a rest there, and back.
 pub fn slide(now: u64, over: i32) -> i32 {
@@ -72,6 +78,10 @@ mod tests {
         let all: Vec<i32> = (0..800).map(|now| slide(now, 40)).collect();
         assert!(all.windows(2).all(|w| (w[0] - w[1]).abs() <= 1), "{all:?}");
         assert!((0..800).all(|now| slide(now, 0) == 0 && slide(now, -3) == 0));
+        assert_eq!(
+            [-9, 0, 1, 3, 4, 40].map(stands),
+            [true, true, true, true, false, false]
+        );
     }
 
     #[test]

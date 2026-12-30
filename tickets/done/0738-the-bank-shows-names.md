@@ -27,7 +27,8 @@ A to Z. Design: `docs/design/ui.md`, *Show*.
 - Each tray of the bank and of the pantry says the name of what is in it, or its quality as before.
 - A button beside Select turns one into the other. The choice is kept with the player's other settings of the screens;
   the name is the default, also for settings kept before.
-- A smaller size of the game's letters, two lines to a tray, a second line that slides if it is too long.
+- A smaller size of the game's letters, two lines to a tray, a second line that slides if it is too long
+  by more than three pixels.
 - The hint row says the name and the quality of the tray under the pointer.
 
 ## Out of scope

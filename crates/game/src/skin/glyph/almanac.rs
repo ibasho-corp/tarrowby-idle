@@ -45,7 +45,7 @@ const LEAST: usize = 2;
 /// How many ways of making a thing show at first.
 const WAYS: usize = 2;
 /// The most and the least a row of the table is tall: a long one is closer.
-const ROW: (i32, i32) = (22, 18);
+const ROW: (i32, i32) = (22, 20);
 /// A padlock and its gap.
 const LOCK_W: i32 = 20;
 
@@ -648,6 +648,11 @@ fn sheet(kit: &mut Kit<'_>, page: &Page, go: Option<&ButtonView>, r: PxRect) {
         y += wrapped(kit, &page.about, room, Ink::Script) + S2;
     }
     if let Some(have) = &page.have {
+        // Its facts go before that: what a trap does.
+        let facts = page.facts.iter().map(Block::Told);
+        y += facts
+            .map(|b| height(kit.measure(), &b, r.w, 2))
+            .sum::<i32>();
         kit.fill(Rect::new(r.x, y, r.w, 2), Ink::ScriptRule);
         y += S1;
         kit.fact(
@@ -672,11 +677,18 @@ fn sells(kit: &mut Kit<'_>, view: &SellsView, r: PxRect) {
         kit.fact(&view.title, &view.none, line, Ink::Script);
         return;
     }
-    heading(kit, &view.title, r);
-    let mut y = r.y + HEAD_H;
     let lines = i32::try_from(view.rows.len() + 1).unwrap_or(1);
     let size = if view.bundle.is_some() { LINE + S1 } else { 0 };
-    let row_h = (r.h - HEAD_H - size) / lines / 2 * 2;
+    let room = r.h - HEAD_H - size;
+    // Far past the sheet's margin the title makes room: the heads of the columns say it.
+    let titled = room + S3 >= lines * ROW.1;
+    let (mut y, room) = if titled {
+        heading(kit, &view.title, r);
+        (r.y + HEAD_H, room)
+    } else {
+        (r.y, room + HEAD_H)
+    };
+    let row_h = room / lines / 2 * 2;
     let row_h = row_h.clamp(ROW.1, ROW.0);
     // The columns: the quality, the method, and the price at the right.
     let method = r.x + 96;

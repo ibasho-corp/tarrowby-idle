@@ -123,6 +123,10 @@ pub const SELL_TOOLS: &str = "cheat_sell_tools";
 // check-text: not player text, a debug channel's id
 pub const DISARM: &str = "cheat_disarm";
 
+/// Puts traps of every kind in the bank (ticket 0737).
+// check-text: not player text, a debug channel's id
+pub const TRAPS: &str = "cheat_traps";
+
 /// Twelve of the food with the most in it.
 // check-text: not player text, a debug channel's id
 pub const FEAST: &str = "cheat_feast";
@@ -346,7 +350,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 70] = [
+pub const ALL: [&str; 71] = [
     LESSONS,
     LESSONS_LAST,
     LESSONS_ALL,
@@ -397,6 +401,7 @@ pub const ALL: [&str; 70] = [
     HOARD,
     SELL_TOOLS,
     DISARM,
+    TRAPS,
     FEAST,
     RESTED,
     GEAR,
@@ -498,6 +503,23 @@ fn hoard(sim: &Sim) -> Vec<Command> {
             })
         })
         .collect()
+}
+
+/// What [`TRAPS`] puts in the bank: some of each kind.
+fn traps(sim: &Sim) -> Vec<Command> {
+    let items = sim
+        .content
+        .items
+        .iter()
+        .filter(|(_, def)| def.trap.is_some());
+    let grants = items.zip(0..).map(|((item, _), n)| {
+        Command::Cheat(CheatCmd::Grant {
+            item,
+            count: 12 + 9 * n,
+            ql: Ql((20 + 7 * n) * Ql::SCALE),
+        })
+    });
+    grants.collect()
 }
 
 /// What [`MIXED`] puts in a bank with room for it: of each thing that stacks, two to six
@@ -1418,6 +1440,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         LESSONS => vec![Command::Cheat(CheatCmd::Lessons(0))],
         LESSONS_LAST => vec![Command::Cheat(CheatCmd::Lessons(9))],
         LESSONS_ALL => vec![Command::Cheat(CheatCmd::Lessons(10))],
+        TRAPS => traps(sim),
         DISARM => vec![Command::Cheat(CheatCmd::Disarm)],
         SELL_TOOLS => {
             // One by one: "Sell lower" leaves those in use.

@@ -29,6 +29,8 @@ pub mod rest;
 pub mod roles;
 pub mod spawn;
 pub mod swing;
+pub mod threat;
+pub mod trap;
 pub mod volley;
 
 use std::borrow::Cow;
@@ -43,6 +45,7 @@ use crate::butchery;
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::creature::DmgKind;
+use crate::content::kinds::item::TrapDef;
 use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
@@ -97,6 +100,10 @@ pub enum FightCmd {
     Flee,
     /// Fights this way from the next swing on.
     Style(FightMode),
+    /// Sets this trap for the foes that come, or none.
+    Trap(Option<ItemId>),
+    /// Sets one only for a foe at least this strong.
+    TrapFrom(threat::Threat),
 }
 
 /// How the character fights: what each style gives, trains and asks for is
@@ -153,6 +160,9 @@ pub struct Fight {
     /// until it is here ([`volley`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volley: Option<volley::Volley>,
+    /// The trap the foe standing is in ([`trap`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trap: Option<trap::Caught>,
     /// The character stepped back and heals.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resting: bool,
@@ -186,6 +196,7 @@ impl Fight {
             resting: false,
             beaten: 0,
             volley: None,
+            trap: None,
             camp: false,
             cut: 0,
         }
@@ -244,6 +255,18 @@ pub enum CombatEvent {
     /// The last arrow is gone: it was one of these.
     NoArrows {
         /// The arrow.
+        item: ItemId,
+    },
+    /// The foe that came walked into a trap, before anything else.
+    Trapped {
+        /// The trap.
+        item: ItemId,
+        /// What it does to this foe.
+        does: TrapDef,
+    },
+    /// The last trap of the kind set is gone.
+    NoTraps {
+        /// The trap.
         item: ItemId,
     },
     /// The foe swung.
@@ -613,6 +636,21 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
             sim.world.hunt.style = mode;
             Ok(())
         }
+        FightCmd::Trap(item) => {
+            let is_trap = |item: ItemId| {
+                let there = item.0 < sim.content.items.len();
+                there && sim.content.items.get(item).trap.is_some()
+            };
+            if item.is_some_and(|item| !is_trap(item)) {
+                return Err(Refusal::Unknown);
+            }
+            sim.world.hunt.traps.item = item;
+            Ok(())
+        }
+        FightCmd::TrapFrom(from) => {
+            sim.world.hunt.traps.from = from;
+            Ok(())
+        }
     }
 }
 
@@ -654,6 +692,15 @@ pub fn health(content: &Content, foe: &Foe) -> Wounds {
 /// character as it is now, in percent of the flee line; none with no weapon.
 #[must_use]
 pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<u64> {
+    cost_in(sim, (creature, prefix), trap::Round::default())
+}
+
+/// [`cost`] of a foe that `trap` does its part to.
+fn cost_in(
+    sim: &Sim,
+    (creature, prefix): (CreatureId, Option<PrefixId>),
+    trap: trap::Round,
+) -> Option<u64> {
     let (content, world) = (&sim.content, &sim.world);
     let foe = Foe {
         creature,
@@ -662,8 +709,8 @@ pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option
         swing: Countdown::new(1),
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
-    let health = health(content, &foe);
-    let its = swing::foe(content, world, &foe);
+    let health = u128::from(health(content, &foe).0).saturating_sub(trap.wounds);
+    let its = trap.slowed(swing::foe(content, world, &foe));
     // What a swing is expected to deal, crits aside; per step once divided
     // by `steps`.
     let dealt = |s: &swing::Swing| {
@@ -674,12 +721,15 @@ pub fn cost(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option
     };
     let line = u128::from(content.tuning.combat.flee_at.0);
     let steps = u128::from(roles::slowed(content, &mine, &its, &foe));
-    let cost = u128::from(health.0) * dealt(&its) * steps * 100;
+    let cost = health * dealt(&its) * steps * 100;
     // What a healer behind it gives it back is taken off, in the same parts.
     let healed = 2 * u128::from(Chance::ONE.0) * u128::from(roles::heals(content, world, &foe));
+    let blow = dealt(&its);
     let dealt = (dealt(&mine) * u128::from(its.steps)).saturating_sub(healed * steps);
     let by = (dealt * line).max(1);
-    Some(u64::try_from(cost / by).unwrap_or(u64::MAX))
+    // The swings a net makes miss, in hundredths as the percent are.
+    let kept = blow * trap.misses / (2 * u128::from(Chance::ONE.0) * line).max(1);
+    Some(u64::try_from((cost / by).saturating_sub(kept)).unwrap_or(u64::MAX))
 }
 
 /// Whether the character can fight in `area` (for `creature`, or any)
@@ -769,7 +819,9 @@ pub(crate) fn begin(
         rest::begin(sim, &mut fight, sink);
     } else if wait.0 > 0 {
         fight.between = Countdown::new(wait.clamp_u32().max(1));
-    } else if !spawn::next(&content, &mut sim.world, (&mut fight, false), sink) {
+    } else if spawn::next(&content, &mut sim.world, (&mut fight, false), sink) {
+        trap::set(sim, (&mut fight, false), sink);
+    } else {
         return Err(Refusal::Rule(REFUSED_NO_WEAPON));
     }
     buffs::settle(&mut sim.world);
@@ -916,6 +968,7 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
         }
         hunt::before_foe(sim, fight, sink);
         if spawn::next(&content, &mut sim.world, (fight, rested), sink) {
+            trap::set(sim, (fight, rested), sink);
             medicine::tend(&content, &mut sim.world, Moment::Foe, sink);
             return After::On;
         }
@@ -1164,6 +1217,9 @@ pub struct FightDto {
     /// The foe on its way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volley: Option<volley::VolleyDto>,
+    /// The trap the foe is in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trap: Option<trap::CaughtDto>,
     /// The foes are a camp's defenders.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub camp: bool,
@@ -1193,6 +1249,8 @@ impl Fight {
             resting: f.resting,
             beaten: f.beaten,
             volley: f.volley.as_ref().map(volley::VolleyDto::of),
+            trap: (f.trap.filter(|_| f.foe.is_some()))
+                .map(|trap| trap::CaughtDto::of(content, trap)),
             camp: f.camp,
             cut: f.cut,
         }
@@ -1226,9 +1284,11 @@ impl Fight {
             None if dto.between.length == 0 => return None,
             None => None,
         };
+        let trap = dto.trap.filter(|_| foe.is_some());
         Some(Fight {
             area,
             pick,
+            trap: trap.and_then(|trap| trap.back(load)),
             swing: dto.swing.countdown(),
             volley: dto
                 .volley

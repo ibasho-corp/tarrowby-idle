@@ -404,6 +404,7 @@ fn only_sells(content: &Content, item: ItemId) -> bool {
         || def.cure.is_some()
         || def.draught.is_some()
         || def.shoots.is_some()
+        || def.trap.is_some()
         || def.fuel.is_some()
         || def.home.is_some()
         || def.equip.is_some()

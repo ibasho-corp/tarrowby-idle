@@ -904,6 +904,32 @@ fn no_list_ends_early_without_a_word() {
     assert!(silent.is_empty(), "{}", silent.join("\n"));
 }
 
+/// The trap slot says whole for which fights its trap is, in each of its settings, on
+/// Places and on Great beasts, and the log what each kind did to a creature.
+#[test]
+fn what_a_trap_is_set_for_is_said_whole() {
+    use rules::combat::threat::Threat;
+    let mut h = crate::in_the_world();
+    if sim(&mut h).is_none_or(|sim| sim.content.items.find("jaw_trap_iron").is_none()) {
+        return;
+    }
+    h.show_debug("cheat_traps,cheat_skill_50,click_sidebar_combat__button_24__modal_6");
+    h.steps(8);
+    let mut found = Found::default();
+    for tab in ["places", "beasts"] {
+        for from in [Threat::Easy, Threat::Fair, Threat::Hard, Threat::Deadly] {
+            let sim = sim(&mut h).unwrap();
+            assert!(sim.world.hunt.traps.item.is_some());
+            sim.world.hunt.traps.from = from;
+            h.steps(1);
+            found.look(&mut h, &format!("{tab} {from:?}"), false);
+        }
+        h.show_debug("click_tab_1");
+        h.steps(3);
+    }
+    found.none();
+}
+
 /// The menus of a list's kinds of ingredient and of its metals are as tall as eleven
 /// of them and the row for all have room under it.
 #[test]

@@ -23,9 +23,12 @@ use std::collections::VecDeque;
 
 use rules::combat::pace::Met;
 use rules::combat::swing::{self, Swing};
+pub use rules::combat::threat::Threat;
+use rules::combat::threat::{standing, threat, trapped};
 use rules::combat::{self, CombatEvent, FightCmd, FightMode, Foe, volley};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::content::kinds::creature::{CreatureDef, DmgKind};
+use rules::content::kinds::item::TrapDef;
 use rules::content::kinds::page::PageLayout;
 use rules::hunt;
 use rules::ids::{ActionId, AreaId, CreatureId, InstanceId, ItemId, PrefixId};
@@ -33,7 +36,7 @@ use rules::medicine::MedicineEvent;
 use rules::mods::{Op, Target};
 use rules::ranch::RanchEvent;
 use rules::state::Activity;
-use rules::units::{Mult, Ql, Steps, Wounds, apply_mults};
+use rules::units::{Mult, Ql, Wounds, apply_mults};
 use rules::{AnimalId, Command, Event, Refusal, Sim};
 use serde::Serialize;
 use shuyi::core::timer::Countdown;
@@ -45,6 +48,7 @@ use super::gear_facts;
 use super::hunt::{self as places, PlaceView};
 use super::need::{self, NeedView, Want};
 use super::ranch::{self, RanchUi};
+use super::traps::{self, CaughtView, TrapsView};
 use super::{BarView, Place, action_name, item_name};
 use crate::fmt::Fmt;
 use crate::pages::almanac::Entry;
@@ -72,6 +76,8 @@ pub const SHOW: u32 = 23;
 /// The `BUTTON` item of the word of the foe's condition, which only tells of
 /// itself: no page has another so high.
 pub const CONDITION: u32 = u32::MAX;
+/// The same of the word for how the foe measures up, where a trap makes it that.
+pub const THREAT: u32 = u32::MAX - 1;
 
 /// The `CREATURE` item of the place at `row` of the path, slot `slot`: 0 for
 /// any of its creatures, `n` for its `n`th creature (at most 255), its great
@@ -88,54 +94,14 @@ pub fn untarget(item: u32) -> (usize, usize) {
     (part(item >> 8), part(item & 0xff))
 }
 
-/// How a creature measures up to the character: the wounds a kill of it is
-/// expected to cost, against the wounds at which the character flees.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
-pub enum Threat {
-    /// Under a tenth of them.
-    Easy,
-    /// Under a third.
-    Fair,
-    /// Under all of them.
-    Hard,
-    /// All of them or more: the character flees before it falls.
-    Deadly,
-}
-
-impl Threat {
-    /// The threat of a great beast that is beaten `odds` times in a hundred, in
-    /// `steps`: it falls over several rounds, so what one costs says nothing.
-    fn of_beast(odds: u8, steps: Option<u64>) -> Threat {
-        let minutes = steps.map(|steps| steps / Steps::secs(60).0);
-        match (odds, minutes) {
-            (..30, _) | (_, None) => Threat::Deadly,
-            (..75, _) => Threat::Hard,
-            (_, Some(..10)) => Threat::Easy,
-            (_, Some(..60)) => Threat::Fair,
-            (_, Some(_)) => Threat::Hard,
-        }
-    }
-
-    /// The threat of a kill costing `percent` of the flee line.
-    const fn of(percent: u64) -> Threat {
-        match percent {
-            0..10 => Threat::Easy,
-            10..35 => Threat::Fair,
-            35..100 => Threat::Hard,
-            _ => Threat::Deadly,
-        }
-    }
-
-    /// Its word's text key.
-    // check-text: not player text, text keys
-    const fn key(self) -> &'static str {
-        match self {
-            Threat::Easy => "combat.threat.easy",
-            Threat::Fair => "combat.threat.fair",
-            Threat::Hard => "combat.threat.hard",
-            Threat::Deadly => "combat.threat.deadly",
-        }
+/// The text key of a threat's word.
+// check-text: not player text, text keys
+const fn threat_key(threat: Threat) -> &'static str {
+    match threat {
+        Threat::Easy => "combat.threat.easy",
+        Threat::Fair => "combat.threat.fair",
+        Threat::Hard => "combat.threat.hard",
+        Threat::Deadly => "combat.threat.deadly",
     }
 }
 
@@ -147,6 +113,19 @@ pub struct ThreatView {
     pub level: Threat,
     /// Its word.
     pub word: String,
+    /// The trap that makes it so, where the word is another without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trap: Option<LessView>,
+}
+
+/// A trap that makes a creature less of a threat.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct LessView {
+    /// Its icon.
+    pub icon: IconRef,
+    /// How the creature measures up without it.
+    pub without: String,
 }
 
 /// The Fighting an hour of play spent on a creature brings, told as every other
@@ -223,7 +202,7 @@ pub fn best_foe(sim: &Sim) -> Option<(usize, CreatureId)> {
         })
         .collect();
     all.sort_by_key(|&(hour, row, _)| std::cmp::Reverse((hour, row)));
-    let fits = |c| threat(sim, c, None).is_some_and(|t| t != Threat::Deadly);
+    let fits = |c| trapped(sim, c, None).is_some_and(|t| t != Threat::Deadly);
     let best = all.into_iter().find(|&(.., c)| fits(c));
     best.map(|(_, row, c)| (row, c))
 }
@@ -361,6 +340,8 @@ pub struct YouView {
     pub styles: Vec<ButtonView>,
     /// What it eats.
     pub food: FoodView,
+    /// The trap set for the foes that come.
+    pub traps: Option<TrapsView>,
     /// The beast that fights beside it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beside: Option<BesideView>,
@@ -433,6 +414,8 @@ pub struct FoeView {
     pub facts: Vec<FactView>,
     /// What the weapon held does to it, if its kind is one it is weak to or resists.
     pub yours: Option<FactView>,
+    /// The trap it is in.
+    pub caught: Option<CaughtView>,
     /// What it leaves, for one that isn't there.
     pub drops: Option<String>,
 }
@@ -530,6 +513,8 @@ pub enum BlowKind {
     Cure,
     /// A strike of the beast beside the character.
     Beast,
+    /// What a trap did to the foe that walked into it.
+    Trap,
 }
 
 /// One of the fight's latest blows.
@@ -661,6 +646,8 @@ pub struct Blow {
     /// The dressing, salve or tonic the character used, where it is no blow
     /// at all: `blow.damage` is then the wounds it took away.
     pub cure: Option<ItemId>,
+    /// The trap the foe walked into, and what it does: no blow of anybody's.
+    pub trap: Option<(ItemId, TrapDef)>,
     /// The beast that struck, if it was the one beside the character: another
     /// may go along by the time this is read.
     pub beast: Option<AnimalId>,
@@ -757,6 +744,7 @@ impl LootLine {
             blow,
             at: now,
             cure: None,
+            trap: None,
             beast: None,
             role: RoleDid::default(),
         });
@@ -768,6 +756,19 @@ impl LootLine {
             (Some(blow), CombatEvent::Mended { by }) => blow.role.mended = *by,
             (Some(blow), CombatEvent::Stunned { .. }) => blow.role.stuns = true,
             _ => {}
+        }
+    }
+
+    /// Adds what the trap `item` did to the foe that walked into it, seen at `now`.
+    fn trap(&mut self, item: ItemId, does: TrapDef, now: u64) {
+        let wounds = match does {
+            TrapDef::Wounds(by) => by,
+            _ => Ql::ZERO,
+        };
+        let blow = (wounds > Ql::ZERO, false, false, wounds);
+        self.blow(true, blow_of(blow), now);
+        if let Some(line) = self.blows.front_mut() {
+            line.trap = Some((item, does));
         }
     }
 
@@ -890,6 +891,7 @@ pub fn note(line: &mut LootLine, sim: &Sim, events: &[Event]) {
                         let blow = (hit, crit, blocked, damage);
                         line.blow(false, blow_of(blow), now);
                     }
+                    CombatEvent::Trapped { item, does } => line.trap(item, does, now),
                     CombatEvent::Spawned { .. } if line.over => *line = LootLine::default(),
                     _ => line.role(other),
                 }
@@ -1006,26 +1008,39 @@ fn damage(swing: &Swing) -> (u64, u64) {
 
 /// How `creature` with `prefix` measures up to the character as it is now, and
 /// its word: the wounds it is expected to deal while it is being killed,
-/// against the flee line. None with no weapon.
+/// against the flee line, in the trap that is set for it. None with no weapon.
 pub fn threat_view(
     sim: &Sim,
     creature: CreatureId,
     prefix: Option<PrefixId>,
     text: &Text<'_>,
 ) -> Option<ThreatView> {
-    let level = threat(sim, creature, prefix)?;
-    let word = text.get(level.key());
-    Some(ThreatView { level, word })
+    let trap = sim.world.hunt.traps.item;
+    let level = trapped(sim, creature, prefix)?;
+    Some(rated(sim, (creature, prefix), (level, trap), text))
 }
 
-/// The threat of `creature` with `prefix`; none with no weapon.
-fn threat(sim: &Sim, creature: CreatureId, prefix: Option<PrefixId>) -> Option<Threat> {
-    if hunt::uniques::home(&sim.content, creature).is_some() {
-        let odds = combat::odds::odds(sim, creature)?;
-        let takes = combat::pace::to_beat(sim, creature);
-        return Some(Threat::of_beast(odds, takes));
+/// `level` in words, and what the creature is without `trap` where that is another.
+fn rated(
+    sim: &Sim,
+    (creature, prefix): (CreatureId, Option<PrefixId>),
+    (level, trap): (Threat, Option<ItemId>),
+    text: &Text<'_>,
+) -> ThreatView {
+    let word = |level| text.get(threat_key(level));
+    let less = |trap| {
+        let bare = threat(sim, creature, prefix).filter(|&bare| bare != level)?;
+        let words = [("threat", &word(bare) as _)];
+        Some(LessView {
+            icon: IconRef::new(sim.content.items.get(trap).icon.clone()),
+            without: text.ctx().text_with("trap.without", &words),
+        })
+    };
+    ThreatView {
+        level,
+        word: word(level),
+        trap: trap.and_then(less),
     }
-    Some(Threat::of(combat::cost(sim, creature, prefix)?))
 }
 
 /// The fact labelled by the text key `key`.
@@ -1339,6 +1354,7 @@ fn foe_view(sim: &Sim, foe: &Foe, text: &Text<'_>, fmt: &Fmt) -> FoeView {
         hour: hour_view(sim, &[(foe.creature, foe.prefix, 1)], text, fmt),
         facts,
         yours,
+        caught: None,
         drops: None,
     }
 }
@@ -1506,6 +1522,7 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         swing: standing.map(|f| BarView::of(f.volley.map_or(f.swing, |v| v.draw), fmt)),
         styles: styles(sim, text),
         food: food(sim, text, fmt),
+        traps: None,
         beside: ranch::beside(sim, text, fmt),
     }
 }
@@ -1537,6 +1554,10 @@ fn fight_view(
             if let (Some(swing), Some(volley)) = (&mut view.swing, &fight.volley) {
                 *swing = BarView::of(volley.reach, fmt);
             }
+            view.caught = (fight.trap).and_then(|trap| traps::caught(trap, text, fmt));
+            // It is in a trap already, or in none.
+            let (met, trap) = ((foe.creature, foe.prefix), fight.trap.map(|trap| trap.item));
+            view.threat = standing(sim, fight).map(|is| rated(sim, met, (is, trap), text));
             if fight.camp {
                 // The list of the defenders says how strong the camp is.
                 view.prefix_word = None;
@@ -1737,6 +1758,18 @@ fn blows(sim: &Sim, line: &LootLine, text: &Text<'_>, fmt: &Fmt) -> Vec<BlowView
             (false, false, _) => "combat.blow.dodged",
         };
         let wounds = fmt.ql(damage.0);
+        if let Some(trap) = b.trap {
+            return BlowView {
+                kind: BlowKind::Trap,
+                mine: true,
+                hit,
+                wounds: damage.0,
+                words: traps::logged(&sim.content, trap, text, fmt),
+                mark: wounds,
+                age: age(now, b.at),
+                ..BlowView::default()
+            };
+        }
         if let Some(item) = b.cure {
             let name = super::item_name(&sim.content, item, text);
             // check-text: not player text, text keys
@@ -1860,7 +1893,10 @@ pub fn panels(
             Vec::new()
         },
         slain: text.get("combat.slain"),
-        you: you(sim, text, fmt),
+        you: YouView {
+            traps: traps::build(sim, ui, text, fmt),
+            ..you(sim, text, fmt)
+        },
         fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
         dead_text: text.get(if returns {
             "combat.dead"
@@ -1984,6 +2020,9 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
     if let Some(row) = item_of(pointer.clicked, widget::PLACE) {
         ui.place = u16::try_from(row).ok();
         return Vec::new();
+    }
+    if let Some(asked) = traps::input(view.you.traps.as_ref(), ui, pointer) {
+        return asked;
     }
     let Some(hit) = pointer.clicked else {
         return Vec::new();

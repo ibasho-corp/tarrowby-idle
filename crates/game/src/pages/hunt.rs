@@ -34,6 +34,7 @@ use super::combat::{
 };
 use super::gear_facts;
 use super::need::{self, Gear, NeedView, Want};
+use super::traps::{self, TrapsView};
 use super::wear_facts::in_fight;
 use super::{Place, page_of, shown_tab, tab_views, tabs};
 use crate::fmt::Fmt;
@@ -534,6 +535,9 @@ pub struct BeastsView {
     /// other.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fight: Option<CombatView>,
+    /// The trap slot, for the one that is here before it is fought.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub traps: Option<TrapsView>,
     /// What the character does between the rounds and after the last, while it is
     /// fought.
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -593,6 +597,9 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> BeastsView 
             },
             ..fight::panels(sim, ui, Some(here.area), text, fmt)
         }),
+        traps: here
+            .filter(|_| bout.is_none())
+            .and_then(|_| traps::build(sim, ui, text, fmt)),
         after: bout.map_or_default(|here| after_text(sim, &here, text)),
         here: here.map(|here| here_view(sim, &here, text, fmt)),
         none: if here.is_some() { String::new() } else { none },
@@ -812,6 +819,11 @@ pub fn beast(
 pub fn input(view: &BeastsView, ui: &mut UiState, pointer: &PointerInput) -> Vec<Intent> {
     if let Some(tab) = item_of(pointer.clicked, widget::TAB) {
         return vec![Intent::Tab(u8::try_from(tab).unwrap_or(u8::MAX))];
+    }
+    let fought = view.fight.as_ref().and_then(|f| f.you.traps.as_ref());
+    let traps = view.traps.as_ref().or(fought);
+    if let Some(asked) = traps::input(traps, ui, pointer) {
+        return asked;
     }
     let pressed = pointer.clicked.filter(|hit| hit.widget == widget::BUTTON);
     if let Some((fight, hit)) = view.fight.as_ref().zip(pressed) {

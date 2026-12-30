@@ -12,6 +12,7 @@
 //! Shield    the same                                        gear::shield
 //! Bow       the one that does most, while there are arrows  combat::volley::bow
 //! Arrow     the one that does most                          combat::volley::arrow
+//! Trap      the kind the player set                         combat::trap::next
 //! Worn      what the slot holds                             the player, or gear::take_up
 //! Clothes   of each work, what helps it most in its slot    wardrobe::worn
 //! Bed       the best bed                                    buffs::bed
@@ -37,7 +38,7 @@ use std::rc::Rc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::combat::volley;
+use crate::combat::{trap, volley};
 use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::item::CureKind;
@@ -70,6 +71,8 @@ pub enum Role {
     Bow,
     /// The arrow it shoots.
     Arrow,
+    /// The trap set for the foes that come.
+    Trap,
     /// What is worn in this slot: armor and jewelry.
     Worn(SlotId),
     /// The clothes worn in this one of [`wardrobe::SLOTS`] for a skill's work.
@@ -99,6 +102,7 @@ impl Role {
             Role::Shield => "shield".to_owned(),
             Role::Bow => "bow".to_owned(),
             Role::Arrow => "arrow".to_owned(),
+            Role::Trap => "trap".to_owned(),
             Role::Worn(slot) => format!("worn.{}", content.slots.name(*slot)),
             Role::Clothes(at, skill) => {
                 format!("clothes.{at}.{}", content.skills.get(*skill).id)
@@ -126,6 +130,7 @@ impl Role {
             "shield" => Role::Shield,
             "bow" => Role::Bow,
             "arrow" => Role::Arrow,
+            "trap" => Role::Trap,
             "worn" => Role::Worn(content.slots.get(of)?),
             "clothes" => {
                 let (at, skill) = of.split_once('.')?;
@@ -171,6 +176,7 @@ pub fn roles(content: &Content, item: ItemId) -> Vec<Role> {
             Role::Arrow
         });
     }
+    all.extend(def.trap.map(|_| Role::Trap));
     if buffs::is_bed(content, item) {
         all.push(Role::Bed);
     }
@@ -295,6 +301,12 @@ impl<'a> InUse<'a> {
             Role::Arrow => {
                 let arrow = bow().and_then(|_| volley::arrow(content, world));
                 arrow.map(Holding::Stack).into_iter().collect()
+            }
+            Role::Trap => {
+                let set = trap::next(world);
+                set.map(|(key, _)| Holding::Stack(key))
+                    .into_iter()
+                    .collect()
             }
             Role::Worn(slot) => {
                 let worn = world.equipped.get(slot).copied();
@@ -480,7 +492,7 @@ impl<'a> InUse<'a> {
         };
         match (role, other) {
             (Role::Arrow | Role::Cure(_), _) => return Than::First,
-            (Role::Worn(_), _) => return Than::Chosen,
+            (Role::Worn(_) | Role::Trap, _) => return Than::Chosen,
             (Role::Tool(kind), _) if picked(*kind, None) => return Than::Chosen,
             (Role::ToolFor(kind, s), _) if picked(*kind, Some(*s)) => return Than::Chosen,
             (Role::Weapon | Role::Shield, Holding::Instance(id)) if worn(id) => {

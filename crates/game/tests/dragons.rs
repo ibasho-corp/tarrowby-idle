@@ -1,8 +1,11 @@
 //! Great beasts against a fighter of their level, and what dragons leave made
 //! into armor (tickets 0333 and 0334), with the game's own content.
 
+#![expect(clippy::print_stdout, reason = "`--nocapture` shows what a trap saves")]
+
 use std::sync::Arc;
 
+use rules::combat::threat::threat;
 use rules::combat::{self, FightCmd, odds, pace};
 use rules::content::kinds::action::{ActionKind, Input, Req};
 use rules::content::kinds::creature::DmgKind;
@@ -279,6 +282,70 @@ fn the_time_told_counts_the_dressings_held() {
         let said = format!("{id}, {dressings} dressings: {told} min told, {took} taken");
         assert!((60..=165).contains(&share), "{said}: {all:?}");
     }
+}
+
+/// A trap a round takes some off the time a great beast stands, each kind, and the
+/// page tells about as much; none makes a fight of its level short.
+#[test]
+fn traps_help_against_a_great_beast_as_its_page_tells() {
+    const SEEDS: u32 = 12;
+    const KINDS: [&str; 4] = ["", "spike", "jaw", "net"];
+    let Some(content) = content() else {
+        return;
+    };
+    let hunts: Vec<_> = HUNTS.iter().step_by(3).collect();
+    let cases: Vec<_> = hunts
+        .iter()
+        .flat_map(|hunt| KINDS.map(|kind| (*hunt, kind)))
+        .collect();
+    let all = each(&cases, |&(&(id, from, armor, hands), kind)| {
+        let beast = creature(&content, id);
+        let level = from + GROWN;
+        let ready = |seed: u32| {
+            let mut sim = fighter(&content, seed.into(), level, (armor, hands), false);
+            if !kind.is_empty() {
+                let metal = match level {
+                    ..33 => "iron",
+                    33..72 => "steel",
+                    _ => "sky_steel",
+                };
+                let trap = item(&content, &format!("{kind}_trap_{metal}"));
+                let ql = Ql(level.min(90) * Ql::SCALE);
+                sim.world.bank.put(trap, Rarity::Common, 40, ql);
+                let set = sim.apply(&Command::Fight(FightCmd::Trap(Some(trap))));
+                assert!(set.is_ok(), "{set:?}");
+            }
+            sim
+        };
+        turns_up(&mut ready(0), beast);
+        let told = pace::to_beat(&ready(0), beast).unwrap_or(u64::MAX) / 3_600;
+        let odds = odds::odds(&ready(0), beast).unwrap_or(0);
+        // The word a trap's setting goes by is without one.
+        let bare = threat(
+            &fighter(&content, 0, level, (armor, hands), false),
+            beast,
+            None,
+        );
+        assert_eq!(threat(&ready(0), beast, None), bare, "{id} {kind}");
+        let took = (0..SEEDS).map(|seed| beats(ready(seed), beast).unwrap_or(720));
+        (took.sum::<u32>() / SEEDS, told, odds)
+    });
+    let mut saved = [0; 4];
+    for ((id, ..), all) in hunts.iter().zip(all.chunks(KINDS.len())) {
+        for (n, (took, told, odds)) in all.iter().enumerate() {
+            println!("{id} {:>5}: {took} min, {told} told, {odds}%", KINDS[n]);
+            saved[n] += took * 100 / all[0].0.max(1);
+            assert!(told <= &all[0].1 && odds >= &all[0].2, "{id}: {all:?}");
+            assert!(*took >= 10, "{id}: {all:?}");
+        }
+    }
+    let of = u32::try_from(hunts.len()).unwrap_or(1);
+    let share = saved.map(|all| all / of);
+    println!("a fight takes {share:?}% of what it did");
+    assert!(
+        share[1..].iter().all(|n| (50..100).contains(n)),
+        "{share:?}"
+    );
 }
 
 /// The great beast `beast` is where it turns up, for `sim`'s next three days.

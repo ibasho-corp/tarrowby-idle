@@ -108,7 +108,6 @@
     "skill.thievery": ('T', "warning"),
     "skill.lockpicking": ('l', "warning"),
     "skill.stealing": ('s', "warning"),
-    "skill.traps": ('t', "warning"),
 
     // The slice's stand-in content (ticket 0301): items, creatures, the area.
     "item.log": ('=', "bark"),
@@ -1659,6 +1658,15 @@
     "item.cut_amethyst": ('♦', "iron"),
     "item.cut_topaz": ('♦', "iron"),
     "item.cut_sapphire": ('♦', "iron"),
+    "item.spike_trap": ('^', "iron"),
+    "item.spike_trap_steel": ('^', "ash"),
+    "item.spike_trap_sky_steel": ('^', "ql_blue"),
+    "item.jaw_trap": ('^', "iron"),
+    "item.jaw_trap_steel": ('^', "ash"),
+    "item.jaw_trap_sky_steel": ('^', "ql_blue"),
+    "item.net_trap": ('#', "iron"),
+    "item.net_trap_steel": ('#', "ash"),
+    "item.net_trap_sky_steel": ('#', "ql_blue"),
     "item.pewter_tankard": ('/', "iron"),
     "item.copper_kettle": ('/', "iron"),
     "item.horseshoe": ('/', "iron"),

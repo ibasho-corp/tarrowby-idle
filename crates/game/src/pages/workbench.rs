@@ -658,7 +658,7 @@ fn filters(
                 ticks: Vec::new(),
             })
         }
-        BenchMenu::Quality => None,
+        BenchMenu::Quality | BenchMenu::Trap | BenchMenu::TrapFrom => None,
     });
     let ctx = text.ctx();
     let mut count = ctx.text_with("bench.count", &[("shown", &shown), ("all", &actions.len())]);
@@ -1361,7 +1361,7 @@ pub mod item {
 fn choose(filters: &FiltersView, ui: &mut UiState, menu: BenchMenu, n: usize) {
     match menu {
         BenchMenu::Order => ui.bench.order = Order::ALL.get(n).copied().unwrap_or_default(),
-        BenchMenu::Quality => {}
+        BenchMenu::Quality | BenchMenu::Trap | BenchMenu::TrapFrom => {}
         BenchMenu::Metal => {
             // The first row is every metal.
             let metal = n

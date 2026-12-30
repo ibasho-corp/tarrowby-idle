@@ -17,6 +17,7 @@ use crate::pages::roads::RoadsView;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::settings::{self, VolumePart};
 use crate::pages::sheet::{HeldView, UPGRADE, UPKEEP, WEAR};
+use crate::pages::traps::TrapsView;
 use crate::pages::upgrade::UpgradeView;
 use crate::pages::workbench::{self, WorkbenchView};
 use crate::pages::yard::Go;
@@ -377,7 +378,24 @@ fn opens_skill(item: u32, page: &PageView) -> Option<String> {
 fn beasts(over: HoverRef, page: &BeastsView, text: &Text<'_>) -> Option<String> {
     match &page.fight {
         Some(fight) => combat(over, fight, text),
-        None => (over.widget == widget::CREATURE.0).then(|| text.get("hint.fight_beast")),
+        None if over.widget == widget::CREATURE.0 => Some(text.get("hint.fight_beast")),
+        None => traps(over, page.traps.as_ref()?, text),
+    }
+}
+
+/// The hint of what is `over` on the trap slot.
+fn traps(over: HoverRef, slot: &TrapsView, text: &Text<'_>) -> Option<String> {
+    use crate::pages::traps::item;
+    let on = (over.widget == widget::BUTTON.0).then_some(over.item)?;
+    // check-text: not player text, text keys
+    match on {
+        item::KIND => {
+            let pick = text.get("hint.trap");
+            let does = Some(&slot.does).filter(|does| !does.is_empty());
+            Some(does.map_or(pick.clone(), |does| format!("{does}. {pick}")))
+        }
+        item::FROM => Some(text.get("hint.trap_from")),
+        _ => None,
     }
 }
 
@@ -534,7 +552,8 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of its creatures, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, SHOW, STYLE};
+    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, SHOW, STYLE, THREAT};
+    use crate::pages::traps::item;
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
         return Some(place.words.clone());
@@ -548,7 +567,10 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         }
         // A fight here costs a round of the one with a great beast.
         let ends = page.elsewhere.as_ref().map(|_| page.idle.clone());
-        return page.place.locked.clone().or(ends);
+        return page.place.locked.clone().or(ends).or_else(|| {
+            let trap = foe?.threat.as_ref()?.trap.as_ref()?;
+            Some(format!("{}. {}", trap.without, text.get("hint.fight")))
+        });
     }
     if over.widget != widget::BUTTON.0 {
         return None;
@@ -564,6 +586,11 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
             let foe = page.fight.as_ref()?.foe.as_ref()?;
             return Some(foe.better.as_ref()?.words.clone());
         }
+        THREAT => {
+            let foe = page.preview.as_ref();
+            let foe = foe.or_else(|| page.fight.as_ref()?.foe.as_ref());
+            return Some(foe?.threat.as_ref()?.trap.as_ref()?.without.clone());
+        }
         CONDITION => {
             let foe = page.preview.as_ref();
             let foe = foe.or_else(|| page.fight.as_ref()?.foe.as_ref());
@@ -571,6 +598,7 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         }
         GEAR => "hint.gear",
         FOOD => "hint.fight_food",
+        item::KIND | item::FROM => return traps(over, page.you.traps.as_ref()?, text),
         STYLE => "hint.style.footwork",
         n if n == STYLE + 1 => "hint.style.onslaught",
         _ => "hint.style.guard",

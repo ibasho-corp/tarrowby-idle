@@ -65,6 +65,7 @@ pub fn used_by_itself(content: &Content, id: ItemId) -> bool {
         || item.home.is_some()
         || item.fuel.is_some()
         || item.shoots.is_some()
+        || item.trap.is_some()
         || item.draught.is_some();
     let bed = crate::buffs::is_bed(content, id);
     let wish = crate::rarity::pass::is_wishbone(content, id);

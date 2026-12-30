@@ -74,6 +74,9 @@ pub fn pick(ui: Option<&str>, content: &BTreeMap<String, String>, key: &str) -> 
 
 /// `text` with `{game}` replaced by the game's title.
 pub fn fill_game(text: &str) -> String {
+    if !text.contains('{') {
+        return text.to_owned();
+    }
     // check-text: not a data name, the game's title (`shuyi.ron`'s `app`)
     text.replace(GAME, APP.name)
 }

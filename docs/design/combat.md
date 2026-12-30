@@ -548,6 +548,41 @@ in it; a line over the creatures while a camp waits there or a chest is held; a 
 on Combat in the menu. What only camps give has a card of its own as it is found
 ([`ui.md`](ui.md)).
 
+## 15. Traps
+
+(ticket 0737) A trap is made at the forge (Smithing page, Traps, by Blacksmithing) and used in a fight. There are
+three kinds, each in iron, steel and sky steel:
+
+| Kind | What it does as the creature comes |
+| ---- | ---------------------------------- |
+| Spike trap | Wounds it, by at most a quarter of its health: it never kills. |
+| Jaw trap | Makes each of its attacks take longer, for the whole fight. |
+| Net trap | Makes its first attacks miss. |
+
+- **Quality**: a trap does 50% plus its quality of what it does at quality 50, as cures do.
+- **The slot** holds one kind, or none. Each creature that comes uses up one, the best of the stack first, before any
+  arrow flies. A locked stack and a rare trap are never used. When the last is gone the fights go on, and the kind
+  stays picked for when there are more.
+- **The setting** says for which creatures: All fights, Fair and up, Hard and up, or Deadly only. It is the fight
+  page's own word for the creature, worked out by the same function (`combat::threat`), with no trap counted.
+- **Great beasts** take a trap as any creature does. One that is hurt is met with a trap only after a rest, as with
+  arrows.
+- **Camps**: each defender is a fight of its own. A shield, a healer and a brute do what they do in a trap too.
+- **On the page**: two menus under the character's bars, on Places and Great beasts alike: the trap (No trap, or
+  each kind held with what it does at its quality, its quality and how many there are) and the fights it is for. With no
+  trap at all the first leads to where traps are made, and so does the last row of its menu. The foe has what it is in
+  across its picture (`Snared: 14% slower`), and the log says it once.
+- **Forecasts**: a great beast's chance to win and the time it takes count a trap a round, as long as they last. So do the word
+  for how strong a creature is and its Skill / hr, with the trap that would be used for it: a spike's wounds are none the
+  player has to deal, and less wounds mean less rest. Where the trap changes the word, the trap's picture is beside it and
+  its hint says what it is without (`Hard without a trap`). The setting alone goes by the word without a trap, or it would
+  switch itself off.
+- **Great beasts** of the player's level fall in 80% of the time with jaw traps, 94% with nets and 96% with spikes: a
+  trap that lasts is worth the most in a long fight.
+- **Balance**: over the fighters of `tests/traps.rs` a trap of the player's level takes a fifth to a quarter off what a kill
+  of a hard creature costs. A Deadly one stays Hard at least.
+- Traps have no limit but how many there are.
+
 ## Where this came from
 
 The ideas of fight modes and critical hits came from Wurmpedia *Fighting* and the

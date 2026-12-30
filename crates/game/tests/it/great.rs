@@ -5,6 +5,7 @@
 use game::fmt::Fmt;
 use game::pages::combat::{self, CombatView};
 use game::pages::hunt::{self, BeastsView};
+use game::pages::traps;
 use game::shell::Shell;
 use game::shell::modal;
 use game::skin::widget;
@@ -320,6 +321,13 @@ fn a_great_beast_is_fought_on_its_own_tab() {
         return;
     };
     assert!(beasts(&h).fight.is_none() && !beasts(&h).beasts.is_empty());
+    // The trap for it is picked before the fight too, on the card of the beast.
+    click_hit(&mut h, widget::BUTTON, traps::item::FROM);
+    h.steps(2);
+    click_hit(&mut h, widget::MODAL, 2);
+    h.steps(2);
+    let slot = beasts(&h).traps.as_ref();
+    assert_eq!(slot.map(|slot| slot.from.as_str()), Some("Hard and up"));
     click_hit(&mut h, widget::CREATURE, 0);
     // The same tab, with all the Places tab has of any other fight.
     until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
@@ -334,6 +342,13 @@ fn a_great_beast_is_fought_on_its_own_tab() {
     // Its panels answer there.
     click_hit(&mut h, widget::BUTTON, combat::STYLE + 1);
     assert!(bout(&h).you.styles[1].lit);
+    // So does the slot of traps, and its menu.
+    click_hit(&mut h, widget::BUTTON, traps::item::FROM);
+    h.steps(2);
+    click_hit(&mut h, widget::MODAL, 3);
+    h.steps(2);
+    let slot = bout(&h).you.traps.as_ref();
+    assert_eq!(slot.map(|slot| slot.from.as_str()), Some("Deadly only"));
     // Beaten back it rests, with the beast and its wounds still shown.
     until(&mut h, |sim| fights(sim, |f| f.resting));
     let fight = bout(&h).fight.as_ref().unwrap_or_else(|| panic!("none"));

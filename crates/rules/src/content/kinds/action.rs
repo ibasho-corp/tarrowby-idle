@@ -64,7 +64,7 @@ pub enum RawReq {
 }
 
 /// A requirement to start an action, enter an area or buy an offer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Req {
     /// A skill at this level or above.
     Skill(SkillId, Pts),

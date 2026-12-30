@@ -17,6 +17,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::combat::threat::Threat;
+use crate::combat::trap::Traps;
 use crate::combat::{Fight, FightMode};
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
@@ -38,6 +40,9 @@ pub struct Hunt {
     pub beasts: BTreeMap<CreatureId, Beast>,
     /// How the character fights.
     pub style: FightMode,
+    /// The trap set, and for which foes.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub traps: Traps,
     /// The goblin camps.
     #[serde(default, skip_serializing_if = "is_default")]
     pub camps: camps::Camps,
@@ -162,6 +167,12 @@ pub struct HuntDto {
     pub beasts: BTreeMap<String, BeastDto>,
     /// The fighting style's name; empty for the first.
     pub style: String,
+    /// The trap set, by item id; empty for none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub trap: String,
+    /// The least threat it is set for, by name; empty for the least there is.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub trap_from: String,
     /// The goblin camps.
     #[serde(skip_serializing_if = "is_default")]
     pub camps: camps::CampsDto,
@@ -175,6 +186,12 @@ pub struct HuntDto {
 pub(crate) fn adopt(dto: &mut HuntDto, kind: &str, id: &str, text: &str) -> bool {
     match kind {
         "beast" => uniques::adopt(&mut dto.beasts, id, text),
+        "trap" => ron::from_str(text).is_ok_and(|item| {
+            if dto.trap.is_empty() {
+                dto.trap = item;
+            }
+            true
+        }),
         "camp" => camps::adopt(&mut dto.camps, text),
         _ => false,
     }
@@ -192,15 +209,31 @@ impl SavePart for Hunt {
             } else {
                 style.name().to_owned()
             },
+            trap: (self.traps.item)
+                .map_or_default(|item| content.items.names.name(item).to_owned()),
+            trap_from: if self.traps.from == Threat::default() {
+                String::new()
+            } else {
+                self.traps.from.name().to_owned()
+            },
             camps: self.camps.to_dto(content),
             uniques: self.uniques.to_dto(content),
         }
     }
 
     fn from_dto(dto: HuntDto, load: &mut Loader<'_>) -> Hunt {
+        let set = Some(&dto.trap).filter(|id| !id.is_empty());
+        let item = set.and_then(|id| load.item(id));
+        if item.is_none() && set.is_some() {
+            load.orphan("trap:".to_owned(), &dto.trap);
+        }
         Hunt {
             beasts: uniques::beasts_from(dto.beasts, load),
             style: FightMode::of(&dto.style).unwrap_or_default(),
+            traps: Traps {
+                item: item.filter(|&item| load.content.items.get(item).trap.is_some()),
+                from: Threat::named(&dto.trap_from).unwrap_or_default(),
+            },
             camps: camps::Camps::from_dto(dto.camps, load),
             uniques: uniques::Uniques::from_dto(dto.uniques, load),
         }

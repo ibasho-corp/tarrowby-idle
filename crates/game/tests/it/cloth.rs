@@ -310,7 +310,8 @@ fn what_is_worn_and_what_cures_say_what_they_do() {
     for (item, def) in sim.content.items.iter() {
         let says = game::pages::wear_facts::short(sim, item, Ql(50 * Ql::SCALE), &text, &fmt);
         let armour = def.equip.as_ref().is_some_and(|e| e.armour.is_some());
-        if rules::wardrobe::is_for_work(&sim.content, item) || def.cure.is_some() || armour {
+        let worn = rules::wardrobe::is_for_work(&sim.content, item) || armour;
+        if worn || def.cure.is_some() || def.trap.is_some() {
             let says = says.unwrap_or_else(|| panic!("{} says nothing", def.id));
             assert!(
                 !says.is_empty() && !says.contains('{'),
@@ -330,6 +331,11 @@ fn what_is_worn_and_what_cures_say_what_they_do() {
     assert_eq!(of("oiled_smock"), "3.0% faster · Fishing");
     assert_eq!(of("mint_tonic"), "4.0% faster swings");
     assert_eq!(of("sage_tonic"), "+3.00 attack");
+    // A trap says what it does to the creature, of each of the three kinds.
+    assert_eq!(of("spike_trap_iron"), "Wounds the creature for 7.00");
+    assert_eq!(of("jaw_trap_iron"), "The creature attacks 14% slower");
+    let misses = "The creature's first 5 attacks miss";
+    assert_eq!(of("net_trap_iron"), misses);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use rules::Sim;
 use rules::combat::swing::block_with;
 use rules::content::Content;
 use rules::content::kinds::creature::DmgKind;
-use rules::content::kinds::item::EquipDef;
+use rules::content::kinds::item::{EquipDef, TrapDef};
 use rules::gear::{self, Second, Work};
 use rules::ids::ItemId;
 use rules::mods::{Modifier, Op, Sel, Target};
@@ -216,8 +216,8 @@ pub fn metal_named(
 }
 
 /// What the material of `item` gives, in a line: a tool's (or a tool part's) as
-/// [`metal_line`], a weapon's and a piece of armor's by how much more it does than
-/// `plain`, the same thing of iron. None for what no material changes.
+/// [`metal_line`], a weapon's, a piece of armor's and a trap's by how much more it does
+/// than `plain`, the same thing of iron. None for what no material changes.
 // check-text: not a data name, text keys
 pub fn material_line(
     content: &Content,
@@ -237,7 +237,17 @@ pub fn material_line(
         return Some(line.unwrap_or_else(none));
     }
     let strength = |of: ItemId| {
-        let equip = content.items.get(of).equip.as_ref()?;
+        let def = content.items.get(of);
+        if let Some(trap) = def.trap {
+            let does = match trap {
+                TrapDef::Wounds(by) => by.0,
+                TrapDef::Slows(by) => by.0,
+                TrapDef::Misses(n) => n,
+            };
+            let keys = ["gear.metal.weaker", "gear.metal.stronger"];
+            return Some((u64::from(does), keys));
+        }
+        let equip = def.equip.as_ref()?;
         if let Some(weapon) = &equip.weapon {
             let keys = ["gear.metal.less_damage", "gear.metal.more_damage"];
             return Some((u64::from(weapon.damage.1.0), keys));

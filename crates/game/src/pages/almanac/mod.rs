@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Need as ToolNeed, Req};
 use rules::content::kinds::creature::DmgKind;
-use rules::content::kinds::item::ItemDef;
+use rules::content::kinds::item::{ItemDef, TrapDef};
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{ActionId, AreaId, ItemId, ShopId, SkillId};
 use rules::refusal::Refusal;
@@ -766,6 +766,20 @@ impl Writer<'_> {
         let recipes = from.iter().filter_map(|gift| makes_it(gift.at));
         let known = recipes.filter(|a| !self.of.secret(self.sim, Entry::Recipe(*a)));
         page.recipes = known.map(|a| self.recipe(a, Some(item))).collect();
+        if let Some(trap) = content.items.get(item).trap {
+            // Of the best held, else of a middling one.
+            let held = rules::combat::trap::of(&self.sim.world, item);
+            let ql = held.map_or(rules::Ql(50 * rules::Ql::SCALE), |(_, ql)| ql);
+            let at = self.fmt.ql(ql.0);
+            page.facts.push(Told {
+                label: self
+                    .text
+                    .ctx()
+                    .text_with("almanac.at_quality", &[("n", &at)]),
+                value: super::traps::does(trap, ql, self.text, self.fmt),
+                copper: None,
+            });
+        }
         page.recipes_title = self.text.get("almanac.builds_from");
         let others = from.iter().filter(|gift| makes_it(gift.at).is_none());
         // A shop doesn't show what nothing uses yet.
@@ -837,7 +851,7 @@ impl Writer<'_> {
         self.section("almanac.by_material", lines)
     }
 
-    /// On the page of a lump: what its metal gives tools, blades, hammers and armor.
+    /// On the page of a lump: what its metal gives tools, blades, hammers, armor and traps.
     /// Each leads to the first thing of the kind.
     // check-text: not a data name, text keys
     fn material_gives(&self, item: ItemId) -> Section {
@@ -850,6 +864,13 @@ impl Writer<'_> {
         };
         let index = &self.of.index;
         let kind = |def: &ItemDef| {
+            if let Some(trap) = def.trap {
+                return Some(match trap {
+                    TrapDef::Wounds(_) => "almanac.spike_traps",
+                    TrapDef::Slows(_) => "almanac.jaw_traps",
+                    TrapDef::Misses(_) => "almanac.net_traps",
+                });
+            }
             let equip = def.equip.as_ref();
             let weapon = equip.and_then(|e| e.weapon.as_ref());
             match (&def.tool, weapon) {
@@ -869,6 +890,9 @@ impl Writer<'_> {
             "almanac.blades",
             "almanac.hammers",
             "almanac.armor",
+            "almanac.spike_traps",
+            "almanac.jaw_traps",
+            "almanac.net_traps",
         ] {
             let Some((of, _)) = of_it.iter().find(|(_, own)| *own == key) else {
                 continue;
