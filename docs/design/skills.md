@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **52 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715) plus **7 characteristics**, all
+- **51 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715, 52 until 0737) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -232,7 +232,7 @@ branches. Every other skill has work that trains it.
 | Tailoring | Cloth tailoring, Leatherworking |
 | Alchemy | Healing |
 | Devotion | Prayer, Channeling |
-| Thievery | Lockpicking, Stealing, Traps |
+| Thievery | Lockpicking, Stealing |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Foraging,
 Climbing, Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
@@ -286,6 +286,9 @@ one a player would name:
 
 **Cut later** (ticket 0675): **Locksmithing**, with its tab, its locks and its
 strongboxes: "lets just cut it from 1.0".
+
+**Cut later** (ticket 0737): **Traps**. They are goods of Blacksmithing with a tab of their own on
+the Smithing page, and are used in fights ([`combat.md`](combat.md) §15).
 
 **Cut later** (Nick, 2026-12-25, ticket 0715): the ten **tool skills** (Hammer,
 Pickaxe, Saw, Carving knife, Skinning knife, Shovel, Rake, Scythe, Sickle, Stone
@@ -398,7 +401,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 52 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 51 skills fit on **30 pages
 in 8 groups**.
 
 **Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,

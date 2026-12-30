@@ -133,7 +133,7 @@ fn uses(content: &Content, in_use: &InUse<'_>, roles: &[Role], text: &Text<'_>) 
     for role in roles {
         let key = match role {
             Role::Tool(_) | Role::ToolFor(..) | Role::Clothes(..) | Role::Ware(_) => continue,
-            Role::Weapon | Role::Shield | Role::Arrow => "use.fights",
+            Role::Weapon | Role::Shield | Role::Arrow | Role::Trap => "use.fights",
             Role::Bow => "use.bow",
             Role::Worn(_) => "use.worn",
             Role::Bed => "use.bed",

@@ -135,7 +135,8 @@ impl Kit<'_> {
     }
 
     /// `words` about `need` from `(x, y)`, no wider than `width`, with a
-    /// link's arrow where it leads somewhere. Says where they end.
+    /// link's arrow where it leads somewhere. Says where they end. Small words too
+    /// long for that are smaller still before they are cut.
     pub fn need_words(
         &mut self,
         need: &NeedView,
@@ -144,12 +145,16 @@ impl Kit<'_> {
         (x, y): (i32, i32),
         width: i32,
     ) -> i32 {
+        let faces = match face {
+            Face::Note => &[Face::Note, Face::Small][..],
+            _ => &[face],
+        };
         if !need.leads() {
-            let words = self.fitted(face, words, width);
+            let (face, words) = self.fitted_in(faces, words, width);
             return self.text(face, &words, x, y, ink);
         }
         let arrow = self.link_width(face, "");
-        let words = self.fitted(face, words, width - arrow);
+        let (face, words) = self.fitted_in(faces, words, width - arrow);
         self.link(face, &words, (x, y), ink)
     }
 

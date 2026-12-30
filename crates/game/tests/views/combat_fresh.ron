@@ -126,6 +126,7 @@
                 source: None,
             )),
         ),
+        traps: None,
     ),
     fight: None,
     preview: None,

@@ -51,7 +51,7 @@ use crate::units::{Chance, Mult, Pts, Ql, apply_mults};
 use crate::work::check::{chance, margin, tool_bonus};
 use crate::work::gain::{self, Basis, Gains};
 
-use super::{CombatEvent, roles};
+use super::{CombatEvent, roles, trap};
 
 /// One side's swing, planned: the chances and the damage it can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -550,10 +550,16 @@ fn raise(
 /// gain of a block, and the foe's next swing started. The caller checks the
 /// thresholds.
 pub(crate) fn by_foe(content: &Content, world: &mut World, fight: &mut Fight, sink: &mut dyn Sink) {
+    let trap = fight.trap;
+    let misses = trap::misses(fight);
     let Some(f) = fight.foe.as_mut() else {
         return;
     };
-    let swing = foe(content, world, f);
+    let mut swing = foe(content, world, f);
+    swing.steps = trap::slowed(trap, swing.steps);
+    if misses {
+        swing.hit = Chance::ZERO;
+    }
     let d = draws::<SWING_DRAWS>(&mut world.rng.combat).0;
     let blow = swing.roll(content.tuning.combat.crit_mult, d);
     f.swing = shuyi_core::timer::Countdown::new(swing.steps);

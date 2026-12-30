@@ -63,6 +63,7 @@ pub mod shop;
 pub mod source;
 pub mod standing;
 pub mod tool_pick;
+pub mod traps;
 pub mod treasure;
 pub mod upgrade;
 pub mod veins;

@@ -326,6 +326,17 @@
                 Has("/scene/data/page/Combat/blows/0/words"),
             ],
         ),
+        // Ticket 0737: a trap picked in the fight page's slot is used for the
+        // foe that comes, which says what it is in.
+        (
+            name: "a trap picked on the fight page catches the creature that comes",
+            steps: [act("Confirm"), debug("cheat_traps"), wait(0.1), debug("click_sidebar_combat__button_24__modal_4__place_0__creature_1"), wait(0.5)],
+            expect: [
+                Is("/scene/data/page/Combat/you/traps/name", "Iron jaw trap"),
+                Is("/scene/data/page/Combat/you/traps/left", "11"),
+                Has("/scene/data/page/Combat/fight/foe/caught/words"),
+            ],
+        ),
         (
             name: "flee ends the fight",
             steps: [act("Confirm"), debug("click_sidebar_combat__creature_1__button_0"), wait(0.2)],

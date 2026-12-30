@@ -8,7 +8,8 @@ use shuyi::ui::frame::PxRect;
 
 use super::camps;
 use super::cards::tab_row;
-use super::combat::{FACT, PORTRAIT, beside, fact_line, panels, portrait, threat_ink};
+use super::combat::{FACT, PORTRAIT, beside, fact_line, panels, portrait, threat_word};
+use super::traps;
 use crate::pages::hunt::{BeastView, BeastsView, HereView, PlaceView};
 use crate::pages::need::NeedView;
 use crate::shell::layout::Region;
@@ -22,6 +23,8 @@ const HERE: i32 = PORTRAIT + 2 * GAP;
 const NONE: i32 = 48;
 /// The most a strap of the others is high.
 const STRAP: i32 = 64;
+/// The width of the trap slot.
+const SLOT: i32 = 304;
 /// The button of the one that is here.
 const FIGHT: i32 = 128;
 /// A great beast's face on a place of the path.
@@ -108,7 +111,8 @@ pub fn paint(
         kit.text_right(Face::Note, &view.about, r.x + r.w, line, Ink::Tan);
     }
     if let Some(here) = &view.here {
-        this_one(&mut kit, view, here, Rect::new(r.x, y, r.w, HERE));
+        let at = Rect::new(r.x, y, r.w, HERE);
+        this_one(&mut kit, view, here, at);
         y += HERE + S2;
     } else if !view.none.is_empty() {
         let words = r.w - 2 * PAD;
@@ -128,6 +132,9 @@ pub fn paint(
         let n = nth(n);
         let at = Rect::new(r.x + n % 2 * (w + S2), y + n / 2 * step, w, step - S1);
         strap(&mut kit, beast, at);
+    }
+    if let Some(slot) = &view.traps {
+        traps::menus(&mut kit, slot, r);
     }
 }
 
@@ -163,8 +170,7 @@ fn this_one(kit: &mut Kit<'_>, view: &BeastsView, beast: &HereView, r: PxRect) {
     let name = kit.fitted(Face::Name, &beast.name, right - x);
     let end = kit.text(Face::Name, &name, x, y, Ink::Parchment) + GAP;
     if let Some(threat) = &beast.threat {
-        let ink = threat_ink(threat.level);
-        kit.text(Face::Note, &threat.word, end, y + S1, ink);
+        threat_word(kit, Face::Note, threat, (end, y + S1));
     }
     kit.text_right(Face::Note, &beast.place, right, y + S1, Ink::Tan);
     y += kit.line_height(Face::Name) + S1;
@@ -172,6 +178,11 @@ fn this_one(kit: &mut Kit<'_>, view: &BeastsView, beast: &HereView, r: PxRect) {
     let (wounds, of) = beast.wounds;
     kit.bar(bar, wounds.into(), of.into(), Tone::Wound);
     y += METER + 2;
+    if let Some(slot) = &view.traps {
+        // At the end of the line of its health, which is short.
+        traps::slot(kit, slot, Rect::new(right - SLOT, y, SLOT, traps::TALL));
+        y += (traps::TALL - FACT) / 2;
+    }
     kit.text(Face::Note, &beast.health, x, y, Ink::Tan);
     y += FACT;
     // In two columns, the first two facts side by side; closer where there are many, so

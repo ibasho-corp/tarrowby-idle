@@ -457,6 +457,7 @@ mod tests {
         ),
         ("tools", "", false, Motion::Fit, Motion::Fit),
         ("tools", "hammer", true, Motion::Forge, Motion::Forge),
+        ("traps", "hammer", true, Motion::Forge, Motion::Forge),
         ("weapons", "", false, Motion::Fit, Motion::Fit),
         ("weapons", "hammer", true, Motion::Forge, Motion::Forge),
         ("woodland", "felling", false, Motion::Fell, Motion::Fell),

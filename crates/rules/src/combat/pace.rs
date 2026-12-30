@@ -9,11 +9,13 @@
 //! ```
 //!
 //! [`an_hour`] is the same for any foe, fought or not: the skill an hour of it
-//! brings (ticket 0671). Arrows are left out.
+//! brings (ticket 0671). Arrows are left out. A trap set counts for the foes it is used
+//! for, as long as the traps last (ticket 0737): a spike's wounds are none the character
+//! has to deal, a jaw's swings are fewer, and a net's hit nobody and are never blocked.
 
 use shuyi_core::timer::Countdown;
 
-use super::{Fight, Foe, health, swing};
+use super::{Fight, Foe, health, swing, trap};
 use crate::body;
 use crate::butchery;
 use crate::content::Content;
@@ -63,28 +65,79 @@ pub(super) fn beside(content: &Content, world: &World, foe: &Foe) -> u128 {
 /// comes with now and then count as often as they do), and how often.
 pub type Met = (CreatureId, Option<PrefixId>, u64);
 
-/// The steps of a kill of `foe`, whole, on average, what heals after it included,
-/// and those of them the character swings for, as `mine`.
-fn kill(sim: &Sim, foe: &Foe, mine: &swing::Swing) -> Option<(u64, u64)> {
+/// A kill on average, the traps for it counted or not.
+struct Kill {
+    /// Its steps, what heals after it included.
+    all: u64,
+    /// Those of them the character swings for.
+    swinging: u64,
+    /// The foe's swing, as the trap makes it.
+    its: swing::Swing,
+    /// The swings of it a net makes miss, in hundredths.
+    misses: u128,
+    /// The traps it uses up.
+    traps: u64,
+}
+
+/// A kill of `foe`, whole, by a character that swings as `mine`, with the traps set if
+/// `traps`.
+fn kill(sim: &Sim, foe: &Foe, mine: &swing::Swing, traps: bool) -> Option<Kill> {
+    let whole = kill_in(sim, foe, mine, (trap::Round::default(), 1))?;
+    if !traps {
+        return Some(whole.0);
+    }
+    // A great beast takes many rounds, each with a trap of its own.
+    let rounds = match hunt::uniques::home(&sim.content, foe.creature) {
+        Some(_) => {
+            let line = u128::from(sim.content.tuning.combat.flee_at.0.max(1)) * DEALT;
+            let most = u64::from(sim.content.tuning.hunt.uniques.rounds.max(1));
+            u64::try_from(whole.1.div_ceil(line)).map_or(most, |n| n.clamp(1, most))
+        }
+        None => 1,
+    };
+    let trap = trap::round(sim, (foe.creature, foe.prefix), rounds);
+    if trap.is_none() {
+        return Some(whole.0);
+    }
+    Some(kill_in(sim, foe, mine, (trap, rounds))?.0)
+}
+
+/// [`kill`] with what `trap` does in each of `rounds`, and the wounds it costs.
+fn kill_in(
+    sim: &Sim,
+    foe: &Foe,
+    mine: &swing::Swing,
+    (trap, rounds): (trap::Round, u64),
+) -> Option<(Kill, u128)> {
     let (content, world) = (&*sim.content, &sim.world);
     let health = health(content, foe);
-    let its = swing::foe(content, world, foe);
+    let its = trap.slowed(swing::foe(content, world, foe));
     // What a swing and the strikes beside it do.
     let beside = beside(content, world, foe) * u128::from(mine.steps);
     let hurts = (dealt(content, mine) + beside).max(1);
-    let life = u128::from(health.0) * DEALT;
+    let spikes = trap.wounds * u128::from(rounds);
+    let life = u128::from(health.0).saturating_sub(spikes) * DEALT;
     // The last swing deals more than was left: half a swing on average.
     let half = u128::from(mine.steps) / 2;
     let swings = (life * u128::from(mine.steps) / hurts + half).max(mine.steps.into());
     let respawn = content.creatures.get(foe.creature).respawn;
     let wait = u128::from(butchery::waits(sim, foe.creature, respawn));
-    let cost = dealt(content, &its) * swings / u128::from(its.steps.max(1));
+    let misses = trap.misses * u128::from(rounds);
+    let blow = dealt(content, &its);
+    let cost = blow * swings / u128::from(its.steps.max(1));
+    let cost = cost.saturating_sub(blow * misses / 100);
     let by = u128::from(content.tuning.body.heal_by.0) * DEALT;
     let every = |resting| u128::from(body::heal_every_when(content, world, resting).max(1));
     let healed = by * (swings + wait) / every(false);
     let rest = cost.saturating_sub(healed) * every(true) / by.max(1);
-    let all = u64::try_from(swings + wait + rest).ok()?;
-    Some((all, u64::try_from(swings).ok()?))
+    let kill = Kill {
+        all: u64::try_from(swings + wait + rest).ok()?,
+        swinging: u64::try_from(swings).ok()?,
+        its,
+        misses,
+        traps: if trap.is_none() { 0 } else { rounds },
+    };
+    Some((kill, cost))
 }
 
 /// The longest a great beast takes that isn't too strong: a night.
@@ -104,9 +157,26 @@ const FINE: u128 = 1_000_000;
 /// all        = bouts and the rests between them until its health is gone
 /// dressings  = make the pace slower while they last (`medicine::dressings`):
 ///              with too few for all of it, that share of the way is so
+/// traps      = one a bout ([`trap::round`]): wounds more, or a bout that lasts longer
 /// ```
 #[must_use]
 pub fn to_beat(sim: &Sim, creature: CreatureId) -> Option<u64> {
+    let rounds = sim.content.tuning.hunt.uniques.rounds;
+    beaten_in(
+        sim,
+        creature,
+        trap::round(sim, (creature, None), rounds.into()),
+    )
+}
+
+/// [`to_beat`] with no trap counted, as [`super::odds::bare`].
+#[must_use]
+pub fn to_beat_bare(sim: &Sim, creature: CreatureId) -> Option<u64> {
+    beaten_in(sim, creature, trap::Round::default())
+}
+
+/// [`to_beat`], each bout with what `trap` does.
+fn beaten_in(sim: &Sim, creature: CreatureId, trap: trap::Round) -> Option<u64> {
     let (content, world) = (&*sim.content, &sim.world);
     let foe = Foe {
         creature,
@@ -115,14 +185,16 @@ pub fn to_beat(sim: &Sim, creature: CreatureId) -> Option<u64> {
         swing: Countdown::new(1),
     };
     let (mine, ..) = swing::character(content, world, &foe)?;
-    let its = swing::foe(content, world, &foe);
+    let mut its = swing::foe(content, world, &foe);
+    its.steps += u32::try_from(trap.slows.apply(its.steps.into())).unwrap_or(0);
+    let trapped = (trap.wounds, dealt(content, &its) * trap.misses / 100);
     let by = u128::from(content.tuning.body.heal_by.0) * FINE;
     let heals = by / u128::from(body::heal_every_when(content, world, false).max(1));
     let hurt = (dealt(content, &its) / u128::from(its.steps.max(1))).saturating_sub(heals);
-    let without = bouts(sim, &foe, &mine, hurt);
+    let without = bouts(sim, (&foe, trapped), &mine, hurt);
     let (mended, busy, held) = medicine::dressings(content, world);
     let mended = u128::from(mended.0) * FINE / u128::from(busy.max(1));
-    let with = (held > 0).then(|| bouts(sim, &foe, &mine, hurt.saturating_sub(mended)));
+    let with = (held > 0).then(|| bouts(sim, (&foe, trapped), &mine, hurt.saturating_sub(mended)));
     let all = match (with.flatten(), without) {
         (Some((with, fought)), without) => {
             // No more go on than the wounds call for.
@@ -142,8 +214,14 @@ pub fn to_beat(sim: &Sim, creature: CreatureId) -> Option<u64> {
 
 /// The steps the character swinging as `mine` takes to beat `foe` when it gets
 /// `hurt` wounds a step, and those of them it fights; `None` when a rest heals
-/// the foe as much as a bout hurts it.
-fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128, u128)> {
+/// the foe as much as a bout hurts it. A trap does the foe `spikes` wounds a bout, and
+/// keeps `kept` of its own off, in millionths.
+fn bouts(
+    sim: &Sim,
+    (foe, (spikes, kept)): (&Foe, (u128, u128)),
+    mine: &swing::Swing,
+    hurt: u128,
+) -> Option<(u128, u128)> {
     let (content, world) = (&*sim.content, &sim.world);
     let health = u128::from(health(content, foe).0);
     let left = health.saturating_sub(foe.wounds.0.into());
@@ -151,8 +229,8 @@ fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128,
     let hurts = dealt(content, mine) / u128::from(mine.steps.max(1)) + beside(content, world, foe);
     let tuning = &content.tuning.combat;
     let line = u128::from(tuning.flee_at.0.saturating_sub(tuning.return_at.0)) * FINE;
-    let bout = line / hurt.max(1);
-    let whole = left * FINE / hurts.max(1);
+    let bout = (line + kept) / hurt.max(1);
+    let whole = left.saturating_sub(spikes) * FINE / hurts.max(1);
     if whole <= bout {
         return Some((whole, whole));
     }
@@ -161,7 +239,7 @@ fn bouts(sim: &Sim, foe: &Foe, mine: &swing::Swing, hurt: u128) -> Option<(u128,
     let rest = line * every / by.max(1);
     let minute = u128::from(Steps::secs(60).0);
     let heals = health * u128::from(hunt::HEALS.0) * FINE / u128::from(Mult::SCALE);
-    let harm = bout * hurts;
+    let harm = bout * hurts + spikes * FINE;
     let net = harm.checked_sub(heals * rest / minute).filter(|&n| n > 0)?;
     // The first bout does its whole harm, each one after what is left of it.
     let more = (left * FINE).saturating_sub(harm);
@@ -194,11 +272,57 @@ fn as_they_come(content: &Content, (creature, always, weight): Met) -> Vec<Met> 
     all.into_iter().map(met).collect()
 }
 
-/// What an hour of play spent on `foes` teaches `skill`, in raw points; `None`
-/// with no weapon.
-fn hourly(sim: &Sim, foes: &[Met], skill: SkillId) -> Option<u128> {
+/// The steps of an hour.
+const HOUR: u128 = 3_600 * Steps::PER_SECOND as u128;
+
+/// What time spent on some foes teaches a skill, in raw points an hour.
+struct Taught {
+    /// While there are traps for them.
+    first: u128,
+    /// How many steps that is.
+    lasts: u128,
+    /// With none left.
+    then: u128,
+}
+
+impl Taught {
+    /// The points that `steps` bring.
+    fn after(&self, steps: u128) -> u128 {
+        let first = steps.min(self.lasts);
+        (self.first * first + self.then * (steps - first)) / HOUR
+    }
+
+    /// The steps until `points` are had; `None` if they never are.
+    fn until(&self, points: u128) -> Option<u128> {
+        let first = self.after(self.lasts);
+        if self.lasts > 0 && points <= first {
+            return (points * HOUR).checked_div(self.first);
+        }
+        let more = ((points - first) * HOUR).checked_div(self.then)?;
+        Some(self.lasts + more)
+    }
+}
+
+/// What play spent on `foes` teaches `skill`; `None` with no weapon.
+fn taught(sim: &Sim, foes: &[Met], skill: SkillId) -> Option<Taught> {
+    let (then, _) = hourly(sim, foes, skill, false)?;
+    let left = trap::left(&sim.world);
+    let trapped = (left > 0).then(|| hourly(sim, foes, skill, true));
+    let (first, each) = trapped.flatten().unwrap_or((then, None));
+    Some(Taught {
+        first,
+        lasts: each.map_or(0, |each| u128::from(left) * each),
+        then,
+    })
+}
+
+/// What an hour of play spent on `foes` teaches `skill`, in raw points, with the traps
+/// set if `traps`, and the steps from one trap used up to the next; `None` with no
+/// weapon.
+fn hourly(sim: &Sim, foes: &[Met], skill: SkillId, traps: bool) -> Option<(u128, Option<u128>)> {
     let (content, world) = (&*sim.content, &sim.world);
     let mut steps = 0u64;
+    let mut used = 0u64;
     let mut taught = 0u128;
     let foes = foes.iter().flat_map(|&met| as_they_come(content, met));
     for (creature, prefix, weight) in foes {
@@ -210,19 +334,21 @@ fn hourly(sim: &Sim, foes: &[Met], skill: SkillId) -> Option<u128> {
         };
         let (mine, _, held) = swing::character(content, world, &foe)?;
         let at = (held, creature);
-        let (all, swinging) = kill(sim, &foe, &mine)?;
-        steps = steps.saturating_add(all.saturating_mul(weight));
-        let its = swing::foe(content, world, &foe);
-        let swinging = u128::from(swinging.saturating_mul(weight));
+        let kill = kill(sim, &foe, &mine, traps)?;
+        steps = steps.saturating_add(kill.all.saturating_mul(weight));
+        used = used.saturating_add(kill.traps.saturating_mul(weight));
+        let its = &kill.its;
+        let swinging = u128::from(kill.swinging.saturating_mul(weight));
         taught +=
             a_swing(content, world, &mine, at, skill) * swinging / u128::from(mine.steps.max(1));
-        taught += a_block(content, world, &its, creature, skill) * swinging
-            / u128::from(its.steps.max(1));
+        let block = a_block(content, world, its, creature, skill);
+        let blocks = block * swinging / u128::from(its.steps.max(1));
+        taught += blocks.saturating_sub(block * kill.misses * u128::from(weight) / 100);
     }
     // Per hour first: a swing's gain is a small number.
-    let hour = u128::from(3_600 * Steps::PER_SECOND);
-    let bare = taught * hour / u128::from(steps.max(1)) / PARTS;
-    Some(lessons::with(content, world, skill, bare))
+    let bare = taught * HOUR / u128::from(steps.max(1)) / PARTS;
+    let each = u128::from(steps).checked_div(used.into());
+    Some((lessons::with(content, world, skill, bare), each))
 }
 
 /// The Fighting an hour of play spent on `foes` brings the character as it is
@@ -230,8 +356,8 @@ fn hourly(sim: &Sim, foes: &[Met], skill: SkillId) -> Option<u128> {
 #[must_use]
 pub fn an_hour(sim: &Sim, foes: &[Met]) -> Option<Pts> {
     let fighting = sim.content.tuning.combat.fighting?;
-    let hour = hourly(sim, foes, fighting).filter(|_| !foes.is_empty())?;
-    Some(Pts(u32::try_from(hour).unwrap_or(u32::MAX)))
+    let taught = taught(sim, foes, fighting).filter(|_| !foes.is_empty())?;
+    Some(Pts(u32::try_from(taught.after(HOUR)).unwrap_or(u32::MAX)))
 }
 
 /// The steps of play until `skill` reaches its next whole level in the fight
@@ -243,13 +369,11 @@ pub fn to_next(sim: &Sim, skill: SkillId) -> Option<(u8, u64)> {
     let Activity::Fighting(fight) = &world.activity else {
         return None;
     };
-    let hourly = hourly(sim, &foes(content, fight), skill)?;
+    let taught = taught(sim, &foes(content, fight), skill)?;
     let now = world.skill(skill);
     let next = now.whole().checked_add(1).filter(|&n| n <= 100)?;
     let left = u128::from(Pts::points(next.into()).0 - now.0);
-    let hour = u128::from(3_600 * Steps::PER_SECOND);
-    let time = (left * hour).checked_div(hourly)?;
-    Some((next, u64::try_from(time).ok()?))
+    Some((next, u64::try_from(taught.until(left)?).ok()?))
 }
 
 /// The parts of a raw point [`a_swing`] counts in: a strong character's swing

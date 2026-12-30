@@ -1240,7 +1240,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 52 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 51 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1492,7 +1492,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (52 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (51 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON, about a third of that packed; a test asserts a maxed fixture stays under 512 KB
   as it is stored, packed (`localStorage` is ~5 MB; ADR-0021).
 

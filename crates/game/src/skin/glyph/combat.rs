@@ -17,6 +17,7 @@ use shuyi::ui::frame::PxRect;
 
 use super::camps;
 use super::hunt::{PLACE, path};
+use super::traps;
 use crate::pages::BarView;
 use crate::pages::combat::{
     self, AreaRow, BESIDE, BetterView, BlowKind, BlowView, CombatView, ElsewhereView, FactView,
@@ -159,12 +160,15 @@ pub fn panels(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     eats(kit, &view.you.food, Rect::new(theirs.x, y, w, WAYS));
     let y = y + WAYS + S1;
     let h = r.y + r.h - y;
-    if !view.tips.is_empty() {
+    if view.tips.is_empty() {
+        spoils(kit, view, Rect::new(r.x, y, w, h));
+        blow_by_blow(kit, view, Rect::new(theirs.x, y, w, h));
+    } else {
         tips(kit, view, Rect::new(r.x, y + S1, r.w, h - S2));
-        return;
     }
-    spoils(kit, view, Rect::new(r.x, y, w, h));
-    blow_by_blow(kit, view, Rect::new(theirs.x, y, w, h));
+    if let Some(slot) = &view.you.traps {
+        traps::menus(kit, slot, r);
+    }
 }
 
 // ---- the list
@@ -305,6 +309,19 @@ pub const fn threat_ink(level: Threat) -> Ink {
     }
 }
 
+/// The word of `threat` from `(x, y)`, and the trap that makes it that beside it; says
+/// where it ends.
+// check-text: not a data name, the view's words in the player's language
+pub fn threat_word(kit: &mut Kit<'_>, face: Face, threat: &ThreatView, (x, y): (i32, i32)) -> i32 {
+    let end = kit.text(face, &threat.word, x, y, threat_ink(threat.level));
+    let Some(trap) = &threat.trap else {
+        return end;
+    };
+    let up = y + (kit.line_height(face) - S3) / 2;
+    kit.icon(&trap.icon.id, false, Rect::new(end + S1, up, S3, S3));
+    end + S1 + S3
+}
+
 /// The tray of a creature's picture on its strap `r`.
 const fn foe_tray(r: PxRect) -> PxRect {
     let side = match r.h {
@@ -348,12 +365,11 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
         kit.text(Face::Body, &name, x, r.y + 7, ink);
         let (mut y, mut end) = (r.y + 27, x);
         if let Some(threat) = &foe.threat {
-            let ink = if open {
-                threat_ink(threat.level)
+            end = if open {
+                threat_word(kit, Face::Note, threat, (x, y))
             } else {
-                Ink::Dim
-            };
-            end = kit.text(Face::Note, &threat.word, x, y, ink) + S2;
+                kit.text(Face::Note, &threat.word, x, y, Ink::Dim)
+            } + S2;
         }
         end = hour(kit, foe, open, (end, y), right);
         let line = kit.line_height(Face::Note);
@@ -370,8 +386,7 @@ fn foe_strap(kit: &mut Kit<'_>, foe: &FoeRow, open: bool, r: PxRect) {
         kit.text_wrapped(Face::Note, drops, room, Ink::Dim);
     } else if let Some(threat) = foe.threat.as_ref().filter(|_| open) {
         kit.text(Face::Body, &name, x, r.y + r.h / 2 - 20, ink);
-        let ink = threat_ink(threat.level);
-        let end = kit.text(Face::Note, &threat.word, x, r.y + r.h / 2, ink) + S2;
+        let end = threat_word(kit, Face::Note, threat, (x, r.y + r.h / 2)) + S2;
         hour(kit, foe, open, (end, r.y + r.h / 2), right);
     } else {
         let y = kit.middle(Face::Body, r);
@@ -432,7 +447,12 @@ fn better(kit: &mut Kit<'_>, view: &BetterView, r: PxRect) {
 /// The latest blow of a side, the character's if `mine`, if it is younger
 /// than `ticks`.
 fn latest(view: &CombatView, mine: bool, ticks: u32) -> Option<&BlowView> {
-    let mut blows = view.blows.iter().filter(|b| b.kind != BlowKind::Cure);
+    let mut blows = view.blows.iter().filter(|b| match b.kind {
+        BlowKind::Cure => false,
+        // Spikes are seen to wound; the others are a word on the foe.
+        BlowKind::Trap => b.hit,
+        BlowKind::Blow | BlowKind::Beast => true,
+    });
     let blow = blows.find(|b| b.mine == mine)?;
     (blow.age < ticks).then_some(blow)
 }
@@ -783,6 +803,14 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     let swing = you.swing.as_ref().map(|s| (s, Tone::Work));
     let low = under(inside, at.1);
     bars(kit, view, &wounds, swing, None, low);
+    if let Some(slot) = &you.traps {
+        let y = low.y + 22 + 2 * BAR + S2 + S1;
+        traps::slot(
+            kit,
+            slot,
+            Rect::new(low.x - S1, y, low.w + 2 * S1, traps::TALL),
+        );
+    }
     mark(kit, latest(view, false, RISE_TICKS), at);
 }
 
@@ -895,11 +923,19 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
     let off = if here { jolt(view, false) } else { 0 };
     let who = (foe.id.as_str(), foe.icon.id.as_str());
     portrait(kit, &behind(view), who, false, at, off, struck);
-    kit.book(foe.icon.book, Rect::new(at.0, at.1, PORTRAIT, PORTRAIT));
+    let picture = Rect::new(at.0, at.1, PORTRAIT, PORTRAIT);
+    kit.book(foe.icon.book, picture);
+    if let Some(trap) = foe.caught.as_ref().filter(|_| here) {
+        traps::caught(kit, trap, picture);
+    }
     let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
     let mut y = at.1;
-    if let Some(ThreatView { level, word }) = &foe.threat {
-        kit.text(Face::Head, word, x, y - S1, threat_ink(*level));
+    if let Some(threat) = &foe.threat {
+        let end = threat_word(kit, Face::Head, threat, (x, y - S1));
+        if threat.trap.is_some() {
+            let word = Rect::new(x, y - S1, end - x, kit.line_height(Face::Head));
+            kit.buf.hit(word, widget::BUTTON, combat::THREAT);
+        }
     }
     y += 40 - S1;
     facts(kit, &foe.facts, (x, y), right);
@@ -1134,7 +1170,8 @@ fn blow_by_blow(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
             _ => Ink::Dim,
         };
         let y = r.y + 20 + nth(n) * step;
-        kit.text(Face::Body, &blow.words, r.x, y, ink);
+        let (face, words) = kit.fitted_in(&[Face::Body, Face::Note], &blow.words, r.w);
+        kit.text(face, &words, r.x, y, ink);
     }
 }
 

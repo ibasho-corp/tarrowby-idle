@@ -251,7 +251,8 @@ impl Want {
                 return Want::of(&allow::none_to_restore(sim, *item, *tag));
             }
             Event::MealOver { .. } if body::next_food(sim).is_none() => Want::Food,
-            Event::Medicine(MedicineEvent::Out { item, .. }) => Want::Item(*item),
+            Event::Medicine(MedicineEvent::Out { item, .. })
+            | Event::Combat(CombatEvent::NoTraps { item }) => Want::Item(*item),
             // To the one it used.
             Event::WareUsed { item } => match ware::used(sim, *item) {
                 Some(what) => Want::Thing(what),
@@ -272,6 +273,13 @@ impl Want {
     /// Any arrow.
     pub fn arrows(content: &Content) -> Option<Want> {
         rules::allow::arrow(content).map(|tag| Want::Tag(tag, Taker::Bow))
+    }
+
+    /// Any trap.
+    pub fn traps(content: &Content) -> Option<Want> {
+        // check-text: not player text, a tag's id
+        let tag = content.tags.get("trap")?;
+        Some(Want::Tag(tag, Taker::Any))
     }
 
     /// The items that will do.
@@ -418,7 +426,7 @@ impl Want {
 
     /// It as something there is too little of: where nothing is switched off that
     /// would help, a click goes to where it is had and not to the list.
-    fn to_get(self, sim: &Sim) -> Want {
+    pub(super) fn to_get(self, sim: &Sim) -> Want {
         let Want::Tag(tag, by) = self else {
             return self;
         };

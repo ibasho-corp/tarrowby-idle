@@ -12,11 +12,13 @@
 //! odds       = the chance of that, D spread as so many blows are
 //! ```
 //!
-//! D has the strikes of a tamed beast beside the character in it, and no arrows.
+//! D has the strikes of a tamed beast beside the character in it, and no arrows. The
+//! traps set count, a round each ([`trap::round`]): the wounds of one add to D, the rest
+//! make a round last longer. [`bare`] is without them.
 
 use shuyi_core::timer::Countdown;
 
-use super::{Foe, health, pace, swing};
+use super::{Foe, health, pace, swing, trap};
 use crate::body;
 use crate::content::Content;
 use crate::gear;
@@ -100,6 +102,8 @@ struct Terms {
     first: u128,
     /// The rounds it may still win.
     rounds: u128,
+    /// The wounds a trap does it a round.
+    trap: u128,
 }
 
 /// The spread of `s`'s blows squared, a step, in ten-thousandths of a wound.
@@ -119,8 +123,8 @@ fn spread(content: &Content, s: &swing::Swing) -> u128 {
 }
 
 /// The terms of a fight with `creature` as the character is, `with` what helps it
-/// in reach; `None` with no weapon.
-fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>) -> Option<Terms> {
+/// in reach, and with the traps set if `traps`; `None` with no weapon.
+fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>, traps: bool) -> Option<Terms> {
     let (content, world) = (&*sim.content, &sim.world);
     let foe = Foe {
         creature,
@@ -144,6 +148,16 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>) -> Option<Terms> {
         Some(Help::Shield) => its.block.0 = its.block.0.saturating_add(100_000_000),
         _ => {}
     }
+    let most = tuning.hunt.uniques.rounds.max(1);
+    let rounds = most.saturating_sub(hunt::rounds(world, creature)).max(1);
+    let trap = if traps {
+        trap::round(sim, (creature, None), rounds.into())
+    } else {
+        trap::Round::default()
+    };
+    its.steps += u32::try_from(trap.slows.apply(its.steps.into())).unwrap_or(0);
+    // The wounds a net keeps off make each round that much longer.
+    let kept = pace::dealt(content, &its) * trap.misses / 100 / FINE;
     let by = u128::from(tuning.body.heal_by.0) * FINE;
     let every = |resting| u128::from(body::heal_every_when(content, world, resting).max(1));
     // The blow that ends a round goes past the line, by half of it on average.
@@ -152,17 +166,17 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>) -> Option<Terms> {
         &its.mults,
     ) / 2;
     let from = |wounds: Ql| u64::from(tuning.combat.flee_at.sub_floor(wounds).0) + past;
-    let first = from(world.body.wounds);
+    let first = u128::from(from(world.body.wounds)) + kept;
     let line = u128::from(from(tuning.combat.return_at));
-    let most = tuning.hunt.uniques.rounds.max(1);
-    let rounds = most.saturating_sub(hunt::rounds(world, creature)).max(1);
     let rounds = u128::from(rounds);
     let hurts = pace::dealt(content, &its) / u128::from(its.steps.max(1));
     let hurts = hurts.saturating_sub(by / every(false)).max(1);
     let hurts = bandaged(sim, hurts, (line, rounds), with);
+    let rests = line;
+    let line = line + kept;
     // A meal's protein heals in a rest what takes twice as long without.
     let meal = if with == Some(Help::Meal) { 2 } else { 1 };
-    let rest = line * FINE * every(true) / by.max(1) / meal;
+    let rest = rests * FINE * every(true) / by.max(1) / meal;
     let whole = health(content, &foe);
     let minute = u128::from(Steps::secs(60).0);
     let heals = u128::from(whole.0) * u128::from(hunt::HEALS.0) * rest / minute;
@@ -175,8 +189,9 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>) -> Option<Terms> {
         spread: [spread(content, &mine), spread(content, &its)],
         heals: heals / u128::from(Mult::SCALE),
         line,
-        first: first.into(),
+        first,
         rounds,
+        trap: trap.wounds,
     })
 }
 
@@ -227,6 +242,7 @@ impl Terms {
         let spread = steps * mine + steps * its / 1_000 * ratio / 1_000 * ratio;
         let of = |rounds: u128| {
             let done = round * (rounds - 1) + round * self.first / self.line.max(1);
+            let done = done + self.trap * rounds;
             let needed = self.left + self.heals * (rounds - 1);
             let by = (spread * rounds).isqrt().max(1);
             let over = i64::try_from(done.abs_diff(needed) * 100 / by).unwrap_or(i64::MAX);
@@ -253,14 +269,21 @@ fn percent(margin: i64) -> u8 {
 /// beast, from the wounds and the rounds it has now; `None` with no weapon.
 #[must_use]
 pub fn odds(sim: &Sim, creature: CreatureId) -> Option<u8> {
-    terms(sim, creature, None).map(|t| percent(t.margin()))
+    terms(sim, creature, None, true).map(|t| percent(t.margin()))
+}
+
+/// [`odds`] with no trap counted: what a foe's threat is told by, which says whether
+/// one is used.
+#[must_use]
+pub fn bare(sim: &Sim, creature: CreatureId) -> Option<u8> {
+    terms(sim, creature, None, false).map(|t| percent(t.margin()))
 }
 
 /// What would better the odds against `creature`, the most first: nothing once it
 /// is as good as beaten, and nothing the character has the best of.
 #[must_use]
 pub fn helps(sim: &Sim, creature: CreatureId) -> Vec<Help> {
-    let Some(now) = terms(sim, creature, None).map(|t| t.margin()) else {
+    let Some(now) = terms(sim, creature, None, true).map(|t| t.margin()) else {
         return Vec::new();
     };
     if percent(now) >= SURE {
@@ -268,7 +291,7 @@ pub fn helps(sim: &Sim, creature: CreatureId) -> Vec<Help> {
     }
     let lacks = |help: &Help| lacks(&sim.content, &sim.world, creature, *help);
     let better = Help::ALL.into_iter().filter(lacks).filter_map(|help| {
-        let margin = terms(sim, creature, Some(help))?.margin();
+        let margin = terms(sim, creature, Some(help), true)?.margin();
         (margin > now).then_some((std::cmp::Reverse(margin), help))
     });
     let mut better: Vec<_> = better.collect();

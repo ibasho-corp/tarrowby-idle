@@ -58,6 +58,5 @@
     (id: "thievery", kind: Main, chars: [("quickness", "2%"), ("finesse", "1%")], page: "thievery", icon: "skill.thievery", phase: 3),
     (id: "lockpicking", kind: Main, parent: "thievery", parent_share: "20%", fail_gain: "0", chars: [("finesse", "2%"), ("reason", "1%")], page: "thievery", icon: "skill.lockpicking", phase: 3),
     (id: "stealing", kind: Main, parent: "thievery", parent_share: "20%", chars: [("quickness", "2%"), ("resolve", "1%")], page: "thievery", icon: "skill.stealing", phase: 3),
-    (id: "traps", kind: Passive, parent: "thievery", parent_share: "20%", chars: [("reason", "2%"), ("finesse", "1%")], page: "thievery", icon: "skill.traps", phase: 3),
     (id: "storytelling", kind: Main, chars: [("reason", "2%"), ("quickness", "1%")], page: "storytelling", icon: "skill.storytelling", phase: 1),
 ])

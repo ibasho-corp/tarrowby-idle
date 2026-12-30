@@ -1186,6 +1186,7 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
             ..
         }
         | Event::Medicine(MedicineEvent::Out { item, .. })
+        | Event::Combat(CombatEvent::NoTraps { item })
         // What it stopped for want of.
         | Event::Stopped {
             why: StopReason::OutOfInputs(item),
@@ -1246,6 +1247,13 @@ fn cant_restore(sim: &Sim, item: ItemId, tag: TagId, text: &Text<'_>) -> Part {
         _ => stuff(content, tag, text),
     };
     Part::CantRestore(item_in_line(content, item, text), stuff)
+}
+
+/// That there is no more of `what`.
+fn no_more(what: &str, text: &Text<'_>) -> Part {
+    let what = what.to_lowercase();
+    let words = text.ctx().text_with("pages.out_of", &[("what", &what)]);
+    Part::Gone(words)
 }
 
 /// The same, each with what it says there is no more of.
@@ -1327,6 +1335,7 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
             Event::Medicine(MedicineEvent::Out { item: id, .. }) => {
                 Some(Part::OutOfCure(item(*id)))
             }
+            Event::Combat(CombatEvent::NoTraps { item: id }) => Some(no_more(&item(*id), text)),
             Event::Combat(CombatEvent::NoArrows { .. }) => {
                 Some(Part::Gone(text.get("bow.no_arrows")))
             }
@@ -1994,7 +2003,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         Part::OutOfCure(item) => ctx.text_with("toast.out_of_cure", &[("item", item)]),
         Part::Stopped(why) => ctx.text_with("toast.stopped", &[("why", why)]),
         Part::Refused(why) => ctx.text_with("toast.refused", &[("why", why)]),
-        Part::Built(what) => ctx.text_with("toast.built", &[("what", what)]),
+        Part::Built(what) => ctx.text_with("toast.built", &[("what", &what)]),
         Part::Waits(station) => ctx.text_with("toast.waits", &[("station", station)]),
         Part::Out(station, fuel, logs) => out_words((station, fuel), *logs, text),
         Part::Away(steps, what) => {

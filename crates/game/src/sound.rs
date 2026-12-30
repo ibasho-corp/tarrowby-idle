@@ -549,8 +549,10 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         Event::Combat(
             CombatEvent::Died { .. }
             | CombatEvent::NoArrows { .. }
+            | CombatEvent::NoTraps { .. }
             | CombatEvent::BeastBeaten { .. }
             | CombatEvent::Spawned { .. }
+            | CombatEvent::Trapped { .. }
             | CombatEvent::Rested
             | CombatEvent::Settled { .. }
             | CombatEvent::Mended { .. },
@@ -646,11 +648,14 @@ fn of_event(sim: &Sim, step: Option<Motion>, event: &Event) -> Option<Phrase> {
             CombatEvent::Swung { .. } | CombatEvent::Shot { .. } => phrase::MISS,
             CombatEvent::Struck { .. } => phrase::MISS_FOE,
             CombatEvent::Killed { .. } => phrase::FELLED,
-            CombatEvent::Fled | CombatEvent::NoArrows { .. } => phrase::STOP,
+            CombatEvent::Fled | CombatEvent::NoArrows { .. } | CombatEvent::NoTraps { .. } => {
+                phrase::STOP
+            }
             CombatEvent::Died { .. } => phrase::DIED,
             CombatEvent::Stunned { .. } => phrase::STUNNED,
             // A beast's coins are heard, and a rest's foe is seen.
             CombatEvent::Spawned { .. }
+            | CombatEvent::Trapped { .. }
             | CombatEvent::Rested
             | CombatEvent::Settled { .. }
             | CombatEvent::Mended { .. }

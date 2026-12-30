@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::creature::{DmgKind, Zone};
 use crate::content::cx::{Cx, Origin};
@@ -91,6 +91,28 @@ pub struct ShootsDef {
     pub damage: (Ql, Ql),
     /// How long it takes to draw, in steps: a bow; none: an arrow.
     pub draw: Option<u32>,
+}
+
+/// What a trap does to the foe it is set for, as content writes it: at quality 50.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub enum RawTrap {
+    /// Wounds it.
+    Wounds(Dec<Ql>),
+    /// Makes each of its swings take this share longer.
+    Slows(Dec<Mult>),
+    /// Makes so many of its first swings miss.
+    Misses(u32),
+}
+
+/// What a trap does (`crate::combat::trap`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrapDef {
+    /// Wounds the foe.
+    Wounds(Ql),
+    /// Makes each of its swings take this share longer.
+    Slows(Mult),
+    /// Makes so many of its first swings miss.
+    Misses(u32),
 }
 
 /// Armour as content writes it.
@@ -398,6 +420,9 @@ pub struct RawItem {
     /// How it shoots, for a bow and an arrow.
     #[serde(default)]
     pub shoots: Option<RawShoots>,
+    /// What it does as a trap.
+    #[serde(default)]
+    pub trap: Option<RawTrap>,
     /// What drinking it does for a skill, for a blood draught.
     #[serde(default)]
     pub draught: Option<RawDraught>,
@@ -444,6 +469,8 @@ pub struct ItemDef {
     pub fuel: Option<FuelDef>,
     /// How it shoots, for a bow and an arrow.
     pub shoots: Option<ShootsDef>,
+    /// What it does as a trap.
+    pub trap: Option<TrapDef>,
     /// What drinking it does for a skill, for a blood draught.
     pub draught: Option<DraughtDef>,
 }
@@ -552,6 +579,9 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             ),
         );
     }
+    if raw.trap.is_some() && !raw.stack {
+        cx.error(at, Some("stack"), format!("trap `{}` must stack", raw.id));
+    }
     ItemDef {
         id: raw.id.clone(),
         stack: raw.stack,
@@ -588,6 +618,11 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             skill: cx.opt(at, s.skill.as_ref(), Cx::skill),
             damage: cx.range(at, "damage", (s.damage.0.0, s.damage.1.0)),
             draw: s.draw.map(|d| d.0.clamp_u32().max(1)),
+        }),
+        trap: raw.trap.as_ref().map(|trap| match trap {
+            RawTrap::Wounds(by) => TrapDef::Wounds(by.0),
+            RawTrap::Slows(share) => TrapDef::Slows(share.0),
+            RawTrap::Misses(n) => TrapDef::Misses(*n),
         }),
         draught: raw.draught.as_ref().map(|d| draughts::resolve(d, at, cx)),
     }

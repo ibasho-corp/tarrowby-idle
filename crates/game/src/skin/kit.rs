@@ -398,12 +398,12 @@ impl<'a> Kit<'a> {
         self.letters(face, text, (x, y), ink, cast_of(ink))
     }
 
-    /// `text` in the middle of the line `r`. Wider than `r`, it slides slowly to its end
-    /// and back, cut at `r`'s sides; for a player who wants less movement it ends in an
-    /// ellipsis.
+    /// `text` in the middle of the line `r`. Wider than `r` by more than a few pixels, it
+    /// slides slowly to its end and back, cut at `r`'s sides; for a player who wants less
+    /// movement it ends in an ellipsis.
     pub fn text_sliding(&mut self, face: Face, text: &str, r: PxRect, ink: Ink) {
         let over = self.width(face, text) - r.w;
-        if over <= 0 {
+        if motion::stands(over) {
             // Its width is known: a page has a hundred of these.
             self.letters(face, text, (r.x - over / 2, r.y), ink, cast_of(ink));
             return;

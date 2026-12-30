@@ -12,6 +12,7 @@ use rules::{Sim, medicine, wardrobe};
 
 use super::bank::Fact;
 use super::food::share;
+use super::traps;
 use crate::fmt::Fmt;
 use crate::text::Text;
 
@@ -106,6 +107,10 @@ pub fn facts(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Vec
     let content = &sim.content;
     let def = content.items.get(item);
     let mut out = Vec::new();
+    if let Some(trap) = def.trap {
+        let does = traps::does(trap, ql, text, fmt);
+        return vec![Fact::new(text.get("wear.cure"), does)];
+    }
     if def.cure.is_none() && !wardrobe::is_for_work(content, item) {
         return super::gear_facts::facts(sim, item, ql, text, fmt);
     }
@@ -165,6 +170,9 @@ pub fn short(sim: &Sim, item: ItemId, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Opt
     let def = content.items.get(item);
     if let Some(cure) = &def.cure {
         return Some(does(sim, cure, ql, text, fmt));
+    }
+    if let Some(trap) = def.trap {
+        return Some(traps::does(trap, ql, text, fmt));
     }
     let equip = def.equip.as_ref()?;
     if wardrobe::is_for_work(content, item) {

@@ -7,7 +7,7 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row};
-use super::combat::threat_ink;
+use super::combat::threat_word;
 use super::treasure;
 use crate::pages::camps::{CampCard, CampView, CampsView, DefenderView, MARK, StripView, item};
 use crate::pages::combat::HourView;
@@ -53,13 +53,7 @@ pub fn strip(kit: &mut Kit<'_>, view: &StripView, r: PxRect) -> i32 {
     kit.text(Face::Body, &words, x, r.y + 3, Ink::Parchment);
     let mut at = x;
     if let Some(threat) = &view.threat {
-        at = kit.text(
-            Face::Note,
-            &threat.word,
-            x,
-            r.y + 23,
-            threat_ink(threat.level),
-        ) + S2;
+        at = threat_word(kit, Face::Note, threat, (x, r.y + 23)) + S2;
     }
     let note = kit.fitted(Face::Note, &view.note, x + room - at);
     let end = kit.text(Face::Note, &note, at, r.y + 23, Ink::Tan) + S2;
@@ -148,7 +142,10 @@ fn defender(kit: &mut Kit<'_>, foe: &DefenderView, r: PxRect) {
     let mut right = r.x + r.w - S3;
     if let Some(threat) = &foe.threat {
         let y = kit.middle(Face::Note, r);
-        right = kit.text_right(Face::Note, &threat.word, right, y, threat_ink(threat.level)) - S2;
+        let icon = if threat.trap.is_some() { S1 + S3 } else { 0 };
+        right -= kit.width(Face::Note, &threat.word) + icon;
+        threat_word(kit, Face::Note, threat, (right, y));
+        right -= S2;
     }
     let mut x = tray.x + side + S2;
     if let Some(role) = foe.role.as_ref().filter(|_| !foe.fallen) {
@@ -231,13 +228,7 @@ fn card(kit: &mut Kit<'_>, camp: &CampCard, r: PxRect) -> i32 {
     let title = kit.fitted(Face::Name, &camp.title, room);
     let end = kit.text(Face::Name, &title, x, r.y - 2, Ink::Parchment) + S2;
     if let Some(threat) = &camp.threat {
-        kit.text(
-            Face::Note,
-            &threat.word,
-            end,
-            r.y + 4,
-            threat_ink(threat.level),
-        );
+        threat_word(kit, Face::Note, threat, (end, r.y + 4));
     }
     let end = kit.text(Face::Note, &camp.place, x, r.y + 24, Ink::Tan) + S2;
     hour(kit, camp.hour.as_ref(), (end, r.y + 24), button.x - S2);

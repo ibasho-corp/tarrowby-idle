@@ -4,7 +4,7 @@ Status: the cuts, the merges and the three new skills are Nick's (2026-12-22, ti
 
 The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill data files are in `crates/game/files/content/tree/`, and follow this roster.
 
-**52 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, ticket 0714 Herb picking part of Foraging, and ticket 0716 the three fighting styles part of Fighting. Ticket 0715 cut the ten tool skills and Shield blows.
+**51 skills and 7 characteristics**, on **30 sidebar pages** in **8 groups**. The list began as the 129 skills of the source MMO (ticket 0301). Ticket 0222 reworked it for this game: 14 cut (11 for good, 3 for a new skill each), 31 merged into the skill they belonged to, the 2 that were only parents taken away, and 3 new ones. Ticket 0231 took Repairing away: upgrading does its work, in the crafts' own skills ([`quality.md`](quality.md) §6). Tickets 0390 to 0393 joined eight more into others and made two of them new, and ticket 0355 made Livestock, Milking and Taming one, Ranching ([`skills.md`](skills.md) §5.1). Ticket 0350 made Gardening part of Farming, ticket 0696 Stone cutting part of Masonry, ticket 0705 Baking part of Cooking, ticket 0714 Herb picking part of Foraging, and ticket 0716 the three fighting styles part of Fighting. Ticket 0715 cut the ten tool skills and Shield blows.
 
 ## 1. Rules this roster follows
 
@@ -15,7 +15,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 - **Every id ships in every build**; `phase` gates which actions exist.
 - **Names** are plain English words. All display names live in the language file; ids are never shown.
 - **Content renames inside actions**: no deity, spell, metal, unique or coined monster of the source MMO appears (`naming.md` §2).
-- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Traps, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
+- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
 
 ## 2. Characteristics (renamed labels)
 
@@ -50,7 +50,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Refining | **Pottery** | p2 | Pottery | Shape clay, fire it in a kiln: bowls, jars, lamps, tiles, porcelain; plates, a teapot and vases for home. Tabs: Shape / Fire / Upgrade |
 | Crafting | **Carpentry** | slice | Carpentry, Boatbuilding | Logs to planks, shafts, handles; furniture, carts, barrels; boats as Projects. Tabs: Carpentry / Joinery / Boatbuilding / Upgrade |
 | Crafting | **Bowcraft** | p3 | Bowcraft | Bows and arrows for Archery (`wood.md` §6). Tabs: Bows / Arrows / Upgrade |
-| Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Weapons / Armour / Jewelry / Upgrade |
+| Crafting | **Smithing** | slice | Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making | Smelt and alloy, then make and upgrade metal goods. Tabs: Smelt / Blacksmithing / Tools / Traps / Weapons / Armour / Jewelry / Upgrade |
 | Crafting | **Tailoring** | p2 | Tailoring, Cloth tailoring, Leatherworking | Twist string and rope; spin, weave, sew cloth; tan and stitch leather; saddlery. Tabs: Cloth tailoring / Leatherworking |
 | Crafting | **Alchemy** | p2 | Alchemy, Healing | Herbs into dressings, salves, dyes and tonics, great beasts' blood into elixirs; Healing uses them, in a fight and on callers. Tabs: Alchemy / Jars / Healing / Medicine bag |
 | Kitchen | **Cooking** | slice | Cooking | Recipe discovery with containers and heat; hot food, baking, drinks, dairy; Mill tab grinds flour and salt. Tabs: Hot food / Baking / Beverages / Dairy / Mill |
@@ -62,7 +62,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Combat | **Arms** | slice | Swords, Axes, Hammers, Polearms, Knives, Shields | One sheet of every weapon and shield skill, with what is in hand |
 | Combat | **Archery** | p3 | Archery | Target practice and ranged hunting; arrows used up. Tabs: Targets / Hunt |
 | Combat | **Ghost Hunting** | next | Ghost hunting | Prepare candles, salt, bells and herbs against the ghosts of a haunted place (ticket 0228) |
-| Combat | **Thievery** | p3 | Thievery, Lockpicking, Stealing, Traps | Pick locks on found chests, set traps on paths, lift purses at fairs. Tabs: Locks / Traps / Stealing |
+| Combat | **Thievery** | p3 | Thievery, Lockpicking, Stealing | Pick locks on found chests, lift purses at fairs. Tabs: Locks / Stealing |
 | Faith | **Shrine** | p2 | Devotion, Prayer, Channeling | Pray (daily diminishing faith), ordain, enchant with favor. Tabs: Prayer / Channeling |
 | Faith | **Meditation** | p2 | Meditation | Long, offline-friendly meditation action; original path ladders on real-time cooldowns. Tabs: Meditate / Path |
 | Character | **Character** | slice | the 7 characteristics | Characteristics, the full skill tree, Talents, path, deity. It hosts no skill of its own. Tabs: Characteristics / Skill tree / Talents |
@@ -102,7 +102,7 @@ Stations as Projects, food chain, cloth and leather, the ranch, faith and medita
 
 ### 4.4 Breadth: 18 skills
 
-Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Traps, Channeling.
+Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Channeling.
 
 Phase totals: slice 13, next 3, p2 18, p3 18. Digging, Fishing and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
@@ -181,10 +181,9 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `knives` | Knives | - | support_tool | arms | Finesse, Quickness | slice (passive) | Fight with a knife made for it |
 | `shields` | Shields | - | combat | arms | Endurance, Might | slice (passive) | Block with any shield |
 | `archery` | Archery | - | combat | archery | Finesse, Resolve | p3 | Shoot an archery target; Hunt deer; Shoot creatures from range before melee, with any bow |
-| `thievery` | Thievery | - | support_tool | thievery | Quickness, Finesse | p3 | Trained through Lockpicking, Stealing, Traps |
+| `thievery` | Thievery | - | support_tool | thievery | Quickness, Finesse | p3 | Trained through Lockpicking, Stealing |
 | `lockpicking` | Lockpicking | Thievery | support_tool | thievery | Finesse, Reason | p3 | Pick a found chest's lock; Pick a padlock; Pick a door lock. *Note: Gains only on success (wurm-to-idle.md)* |
 | `stealing` | Stealing | Thievery | support_tool | thievery | Quickness, Resolve | p3 | Lift a purse at the fair; Steal from a merchant stall; Steal from a raider camp. *Note: Needs 15 Finesse* |
-| `traps` | Traps | Thievery | passive | thievery | Reason, Finesse | p3 | Set a rope trap; Set a net trap; Set a spike trap; Check the trap line; Disarm a trap. *Note: Idle: passive trap line catches small game on a timer [verify]* |
 | `ghost_hunting` | Ghost hunting | - | combat | ghost_hunting | Resolve, Reason | next | Hunt ghosts at night with candles, salt, bells and herbs (ticket 0228) |
 
 ### Faith

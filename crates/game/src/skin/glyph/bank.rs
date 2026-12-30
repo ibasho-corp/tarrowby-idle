@@ -29,7 +29,7 @@ use crate::pages::search::CLEAR_SEARCH;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BUTTON, LINE, METER, PAD, S1, S2, S3};
-use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
+use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, widget};
 use crate::view::header::price_item;
 use crate::view::{ButtonView, NumberView, ScrollView};
 
@@ -278,7 +278,12 @@ fn name_lines(kit: &mut Kit<'_>, name: &str, at: PxRect) -> [Option<NameLine>; 2
     if rest.is_empty() {
         return [Some((first, foot)), None];
     }
-    let w = kit.width(Face::Small, &first).min(over.w);
+    let w = kit.width(Face::Small, &first);
+    let w = if motion::stands(w - over.w) {
+        w
+    } else {
+        over.w
+    };
     let plate = Rect::new(over.x + (over.w - w) / 2, over.y + 3, w, NAME_LINE);
     kit.dark(plate);
     [Some((first, over)), Some((rest, foot))]

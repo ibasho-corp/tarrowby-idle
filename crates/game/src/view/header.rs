@@ -551,6 +551,7 @@ mod tests {
             ("smithing", 0, "smithing"),
             ("smithing", 1, "blacksmithing"),
             ("smithing", 2, "blacksmithing"),
+            ("smithing", 3, "blacksmithing"),
             ("woodcutting", 0, "woodcutting"),
         ] {
             let page = PageRef::Page(page.to_owned());
@@ -566,7 +567,7 @@ mod tests {
             ("forge_dagger_iron", "weaponsmithing"),
             ("assemble_shortsword", "blacksmithing"),
         ] {
-            let shown = build(&sim, (&page, 3, Some(picked)), &text, &fmt).skill;
+            let shown = build(&sim, (&page, 4, Some(picked)), &text, &fmt).skill;
             assert_eq!(shown.map(|s| s.id).as_deref(), Some(skill));
         }
     }

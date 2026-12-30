@@ -121,6 +121,7 @@
                 source: None,
             )),
         ),
+        traps: None,
     ),
     fight: Some((
         area: "The edge of the wood",
@@ -175,6 +176,7 @@
                 ),
             ],
             yours: None,
+            caught: None,
             drops: None,
         )),
         fallen: None,

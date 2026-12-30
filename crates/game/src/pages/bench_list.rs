@@ -138,6 +138,10 @@ pub enum BenchMenu {
     Metal,
     /// Which quality the craft shown uses ([`super::picks`]).
     Quality,
+    /// Which trap is used in a fight ([`super::traps`]).
+    Trap,
+    /// For which foes one is.
+    TrapFrom,
 }
 
 /// What the player asked of the workbenches' lists.

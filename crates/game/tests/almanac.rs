@@ -706,6 +706,18 @@ fn what_each_metal_gives_is_told() {
         }
     }
 
+    // A trap: by what it does, of whatever quality.
+    for (kind, steel, sky) in [
+        ("spike_trap", "71% stronger", "186% stronger"),
+        ("jaw_trap", "21% stronger", "43% stronger"),
+        ("net_trap", "20% stronger", "40% stronger"),
+    ] {
+        let of = |metal: &str| Entry::Item(id(&format!("{kind}_{metal}")));
+        let all = [("iron", "No bonus"), ("steel", steel), ("sky_steel", sky)];
+        let all = all.map(|(metal, line)| (of(metal), line.to_owned()));
+        assert_eq!(list(&format!("{kind}_iron")), all);
+    }
+
     // A tool, and a part of one: the line of the bank.
     for kind in ["hatchet", "hatchet_head", "pickaxe"] {
         let lines = list(&format!("{kind}_steel"));
@@ -763,12 +775,17 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
             let kind = |def: &ItemDef| {
                 let weapon = def.equip.as_ref().and_then(|e| e.weapon.as_ref());
                 let crushes = weapon.map(|w| w.kind == DmgKind::Crush);
-                (def.tool.is_some(), crushes.filter(|_| def.tool.is_none()))
+                let trap = def.trap.map(|trap| std::mem::discriminant(&trap));
+                (
+                    def.tool.is_some(),
+                    crushes.filter(|_| def.tool.is_none()),
+                    trap,
+                )
             };
             let own = said.iter().filter(|(of, _)| match of {
                 Entry::Item(of) => {
                     let def = content.items.get(*of);
-                    let part = def.tool.is_none() && def.equip.is_none();
+                    let part = def.tool.is_none() && def.equip.is_none() && def.trap.is_none();
                     !part && def.material == lump.material && kind(def) == kind(first)
                 }
                 _ => false,
@@ -792,7 +809,8 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
             .next()
             .map_or_default(|s| s.rows.iter().map(|r| &*r.name).collect())
     };
-    let all = ["Tools", "Blades", "Hammers", "Armor"];
+    let traps = ["Spike Traps", "Jaw Traps", "Net Traps"];
+    let all = [&["Tools", "Blades", "Hammers", "Armor"][..], &traps].concat();
     assert_eq!(kinds("lump_sky_steel"), all);
     assert_eq!(kinds("lump_hard_silver"), ["Tools"]);
     assert_eq!(kinds("lump_gold"), [""; 0]);

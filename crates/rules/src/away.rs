@@ -313,7 +313,7 @@ impl Sink for AwayReport {
             Event::Combat(CombatEvent::Settled { from, to }) => self.settled = Some((from, to)),
             Event::Medicine(MedicineEvent::Out { item, .. })
             | Event::Draught(DraughtEvent::Over { item })
-            | Event::Combat(CombatEvent::NoArrows { item }) => {
+            | Event::Combat(CombatEvent::NoArrows { item } | CombatEvent::NoTraps { item }) => {
                 self.ran_out.insert(item, self.since());
             }
             Event::Ranch(RanchEvent::Born { animal } | RanchEvent::Joined { animal }) => {
