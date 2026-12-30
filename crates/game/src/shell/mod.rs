@@ -54,6 +54,7 @@ use shuyi::ui::storage::StorageError;
 
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
+use crate::pages::almanac::left::LeftPage;
 use crate::pages::almanac::{Entry, book};
 use crate::pages::in_use;
 use crate::pages::kit_list;
@@ -594,8 +595,7 @@ impl Shell {
                     intents.extend(need::go(&session.sim, hit.item));
                 }
                 // A thing's name that leads to its page of the Almanac.
-                widget::ALMANAC => {
-                    intents.extend(view.modal.is_some().then_some(Intent::Close));
+                widget::ALMANAC if ui.bench.menu.is_none() && ui.shop.pick.is_none() => {
                     intents.extend(Entry::from_hit(hit.item).map(Intent::Almanac));
                 }
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
@@ -748,6 +748,8 @@ impl Shell {
 
     /// Shows the place `intent` leads to.
     fn travel(&mut self, ctx: &Ctx<Data>, intent: Intent) {
+        // Before anything on the page is closed.
+        let left = matches!(intent, Intent::Almanac(_)).then(|| LeftPage::of(&self.ui));
         self.ui.farm.choosing = false;
         match intent {
             Intent::Open(page) => {
@@ -779,7 +781,7 @@ impl Shell {
             }
             Intent::Almanac(entry) => {
                 self.leave_bank();
-                book::open(&mut self.ui, entry);
+                book::open(&mut self.ui, entry, left.flatten());
             }
             Intent::Pet(skill) => {
                 self.leave_bank();

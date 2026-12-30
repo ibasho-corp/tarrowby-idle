@@ -8,12 +8,16 @@ use std::time::{Duration, Instant};
 
 use game::Data;
 use game::fmt::Fmt;
-use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row};
+use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row, links};
+use game::skin::measure::Measure;
+use game::skin::{Face, Look};
 use game::text::Text;
 use rules::allow::Taker;
 use rules::bank_cmd::BankCmd;
 use rules::content::kinds::action::Input;
-use rules::ids::TagId;
+use rules::ids::{AnimalId, TagId};
+use rules::ranch::work::has;
+use rules::ranch::{Animal, DEN};
 use rules::roads::Laid;
 use rules::state::{Rarity, StackKey};
 use rules::{Command, Content, Holding, ItemId, Mult, Ql, Sim, bank_cmd, bundle, fires, mods};
@@ -43,7 +47,8 @@ fn rows(page: &Page) -> Vec<&Row> {
         let lists = r.gives.iter().chain([&r.materials]);
         r.needs.iter().chain(lists.flat_map(|s| &s.rows))
     });
-    let lists = page.sections.iter().flat_map(|s| &s.rows);
+    let lists = page.left.iter().chain(&page.sections);
+    let lists = lists.flat_map(|s| &s.rows);
     recipes.chain(lists).collect()
 }
 
@@ -75,7 +80,7 @@ fn names_of(content: &Content, item: ItemId) -> BTreeSet<Entry> {
 }
 
 #[test]
-fn every_item_has_a_page_and_no_row_leads_nowhere() {
+fn everything_has_a_page_and_no_row_leads_nowhere() {
     let ctx = game();
     let content = &ctx.game.own;
     let almanac = Almanac::of(content);
@@ -88,7 +93,18 @@ fn every_item_has_a_page_and_no_row_leads_nowhere() {
                 wrong.push(format!("{world}: {} has the wrong page", def.id));
             }
         }
+        for entry in almanac.entries() {
+            if almanac.secret(&sim, entry) == pages.contains_key(&entry) {
+                wrong.push(format!("{world}: {entry:?} has the wrong page"));
+            }
+        }
         for page in pages.values() {
+            for fact in &page.facts {
+                let none = fact.value.is_empty() == fact.copper.is_none();
+                if none || fact.label.is_empty() || fact.value.contains("almanac.") {
+                    wrong.push(format!("{world}: {}: {fact:?}", page.name));
+                }
+            }
             for row in rows(page) {
                 if !pages.contains_key(&row.leads) {
                     wrong.push(format!("{world}: {} to {}: nowhere", page.name, row.name));
@@ -141,6 +157,99 @@ fn a_page_never_repeats_its_items_name() {
                 "{}",
                 page.name
             );
+        }
+    }
+}
+
+/// Whatever a page names of these leads back to it, by one name of its or
+/// another: the page of an item, by its kinds too.
+#[test]
+fn every_kind_of_page_is_led_back_to() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let sim = learned(content);
+    let pages = pages(&ctx, &almanac, &sim);
+    let mut wrong = Vec::new();
+    let mut told: BTreeSet<&str> = BTreeSet::new();
+    for (entry, page) in &pages {
+        if matches!(entry, Entry::Item(_) | Entry::Kind(_) | Entry::Tool(_)) {
+            continue;
+        }
+        let mut own = BTreeSet::from([*entry]);
+        // A crop goes by what it gives, a building by the work that builds it.
+        if let Entry::Crop(crop) = entry {
+            own.extend(names_of(content, content.crops.get(*crop).item));
+        }
+        if let Entry::Project(project) = entry {
+            let builder = almanac.index.builders.get(project);
+            own.extend(builder.map(|a| Entry::Recipe(*a)));
+        }
+        // Work goes by what it makes.
+        if let Entry::Recipe(action) = entry {
+            let def = content.actions.get(*action);
+            own.extend(def.project.map(Entry::Project));
+            own.extend(def.outputs.iter().map(|o| Entry::Item(o.item)));
+        }
+        for section in page.left.iter().chain(&page.sections) {
+            told.insert(section.key);
+            // What a place's creatures leave is theirs.
+            if matches!(entry, Entry::Area(_)) && section.key == "almanac.drops" {
+                continue;
+            }
+            for row in &section.rows {
+                // Work that asks for some of another skill says so alone: that
+                // skill's page has only its own.
+                if let (Entry::Recipe(action), Entry::Skill(skill)) = (entry, row.leads)
+                    && section.key == "almanac.requirements"
+                    && content.actions.get(*action).skill != skill
+                {
+                    continue;
+                }
+                let to = &pages[&row.leads];
+                let mut back: BTreeSet<Entry> = rows(to).iter().map(|r| r.leads).collect();
+                back.extend(to.recipes.iter().map(|r| r.leads));
+                if back.is_disjoint(&own) {
+                    wrong.push(format!(
+                        "{entry:?} {} {} to {}",
+                        page.name, section.key, row.name
+                    ));
+                }
+            }
+        }
+    }
+    for key in [
+        "next",
+        "raises",
+        "tools",
+        "work",
+        "crops",
+        "drops",
+        "butchering",
+    ] {
+        assert!(told.contains(&*format!("almanac.{key}")), "{key}");
+    }
+    let n = wrong.len();
+    assert!(n == 0, "{n}: {:#?}", &wrong[..n.min(40)]);
+}
+
+/// A skill's work goes by level, and what is next is what the player lacks.
+#[test]
+fn a_skills_work_goes_by_level() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let pages = pages(&ctx, &almanac, &fresh(content));
+    for (skill, _) in content.skills.iter() {
+        let page = &pages[&Entry::Skill(skill)];
+        let level = |row: &Row| {
+            let own = almanac.index.opens[&skill].iter();
+            own.filter(|(_, e)| *e == row.leads).map(|(l, _)| *l).min()
+        };
+        let all = page.left.iter().chain(&page.sections);
+        for section in all.filter(|s| ["almanac.work", "almanac.next"].contains(&s.key)) {
+            let levels: Vec<_> = section.rows.iter().map(level).collect();
+            assert!(levels.is_sorted(), "{}: {levels:?}", page.name);
         }
     }
 }
@@ -510,7 +619,7 @@ fn it_is_quick() {
     let almanac = Almanac::of(content);
     let sim = learned(content);
     let mut slow = (Duration::ZERO, String::new());
-    for entry in almanac.entries().filter(|e| matches!(e, Entry::Item(_))) {
+    for entry in almanac.entries() {
         let mut name = String::new();
         let time = quickest(page, || {
             let own = almanac.page(&sim, entry, &text, &fmt);
@@ -520,4 +629,125 @@ fn it_is_quick() {
     }
     assert!(index < start, "{index:?}");
     assert!(slow.0 < page, "{slow:?}");
+}
+
+/// A skill's own page has only its own work, and says of what waits the level
+/// alone.
+#[test]
+fn a_skills_page_is_of_its_own_work() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let pages = pages(&ctx, &almanac, &fresh(content));
+    for (skill, def) in content.skills.iter() {
+        let page = &pages[&Entry::Skill(skill)];
+        for row in rows(page) {
+            assert!(
+                !row.locked.contains(&page.name),
+                "{}: {} {}",
+                page.name,
+                row.name,
+                row.locked
+            );
+            if let Entry::Recipe(action) = row.leads {
+                let of = content.actions.get(action).skill;
+                assert_eq!(of, skill, "{}: {}", def.id, row.name);
+            }
+        }
+    }
+}
+
+/// An animal's page lists the work the rules let the player do with some of
+/// them, and no other; the work's page leads back.
+#[test]
+fn an_animals_work_is_what_the_rules_do_with_it() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let pages = pages(&ctx, &almanac, &fresh(content));
+    for (species, def) in content.species.iter() {
+        let mut sim = fresh(content);
+        let home = if def.beast.is_some() { DEN } else { 0 };
+        for id in 0..2 {
+            let animal = Animal {
+                home,
+                female: id == 0,
+                ..Animal::beast(species, 50)
+            };
+            sim.world.ranch.animals.insert(AnimalId(id), animal);
+        }
+        let done = content.actions.iter().filter(|(_, d)| {
+            let herd = d.herd.as_ref().filter(|h| !h.rounds && h.tames.is_none());
+            herd.is_some_and(|h| has(content, &sim.world, h).0 > 0)
+        });
+        let done: BTreeSet<Entry> = done.map(|(id, _)| Entry::Recipe(id)).collect();
+        let page = &pages[&Entry::Animal(species)];
+        let work = page.sections.iter().filter(|s| s.key == "almanac.work");
+        let told: BTreeSet<Entry> = work.flat_map(|s| &s.rows).map(|r| r.leads).collect();
+        assert_eq!(told, done, "{}", def.id);
+        for work in told {
+            let mut back = rows(&pages[&work]).into_iter();
+            assert!(back.any(|r| r.leads == Entry::Animal(species)), "{work:?}");
+        }
+    }
+}
+
+/// No time has an empty second unit, and no line is a number alone, however
+/// wide a row is.
+#[test]
+fn no_number_stands_alone_on_a_line() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let look = Look::of(&ctx);
+    let measure = Measure::new(look.letters(), (8, 16));
+    let pages = pages(&ctx, &almanac, &fresh(content));
+    let mut seen = BTreeSet::new();
+    for page in pages.values() {
+        let value = serde_json::to_value(page).unwrap_or_else(|e| panic!("{e}"));
+        let mut all = Vec::new();
+        texts(&value, &mut all);
+        seen.extend(all.into_iter().map(ToOwned::to_owned));
+    }
+    for words in seen.iter().filter(|w| w.contains(' ')) {
+        assert!(!words.contains(" 00"), "{words}");
+        for wide in (150..240).step_by(6) {
+            let lines = measure.lines_kept(Face::Note, words, wide);
+            assert_eq!(lines.join(" "), *words);
+            for line in lines.iter().skip(1) {
+                let alone = !line.contains(char::is_alphabetic);
+                assert!(!alone, "{wide}: {lines:?}");
+            }
+        }
+    }
+}
+
+/// The books on the pictures (ticket 0734): over all items and all work, a
+/// book leads to a page there is, and there is none on a dish to discover.
+#[test]
+fn a_book_leads_to_a_page_and_never_to_a_dish_to_discover() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let open: BTreeSet<Entry> = almanac.entries().collect();
+    // The first of the hidden recipes known, and one more on each step.
+    let mut some = fresh(content);
+    let half = content.kitchen.hidden.iter().copied().step_by(2);
+    some.world.kitchen.learned.extend(half);
+    for sim in [fresh(content), some, learned(content)] {
+        for (id, _) in content.items.iter() {
+            let own = Entry::Item(id);
+            let book = (!almanac.secret(&sim, own)).then_some(own);
+            assert_eq!(links::item(&sim, id), book);
+        }
+        for (id, def) in content.actions.iter() {
+            let Some(book) = links::work(&sim, id) else {
+                let secret = almanac.secret(&sim, Entry::Recipe(id));
+                assert!(secret || !Index::is_work(def), "{}", def.id);
+                continue;
+            };
+            assert!(open.contains(&book), "{}", def.id);
+            assert!(!almanac.secret(&sim, book), "{}", def.id);
+        }
+    }
 }

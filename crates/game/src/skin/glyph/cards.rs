@@ -347,6 +347,7 @@ impl CardPainter<'_> {
         if let (Some(need), Some(at)) = (&card.lack, lack) {
             kit.need_hit(need, at);
         }
+        kit.book(card.icon.book, at);
         let mut x = at.x + 6;
         for need in card.plan.uses.iter().chain(&card.plan.asks_tool) {
             let tray = Rect::new(x, at.y + at.h - USED - 6, USED, USED);
@@ -429,9 +430,10 @@ impl CardPainter<'_> {
         let mut kit = self.kit();
         kit.item(&card.icon.id, false, tray, rim);
         if card.new && !card.active && card.locked.is_none() {
-            // On the picture's corner, clear of the name and the tray.
+            // On the picture's corner, clear of the book, the name and the tray.
             let w = kit.width(Face::Note, new) + S3;
-            let plate = Rect::new(at.x + 6, at.y + 6, w, 22);
+            let book = if card.icon.book.is_some() { 24 } else { 0 };
+            let plate = Rect::new(at.x + 6 + book, at.y + 6, w, 22);
             kit.fill(plate, Ink::Shade);
             let y = kit.middle(Face::Note, plate) - 1;
             kit.text_center(Face::Note, new, plate, y, Ink::Moss);

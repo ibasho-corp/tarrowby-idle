@@ -224,6 +224,15 @@ impl Fmt {
         self.duration_tenths(steps.saturating_mul(10) / STEPS_PER_SECOND)
     }
 
+    /// The same without a second unit that is empty: `12m`, not `12m 00s`.
+    pub fn brief_steps(&self, steps: u64) -> String {
+        let whole = self.duration_steps(steps);
+        match whole.split_once(' ') {
+            Some((first, rest)) if rest.starts_with("00") => first.to_owned(),
+            _ => whole,
+        }
+    }
+
     /// A duration from whole seconds ([`duration_tenths`](Self::duration_tenths)).
     pub fn duration_secs(&self, secs: u64) -> String {
         self.duration_tenths(secs.saturating_mul(10))

@@ -368,7 +368,8 @@ pub fn head(
         return;
     };
     let y = place.y + 12;
-    kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
+    let after = kit.text_on_scene(Face::Display, &view.title, x, y, Ink::Parchment);
+    kit.book_after(skill.book, (after + S1, y), Face::Display);
     let end = r.x + SKILL_END;
     let under = (x + 2, place.y + place.h - TOOL_H - 2);
     let after = view.tool.as_ref().map_or(x, |tool| {

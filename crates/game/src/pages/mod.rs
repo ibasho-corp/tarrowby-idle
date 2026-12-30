@@ -705,7 +705,15 @@ pub fn action_icon_id<'a>(content: &'a Content, def: &'a ActionDef) -> &'a str {
         Some(content.items.get(item).icon.as_str())
     };
     let own = def.icon.as_deref().or_else(gives);
-    own.unwrap_or_else(|| content.skills.get(def.skill).icon.as_str())
+    own.unwrap_or_else(|| skill_icon(content, def.skill))
+}
+
+/// The icon of `skill` as the menu has it: its page's, where the page is first of
+/// all that skill's; else its own.
+pub fn skill_icon(content: &Content, skill: SkillId) -> &str {
+    let mut pages = content.pages.iter().map(|(_, page)| page);
+    let page = pages.find(|page| page.hosts.first() == Some(&skill));
+    page.map_or(&content.skills.get(skill).icon, |page| &page.icon)
 }
 
 /// The name of `item`.
@@ -1151,7 +1159,7 @@ pub fn skill_row(sim: &Sim, skill: SkillId, depth: u8, text: &Text<'_>, fmt: &Fm
     SkillRow {
         id: def.id.clone(),
         name: text.get(&format!("skill.{}", def.id)),
-        icon: IconRef::new(def.icon.clone()),
+        icon: IconRef::new(def.icon.clone()).with_book(Some(almanac::Entry::Skill(skill))),
         level: Level::of(points),
         whole,
         decimals,

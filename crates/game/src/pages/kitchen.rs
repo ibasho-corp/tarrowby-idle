@@ -23,10 +23,11 @@ use super::need::{self, NeedView, Want};
 use super::search::SearchBox;
 use super::standing::Kept;
 use super::{
-    Place, action_icon, action_name, any_of, item_in_line, item_name, locked_away, refusal_text,
-    running, source, tool_name, workbench,
+    Place, action_name, any_of, item_in_line, item_name, locked_away, refusal_text, running,
+    source, tool_name, workbench,
 };
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -669,7 +670,7 @@ fn tell(
     } else if let Some(known) = tasted.known.filter(|_| last.is_none()) {
         let def = content.actions.get(known);
         view.outcome = Outcome::Known;
-        view.dish = Some(action_icon(content, def));
+        view.dish = Some(links::work_icon(sim, known));
         view.says = ctx.text_with("kitchen.known", &[("dish", &action_name(def, text))]);
         view.main = button("kitchen.show");
         view.does = listed(sim, page, known);
@@ -697,7 +698,7 @@ fn tell(
     }
     if let Some((id, def)) = last {
         view.outcome = Outcome::Learned;
-        view.dish = Some(action_icon(content, def));
+        view.dish = Some(links::work_icon(sim, id));
         view.says = ctx.text_with("kitchen.learned", &[("dish", &action_name(def, text))]);
         let show = button("kitchen.show");
         view.go = None;

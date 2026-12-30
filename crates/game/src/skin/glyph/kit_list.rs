@@ -126,6 +126,7 @@ fn told(kit: &mut Kit<'_>, view: &KitDetail, r: PxRect) {
         None => Rim::Empty,
     };
     kit.item(&view.icon.id, view.held.is_none(), tray, rim);
+    kit.book(view.icon.book, tray);
     let inside = Rect::new(r.x + PAD, 0, r.w - 2 * PAD, LINE);
     let mut y = tray.y + LARGE + S1;
     let faces = [Face::Head, Face::Name, Face::Body];

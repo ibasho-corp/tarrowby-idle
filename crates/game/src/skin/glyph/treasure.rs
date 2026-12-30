@@ -65,6 +65,7 @@ pub fn row(kit: &mut Kit<'_>, casket: &CasketRow, item: u32, r: PxRect) -> i32 {
     let y = r.y;
     let tray = Rect::new(r.x, y, 48, 48);
     kit.item(&casket.icon.id, false, tray, Rim::Common);
+    kit.book(casket.icon.book, tray);
     kit.count(&casket.count, tray.x + tray.w, tray.y + 30);
     let w = kit.button_width(&casket.button.label);
     let button = Rect::new(r.x + r.w - w, y + (48 - BUTTON) / 2, w, BUTTON);

@@ -20,6 +20,7 @@ use crate::pages::plots::{
 };
 use crate::shell::layout::{Region, Size};
 use crate::shell::scroll::Bar;
+use crate::skin::kit::BOOK;
 use crate::skin::measure::Label;
 use crate::skin::need::On;
 use crate::skin::space::{BAR, BUTTON, METER, PAD, S1, S2, S3, S4};
@@ -218,8 +219,10 @@ fn paint_detail(kit: &mut Kit<'_>, d: &PlotDetail, r: PxRect) {
     kit.vellum(r, false);
     let (left, right) = (r.x + S3 + 2, r.x + r.w - S3 - 2);
     let mut y = r.y + S2;
-    let name = kit.fitted(Face::Head, &d.name, right - left);
-    kit.text(Face::Head, &name, left, y, Ink::Script);
+    let room = right - left - if d.book.is_some() { BOOK } else { 0 };
+    let name = kit.fitted(Face::Head, &d.name, room);
+    let end = kit.text(Face::Head, &name, left, y, Ink::Script);
+    kit.book_after(d.book, (end, y), Face::Head);
     y += kit.line_height(Face::Head);
     if !d.about.is_empty() {
         let about = kit.fitted(Face::Body, &d.about, right - left);
@@ -491,12 +494,18 @@ fn paint_choose(
         let item = u32::try_from(i).unwrap_or(u32::MAX);
         paint_crop(&mut kit, row, (item, view.season), at, look);
         kit.buf.hit(at, widget::RECIPE, item);
+        kit.book(row.icon.book, crop_tray(at));
         // How many seeds are held leads to where they are had.
         if let Some(seed) = &row.seed {
             let seeds = Rect::new(right - COLUMNS[3] - 52, at.y, 64, at.h);
             kit.need_hit(seed, seeds);
         }
     }
+}
+
+/// The tray of a crop in its row `r`.
+const fn crop_tray(r: PxRect) -> PxRect {
+    Rect::new(r.x + S2, r.y + 2, 28, 28)
 }
 
 /// One crop of the list over `r`, in `season`.
@@ -507,7 +516,7 @@ fn paint_crop(kit: &mut Kit<'_>, row: &CropRow, (item, season): (u32, u8), r: Px
     }
     let down = row.locked.is_none() && look.touch(widget::RECIPE, item) == Touch::Down;
     let r = Rect::new(r.x, r.y + if down { 2 } else { 0 }, r.w, r.h);
-    let tray = Rect::new(r.x + S2, r.y + 2, 28, 28);
+    let tray = crop_tray(r);
     let locked = row.locked.is_some();
     let rim = if locked { Rim::Empty } else { Rim::Common };
     kit.item(&row.icon.id, locked, tray, rim);

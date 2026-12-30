@@ -617,6 +617,17 @@ impl Click {
                 let named = |row: &&Row| row.name.to_lowercase().replace(' ', "_") == self.item;
                 return Some(links.find(named)?.leads.hit(0));
             }
+            if self.widget == widget::ALMANAC {
+                // The book at the page's head, or on the sheet of what is picked.
+                let head = view.header.skill.as_ref().filter(|_| self.item == HEAD);
+                let sheet = match &view.page {
+                    PageView::Workbench(bench) => bench.detail.as_ref().map(|d| &d.icon),
+                    PageView::Bank(bank) => bank.detail.as_ref().map(|d| &d.icon),
+                    _ => None,
+                };
+                let sheet = sheet.filter(|_| self.item == SHEET).and_then(|i| i.book);
+                return Some(head.and_then(|skill| skill.book).or(sheet)?.hit(0));
+            }
             if self.widget == widget::NEED {
                 // The tool at the page's head, by its kind.
                 let tool = view.header.tool.as_ref().map(|tool| &tool.need);
@@ -663,6 +674,12 @@ const WARE: &str = "ware";
 /// What a click on the fuel of the forge's fire names.
 // check-text: not player text, the click channels' own word
 const FIRE: &str = "fire";
+/// The Almanac's book beside a page's name.
+// check-text: not player text, the click channels' own word
+const HEAD: &str = "head";
+/// The one on the sheet of what is picked.
+// check-text: not player text, the click channels' own word
+const SHEET: &str = "sheet";
 /// What a step that types is named.
 // check-text: not player text, the click channels' own word
 const TYPE: &str = "type";

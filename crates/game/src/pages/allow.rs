@@ -16,6 +16,7 @@ use rules::{Command, ItemId, Ql, Sim, TagId, improve, kitchen};
 use super::need::{self, Want};
 use super::{item_name, some_of};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::skin::ql_band;
 use crate::text::Text;
@@ -250,6 +251,7 @@ pub fn view(
         buttons,
         scroll: ScrollView::default(),
         body: ModalBody::Allow(AllowView {
+            book: Some(Entry::Kind(tag)),
             about,
             warn,
             head: before,

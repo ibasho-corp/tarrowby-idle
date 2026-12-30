@@ -352,7 +352,7 @@ impl Want {
         let content = &sim.content;
         let icon = match self {
             Want::Station(p) => return homestead::icon_of(content, p),
-            Want::Skill(skill) => Some(content.skills.get(skill).icon.clone()),
+            Want::Skill(skill) => Some(super::skill_icon(content, skill).to_owned()),
             _ => {
                 let items = self.allowed(sim);
                 let mut held = items.iter().copied();

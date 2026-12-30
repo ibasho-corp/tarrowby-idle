@@ -18,6 +18,7 @@ use super::combat::{FactView, WeaponView, figure, shield_view, weapon_view};
 use super::sheet::{self, SkillDetail, picked};
 use super::{SkillRow, begun, content_tabs, next, skill_row};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -35,6 +36,9 @@ pub const SKILL_TREE: &str = "skill_tree";
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct CharRow {
+    /// The page of the Almanac of what it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<Entry>,
     /// Its id.
     pub id: String,
     /// Its name.
@@ -130,7 +134,7 @@ pub fn three_decimals(points: Pts, mark: &str) -> String {
 /// What the points of `def` help with, in words: its first modifier's
 /// target.
 // check-text: not player text, text keys
-fn gives(def: &CharDef, text: &Text<'_>) -> String {
+pub fn gives(def: &CharDef, text: &Text<'_>) -> String {
     // Nothing uses favor until there are shrines to ask it of.
     let Some(first) = def.per_point.first() else {
         return text.get("character.gives.nothing");
@@ -216,6 +220,7 @@ pub fn characteristics(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<CharGroup> 
             .copied()
             .unwrap_or(Pts::ZERO);
         let row = CharRow {
+            book: Some(Entry::Char(id)),
             id: def.id.clone(),
             name: text.get(&format!("char.{}", def.id)),
             level: Level::of(points),

@@ -37,6 +37,7 @@ use super::picks::{self, PickView};
 use super::rough::{self, BetterView};
 use super::{gear_facts, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
+use crate::pages::almanac::links;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
@@ -681,7 +682,7 @@ impl Maker<'_> {
         Some(UpgradeDetail {
             start: (foot.button.enabled && !foot.leads).then_some(start),
             name: item_name(content, held.item, text),
-            icon: icon(held.item),
+            icon: links::item_icon(sim, held.item),
             ql: fmt.ql(held.ql.0),
             ql_raw: held.ql.0,
             best_raw: held.best.0,

@@ -18,6 +18,7 @@ use shuyi::core::timer::Countdown;
 
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::pages::bank::Fact;
 use crate::pages::ends::EndsView;
 use crate::pages::in_use::ToolHead;
@@ -85,6 +86,8 @@ pub struct MealView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct SkillLine {
+    /// Its page of the Almanac.
+    pub book: Option<Entry>,
     /// The skill's id.
     pub id: String,
     /// Its name.
@@ -259,6 +262,7 @@ pub fn build(
         let (whole, decimals) = fmt.skill_parts(i64::from(points.0));
         let def = sim.content.skills.get(id);
         SkillLine {
+            book: Some(Entry::Skill(id)),
             id: def.id.clone(),
             name: text.get(&format!("skill.{}", def.id)),
             level: Level::of(points),

@@ -122,6 +122,7 @@ fn paint_sheet(kit: &mut Kit<'_>, takes: &str, d: &LoadDetail, r: PxRect) {
     kit.vellum(r, false);
     let tray = Rect::new(r.x + PAD, r.y + PAD - 2, LARGE, LARGE);
     kit.item(&d.icon.id, false, tray, Rim::Common);
+    kit.book(d.icon.book, tray);
     let x = tray.x + LARGE + S3;
     let right = r.x + r.w - PAD;
     let half = x + (right - x) * 11 / 20;

@@ -4,6 +4,9 @@
 //! lists of what it is made of and what is made of it, which scroll. The first
 //! pages have the chapters, a chapter and a search one list over both pages.
 //!
+//! Of all else the left page has the facts, and the lists that fit whole: what
+//! doesn't goes first at the right ([`turn`]).
+//!
 //! What scrolls is a column of [`Block`]s as tall as their words need, measured
 //! once for each page ([`crate::pages::almanac::book::Shared`]).
 
@@ -13,9 +16,9 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::bank::{press, search};
-use crate::pages::almanac::book::{BookView, ChapterView, Leaf, ListView, item};
+use crate::pages::almanac::book::{BookView, ChapterView, Laid, Leaf, ListView, item};
 use crate::pages::almanac::prices::SellsView;
-use crate::pages::almanac::{Entry, Page, RecipeView, Row};
+use crate::pages::almanac::{Entry, Page, RecipeView, Row, Section, Told};
 use crate::pages::bank::Fact;
 use crate::pages::search::SEARCH_W;
 use crate::shell::layout::Region;
@@ -103,6 +106,8 @@ enum Block<'a> {
     Line(&'a str),
     /// What waits for something.
     Locked(&'a str),
+    /// A fact of the left page.
+    Told(&'a Told),
     /// Facts in one line.
     Facts(&'a [Fact]),
     /// The button that shows all of a list, or fewer.
@@ -143,8 +148,73 @@ fn recipe<'a>(out: &mut Vec<Block<'a>>, view: &'a RecipeView) {
     }
 }
 
-/// What the right page of `page` shows, `whole` being the lists shown whole.
-fn blocks<'a>(page: &'a Page, whole: &[u32]) -> Vec<Block<'a>> {
+/// The lists of `page` as they are written: the left page's own first.
+fn lists(page: &Page) -> impl Iterator<Item = &Section> {
+    page.left.iter().chain(&page.sections)
+}
+
+/// Whether `section` shows only some of its rows until it is asked for all.
+fn long(section: &Section) -> bool {
+    section.rows.len() > FEW + LEAST
+}
+
+/// `section`, all of it, without the heads of its skills.
+fn whole_list(section: &Section) -> Vec<Block<'_>> {
+    let mut out = vec![Block::Head(&section.title)];
+    let all: Vec<&Row> = section.rows.iter().collect();
+    rows(&mut out, &all, 2);
+    if !section.undiscovered.is_empty() {
+        out.push(Block::Line(&section.undiscovered));
+    }
+    out.push(Block::Gap);
+    out
+}
+
+/// Which lists of `page` the left page has, `room` tall under its facts: its
+/// own that fit whole, or where it has none the first other that does. The
+/// right page is never left without any.
+fn turn(measure: Measure<'_>, page: &Page, (wide, mut room): (i32, i32)) -> Vec<bool> {
+    let mut left = vec![false; lists(page).count()];
+    if page.sells.is_some() {
+        return left;
+    }
+    let tall = |section: &Section| {
+        let blocks = whole_list(section);
+        let tall = blocks.iter().map(|b| height(measure, b, wide, 2));
+        tall.sum::<i32>()
+    };
+    let more = page.recipes.len();
+    let own = page.left.len();
+    for (at, section) in lists(page).enumerate() {
+        let taken = left.iter().filter(|there| **there).count();
+        // Past its own lists only one, and never the last of all.
+        if (at >= own && taken > 0) || taken + 1 == left.len() + more {
+            // cut: the right page has the others.
+            break;
+        }
+        let tall = tall(section);
+        if !long(section) && tall <= room {
+            room -= tall;
+            left[at] = true;
+        }
+    }
+    left
+}
+
+/// The left page's facts and lists, those that are `left` there.
+fn left_blocks<'a>(page: &'a Page, left: &[bool]) -> Vec<Block<'a>> {
+    let mut out: Vec<Block<'a>> = page.facts.iter().map(Block::Told).collect();
+    if !out.is_empty() {
+        out.push(Block::Gap);
+    }
+    let own = lists(page).zip(left).filter(|(_, left)| **left);
+    out.extend(own.flat_map(|(section, _)| whole_list(section)));
+    out
+}
+
+/// What the right page of `page` shows, `whole` being the lists shown whole
+/// and `left` those the left page has.
+fn blocks<'a>(page: &'a Page, whole: &[u32], left: &[bool]) -> Vec<Block<'a>> {
     let mut out = Vec::new();
     if !page.recipes.is_empty() {
         out.push(Block::Head(&page.recipes_title));
@@ -162,10 +232,14 @@ fn blocks<'a>(page: &'a Page, whole: &[u32]) -> Vec<Block<'a>> {
         }
         out.push(Block::Gap);
     }
-    for (hit, section) in (item::ALL + 1..).zip(&page.sections) {
+    let there = left.iter().chain(std::iter::repeat(&false));
+    for ((hit, section), left) in (item::ALL + 1..).zip(lists(page)).zip(there) {
+        if *left {
+            continue;
+        }
         out.push(Block::Head(&section.title));
         let all = whole.contains(&hit);
-        let long = section.rows.len() > FEW + LEAST;
+        let long = long(section);
         let groups = section.skills.len().max(1);
         let each = (FEW / groups).next_multiple_of(2).max(LEAST);
         let most = if all || !long { usize::MAX } else { each };
@@ -202,9 +276,9 @@ fn blocks<'a>(page: &'a Page, whole: &[u32]) -> Vec<Block<'a>> {
 }
 
 /// The blocks of what scrolls.
-fn blocks_of(view: &BookView) -> Vec<Block<'_>> {
+fn blocks_of<'a>(view: &'a BookView, left: &[bool]) -> Vec<Block<'a>> {
     match &*view.leaf {
-        Leaf::Page(page) => blocks(page, &view.whole),
+        Leaf::Page(page) => blocks(page, &view.whole, left),
         Leaf::List(list) => {
             let all: Vec<&Row> = list.rows.iter().collect();
             let mut out = Vec::new();
@@ -231,6 +305,7 @@ fn columns(n: usize, r: PxRect) -> Vec<(i32, i32)> {
 struct Words {
     name: (Face, Vec<String>),
     under: Vec<String>,
+    pays: bool,
     locked: Vec<String>,
 }
 
@@ -238,9 +313,9 @@ impl Words {
     // check-text: not a data name, the view's words in the player's language
     fn of(measure: Measure<'_>, row: &Row, wide: i32) -> Words {
         let room = wide - TRAY - S2 - S1;
-        let mut name = (Face::Body, measure.lines(Face::Body, &row.name, room));
+        let mut name = (Face::Body, measure.lines_kept(Face::Body, &row.name, room));
         if name.1.len() > 1 {
-            name = (Face::Note, measure.lines(Face::Note, &row.name, room));
+            name = (Face::Note, measure.lines_kept(Face::Note, &row.name, room));
         }
         let under = match (&*row.amount, &*row.note) {
             ("", note) => note.to_owned(),
@@ -249,11 +324,12 @@ impl Words {
         };
         let lines = |words: &str, room| match words {
             "" => Vec::new(),
-            words => measure.lines(Face::Note, words, room),
+            words => measure.lines_kept(Face::Note, words, room),
         };
         Words {
             name,
             under: lines(&under, room),
+            pays: row.pays.is_some(),
             locked: lines(&row.locked, room - LOCK_W),
         }
     }
@@ -262,7 +338,9 @@ impl Words {
         let of = |face, lines: &[String]| {
             measure.line_height(face) * i32::try_from(lines.len()).unwrap_or(1)
         };
-        of(self.name.0, &self.name.1) + of(Face::Note, &self.under) + of(Face::Note, &self.locked)
+        let price = if self.pays { LINE } else { 0 };
+        let under = of(Face::Note, &self.under) + of(Face::Note, &self.locked);
+        of(self.name.0, &self.name.1) + price + under
     }
 }
 
@@ -280,10 +358,22 @@ fn height(measure: Measure<'_>, block: &Block<'_>, wide: i32, across: usize) -> 
         }
         Block::Line(words) => measure.tall(Face::Body, words, wide) + S1,
         Block::Locked(words) => measure.tall(Face::Note, words, wide - LOCK_W) + S2,
+        Block::Told(fact) => match told_lines(measure, fact, wide) {
+            Some(lines) => LINE + i32::try_from(lines.len()).unwrap_or(1) * LINE,
+            None => LINE,
+        },
         Block::Facts(_) => LINE + S1,
         Block::More(..) => BUTTON + S1,
         Block::Gap => S2,
     }
+}
+
+/// The lines of a fact too long to stand beside its label: they go under it.
+// check-text: not a data name, the view's words in the player's language
+fn told_lines(measure: Measure<'_>, fact: &Told, wide: i32) -> Option<Vec<String>> {
+    let label = measure.width(Face::Note, &fact.label);
+    let value = measure.width(Face::Body, &fact.value);
+    (label + S4 + value > wide).then(|| measure.lines_kept(Face::Body, &fact.value, wide - S3))
 }
 
 /// How many things of `view` stand side by side.
@@ -300,20 +390,35 @@ fn width(list: &Region) -> i32 {
     list.px().w - super::scroll::BAR_COLS * list.cell.0 - S2
 }
 
-/// The heights of the blocks of `view`, measured the first time.
-fn heights<'a>(view: &'a BookView, body: &Region, measure: Measure<'_>) -> &'a [i32] {
-    view.leaf.heights.get_or_init(|| {
+/// The heights of the blocks of `view`, measured the first time, and the lists
+/// its left page has.
+fn laid<'a>(view: &'a BookView, body: &Region, measure: Measure<'_>) -> &'a Laid {
+    view.leaf.laid.get_or_init(|| {
+        let left = match &*view.leaf {
+            Leaf::Page(page) => {
+                let r = parts(body).pages[0];
+                let top = top(measure, page, view.go.is_some(), r);
+                let facts = page.facts.iter().map(Block::Told);
+                let facts = facts.map(|b| height(measure, &b, r.w, 2));
+                let room = r.y + r.h - top - facts.sum::<i32>() - S2;
+                turn(measure, page, (r.w, room))
+            }
+            _ => Vec::new(),
+        };
         let wide = width(&list_of(view, body));
-        let all = blocks_of(view);
+        let all = blocks_of(view, &left);
         let tall = all.iter().map(|b| height(measure, b, wide, across(view)));
-        tall.collect()
+        Laid {
+            heights: tall.collect(),
+            left,
+        }
     })
 }
 
 /// The window on what scrolls from the block `at`. Its end is where the last
 /// ones just fit, so that there is always a page full of them.
 pub fn window(view: &BookView, at: u16, body: &Region, measure: Measure<'_>) -> ScrollView {
-    let heights = heights(view, body, measure);
+    let heights = &laid(view, body, measure).heights;
     let mut left = list_of(view, body).px().h;
     let fit = heights.iter().rev().take_while(|&&tall| {
         left -= tall;
@@ -360,18 +465,35 @@ pub fn paint(
             return;
         }
         Leaf::List(list) => titles(&mut kit, list, pages),
-        Leaf::Page(page) => sheet(&mut kit, page, view.go.as_ref(), pages[0]),
+        Leaf::Page(page) => {
+            let r = pages[0];
+            sheet(&mut kit, page, view.go.as_ref(), r);
+            let mut y = top(kit.measure(), page, view.go.is_some(), r);
+            let left = laid(view, body, kit.measure()).left.clone();
+            for block in left_blocks(page, &left) {
+                let tall = height(kit.measure(), &block, r.w, 2);
+                let at = Rect::new(r.x, y, r.w, tall);
+                paint_block(&mut kit, view, &block, at, &mut links);
+                y += tall;
+            }
+        }
     }
     let whole = list_of(view, body);
     let wide = width(&whole);
     super::scroll::paint(skin, Bar::Page, scroll, &whole, look, buf);
     let mut kit = Kit::new(skin, look, buf);
-    let tall = heights(view, body, kit.measure()).to_vec();
+    let Laid { heights, left } = laid(view, body, kit.measure()).clone();
     let r = whole.px();
     let mut y = r.y;
     let from = usize::from(scroll.first);
-    for (block, tall) in blocks_of(view).iter().zip(tall).skip(from) {
-        if y + tall > r.y + r.h {
+    let all = blocks_of(view, &left);
+    let all: Vec<(&Block<'_>, i32)> = all.iter().zip(heights).skip(from).collect();
+    for (n, &(block, tall)) in all.iter().enumerate() {
+        // A heading isn't left alone at the foot.
+        let over = matches!(block, Block::Head(_) | Block::Group(_));
+        let next = all.get(n + 1).map_or(0, |(_, tall)| *tall);
+        let needs = if over { tall + next } else { tall };
+        if y + needs > r.y + r.h {
             // cut: it scrolls.
             break;
         }
@@ -474,6 +596,26 @@ fn contents(kit: &mut Kit<'_>, all: &[ChapterView], r: PxRect) {
     }
 }
 
+/// Where the facts of the left page begin: under its head and what it is, as
+/// [`sheet`] paints them.
+// check-text: not a data name, the view's words in the player's language
+fn top(measure: Measure<'_>, page: &Page, goes: bool, r: PxRect) -> i32 {
+    let wide = r.w - LARGE - S3;
+    let mut y = r.y - S1 + measure.tall(Face::Head, &page.name, wide);
+    y += measure.line_height(Face::Note) + S1;
+    if !page.locked.is_empty() {
+        y += measure.tall(Face::Note, &page.locked, wide - 2 - LOCK_W) + S1;
+    }
+    if goes {
+        y = y.max(r.y + LARGE - BUTTON) + BUTTON;
+    }
+    y = y.max(r.y + LARGE) + S2;
+    if !page.about.is_empty() {
+        y += measure.tall(Face::Body, &page.about, r.w) + S2;
+    }
+    y
+}
+
 /// The left page: what the thing is, how many the player has, what it sells
 /// for and the way to it.
 // check-text: not a data name, the view's words in the player's language
@@ -484,14 +626,14 @@ fn sheet(kit: &mut Kit<'_>, page: &Page, go: Option<&ButtonView>, r: PxRect) {
     let wide = r.x + r.w - x;
     let step = kit.line_height(Face::Head);
     let mut y = r.y - S1;
-    for line in kit.lines(Face::Head, &page.name, wide) {
+    for line in kit.measure().lines_kept(Face::Head, &page.name, wide) {
         kit.text(Face::Head, &line, x, y, Ink::Script);
         y += step;
     }
     kit.text(Face::Note, &page.sort, x + 2, y, Ink::ScriptCoin);
     y += kit.line_height(Face::Note) + S1;
     if !page.locked.is_empty() {
-        y += locked(kit, &page.locked, Rect::new(x + 2, y, wide - 2, 0));
+        y += locked(kit, &page.locked, Rect::new(x + 2, y, wide - 2, 0)) + S1;
     }
     if let Some(go) = go {
         let wide = (kit.button_width(go.label.as_str()) + S4).min(wide);
@@ -503,7 +645,7 @@ fn sheet(kit: &mut Kit<'_>, page: &Page, go: Option<&ButtonView>, r: PxRect) {
     y = y.max(r.y + LARGE) + S2;
     if !page.about.is_empty() {
         let room = Rect::new(r.x, y, r.w, r.y + r.h - y);
-        y += kit.text_wrapped(Face::Body, &page.about, room, Ink::Script) + S2;
+        y += wrapped(kit, &page.about, room, Ink::Script) + S2;
     }
     if let Some(have) = &page.have {
         kit.fill(Rect::new(r.x, y, r.w, 2), Ink::ScriptRule);
@@ -579,12 +721,23 @@ fn sells(kit: &mut Kit<'_>, view: &SellsView, r: PxRect) {
     }
 }
 
+/// `words` from the top of `r`; says how tall they are.
+fn wrapped(kit: &mut Kit<'_>, words: &str, r: PxRect, ink: Ink) -> i32 {
+    let step = kit.line_height(Face::Body);
+    let mut y = r.y;
+    for line in kit.measure().lines_kept(Face::Body, words, r.w) {
+        kit.text(Face::Body, &line, r.x, y, ink);
+        y += step;
+    }
+    y - r.y
+}
+
 /// A padlock and what is needed, from the top of `r`; says how tall it is.
 fn locked(kit: &mut Kit<'_>, words: &str, r: PxRect) -> i32 {
     let step = kit.line_height(Face::Note);
     kit.padlock(r.x, r.y + 2, 1);
     let mut y = r.y;
-    for line in kit.lines(Face::Note, words, r.w - LOCK_W) {
+    for line in kit.measure().lines_kept(Face::Note, words, r.w - LOCK_W) {
         kit.text(Face::Note, &line, r.x + LOCK_W, y, Ink::ScriptDim);
         y += step;
     }
@@ -617,10 +770,28 @@ fn paint_block(
             }
         }
         Block::Line(words) => {
-            kit.text_wrapped(Face::Body, words, r, Ink::ScriptDim);
+            wrapped(kit, words, r, Ink::ScriptDim);
         }
         Block::Locked(words) => {
             locked(kit, words, r);
+        }
+        Block::Told(fact) => {
+            let line = Rect::new(r.x, r.y, r.w, LINE);
+            if let Some(copper) = fact.copper {
+                kit.fact(&fact.label, "", line, Ink::Script);
+                let wide = kit.coins_width(Face::Body, copper);
+                let at = (r.x + r.w - wide, kit.middle(Face::Body, line));
+                kit.coins(Face::Body, copper, at, Ink::ScriptCoin);
+            } else if let Some(lines) = told_lines(kit.measure(), fact, r.w) {
+                kit.fact(&fact.label, "", line, Ink::Script);
+                for (n, words) in (1..).zip(&lines) {
+                    let at = Rect::new(r.x, r.y + n * LINE, r.w, LINE);
+                    let y = kit.middle(Face::Body, at);
+                    kit.text(Face::Body, words, r.x + S3, y, Ink::Script);
+                }
+            } else {
+                kit.fact(&fact.label, &fact.value, line, Ink::Script);
+            }
         }
         Block::Facts(facts) => {
             let columns = columns(2, r);
@@ -659,6 +830,12 @@ fn paint_row(kit: &mut Kit<'_>, row: &Row, r: PxRect, links: &mut Links) {
     for line in &words.under {
         kit.text(Face::Note, line, x, y, Ink::ScriptDim);
         y += step;
+    }
+    if let Some(copper) = row.pays {
+        let at = Rect::new(x, y, 0, LINE);
+        let line = kit.middle(Face::Note, at);
+        kit.coins(Face::Note, copper, (x, line), Ink::ScriptCoin);
+        y += LINE;
     }
     if shut {
         locked(kit, &row.locked, Rect::new(x, y, r.x + r.w - x - S1, 0));

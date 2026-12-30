@@ -16,6 +16,7 @@ use super::need::{self, Want};
 use super::workbench::InputLine;
 use super::{food, item_name, plainest};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::skin::ql_band;
 use crate::text::Text;
@@ -291,6 +292,7 @@ pub fn view(
         }],
         scroll: ScrollView::default(),
         body: ModalBody::Allow(AllowView {
+            book: fires::basic(content).map(Entry::Kind),
             about: text.get("fuel.about"),
             rows,
             acts,

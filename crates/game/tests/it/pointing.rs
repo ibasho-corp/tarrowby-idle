@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use game::credits::CreditsScreen;
+use game::pages::almanac::book;
 use game::session::Session;
 use game::shell::Shell;
 use game::shell::intent::{ModalOpen, PageRef};
@@ -116,12 +117,19 @@ fn may_rest(widget: WidgetKey) -> bool {
     .contains(&widget)
 }
 
+/// Whether the page shown is the Almanac's.
+fn in_the_book(h: &H) -> bool {
+    let shell = h.screen::<Shell>();
+    shell.is_some_and(|s| s.ui().page == PageRef::Almanac)
+}
+
 /// Clicks `(x, y)`, and if that changed what is on screen, clicks it once more
 /// without moving: what the second click did, or the still pointer pointed at,
 /// in words. Says whether the screen changed.
 fn twice(h: &mut H, (x, y): (i32, i32), place: &str, faults: &mut Vec<String>) -> bool {
     let before = seen(h);
     let under = over(h);
+    let was_book = in_the_book(h);
     let there = |h: &H| h.game().buffer().hit_at(x, y).map(HoverRef::of);
     let was = there(h);
     // A way to fight that is chosen, and what the engine's settings keep.
@@ -182,10 +190,13 @@ fn twice(h: &mut H, (x, y): (i32, i32), place: &str, faults: &mut Vec<String>) -
     }
     h.steps(3);
     let still = over(h);
-    // The menu, the header and the tabs beside the page stay as they were.
+    // The menu, the header and the tabs beside the page stay as they were, and so
+    // do Back, Forward and Contents over every page of the Almanac.
+    let over_book = was_book && in_the_book(h);
     let stays = after.screens == before.screens
         && still.is_some_and(|on| {
             [widget::SIDEBAR.0, widget::HEADER.0, widget::TAB.0].contains(&on.widget)
+                || (over_book && on.widget == widget::BUTTON.0 && book::stays(on.item))
         });
     if still.is_some() && !stays {
         faults.push(format!(
@@ -362,7 +373,10 @@ fn every_click(mut h: H, least: usize) {
                 break;
             }
             let mut clicked = BTreeSet::new();
-            while clicked.len() < PICKS {
+            // The books on pictures are clicked over and above the rest.
+            let on_picture = |on: &(u16, u32)| on.0 == widget::ALMANAC.0 && id != "almanac";
+            let rest = |clicked: &BTreeSet<_>| clicked.iter().filter(|on| !on_picture(on)).count();
+            while rest(&clicked) < PICKS {
                 let here = seen(&h).shown;
                 let hits = h.game().buffer().hits();
                 let new = |hit: &&Hit| {

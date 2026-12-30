@@ -16,13 +16,14 @@ use shuyi::assets::nine_slice::{Borders, CenterFill, EdgeFill, NineSlice};
 use shuyi::prelude::{Cell, GlyphBuffer, Rect};
 use shuyi::ui::frame::slice::{nine_slice_sprites, tiled_sprites};
 use shuyi::ui::frame::text::{Shadow, TextStyle};
-use shuyi::ui::frame::{Blend, Layer, Overlay, Paint, PxRect, Sprite, WidgetKey};
+use shuyi::ui::frame::{Blend, Hit, Layer, Overlay, Paint, PxRect, Sprite, WidgetKey};
 
 use super::art::MARKS;
 use super::laid::{self, What};
 use super::measure::{Label, Measure, Way};
 use super::pets::{PAW, Pose, SPOT};
 use super::space::{S1, S2, S3, TAB};
+use crate::pages::almanac::Entry;
 use crate::view::TabView;
 use crate::view::header::LINK;
 
@@ -418,6 +419,46 @@ impl<'a> Kit<'a> {
     pub fn link_to(&mut self, at: PxRect, (widget, item): (WidgetKey, u32)) {
         self.buf.hit(at, widget::HEADER, LINK);
         self.buf.hit(at, widget, item);
+    }
+
+    /// The small book that opens the Almanac at `page`, of what a tray over
+    /// `r` shows: at the tray's top left corner, wherever it is. A tray too
+    /// small for it is the button itself. After the hits of what the tray
+    /// lies on.
+    pub fn book(&mut self, page: Option<Entry>, r: PxRect) {
+        const SHAPE: [&str; 6] = [
+            "xxx...xxx",
+            "xxxx.xxxx",
+            "xxxx.xxxx",
+            "xxxx.xxxx",
+            ".xxx.xxx.",
+            "....x....",
+        ];
+        let Some(page) = page else {
+            return;
+        };
+        let at = if r.w < BOOKED {
+            r
+        } else {
+            let at = Rect::new(r.x - 2, r.y - 2, 26, 20);
+            self.laid(What::Panel, at);
+            self.sign(at, &SHAPE, Ink::Lit);
+            self.edge(at, Ink::Copper);
+            at
+        };
+        // Each of a frame's ways to the same page lights alone.
+        let own =
+            |hit: &&Hit| hit.widget == widget::ALMANAC && Entry::from_hit(hit.item) == Some(page);
+        let nth = self.buf.hits().iter().filter(own).count();
+        let nth = u32::try_from(nth).unwrap_or(0);
+        self.buf.hit(at, widget::ALMANAC, page.hit(nth));
+    }
+
+    /// The same book after a name in `face` that ends at `(end, y)`, where
+    /// the thing has no picture. It takes [`BOOK`] of the line.
+    pub fn book_after(&mut self, page: Option<Entry>, (end, y): (i32, i32), face: Face) {
+        let y = y + (self.line_height(face) - 20) / 2;
+        self.book(page, Rect::new(end + S2 + 2, y + 2, BOOKED, BOOKED));
     }
 
     /// How wide [`Kit::link`] is.
@@ -1694,6 +1735,10 @@ pub(super) fn purse(copper: u64) -> Vec<(u64, Metal)> {
 
 /// Between a link's words and its arrow.
 const LINK_GAP: i32 = 6;
+/// What a book takes of the line after a name.
+pub const BOOK: i32 = 34;
+/// The narrowest tray with a book at its corner.
+const BOOKED: i32 = 48;
 
 /// Whether `ink` is one of vellum's.
 const fn on_vellum(ink: Ink) -> bool {

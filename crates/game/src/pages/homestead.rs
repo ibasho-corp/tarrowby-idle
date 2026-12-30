@@ -32,6 +32,7 @@ use super::need::{self, NeedView, Want};
 use super::yard::{self, YardUi, YardView};
 use super::{BarView, Place, item_in_line, item_name, refusal_text, running, workbench};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
@@ -848,7 +849,7 @@ fn next_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Next
         action: action.0,
         title: text.get(title),
         name: name_of(content, project, text),
-        icon: icon_of(content, project),
+        icon: icon_of(content, project).with_book(Some(Entry::Project(project))),
         gives: gives(def, plan.ql.1.max(Ql(20 * Ql::SCALE)), text, fmt).join(" · "),
         words: ctx.text_with("home.pieces_left", &time),
         pieces: how_far,
@@ -900,7 +901,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> HomesteadVi
         StationView {
             station: p.0,
             name: name_of(content, now, text),
-            icon: icon_of(content, now),
+            icon: icon_of(content, now).with_book(Some(Entry::Project(now))),
             ql: ql.map(|ql| (fmt.ql(ql.0), ql_band(ql.0))),
             about: text
                 .find(&format!("project.{}.about", id(p)))

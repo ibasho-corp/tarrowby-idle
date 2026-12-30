@@ -29,6 +29,7 @@ use super::combat::BesideView;
 use super::need::{self, NeedView, Want};
 use super::{Place, item_name, running};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -409,10 +410,7 @@ impl At<'_> {
     /// What a grown female or male of `species` is called.
     // check-text: not a data name, text keys
     fn grown(&self, species: SpeciesId, female: bool) -> String {
-        // check-text: not player text, the ends of text keys
-        let form = if female { "female" } else { "male" };
-        let id = &self.kind(species).id;
-        self.text.get(&format!("species.{id}.{form}"))
+        grown_name(self.sim, species, female, self.text)
     }
 
     /// The kind `species`, several of it.
@@ -856,7 +854,7 @@ fn pen_sheet(at: &At<'_>, pen: u8, buttons: &mut Buttons<'_>) -> PenSheet {
     let rows = kinds.into_iter().map(|(species, def)| {
         let open = world.skill(ranching) >= def.level;
         let mut row = RowView {
-            icon: at.icon(species),
+            icon: at.icon(species).with_book(Some(Entry::Animal(species))),
             title: at.many(species),
             notes: vec![if open {
                 gives_text(at, species)
@@ -1048,6 +1046,15 @@ fn young(at: &At<'_>, may: &breed::May) -> (String, String) {
     (n, at.duration(may.times.0.into()))
 }
 
+/// What a grown female or male of `species` is called.
+// check-text: not a data name, text keys
+pub fn grown_name(sim: &Sim, species: SpeciesId, female: bool, text: &Text<'_>) -> String {
+    // check-text: not player text, the ends of text keys
+    let form = if female { "female" } else { "male" };
+    let id = &sim.content.species.get(species).id;
+    text.get(&format!("species.{id}.{form}"))
+}
+
 /// The numbers of `a`, summed: the best first in a list.
 fn sum(a: &Animal) -> u32 {
     a.genes.iter().map(|&g| u32::from(g)).sum()
@@ -1079,7 +1086,7 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
     let words = [("what", &at.what(a) as _), ("coat", &coat as _)];
     let mut sheet = PenSheet {
         picture: at.picture(a),
-        icon: at.face(a),
+        icon: at.face(a).with_book(Some(Entry::Animal(a.species))),
         title: at.name(a),
         sex: at.sex(a),
         sub: at.say("ranch.what", &words),

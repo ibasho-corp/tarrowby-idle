@@ -9,6 +9,7 @@ use serde::Serialize;
 use super::scroll::ScrollView;
 use super::{ButtonView, HoverRef, IconRef, TabView};
 use crate::pages::Place;
+use crate::pages::almanac::Entry;
 use crate::pages::bank::Fact;
 use crate::pages::need::NeedView;
 use crate::shell::intent::Intent;
@@ -177,6 +178,8 @@ pub struct AllowRow {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct AllowView {
+    /// The page of the Almanac of what is chosen among.
+    pub book: Option<Entry>,
     /// What the choice holds for, where no button says it.
     pub about: String,
     /// That nothing is on, or what else a click changes, if so.

@@ -159,6 +159,7 @@
             ink: None,
         ),
         skill: Some((
+            book: Some("skill:4"),
             id: "woodcutting",
             name: "Woodcutting",
             level: (
@@ -227,6 +228,7 @@
                 icon: (
                     id: "log",
                     ink: None,
+                    book: Some("recipe:0"),
                 ),
                 locked: None,
                 toward: None,
@@ -287,6 +289,7 @@
                 icon: (
                     id: "log",
                     ink: None,
+                    book: Some("recipe:1"),
                 ),
                 locked: Some("Needs Woodcutting 10"),
                 toward: Some((1000000, 10000000)),

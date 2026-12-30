@@ -64,6 +64,9 @@ pub fn of(view: &ShellView, text: &Text<'_>) -> String {
     if let Some(hint) = own.or_else(|| of_only(over, view, text)) {
         return hint;
     }
+    if over.widget == widget::ALMANAC.0 && !matches!(view.page, PageView::Almanac(_)) {
+        return text.get("hint.almanac");
+    }
     let gone = view
         .guide
         .as_ref()

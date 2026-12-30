@@ -28,6 +28,7 @@ use super::cards::item_of;
 use super::need::{self, NeedView, Want};
 use super::{refusal_text, toward, toward_text};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::asks;
 use crate::shell::intent::{Intent, ModalOpen};
 use crate::shell::modal::ConfirmOpen;
@@ -192,6 +193,9 @@ pub struct TileView {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct PlotDetail {
+    /// The page of the Almanac of what it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<Entry>,
     /// What grows in it, or its number.
     pub name: String,
     /// The line under it (`Field 3 · Ripe in 5h 20m`).
@@ -1085,6 +1089,7 @@ fn plot_detail(
             status
         },
         name: crop.map_or(number, |crop| b.name(crop)),
+        book: crop.map(Entry::Crop),
         picture: b.picture(plot),
         growth: grows.map(|g| farm::growth(g, world.now)),
         facts,
@@ -1359,7 +1364,7 @@ fn crops(b: &Build<'_>, plot: &Plot, (n, step): (usize, usize)) -> ChooseView {
         CropRow {
             id: id.0,
             crop: c.id.clone(),
-            icon: b.icon(id),
+            icon: b.icon(id).with_book(Some(Entry::Crop(id))),
             name: b.name(id),
             grows: fmt.duration_steps(grow.0),
             held: fmt.count(i64::try_from(held).unwrap_or(i64::MAX)),

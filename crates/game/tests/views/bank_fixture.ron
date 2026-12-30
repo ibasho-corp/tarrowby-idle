@@ -243,6 +243,7 @@
         icon: (
             id: "saw",
             ink: None,
+            book: Some("item:5"),
         ),
         rarity: 0,
         kind: "Common tool",

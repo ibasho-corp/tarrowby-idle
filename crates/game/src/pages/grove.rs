@@ -17,8 +17,9 @@ use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
 use super::need::{self, NeedView, Want};
-use super::{action_icon, action_name, refusal_text};
+use super::{action_name, refusal_text};
 use crate::fmt::Fmt;
+use crate::pages::almanac::{Entry, links};
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -48,6 +49,9 @@ pub struct GroveUi {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct PlaceView {
+    /// The page of the Almanac of what it shows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<Entry>,
     /// The name of the wood that stands there, else of the one to come, else
     /// what to do.
     pub name: String,
@@ -204,6 +208,7 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
         };
         return PlaceView {
             name: action_name(content.actions.get(wood), text),
+            book: links::work(sim, wood),
             note: text.get(note),
             lack: mine.is_none().then(|| cutting(sim, wood, text)).flatten(),
             due: mine.is_some(),
@@ -236,6 +241,7 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
     PlaceView {
         lack: None,
         name: action_name(content.actions.get(tree.wood), text),
+        book: links::work(sim, tree.wood),
         picture: Some(format!("{}.{picture}", wood_id(sim, tree.wood))),
         note,
         care: Some(tree.tended),
@@ -345,7 +351,7 @@ fn woods(sim: &Sim, n: u8, text: &Text<'_>, fmt: &Fmt) -> WoodsView {
         WoodRow {
             wood: Some(id.0),
             name: action_name(def, text),
-            icon: action_icon(content, def),
+            icon: links::work_icon(sim, id),
             note,
             need: locked.is_none().then(|| cutting(sim, id, text)).flatten(),
             time: fmt.duration_steps(grove::grows(content, id)),

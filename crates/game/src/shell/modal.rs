@@ -1398,8 +1398,8 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     let Some(hit) = pointer.clicked else {
         return Vec::new();
     };
-    // The shell's own: a toast, and the way to something needed.
-    if hit.widget == widget::TOAST || hit.widget == widget::NEED {
+    // The shell's own: a toast, the way to something needed, and a book.
+    if matches!(hit.widget, widget::TOAST | widget::NEED | widget::ALMANAC) {
         return Vec::new();
     }
     let outside = hit.widget != widget::MODAL || hit.item == hit::OUTSIDE;

@@ -282,11 +282,9 @@ fn characteristic(kit: &mut Kit<'_>, ch: &CharRow, r: PxRect) {
     let level = kit.text_right(Face::Note, &ch.text, right, r.y + 1, Ink::Tan);
     // check-text: not player text, an icon id
     let icon = format!("char.{}", ch.id);
-    kit.icon(
-        &icon,
-        false,
-        Rect::new(r.x - S1, r.y + 2, CHAR_ICON, CHAR_ICON),
-    );
+    let at = Rect::new(r.x - S1, r.y + 2, CHAR_ICON, CHAR_ICON);
+    kit.icon(&icon, false, at);
+    kit.book(ch.book, at);
     let x = r.x + CHAR_ICON + 2;
     let room = level - S1 - x;
     let faces = [Face::Body, Face::Note].into_iter();

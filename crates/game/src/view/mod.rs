@@ -20,6 +20,7 @@ use serde::Serialize;
 use shuyi::ui::frame::{Hit, PxRect};
 use shuyi::ui::input::PointerInput;
 
+use crate::pages::almanac::Entry;
 pub use crate::pages::bank::BankView;
 pub use crate::pages::camps::CampsView;
 pub use crate::pages::character::CharacterView;
@@ -255,6 +256,9 @@ pub struct IconRef {
     pub id: String,
     /// A palette role to draw it in, instead of its own.
     pub ink: Option<String>,
+    /// The page of the Almanac that the book on it opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<Entry>,
 }
 
 impl IconRef {
@@ -263,7 +267,15 @@ impl IconRef {
         IconRef {
             id: id.into(),
             ink: None,
+            book: None,
         }
+    }
+
+    /// The same with the book that opens `page` on it, if there is one
+    /// ([`links`](crate::pages::almanac::links)).
+    #[must_use]
+    pub fn with_book(self, book: Option<Entry>) -> Self {
+        IconRef { book, ..self }
     }
 }
 

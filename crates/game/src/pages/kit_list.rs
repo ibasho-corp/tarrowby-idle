@@ -23,6 +23,7 @@ use super::sheet::{HeldView, UPGRADE, UPKEEP, UpkeepView, better_label, held_vie
 use super::tool_pick::{self, ToolOpen, skill_name};
 use super::{gear_facts, has_use, rough};
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::shell::intent::{Intent, ModalOpen, PageRef, SelectRef};
 use crate::shell::state::UiState;
 use crate::skin::widget;
@@ -317,7 +318,7 @@ fn detail(sim: &Sim, own: &Kind, text: &Text<'_>, fmt: &Fmt) -> KitDetail {
     let need = need::plain(sim, Want::Tool(kind), true, text);
     let base = KitDetail {
         name: need.name.clone(),
-        icon: need.icon.clone(),
+        icon: need.icon.clone().with_book(Some(Entry::Tool(kind))),
         upgrade: better_label(sim, None, text),
         works_title: text.get("tools.works"),
         ..KitDetail::default()

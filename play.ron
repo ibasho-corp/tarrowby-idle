@@ -692,6 +692,29 @@
             ],
         ),
         (
+            name: "the book on a recipe's sheet opens the page of what it makes",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_1__almanac_sheet"), wait(0.3)],
+            expect: [
+                Is("/scene/data/header/page", "almanac"),
+                Is("/scene/data/page/Almanac/trail/0", "Carpentry"),
+                Is("/scene/data/page/Almanac/trail/1", "Handle"),
+                Is("/scene/data/page/Almanac/leaf/Page/name", "Handle"),
+            ],
+        ),
+        (
+            name: "the first step of the Almanac's trail leads back to the recipe",
+            steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_1__almanac_sheet"), wait(0.3), debug("click_button_1000"), wait(0.3)],
+            expect: [
+                Is("/scene/data/header/page", "carpentry"),
+                Is("/scene/data/page/Workbench/detail/name", "Handles"),
+            ],
+        ),
+        (
+            name: "the book beside a page's name opens the page of its skill",
+            steps: [act("Confirm"), debug("click_almanac_head"), wait(0.3)],
+            expect: [Is("/scene/data/page/Almanac/leaf/Page/name", "Woodcutting")],
+        ),
+        (
             name: "the Almanac goes back to where it was",
             steps: [act("Confirm"), debug("click_sidebar_almanac__type_planter__almanac_stone_planter__almanac_stone_block__button_1"), wait(0.3)],
             expect: [Is("/scene/data/page/Almanac/leaf/Page/name", "Stone planter")],

@@ -25,6 +25,7 @@
             icon: (
                 id: "skill_fighting",
                 ink: None,
+                book: Some("skill:1"),
             ),
             level: (
                 whole: 1,
@@ -41,6 +42,7 @@
             icon: (
                 id: "skill_hatchet",
                 ink: None,
+                book: Some("skill:2"),
             ),
             level: (
                 whole: 1,
@@ -57,6 +59,7 @@
             icon: (
                 id: "skill_woodcutting",
                 ink: None,
+                book: Some("skill:4"),
             ),
             level: (
                 whole: 1,
@@ -73,6 +76,7 @@
             icon: (
                 id: "skill_carpentry",
                 ink: None,
+                book: Some("skill:0"),
             ),
             level: (
                 whole: 1,
@@ -91,6 +95,7 @@
             icon: (
                 id: "skill_normal_fighting",
                 ink: None,
+                book: Some("skill:3"),
             ),
             level: (
                 whole: 1,
@@ -110,6 +115,7 @@
             icon: (
                 id: "skill_fighting",
                 ink: None,
+                book: Some("skill:1"),
             ),
             level: (
                 whole: 1,

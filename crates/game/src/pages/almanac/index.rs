@@ -7,14 +7,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rules::allow;
 use rules::content::Content;
-use rules::content::givers::{Giver, ONE};
-use rules::content::kinds::action::{ActionDef, ActionKind, Input};
+use rules::content::givers::{self, Giver, ONE};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{
-    ActionId, AreaId, CasketId, CreatureId, CropId, ItemId, PageId, ProjectId, ShopId, SkillId,
-    SpeciesId, TagId, ToolKind,
+    ActionId, AreaId, CasketId, CharId, CreatureId, CropId, ItemId, PageId, ProjectId, ShopId,
+    SkillId, SpeciesId, TagId, ToolKind,
 };
 use rules::state::ImproveStep;
+use rules::units::Pts;
 use rules::{farm, fires, improve, in_use};
 use serde::{Serialize, Serializer};
 
@@ -49,6 +50,8 @@ pub enum Entry {
     Shop(ShopId),
     /// A casket or a chest.
     Casket(CasketId),
+    /// A characteristic.
+    Char(CharId),
 }
 
 impl Serialize for Entry {
@@ -92,7 +95,8 @@ impl Entry {
             Entry::Creature(_) => 9,
             Entry::Area(_) => 10,
             Entry::Shop(_) => 11,
-            Entry::Casket(_) => 12_u32,
+            Entry::Casket(_) => 12,
+            Entry::Char(_) => 13_u32,
         };
         (nth << NTH) | (sort << SORT) | u32::from(self.parts().1)
     }
@@ -114,6 +118,7 @@ impl Entry {
             10 => Entry::Area(AreaId(id)),
             11 => Entry::Shop(ShopId(id)),
             12 => Entry::Casket(CasketId(id)),
+            13 => Entry::Char(CharId(id)),
             _ => return None,
         })
     }
@@ -134,6 +139,7 @@ impl Entry {
             Entry::Area(id) => ("area", id.0),
             Entry::Shop(id) => ("shop", id.0),
             Entry::Casket(id) => ("casket", id.0),
+            Entry::Char(id) => ("char", id.0),
         }
     }
 }
@@ -205,6 +211,14 @@ pub struct Index {
     pub dishes: BTreeMap<ItemId, Vec<ActionId>>,
     /// The tools of each kind.
     pub tools: BTreeMap<ToolKind, Vec<ItemId>>,
+    /// What opens by a skill, each at its level, the lowest first.
+    pub opens: BTreeMap<SkillId, Vec<(Pts, Entry)>>,
+    /// The work that a thing or a station opens by being had.
+    pub asked: BTreeMap<Entry, Vec<ActionId>>,
+    /// What raises a skill by being used: kinds of tool, weapons and shields.
+    pub trains: BTreeMap<SkillId, Vec<Entry>>,
+    /// The work that wins each kind of animal.
+    pub tames: BTreeMap<SpeciesId, Vec<ActionId>>,
     /// The items like each other: the same thing of other materials.
     families: BTreeMap<String, Vec<ItemId>>,
 }
@@ -221,6 +235,7 @@ impl Index {
         index.takes(content);
         index.gifts(content);
         index.dishes = dishes(content);
+        index.skills(content);
         for (id, def) in content.items.iter() {
             if let Some(tool) = &def.tool {
                 index.tools.entry(tool.kind).or_default().push(id);
@@ -230,6 +245,74 @@ impl Index {
         }
         index.entries = index.every(content);
         index
+    }
+
+    /// What each skill opens and what raises it.
+    fn skills(&mut self, content: &Content) {
+        let mut opens: BTreeMap<SkillId, Vec<(Pts, Entry)>> = BTreeMap::new();
+        let mut asks = |skill: SkillId, level: Pts, what: Entry| {
+            opens.entry(skill).or_default().push((level, what));
+        };
+        for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
+            let by = Entry::Recipe(id);
+            asks(def.skill, needs_level(def), by);
+            for req in &def.requires {
+                let had = match req {
+                    Req::Skill(skill, level) if *skill != def.skill => {
+                        asks(*skill, *level, by);
+                        continue;
+                    }
+                    Req::Item(item) => Entry::Item(*item),
+                    Req::Station(p) if def.station != Some(*p) => Entry::Project(*p),
+                    _ => continue,
+                };
+                self.asked.entry(had).or_default().push(id);
+            }
+            if let Some(species) = def.herd.as_ref().and_then(|herd| herd.tames) {
+                self.tames.entry(species).or_default().push(id);
+            }
+        }
+        for (id, crop) in content.crops.iter() {
+            if let Some(skill) = farm::skill_of(content, crop.garden) {
+                asks(skill, crop.level, Entry::Crop(id));
+            }
+        }
+        for (id, _) in content.species.iter().filter(|(_, s)| s.sold) {
+            let level = content.species.get(id).level;
+            asks(content.tuning.ranch.skill, level, Entry::Animal(id));
+        }
+        for (id, area) in content.areas.iter() {
+            for req in &area.requires {
+                if let Req::Skill(skill, level) = req {
+                    asks(*skill, *level, Entry::Area(id));
+                }
+            }
+            if let Some(fighting) = content.tuning.combat.fighting {
+                for &(beast, level) in &area.beasts {
+                    asks(fighting, level, Entry::Creature(beast));
+                }
+            }
+        }
+        for (id, casket) in content.caskets.iter() {
+            if let Some((skill, level)) = casket.from {
+                asks(skill, level, Entry::Casket(id));
+            }
+        }
+        for own in opens.values_mut() {
+            own.sort();
+        }
+        self.opens = opens;
+        for (id, def) in content.items.iter() {
+            let tool = def.tool.as_ref();
+            let tool = tool.and_then(|t| Some((t.skill?, Entry::Tool(t.kind))));
+            let arms = def.fights_with().map(|skill| (skill, Entry::Item(id)));
+            for (skill, what) in tool.into_iter().chain(arms) {
+                let own = self.trains.entry(skill).or_default();
+                if !own.contains(&what) {
+                    own.push(what);
+                }
+            }
+        }
     }
 
     /// Whether `action` is work the player can be told of: one of a system
@@ -325,9 +408,9 @@ impl Index {
             }
         }
         if let Some(hay) = allow::hay(content) {
-            for (id, species) in content.species.iter().filter(|(_, s)| s.eats > 0) {
-                let count = u32::from(species.eats);
-                self.need(Entry::Animal(id), Entry::Kind(hay), Role::Feed, count);
+            for (id, _) in content.species.iter().filter(|(_, s)| s.eats > 0) {
+                // An appetite is no number of anything.
+                self.need(Entry::Animal(id), Entry::Kind(hay), Role::Feed, 0);
             }
         }
         if let Some(arrow) = allow::arrow(content) {
@@ -366,7 +449,7 @@ impl Index {
         let mut out: BTreeMap<ItemId, Vec<Gift>> = BTreeMap::new();
         let mut add = |item: ItemId, at: Entry, milli: u64| {
             let own = out.entry(item).or_default();
-            // A creature of several places gives most in one of them.
+            // A shop with two offers of it gives the larger.
             match own.iter_mut().find(|g| g.at == at) {
                 Some(there) => there.milli = there.milli.max(milli),
                 None => own.push(Gift { at, milli }),
@@ -375,16 +458,31 @@ impl Index {
         for (&item, all) in &content.givers {
             for gives in all {
                 let at = match gives.by {
+                    // A creature leaves the same wherever it is: below.
+                    Giver::Foe(..) | Giver::Beast(..) => continue,
                     Giver::Work { action, .. } | Giver::Tree(action) => Entry::Recipe(action),
                     Giver::Crop(crop) => Entry::Crop(crop),
                     Giver::Offer(shop, _) => Entry::Shop(shop),
-                    Giver::Foe(_, foe) | Giver::Beast(_, foe) => Entry::Creature(foe),
                     Giver::Casket(casket) => Entry::Casket(casket),
                 };
                 let work = |a| Index::is_work(content.actions.get(a));
                 if !matches!(at, Entry::Recipe(a) if !work(a)) {
                     add(item, at, gives.milli);
                 }
+            }
+        }
+        for (foe, _) in content.creatures.iter() {
+            if home_of(content, foe).is_none() {
+                continue;
+            }
+            let mut own: BTreeMap<ItemId, u64> = BTreeMap::new();
+            let givers::Leaves { drops, cuts } = givers::leaves(content, foe);
+            for (item, milli) in drops.into_iter().chain(cuts) {
+                *own.entry(item).or_default() += milli;
+            }
+            own.retain(|_, milli| *milli > 0);
+            for (item, milli) in own {
+                add(item, Entry::Creature(foe), milli);
             }
         }
         for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
@@ -419,16 +517,21 @@ impl Index {
         let work = content.actions.iter().filter(|(_, d)| Index::is_work(d));
         out.extend(work.map(|(id, _)| Entry::Recipe(id)));
         out.extend(content.skills.names.ids().map(Entry::Skill));
-        out.extend(content.pages.names.ids().map(Entry::System));
+        let pages = content.pages.names.ids();
+        out.extend(pages.filter(|p| apart(content, *p)).map(Entry::System));
         out.extend(content.projects.names.ids().map(Entry::Project));
         out.extend(content.tool_kinds.ids().map(Entry::Tool));
         out.extend(content.areas.names.ids().map(Entry::Area));
         out.extend(content.crops.names.ids().map(Entry::Crop));
         out.extend(content.species.names.ids().map(Entry::Animal));
-        for (_, area) in content.areas.iter() {
-            let foes = area.foes.iter().map(|(foe, _)| foe);
-            let all = foes.chain(area.beasts.iter().map(|(foe, _)| foe));
-            out.extend(all.map(|foe| Entry::Creature(*foe)));
+        out.extend(content.chars.names.ids().map(Entry::Char));
+        out.extend(content.shops.names.ids().map(Entry::Shop));
+        out.extend(content.caskets.names.ids().map(Entry::Casket));
+        for area in content.areas.names.ids() {
+            let foes = lives_in(content, area).into_iter();
+            out.extend(foes.map(|(foe, _)| Entry::Creature(foe)));
+            let camp = content.areas.get(area).camp.as_ref();
+            out.extend(camp.iter().flat_map(|c| c.chests).map(Entry::Casket));
         }
         out.into_iter().collect()
     }
@@ -486,6 +589,56 @@ impl Index {
     pub const fn most_related() -> usize {
         RELATED
     }
+}
+
+/// How a creature lives in a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lives {
+    /// It comes one time of so many: its weight, and that of all.
+    Often(u32, u64),
+    /// It is a great beast, from a level of Fighting.
+    Beast(Pts),
+    /// It defends the camp.
+    Camp,
+}
+
+/// The creatures of `area`, its great beasts and its camp's last.
+pub fn lives_in(content: &Content, area: AreaId) -> Vec<(CreatureId, Lives)> {
+    let area = content.areas.get(area);
+    let all = area.foes.iter().map(|(_, weight)| u64::from(*weight)).sum();
+    let foes = area.foes.iter().filter(|(_, weight)| *weight > 0);
+    let foes = foes.map(|&(foe, weight)| (foe, Lives::Often(weight, all)));
+    let beasts = area.beasts.iter();
+    let beasts = beasts.map(|&(foe, level)| (foe, Lives::Beast(level)));
+    let camp = area.camp.iter().flat_map(|camp| {
+        let foes = camp.foes.iter().map(|(foe, _)| *foe);
+        foes.chain([camp.chief]).map(|foe| (foe, Lives::Camp))
+    });
+    foes.chain(beasts).chain(camp).collect()
+}
+
+/// The places `foe` lives in.
+pub fn homes(content: &Content, foe: CreatureId) -> Vec<(AreaId, Lives)> {
+    let areas = content.areas.names.ids();
+    let own = areas.filter_map(|area| {
+        let all = lives_in(content, area);
+        let own = all.into_iter().find(|(c, _)| *c == foe);
+        own.map(|(_, lives)| (area, lives))
+    });
+    own.collect()
+}
+
+/// The first place `foe` lives in.
+pub fn home_of(content: &Content, foe: CreatureId) -> Option<AreaId> {
+    homes(content, foe).first().map(|(area, _)| *area)
+}
+
+/// Whether the game's page `id` is one of its own in the Almanac: one that is
+/// a skill's by name is told by the skill's page.
+pub fn apart(content: &Content, id: PageId) -> bool {
+    let page = content.pages.get(id);
+    let skill = content.skills.find(&page.id);
+    !skill.is_some_and(|(skill, _)| page.hosts.contains(&skill))
 }
 
 /// The first page laid out as `layout`, by itself or on one of its tabs.

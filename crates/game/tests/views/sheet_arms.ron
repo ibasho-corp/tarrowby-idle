@@ -10,6 +10,7 @@
                     icon: (
                         id: "skill_hatchet",
                         ink: None,
+                        book: Some("skill:2"),
                     ),
                     level: (
                         whole: 23,
@@ -32,6 +33,7 @@
                     icon: (
                         id: "skill_fighting",
                         ink: None,
+                        book: Some("skill:1"),
                     ),
                     level: (
                         whole: 1,
@@ -55,6 +57,7 @@
             icon: (
                 id: "hatchet",
                 ink: None,
+                book: Some("item:0"),
             ),
             ql: "20.00",
             band: 1,
@@ -81,6 +84,7 @@
             icon: (
                 id: "skill_hatchet",
                 ink: None,
+                book: Some("skill:2"),
             ),
             level: (
                 whole: 23,
@@ -96,6 +100,7 @@
             icon: (
                 id: "hatchet",
                 ink: None,
+                book: Some("item:0"),
             ),
             ql: "20.00",
             band: 1,

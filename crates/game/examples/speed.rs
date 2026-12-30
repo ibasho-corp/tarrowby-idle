@@ -51,6 +51,13 @@ const LONG_SEARCH: &str = "click_card_0__sidebar_cooking__tab_0__type_onion";
 const ALMANAC_PAGE: &str =
     "click_card_0__sidebar_almanac__type_birch__almanac_birch_log__button_201";
 const ALMANAC_LIST: &str = "click_card_0__sidebar_almanac__button_100";
+/// The same at the skill with the most work, a place with a camp, and a shop, the
+/// longest list of each shown whole.
+const ALMANAC_SKILL: &str =
+    "click_card_0__sidebar_almanac__type_cooking__almanac_cooking__button_204";
+const ALMANAC_PLACE: &str = "click_card_0__sidebar_almanac__type_fen__almanac_the_fen__button_203";
+const ALMANAC_SHOP: &str =
+    "click_card_0__sidebar_almanac__type_lessons__almanac_lessons__button_201";
 /// The bank with bundles beside its stacks.
 const BUNDLED: &str = "a frame, a full bank, bundled";
 /// The bank, some work running.
@@ -312,7 +319,7 @@ fn bundle_all(h: &mut Harness<game::Data>) {
 }
 
 /// The pages whose frames are timed, and the clicks that lead to each.
-const FRAMES: [(&str, &str); 20] = [
+const FRAMES: [(&str, &str); 23] = [
     ("a frame, woodcutting", "click_card_0"),
     ("a frame, a workbench", "click_card_0__sidebar_smithing"),
     ("a frame, a full bank", "click_card_0__sidebar_bank"),
@@ -353,6 +360,9 @@ const FRAMES: [(&str, &str); 20] = [
     ("a frame, a fight", "click_sidebar_combat__creature_1"),
     ("a frame, the Almanac, a page", ALMANAC_PAGE),
     ("a frame, the Almanac, a list", ALMANAC_LIST),
+    ("a frame, the Almanac, a skill", ALMANAC_SKILL),
+    ("a frame, the Almanac, a place", ALMANAC_PLACE),
+    ("a frame, the Almanac, a shop", ALMANAC_SHOP),
     ("a frame, 350 recipes", LONG),
     ("a frame, 350, can make", LONG_CAN_MAKE),
     ("a frame, 350, a search", LONG_SEARCH),

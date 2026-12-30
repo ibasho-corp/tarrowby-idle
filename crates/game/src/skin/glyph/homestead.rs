@@ -160,6 +160,7 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &HomesteadView, d: &StationView, r: PxRe
     let tray = Rect::new(r.x + PAD, r.y + (r.h - LARGE) / 2, LARGE, LARGE);
     let rim = if d.stands { Rim::Common } else { Rim::Empty };
     kit.item(&d.icon.id, !d.stands, tray, rim);
+    kit.book(d.icon.book, tray);
     let x = tray.x + LARGE + S3 + 2;
     let right = r.x + r.w - PAD;
     let mut end = right;
@@ -338,6 +339,7 @@ fn paint_next(skin: &dyn Skin, next: &NextView, r: PxRect, look: &Look, buf: &mu
     let (x, right, foot) = (r.x + PAD, r.x + r.w - PAD, r.y + r.h - EDGE);
     let tray = Rect::new(x, r.y + EDGE, SMALL, SMALL);
     kit.item(&next.icon.id, false, tray, Rim::Common);
+    kit.book(next.icon.book, tray);
     let left = tray.x + SMALL + GAP;
     let title = kit.fitted(Face::Note, &next.title, right - left);
     kit.text(Face::Note, &title, left, r.y + EDGE - 3, Ink::Dim);

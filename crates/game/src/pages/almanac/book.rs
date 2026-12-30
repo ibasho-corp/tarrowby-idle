@@ -13,12 +13,13 @@ use std::sync::{Arc, OnceLock};
 
 use rules::content::Content;
 use rules::content::kinds::page::PageLayout;
-use rules::ids::ItemId;
+use rules::ids::{AreaId, ItemId};
 use rules::{Sim, wardrobe};
 use serde::{Serialize, Serializer};
 use shuyi::ui::input::PointerInput;
 
-use super::{Almanac, Entry, Page, Row, index, lives_in, name};
+use super::left::LeftPage;
+use super::{Almanac, Entry, Page, Row, index, name};
 use crate::fmt::Fmt;
 use crate::pages::need::{self, Want};
 use crate::pages::search::SearchBox;
@@ -93,6 +94,9 @@ pub enum Spot {
     Search(String),
     /// The page of a thing.
     Page(Entry),
+    /// The page of the game the book was opened from: only ever the first
+    /// step, and never where the book is open.
+    Game(Box<LeftPage>),
 }
 
 /// A step of the player's way.
@@ -214,20 +218,29 @@ pub enum Leaf {
     Page(Box<Page>),
 }
 
+/// How a [`Leaf`] was laid out.
+#[derive(Clone, Debug, Default)]
+pub struct Laid {
+    /// The heights of what scrolls.
+    pub heights: Vec<i32>,
+    /// Which lists of a page are on its left side.
+    pub left: Vec<bool>,
+}
+
 /// A [`Leaf`] shared by the frames that show it, with how tall its rows came
 /// out.
 #[derive(Clone, Debug)]
 pub struct Shared {
     leaf: Arc<Leaf>,
-    /// The heights of its rows, measured once.
-    pub heights: Arc<OnceLock<Vec<i32>>>,
+    /// How it was laid out, measured once.
+    pub laid: Arc<OnceLock<Laid>>,
 }
 
 impl Shared {
     fn new(leaf: Leaf) -> Shared {
         Shared {
             leaf: Arc::new(leaf),
-            heights: Arc::default(),
+            laid: Arc::default(),
         }
     }
 }
@@ -310,7 +323,8 @@ impl BookView {
                 .chain(&recipe.needs)
                 .chain(gives)
         });
-        let lists = page.into_iter().flat_map(|page| &page.sections);
+        let lists = page.into_iter();
+        let lists = lists.flat_map(|page| page.left.iter().chain(&page.sections));
         let lists = lists.flat_map(|list| &list.rows);
         let rows = list.into_iter().flat_map(|list| &list.rows);
         rows.chain(recipes).chain(lists)
@@ -343,7 +357,7 @@ fn chapter_of(content: &Content, item: ItemId) -> usize {
 fn chapter(content: &Content, entry: Entry) -> Option<usize> {
     Some(match entry {
         Entry::Item(item) => chapter_of(content, item),
-        Entry::Skill(_) => 7,
+        Entry::Skill(_) | Entry::Char(_) => 7,
         Entry::Project(_) => 8,
         Entry::Area(_) => 9,
         Entry::Creature(_) => 10,
@@ -474,11 +488,17 @@ fn way(of: &Almanac, sim: &Sim, entry: Entry) -> Option<Intent> {
         Entry::Crop(crop) => visit(source::field(sim, crop)),
         Entry::Animal(_) => index::laid_out(content, PageLayout::Pens).and_then(system),
         Entry::Area(area) => visit(source::fights(sim, area)),
-        Entry::Creature(_) => {
-            let mut areas = content.areas.names.ids();
-            let home = areas.find(|a| lives_in(content, *a).any(|c| c == entry))?;
+        Entry::Creature(foe) => {
+            let homes = index::homes(content, foe);
+            let open = |area: &AreaId| {
+                let requires = &content.areas.get(*area).requires;
+                sim.first_unmet(requires).is_none()
+            };
+            let all = || homes.iter().map(|(area, _)| *area);
+            let home = all().find(open).or_else(|| all().next())?;
             visit(source::fights(sim, home))
         }
+        Entry::Char(_) => index::laid_out(content, PageLayout::Character).and_then(system),
         Entry::Shop(_) => page(PageRef::Shop),
         Entry::Casket(_) => index::laid_out(content, PageLayout::Treasure).and_then(system),
     }
@@ -491,6 +511,7 @@ fn step(sim: &Sim, spot: &Spot, text: &Text<'_>) -> String {
         Spot::Chapter(at) => text.get(&format!("almanac.chapter.{}", CHAPTERS[*at])),
         Spot::Search(_) => text.get("almanac.results"),
         Spot::Page(entry) => name(&sim.content, *entry, text),
+        Spot::Game(left) => text.get(&format!("page.{}", left.page.id())),
     }
 }
 
@@ -517,7 +538,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
     let fmt = Fmt::of(text.ctx());
     let (mut leaf, mut go) = (None, None);
     match &stop.spot {
-        Spot::Contents => {}
+        Spot::Contents | Spot::Game(_) => {}
         Spot::Chapter(at) => leaf = Some(list(&of, sim, *at, text)),
         Spot::Search(query) => leaf = Some(results(&of, sim, query, text)),
         Spot::Page(entry) => {
@@ -582,9 +603,16 @@ fn mark(ui: &mut UiState) {
     book.stops[book.at].first = first;
 }
 
-/// Shows the step `at` as it was left.
+/// Shows the step `at` as it was left. The page of the game the book was
+/// opened from is shown itself; the book stays open where it is.
 fn show(ui: &mut UiState, at: usize) {
     let book = &mut ui.almanac;
+    if let Some(Spot::Game(left)) = book.stops.get(at).map(|stop| &stop.spot) {
+        let left = left.clone();
+        book.stale();
+        left.back(ui);
+        return;
+    }
     book.at = at.min(book.stops.len() - 1);
     book.turns = book.turns.wrapping_add(1);
     let stop = &book.stops[book.at];
@@ -606,20 +634,30 @@ fn turn(ui: &mut UiState, spot: Spot) {
     book.stops.truncate(book.at + 1);
     book.stops.push(Stop::new(spot));
     if book.stops.len() > LONGEST {
-        book.stops.remove(0);
+        // The page of the game stays the first.
+        let first = usize::from(matches!(book.stops[0].spot, Spot::Game(_)));
+        book.stops.remove(first);
     }
     let at = book.stops.len() - 1;
     show(ui, at);
 }
 
-/// Opens the book at `entry`, from any page.
-pub fn open(ui: &mut UiState, entry: Entry) {
+/// Opens the book at `entry`, from any page, a window over it closed. From a
+/// page of the game, `left`, the way begins anew with that page.
+pub fn open(ui: &mut UiState, entry: Entry, left: Option<LeftPage>) {
+    ui.modal = None;
     ui.page = PageRef::Almanac;
     ui.aim = None;
     ui.bench.leave();
     ui.shop.pick = None;
     ui.almanac.stale();
-    turn(ui, Spot::Page(entry));
+    let Some(left) = left else {
+        turn(ui, Spot::Page(entry));
+        return;
+    };
+    let game = Stop::new(Spot::Game(Box::new(left)));
+    ui.almanac.stops = vec![game, Stop::new(Spot::Page(entry))];
+    show(ui, 1);
 }
 
 /// The search of the page shown changed: its list begins at its top. The book
