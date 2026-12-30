@@ -30,9 +30,12 @@ shuyi-core = "=0.1.0"
 # The rules' commands, state and content shapes, and their saves.
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
+# Deflate, for the stored saves (ADR-0020): pure Rust, and in the build
+# already under the engine's `png`.
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
 # The shapes of the rules' types, for the game's tools.
 schemars = { version = "1", default-features = false, features = ["derive"] }
-# The rules' property tests.
+# The property tests.
 proptest = "1"
 # The wall clock, for the game's `clock.rs` only: the engine backend's
 # window library, exactly the version `Cargo.lock` holds under it, no

@@ -897,6 +897,7 @@ fn rares(sim: &Sim) -> Vec<Command> {
         ("plank_birch", Rarity::Rare, 2),
         ("plank_oak", Rarity::Supreme, 1),
         ("nails", Rarity::Common, 60),
+        ("nails", Rarity::Rare, 200),
         ("handle", Rarity::Common, 6),
         ("hatchet", Rarity::Fantastic, 1),
     ];

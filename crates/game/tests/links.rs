@@ -329,6 +329,7 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
             | Want::Food
             | Want::Better(_)
             | Want::Thing(_)
+            | Want::Bundle(_)
             | Want::Kit(_)
             | Want::Pick(..) => {
                 continue;
@@ -1006,6 +1007,7 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
             | Want::Food
             | Want::Better(_)
             | Want::Thing(_)
+            | Want::Bundle(_)
             | Want::Kit(_)
             | Want::Pick(..) => continue,
         };

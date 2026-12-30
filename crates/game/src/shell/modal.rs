@@ -28,6 +28,7 @@ use rules::{Holding, Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
+use crate::pages::bundles::Deal;
 use crate::pages::in_use;
 use crate::pages::need::{self, NeedView, Want};
 use crate::pages::roads;
@@ -105,6 +106,8 @@ pub mod hit {
 pub enum QuantityFor {
     /// Doing an action that many times.
     Start(ActionId),
+    /// Making, selling or breaking up that many bundles.
+    Bundles(Deal),
 }
 
 impl QuantityFor {
@@ -116,6 +119,7 @@ impl QuantityFor {
                 target: None,
                 until: Until::Count(count),
             },
+            QuantityFor::Bundles(deal) => deal.command(count.into()),
         }
     }
 }
@@ -277,23 +281,39 @@ fn note(title: String, words: String, close: Option<String>, press: ButtonView) 
 }
 
 /// The box that asks how many.
-fn quantity(open: &QuantityOpen, close: Option<String>, text: &Text<'_>, fmt: &Fmt) -> ModalView {
+fn quantity(
+    (open, sim): (&QuantityOpen, &Sim),
+    close: Option<String>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> ModalView {
+    // What there is may have changed since it was asked.
+    let (max, yes, facts) = match open.then {
+        QuantityFor::Start(_) => (open.max, "modal.ok", Vec::new()),
+        QuantityFor::Bundles(deal) => {
+            let max = open.max.min(deal.most(sim));
+            let facts = deal.facts(sim, open.count.min(max), text, fmt);
+            (max, deal.yes(), facts)
+        }
+    };
+    let count = open.count.min(max);
     let mut buttons: Vec<ButtonView> = [
         "quantity.less_10",
         "quantity.less_1",
         "quantity.more_1",
         "quantity.more_10",
         "quantity.max",
-        "modal.ok",
+        yes,
         "modal.cancel",
     ]
     .iter()
     .map(|key| button(text, key))
     .collect();
     for (i, step) in QUANTITY_STEPS.iter().enumerate() {
-        buttons[i].enabled = stepped(open.count, open.max, *step) != open.count;
+        buttons[i].enabled = stepped(count, max, *step) != count;
     }
-    buttons[QUANTITY_MAX].enabled = open.count != open.max;
+    buttons[QUANTITY_MAX].enabled = count != max;
+    buttons[QUANTITY_OK].enabled = max > 0;
     buttons[QUANTITY_OK].lit = true;
     ModalView {
         title: open.title.clone(),
@@ -301,9 +321,10 @@ fn quantity(open: &QuantityOpen, close: Option<String>, text: &Text<'_>, fmt: &F
         buttons,
         scroll: ScrollView::default(),
         body: ModalBody::Quantity(QuantityView {
-            count: open.count,
-            max: open.max,
-            count_text: fmt.count(i64::from(open.count)),
+            count,
+            max,
+            count_text: fmt.count(i64::from(count)),
+            facts,
         }),
     }
 }
@@ -357,7 +378,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
                 copper: open.copper,
             }),
         },
-        ModalOpen::Quantity(open) => quantity(open, close, text, fmt),
+        ModalOpen::Quantity(open) => quantity((open, sim), close, text, fmt),
         ModalOpen::Notice(words) => note(
             text.get("notice.title"),
             words.clone(),
@@ -477,7 +498,7 @@ fn after_stop(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Option<(String
     // The line over it says what ran out: this, where there is more.
     let want = Want::of_stop(why)?;
     if want.choice(sim).is_some() {
-        return Some((text.get("away.choose"), need::way(sim, want)?));
+        return Some((text.get("away.choose"), need::way(sim, want.lacking(sim))?));
     }
     let place = want.source(sim)?;
     let from = need::place_name(&place, text);

@@ -8,7 +8,7 @@
 //!   copper, and one copper each at least.
 //! - What is in a bundle is set aside ([`crate::state::Pile`]): work, meals, upkeep and
 //!   the other sales don't see it. Breaking bundles up gives back the very same units.
-//! - The worst go in first. Never what is locked, worn, worked on or in use, nor the best
+//! - The worst go in first, or only those of one quality band ([`offer_of`]). Never what is locked, worn, worked on or in use, nor the best
 //!   of a stack that helps at home.
 //!
 //! What is asked for is the stack, or any one of the single things of a kind and rarity:
@@ -23,7 +23,7 @@ use crate::in_use::{InUse, Role};
 use crate::mods;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Lot, Pick, Pile, StackKey};
+use crate::state::{Lot, Pick, Pile, Stack, StackKey};
 use crate::trade::{Goods, Sale, cheap};
 use crate::units::{Coins, Mult, Ql};
 
@@ -115,6 +115,13 @@ pub fn key_of(sim: &Sim, what: Holding) -> Option<StackKey> {
 /// less than a copper apiece. There may be too little of it for one ([`Offer::most`]).
 #[must_use]
 pub fn offer(sim: &Sim, what: Holding) -> Option<Offer> {
+    offer_of(sim, what, Pick::Worst)
+}
+
+/// [`offer`] of the units of a stack that `pick` may take, in its order. Single things
+/// have no bands: the worst go first.
+#[must_use]
+pub fn offer_of(sim: &Sim, what: Holding, pick: Pick) -> Option<Offer> {
     let key = key_of(sim, what)?;
     let kind = (key.item, key.rarity);
     if !sold(&sim.content, key.item) {
@@ -128,9 +135,10 @@ pub fn offer(sim: &Sim, what: Holding) -> Option<Offer> {
             if stack.locked {
                 return None;
             }
-            let kept = u64::from(one_stays(&InUse::of(sim), key));
-            let most = stack.count.saturating_sub(kept);
-            stack.take_lots_of(most, Pick::Worst, poor)
+            // The best one stays: a band under it may go whole.
+            let kept = one_stays(&InUse::of(sim), key) && holds_best(&stack, pick);
+            let most = stack.count_of(pick);
+            stack.take_lots_of(most.saturating_sub(kept.into()), pick, poor)
         }
         Holding::Instance(_) => {
             let used = InUse::of(sim);
@@ -158,6 +166,12 @@ pub fn offer(sim: &Sim, what: Holding) -> Option<Offer> {
         singles,
         lots,
     })
+}
+
+/// Whether the best unit of `stack` is among those that `pick` may take.
+fn holds_best(stack: &Stack, pick: Pick) -> bool {
+    let best = stack.bands().last().map(|(band, _)| band);
+    best.is_some_and(|best| pick.bands().any(|band| band == best))
 }
 
 /// Whether a unit of the stack of `key` stands at home or is a ware laid out,
@@ -192,8 +206,8 @@ pub fn sale(sim: &Sim, key: StackKey, bundles: u64) -> Sale {
     sale
 }
 
-/// Turns the worst of `what` into `bundles` bundles.
-pub(crate) fn make(sim: &mut Sim, what: Holding, bundles: u64) -> Result<(), Refusal> {
+/// Turns what `pick` takes first of `what` into `bundles` bundles.
+pub(crate) fn make(sim: &mut Sim, what: Holding, pick: Pick, bundles: u64) -> Result<(), Refusal> {
     let key = key_of(sim, what).ok_or(Refusal::Unknown)?;
     let bank = &sim.world.bank;
     let locked = match what {
@@ -206,7 +220,7 @@ pub(crate) fn make(sim: &mut Sim, what: Holding, bundles: u64) -> Result<(), Ref
     if !sold(&sim.content, key.item) {
         return Err(Refusal::Rule(REFUSED_NOT_SOLD));
     }
-    let offer = offer(sim, what).ok_or(Refusal::Rule(REFUSED_TOO_FEW))?;
+    let offer = offer_of(sim, what, pick).ok_or(Refusal::Rule(REFUSED_TOO_FEW))?;
     let bundles = bundles.min(offer.most());
     if bundles == 0 {
         return Err(Refusal::Rule(REFUSED_TOO_FEW));
@@ -219,7 +233,7 @@ pub(crate) fn make(sim: &mut Sim, what: Holding, bundles: u64) -> Result<(), Ref
     };
     if let Holding::Stack(key) = what {
         let poor = |ql: Ql| cheap(&content, (key.item, key.rarity), ql);
-        for lot in bank.take_lots_of(key, bundles * offer.size, Pick::Worst, poor) {
+        for lot in bank.take_lots_of(key, bundles * offer.size, pick, poor) {
             pile.put(lot);
         }
     }

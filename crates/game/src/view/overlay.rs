@@ -501,6 +501,9 @@ pub struct QuantityView {
     pub max: u32,
     /// The count, in words.
     pub count_text: String,
+    /// What that many come to: of bundles, the items and what they pay.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Fact>,
 }
 
 /// A line of the log.

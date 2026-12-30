@@ -389,7 +389,13 @@ impl Stack {
     /// [`take_lots_of`](Self::take_lots_of).
     #[must_use]
     pub fn count_if(&self, may: impl Fn(Ql) -> bool) -> u64 {
-        let all = (0..BANDS).flat_map(|i| self.parts(i));
+        self.count_where(Pick::Worst, may)
+    }
+
+    /// [`count_if`](Self::count_if) of the bands `pick` may take from.
+    #[must_use]
+    pub fn count_where(&self, pick: Pick, may: impl Fn(Ql) -> bool) -> u64 {
+        let all = pick.bands().flat_map(|band| self.parts(band.index()));
         let some = all.filter(|lot| lot.count > 0 && may(lot.ql()));
         some.map(|lot| lot.count).sum()
     }

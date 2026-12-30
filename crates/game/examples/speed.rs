@@ -18,9 +18,10 @@ use std::io::Write;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use game::session::Session;
+use game::session::{Session, pack, saves};
 use game::shell::Shell;
 use game::skin::ground::{Ground, SETTLE, turn_on};
+use rules::bank_cmd::BankCmd;
 use rules::combat::FightCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::event::Discard;
@@ -28,8 +29,9 @@ use rules::kitchen::{Larder, taste};
 use rules::state::{Activity, Until};
 use rules::units::{Pts, Ql};
 use rules::work::ends::{ends, load_ends};
-use rules::{Command, Refusal, Sim};
+use rules::{Command, Holding, Refusal, Sim, bundle};
 use shuyi::prelude::test::Harness;
+use shuyi::ui::storage::{MemoryStorage, Storage};
 
 /// The slice of a catch-up, as the session's.
 const SLICE: u32 = game::session::SLICE_STEPS;
@@ -41,6 +43,8 @@ const DAY: u64 = 86_400;
 const LONG: &str = "click_card_0__sidebar_cooking__tab_0";
 const LONG_CAN_MAKE: &str = "click_card_0__sidebar_cooking__tab_0__button_51";
 const LONG_SEARCH: &str = "click_card_0__sidebar_cooking__tab_0__type_onion";
+/// The bank with bundles beside its stacks.
+const BUNDLED: &str = "a frame, a full bank, bundled";
 /// The Discover tab with everything there is in the bank and one ingredient
 /// in.
 const DISCOVER: &str = "click_card_0__sidebar_cooking__tab_5__type_salt__slot_0";
@@ -203,7 +207,14 @@ fn run() -> Result<bool, String> {
 
     frames(&mut say, ms(4))?;
 
-    let mut full = busy(felling)?;
+    saving(&mut say, busy(felling)?)?;
+    Ok(all)
+}
+
+/// A save of `full` with much of all there is in its bank, told to `say`: its
+/// text, its writing and its reading back.
+fn saving(say: &mut impl FnMut(&str, Duration, Duration), mut full: Session) -> Result<(), String> {
+    let ms = Duration::from_millis;
     game::shell::cheats::run(&mut full, "cheat_hoard");
     let took = median(
         9,
@@ -213,7 +224,24 @@ fn run() -> Result<bool, String> {
         },
     );
     say("a save, a full bank", took, ms(20));
-    Ok(all)
+    let mut storage = MemoryStorage::new();
+    let mut write = full.prepare_save(None);
+    write.rotate = false;
+    for _ in 0..2 {
+        saves::write(&mut storage, &write).map_err(|e| e.to_string())?;
+    }
+    let stored = |storage: &mut MemoryStorage| drop(black_box(saves::write(storage, &write)));
+    let took = median(9, || storage.clone(), stored);
+    say("storing it, packed", took, ms(4));
+    // Every ten minutes of play the save replaced is read, too, and moves.
+    write.rotate = true;
+    let stored = |storage: &mut MemoryStorage| drop(black_box(saves::write(storage, &write)));
+    let took = median(9, || storage.clone(), stored);
+    say("storing it, the old one moved", took, ms(12));
+    let packed = storage.read(saves::AUTO).ok().flatten().unwrap_or_default();
+    let read = |(): &mut ()| drop(black_box(pack::unpack(&packed)));
+    say("unpacking it", median(9, || (), read), ms(2));
+    Ok(())
 }
 
 /// The slowest answers to when a load and when other work ends, told to `say`, with
@@ -251,6 +279,23 @@ fn forecasts(say: &mut impl FnMut(&str, Duration, Duration), sim: &Sim, most: Du
     }
 }
 
+/// Half of each of the bank's stacks that sells only in bundles, turned into some.
+fn bundle_all(h: &mut Harness<game::Data>) {
+    let Some(shell) = h.screen_mut::<Shell>() else {
+        return;
+    };
+    let sim = &mut shell.session_mut().sim;
+    let all: Vec<_> = sim.world.bank.stacks.keys().copied().collect();
+    for key in all {
+        let what = Holding::Stack(key);
+        let most = bundle::offer(sim, what).map_or(0, |offer| offer.most());
+        let count = most.div_ceil(2);
+        let make = Command::Bank(BankCmd::Bundle { what, count });
+        // What is locked, or too few for a bundle, stays as it is.
+        let _ = sim.apply_to(&make, &mut Discard);
+    }
+}
+
 /// Two seconds of frames of each page, the work running, on the ground they
 /// stand on in the game, told to `say` with the `most` a frame may take.
 fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
@@ -276,6 +321,7 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
             "a frame, a full bank by value",
             "click_card_0__sidebar_bank__button_60__modal_4",
         ),
+        (BUNDLED, "click_card_0__sidebar_bank__button_60__modal_4"),
         (
             "a frame, a full pantry by name",
             "click_card_0__sidebar_pantry__button_60__modal_1",
@@ -303,6 +349,10 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
         if what.contains("a full") {
             h.show_debug("cheat_hoard");
         }
+        if what == BUNDLED {
+            h.steps(1);
+            bundle_all(&mut h);
+        }
         if page == DISCOVER {
             h.show_debug("cheat_ingredients");
             h.steps(1);
@@ -317,6 +367,12 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
         h.steps(30);
         if h.screen::<Shell>().is_none() {
             return Err(format!("{what}: not in the world"));
+        }
+        let bundles = h
+            .screen::<Shell>()
+            .map(|s| s.session().sim.world.bank.bundles.len());
+        if what == BUNDLED && bundles.is_none_or(|n| n < 50) {
+            return Err(format!("{what}: {bundles:?} bundled"));
         }
         let start = Instant::now();
         h.steps(120);

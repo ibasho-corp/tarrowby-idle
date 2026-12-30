@@ -56,6 +56,8 @@ pub enum Want {
     Weapon,
     /// The best gear of a kind that can be made now.
     Better(Gear),
+    /// What lies in bundles, to break up: work takes nothing out of them.
+    Bundle(StackKey),
     /// Something held, to look at: what is in use.
     Thing(Holding),
     /// The tool of some work, to look at: its row on the Tools page, also of one
@@ -69,6 +71,8 @@ pub enum Want {
 /// The `NEED` items of single things begin here, those of stacks at half of it.
 const SINGLE: u32 = 1 << 30;
 const STACK: u32 = 1 << 29;
+/// Those of bundles have this besides.
+const BUNDLE: u32 = 1 << 27;
 /// And those of the tools of work here.
 const KIT: u32 = 1 << 31;
 
@@ -113,6 +117,7 @@ impl Want {
         let (kind, id) = match self {
             Want::Thing(Holding::Instance(id)) => return SINGLE | id.0,
             Want::Kit(id) => return KIT | id.0,
+            Want::Bundle(key) => return BUNDLE | Want::Thing(Holding::Stack(key)).hit(),
             Want::Thing(Holding::Stack(key)) => {
                 let rarity = u32::from(tier_of(key.rarity));
                 return STACK | u32::from(key.tier) << 18 | rarity << 16 | u32::from(key.item.0);
@@ -152,7 +157,7 @@ impl Want {
             return (hit < SINGLE * 2).then_some(Want::Thing(Holding::Instance(id)));
         }
         if hit >= STACK {
-            return Some(Want::Thing(Holding::Stack(StackKey {
+            let key = StackKey {
                 item: ItemId(id),
                 rarity: match hit >> 16 & 3 {
                     0 => Rarity::Common,
@@ -160,8 +165,13 @@ impl Want {
                     2 => Rarity::Supreme,
                     _ => Rarity::Fantastic,
                 },
-                tier: u8::try_from((hit - STACK) >> 18).ok()?,
-            })));
+                tier: u8::try_from((hit & !(STACK | BUNDLE)) >> 18).ok()?,
+            };
+            return Some(if hit & BUNDLE == 0 {
+                Want::Thing(Holding::Stack(key))
+            } else {
+                Want::Bundle(key)
+            });
         }
         Some(match hit / Self::EACH {
             0 => Want::Item(ItemId(id)),
@@ -285,6 +295,7 @@ impl Want {
                 let own = content.items.iter().filter(|(_, d)| gear.is(d));
                 own.map(|(id, _)| id).collect()
             }
+            Want::Bundle(key) => vec![key.item],
             Want::Station(_) | Want::Skill(_) | Want::Thing(_) | Want::Kit(_) => Vec::new(),
         }
     }
@@ -296,6 +307,7 @@ impl Want {
             Want::Thing(Holding::Stack(key)) => {
                 format!("used.{}", content.items.get(key.item).id)
             }
+            Want::Bundle(key) => format!("item.{}", content.items.get(key.item).id),
             Want::Thing(Holding::Instance(id)) | Want::Kit(id) => format!("used.{}", id.0),
             Want::Item(id) => format!("item.{}", content.items.get(id).id),
             Want::Tag(id, _) => format!("tag.{}", content.tags.name(id)),
@@ -360,6 +372,36 @@ impl Want {
         };
         let more = || by.takes(&sim.content, tag) && allow::told(sim, tag).len() > 1;
         (by != Taker::Any && more()).then_some((by, tag))
+    }
+
+    /// The bundles that what is wanted lies in, those with the most of it. Only what
+    /// is common: nothing takes a rare one unasked.
+    fn bundled(self, sim: &Sim) -> Option<StackKey> {
+        let bank = &sim.world.bank;
+        let wanted = matches!(
+            self,
+            Want::Item(_)
+                | Want::Tag(..)
+                | Want::Tool(_)
+                | Want::Pick(..)
+                | Want::Cure(_)
+                | Want::Food
+                | Want::Weapon
+        );
+        if !wanted || bank.bundles.is_empty() {
+            return None;
+        }
+        let items = self.allowed(sim);
+        let keys = bank.bundles.keys();
+        let keys = keys.filter(|key| key.rarity == Rarity::Common && items.contains(&key.item));
+        keys.copied().max_by_key(|key| bank.bundled(*key).1)
+    }
+
+    /// It as something that is missing: the bundles it lies in, if it does. The
+    /// one place that says so, for every page and notice.
+    #[must_use]
+    pub fn lacking(self, sim: &Sim) -> Want {
+        self.bundled(sim).map_or(self, Want::Bundle)
     }
 
     /// It as something there is too little of: where nothing is switched off that
@@ -427,6 +469,18 @@ impl Want {
                 source::finest(sim, &items, gear == Gear::Weapon).or_else(|| source(sim, &items))
             }
             Want::Station(p) => homestead::place_of(&sim.content, p),
+            Want::Bundle(key) => {
+                let page = if sim.content.in_pantry(key.item) {
+                    PageRef::Pantry
+                } else {
+                    PageRef::Bank
+                };
+                sim.world.bank.bundles.get(&key)?;
+                Some(Place {
+                    page: page.id().to_owned(),
+                    ..Place::default()
+                })
+            }
             Want::Kit(id) => Some(Place {
                 page: kit_list::row_of(sim, id)?.0.id().to_owned(),
                 ..Place::default()
@@ -476,6 +530,11 @@ pub struct NeedView {
 }
 
 impl NeedView {
+    /// Whether it lies in a bundle: a click shows that.
+    pub fn bundled(&self) -> bool {
+        matches!(Want::from_hit(self.hit), Some(Want::Bundle(_)))
+    }
+
     /// Whether a click on it does anything.
     pub fn leads(&self) -> bool {
         self.choice || self.source.is_some()
@@ -491,7 +550,9 @@ impl NeedView {
     /// The same counted as `words`, where a page counts in its own way.
     #[must_use]
     pub fn said(mut self, words: String, text: &Text<'_>) -> NeedView {
-        self.full = if self.from.is_empty() {
+        self.full = if self.bundled() {
+            text.ctx().text_with("need.in_bundle", &[("count", &words)])
+        } else if self.from.is_empty() {
             words.clone()
         } else {
             let words = [("count", &words as _), ("page", &self.from as _)];
@@ -504,21 +565,29 @@ impl NeedView {
 
 /// `want`, `short` or not, in words of its own.
 pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
-    let want = if short { want.to_get(sim) } else { want };
+    // What it is called stays, wherever it is had.
+    let asked = want;
+    let want = if short {
+        want.to_get(sim).lacking(sim)
+    } else {
+        want
+    };
+    let bundled = matches!(want, Want::Bundle(_));
     let content = &sim.content;
     let source = want.source(sim);
     let from = source.as_ref();
     let from = from.map_or_default(|place| place_name(place, text));
     // check-text: not player text, text keys
     let full = match (short, from.is_empty()) {
+        _ if bundled => text.get("bench.in_bundle"),
         (false, _) => String::new(),
         (true, true) => text.get("bench.missing"),
         (true, false) => text.ctx().text_with("bench.source", &[("page", &from)]),
     };
     NeedView {
-        want: want.id(content),
-        icon: want.icon(sim),
-        name: want.name(content, text),
+        want: asked.id(content),
+        icon: asked.icon(sim),
+        name: asked.name(content, text),
         count: String::new(),
         short,
         full,
@@ -593,6 +662,9 @@ pub fn way(sim: &Sim, want: Want) -> Option<Intent> {
     if let Want::Thing(what) = want {
         return Some(Intent::Thing(what));
     }
+    if let Want::Bundle(key) = want {
+        return Some(Intent::Bundles(key));
+    }
     if let Want::Kit(id) = want {
         return Some(Intent::Kit(id));
     }
@@ -614,6 +686,7 @@ pub fn way_name(way: &Intent, text: &Text<'_>) -> String {
         Intent::Open(page) => text.get(&format!("page.{}", page.id())),
         // Only things that aren't food are led to so.
         Intent::Thing(Holding::Stack(_)) => text.get("page.bank"),
+        Intent::Bundles(_) => text.get("need.see_bundle"),
         _ => text.get("away.choose"),
     }
 }
@@ -646,6 +719,9 @@ pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
         Want::Item(item) => ware::hint(sim, item, text).unwrap_or(name),
         _ => name,
     };
+    if matches!(want, Want::Bundle(_)) {
+        return Some(text.ctx().text_with("hint.bundle", &[("what", &name)]));
+    }
     let words = [("what", &name as _), ("page", &page as _)];
     Some(text.ctx().text_with("hint.need", &words))
 }
@@ -676,6 +752,11 @@ mod tests {
                 rarity: Rarity::Supreme,
                 tier: 1,
             })),
+            Want::Bundle(StackKey {
+                item: ItemId(900),
+                rarity: Rarity::Rare,
+                tier: 2,
+            }),
         ] {
             assert_eq!(Want::from_hit(want.hit()), Some(want));
         }

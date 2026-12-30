@@ -349,7 +349,7 @@ Better gear also makes every other creature cost less at every level, which a te
 checks over all of them.
 
 Beaten, it leaves its trophy (locked, so it isn't sold by accident) and a great
-corpse, and pays 15s to 12g. The first win over each gives **2% more damage for
+corpse, and pays 15c to 12s. The first win over each gives **2% more damage for
 good**, dragons defense in its place.
 
 **Dragons** (ticket 0334) are six of the eleven: three young ones, the whelps, and

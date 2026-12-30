@@ -29,3 +29,4 @@ decision, write a new ADR that supersedes it and set the old one's status to
 | [0016](0016-what-stands-still-is-painted-once.md) | What stands still is painted once | Accepted |
 | [0017](0017-each-screen-reads-the-pointer-through-a-gate.md) | Each screen reads the pointer through a gate | Accepted |
 | [0018](0018-worth-in-hundredths-paid-in-whole-copper.md) | A thing's worth is counted in hundredths, and paid in whole copper | Accepted |
+| [0020](0020-a-stored-save-is-packed.md) | A stored save is packed: deflate, in base 85 | Accepted |

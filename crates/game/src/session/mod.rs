@@ -28,6 +28,7 @@
 //! was written. Only [`crate::clock`] reads the wall time; this module is
 //! handed it.
 
+pub mod pack;
 pub mod ring;
 pub mod run;
 pub mod saves;
@@ -156,7 +157,7 @@ impl Session {
         Session::with(Sim::new(content, seed), SaveMeta::default(), false)
     }
 
-    /// The world of save `text` on `content`, and what the load changed.
+    /// The world of save `text`, plain or packed, on `content`, and what the load changed.
     /// With a clock, the time since the save was written (none if the
     /// clock is behind it) is owed: a minute or
     /// more is sent as one `Away` at once, or as soon as an away run the
@@ -166,7 +167,8 @@ impl Session {
         text: &str,
         now_ms: Option<u64>,
     ) -> Result<(Session, LoadNotes), SaveError> {
-        let (sim, meta, notes) = save::from_text_made(content, text, Some(&crate::made()))?;
+        let (sim, meta, notes) =
+            save::from_text_made(content, &pack::unpack(text)?, Some(&crate::made()))?;
         let mut session = Session::with(sim, meta, notes.edited);
         if let Some(now) = now_ms {
             session.owner = now.max(1);

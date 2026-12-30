@@ -9,7 +9,9 @@
 //! | [`KEPT`] | the last save replaced that this build couldn't read: a later build's, or a damaged one, as it was |
 //! | [`HEAD`] | a [`SaveHead`], what the title's Continue row shows, and which open window the save is |
 //!
-//! A save that can't be read falls back to the previous one.
+//! A save that can't be read falls back to the previous one. The three saves are
+//! stored packed ([`super::pack`]); the head is plain, and so is the save a
+//! player takes out, for them to read. Whatever is read may be either.
 //!
 //! **One window at a time.** Each open world has its own number
 //! ([`SaveHead::owner`]), which it writes in the head as it opens: the
@@ -33,6 +35,7 @@ use shuyi::ui::storage::{Storage, StorageError};
 
 use crate::Data;
 use crate::session::Session;
+use crate::session::pack::{pack, unpack};
 use crate::session::run::Run;
 
 /// The live save's key.
@@ -119,7 +122,7 @@ impl SaveHead {
 /// A save to write ([`Session::prepare_save`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Write {
-    /// The save's text.
+    /// The save's text, plain: [`write`] packs it.
     pub text: String,
     /// Its head.
     pub head: SaveHead,
@@ -162,11 +165,13 @@ pub fn write(storage: &mut dyn Storage, write: &Write) -> Result<Wrote, StorageE
     }
     let rotate = write.rotate || !matches!(storage.read(PREV), Ok(Some(_)));
     if rotate && let Ok(Some(old)) = storage.read(AUTO) {
-        let reads = SaveFile::read(&old).is_ok_and(|(old, _)| !old.later_than(&crate::made()));
+        let reads = unpack(&old)
+            .and_then(|old| SaveFile::read(&old))
+            .is_ok_and(|(old, _)| !old.later_than(&crate::made()));
         let to = if reads { PREV } else { KEPT };
         let _ = storage.write(to, &old);
     }
-    storage.write(AUTO, &write.text)?;
+    storage.write(AUTO, &pack(&write.text))?;
     Ok(match storage.write(HEAD, &write.head.to_text()) {
         Ok(()) => Wrote::Stored,
         Err(_) => Wrote::Headless,
@@ -262,7 +267,7 @@ pub fn load_prev(
     })
 }
 
-/// Hands the player `session`'s save as a file ([`EXPORT_NAME`]): the
+/// Hands the player `session`'s save as a file ([`EXPORT_NAME`]), plain: the
 /// system hook hears where it went.
 pub fn offer(ctx: &mut Ctx<Data>, session: &Session, now_ms: Option<u64>) {
     ctx.offer_file(EXPORT_NAME, session.save_text(now_ms));
@@ -284,7 +289,7 @@ pub enum ImportError {
     Storage(StorageError),
 }
 
-/// The save `text` the player picked, on `content`: loaded as a session
+/// The save `text` the player picked, plain or packed, on `content`: loaded as a session
 /// (which checks it), then written as the live save, the one it replaces
 /// becoming the previous. Nothing is written if it doesn't read.
 pub fn import(
@@ -315,13 +320,19 @@ mod tests {
         Session::new_game(fixtures::tiny(), 7)
     }
 
+    /// The text of the save stored under `key`.
+    fn text_of(storage: &dyn Storage, key: &str) -> Option<String> {
+        let stored = storage.read(key).unwrap()?;
+        Some(unpack(&stored).unwrap().into_owned())
+    }
+
     #[test]
     fn the_first_write_keeps_the_save_and_its_head() {
         let mut storage = MemoryStorage::new();
         let mut s = session();
         let save = s.prepare_save(Some(5_000));
         write(&mut storage, &save).unwrap();
-        assert_eq!(storage.read(AUTO).unwrap(), Some(save.text.clone()));
+        assert_eq!(text_of(&storage, AUTO), Some(save.text.clone()));
         assert_eq!(storage.read(PREV).unwrap(), None);
         let head = head(&storage).unwrap();
         assert_eq!(head.saved_at_ms, 5_000);
@@ -341,12 +352,12 @@ mod tests {
         let second = s.prepare_save(Some(2));
         assert!(!second.rotate);
         write(&mut storage, &second).unwrap();
-        assert_eq!(storage.read(PREV).unwrap(), Some(first.text.clone()));
+        assert_eq!(text_of(&storage, PREV), Some(first.text.clone()));
         // Not ten minutes on: the previous stays.
         s.frame(60, None);
         let third = s.prepare_save(Some(3));
         write(&mut storage, &third).unwrap();
-        assert_eq!(storage.read(PREV).unwrap(), Some(first.text));
+        assert_eq!(text_of(&storage, PREV), Some(first.text));
         // Ten minutes of play on: it rotates.
         for _ in 0..PREV_STEPS_IN_FRAMES {
             s.frame(60, None);
@@ -354,8 +365,8 @@ mod tests {
         let fourth = s.prepare_save(Some(4));
         assert!(fourth.rotate);
         write(&mut storage, &fourth).unwrap();
-        assert_eq!(storage.read(PREV).unwrap(), Some(third.text));
-        assert_eq!(storage.read(AUTO).unwrap(), Some(fourth.text));
+        assert_eq!(text_of(&storage, PREV), Some(third.text));
+        assert_eq!(text_of(&storage, AUTO), Some(fourth.text));
     }
 
     /// Frames of 60 ticks in ten minutes.
@@ -476,7 +487,7 @@ mod tests {
             write(&mut storage, &a.prepare_save(Some(2_200))),
             Ok(Wrote::Taken)
         );
-        assert_eq!(storage.read(AUTO).unwrap(), Some(kept.text));
+        assert_eq!(text_of(&storage, AUTO), Some(kept.text));
         // A new game, or an import, there is the player's choice: it counts.
         let mut fresh = session();
         let first = fresh.prepare_save(Some(3_000));
@@ -534,7 +545,7 @@ mod tests {
             s.frame(60, None);
             let save = s.prepare_save(None);
             assert_eq!(write(&mut storage, &save), Ok(Wrote::Stored), "{bad}");
-            assert_eq!(storage.inner.read(AUTO).unwrap(), Some(save.text));
+            assert_eq!(text_of(&storage.inner, AUTO), Some(save.text));
         }
     }
 
@@ -650,6 +661,93 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_packed_save_falls_back_and_is_kept_as_it_was() {
+        let content = fixtures::tiny();
+        let mut s = session();
+        let mut good = MemoryStorage::new();
+        for _ in 0..2 {
+            s.frame(60, None);
+            write(&mut good, &s.prepare_save(None)).unwrap();
+        }
+        let packed = good.read(AUTO).unwrap().unwrap();
+        assert!(packed.len() < s.save_text(None).len());
+        let middle = packed.len() / 2;
+        let mut flipped = packed.clone().into_bytes();
+        flipped[middle] ^= 1;
+        let flipped = String::from_utf8(flipped).unwrap();
+        for damaged in [&packed[..middle], &flipped, "", "packed1:"] {
+            let mut storage = good.clone();
+            storage.write(AUTO, damaged).unwrap();
+            let loaded = load(&storage, &content, None).unwrap();
+            assert!(loaded.from_prev);
+            assert_eq!(loaded.session.sim.world.now.0, 60);
+            let mut s = loaded.session;
+            write(&mut storage, &s.prepare_save(None)).unwrap();
+            assert_eq!(storage.read(KEPT).unwrap().as_deref(), Some(damaged));
+            assert_eq!(storage.read(PREV).unwrap(), good.read(PREV).unwrap());
+            // Nor does a file like it come in.
+            assert!(matches!(
+                import(&mut storage, &content, damaged, None),
+                Err(ImportError::Save(SaveError::Unreadable(_)))
+            ));
+        }
+    }
+
+    #[test]
+    fn a_plain_save_of_every_older_version_opens_and_is_packed_from_then_on() {
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../rules/tests/saves");
+        let mut files = 0;
+        for file in std::fs::read_dir(folder).unwrap() {
+            let path = file.unwrap().path();
+            if path.extension().is_none_or(|e| e != "ron") {
+                continue;
+            }
+            files += 1;
+            let plain = std::fs::read_to_string(&path).unwrap();
+            let mut storage = MemoryStorage::new();
+            storage.write(AUTO, &plain).unwrap();
+            let loaded = load(&storage, &fixtures::tiny(), None);
+            let mut s = loaded.unwrap_or_else(|e| panic!("{path:?}: {e:?}")).session;
+            write(&mut storage, &s.prepare_save(None)).unwrap();
+            // The old one is the previous save, as it was.
+            assert_eq!(storage.read(PREV).unwrap(), Some(plain));
+            assert!(storage.read(AUTO).unwrap().unwrap().starts_with("packed1:"));
+            let back = load(&storage, &fixtures::tiny(), None).unwrap();
+            assert!(!back.from_prev);
+            assert_eq!(back.session.sim.hash(), s.sim.hash());
+        }
+        assert!(files >= 17, "{files}");
+    }
+
+    #[test]
+    fn a_later_way_to_pack_is_a_newer_save_and_is_kept() {
+        // Whole, of a kind this build doesn't know.
+        let later = "packed2:+H/yi%4]+2anything at all";
+        let mut storage = MemoryStorage::new();
+        write(&mut storage, &session().prepare_save(None)).unwrap();
+        storage.write(AUTO, later).unwrap();
+        assert!(matches!(
+            load(&storage, &fixtures::tiny(), None),
+            Err(LoadError::Save(SaveError::Newer { .. }))
+        ));
+        write(&mut storage, &session().prepare_save(None)).unwrap();
+        assert_eq!(storage.read(KEPT).unwrap().as_deref(), Some(later));
+    }
+
+    #[test]
+    fn a_stored_save_comes_in_packed_and_goes_out_plain() {
+        let content = fixtures::tiny();
+        let mut theirs = MemoryStorage::new();
+        let mut s = Session::new_game(content.clone(), 99);
+        write(&mut theirs, &s.prepare_save(None)).unwrap();
+        let packed = theirs.read(AUTO).unwrap().unwrap();
+        let mut storage = MemoryStorage::new();
+        let (session, _) = import(&mut storage, &content, &packed, None).unwrap();
+        assert_eq!(session.sim.hash(), s.sim.hash());
+        assert!(session.save_text(None).starts_with('('));
+    }
+
+    #[test]
     fn a_save_with_no_head_or_only_its_previous_is_still_one() {
         let mut storage = MemoryStorage::new();
         let content = fixtures::tiny();
@@ -697,10 +795,7 @@ mod tests {
         picked.frame(30, None);
         let (session, _) = import(&mut storage, &content, &picked.save_text(None), None).unwrap();
         assert_eq!(session.sim.hash(), picked.sim.hash());
-        assert_eq!(
-            storage.read(PREV).unwrap(),
-            Some(old.prepare_save(None).text)
-        );
+        assert_eq!(text_of(&storage, PREV), Some(old.prepare_save(None).text));
         let loaded = load(&storage, &content, None).unwrap();
         assert_eq!(loaded.session.sim.hash(), picked.sim.hash());
     }

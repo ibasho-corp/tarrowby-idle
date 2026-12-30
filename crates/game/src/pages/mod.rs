@@ -20,6 +20,7 @@ pub mod bag;
 pub mod bank;
 pub mod bank_sort;
 pub mod bench_list;
+pub mod bundles;
 pub mod camps;
 pub mod cards;
 pub mod character;
@@ -802,6 +803,20 @@ pub fn locked_away(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
     items.find(|item| wanted(*item))
 }
 
+/// What lies in a bundle of what `refusal` asks for, as its need's own line says it
+/// ([`need::Want::lacking`]).
+fn in_bundle(sim: &Sim, refusal: &Refusal) -> Option<ItemId> {
+    let asked = matches!(
+        refusal,
+        Refusal::NoInputs(_) | Refusal::NoneOf(_) | Refusal::NoTool(_)
+    );
+    let want = need::Want::of(refusal).filter(|_| asked)?;
+    match want.lacking(sim) {
+        need::Want::Bundle(key) => Some(key.item),
+        _ => None,
+    }
+}
+
 /// Why an action can't start, in words: the first of its plan's
 /// `missing`.
 pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
@@ -810,6 +825,10 @@ pub fn refusal_text(sim: &Sim, refusal: &Refusal, text: &Text<'_>) -> String {
     if let Some(item) = locked_away(sim, refusal) {
         let name = item_name(content, item, text);
         return ctx.text_with("pages.locked_away", &[("item", &name)]);
+    }
+    if let Some(item) = in_bundle(sim, refusal) {
+        let name = item_in_line(content, item, text);
+        return ctx.text_with("pages.in_bundle", &[("what", &name)]);
     }
     match refusal {
         Refusal::Locked(Req::Skill(skill, level)) => {

@@ -792,6 +792,10 @@ pub fn inputs(
                     let band = picks::band_name(band);
                     ctx.text_with("bench.held_in", &[("held", &held), ("band", &band)])
                 }
+                Some(_) if need.bundled() && none => text.get("bench.in_bundle"),
+                Some(_) if need.bundled() => {
+                    ctx.text_with("bench.more_in_bundle", &[("held", &held)])
+                }
                 Some(_) => {
                     let page = need.from.clone();
                     // check-text: not player text, text keys

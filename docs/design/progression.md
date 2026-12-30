@@ -25,7 +25,7 @@ balance bots measure.
 | Tools, all QL 10 | hatchet, carving knife, pickaxe, saw, hammer, file, shovel, sickle, fishing rod, frying pan, cooking pot, quern |
 | In hand, QL 10 | a shortsword and a wooden buckler |
 | Materials | ten birch logs |
-| Coins | 50s |
+| Coins | 50c |
 | Bank | 64 slots |
 | Talent | none yet (planned: one permanent Talent in a random skill) |
 | Skills | Woodcutting and Mining 4.93, Carpentry 4.97, Smithing and Blacksmithing 2.98, Axes 1.7, so the first work of each opens something; 1.0 elsewhere; characteristics 10 |
@@ -37,7 +37,7 @@ from what the world has done:
 
 | Chain | Steps |
 |---|---|
-| A crate, from the tree to the coin | light the lamp (start any work) · 6 birches · 4 iron ore · an iron lump · nails · 6 planks · a small crate · sell it |
+| A crate, from the tree to the coin | light the lamp (start any work) · 6 birches · 4 iron ore · an iron lump · nails · 6 planks · a small crate |
 | Room | the first extra bank slots |
 | A fight | the first kill |
 | What the first levels opened | 6 pine logs · 4 tin ore and a tin lump · a knife blade, a handle and the carving knife made of them |
@@ -45,7 +45,8 @@ from what the world has done:
 | Before leaving | the rock face running: it never runs out, and the note says that it goes on while the player is away |
 | A tool worth keeping | upgraded to quality 20; the note says when a step lacks a material |
 | A first station (0603) | 24 rock shards · 10 clay · 4 sand · 8 daub · the pit kiln · 8 raw bricks · the bricks in the kiln |
-| A first pair (0613) | a pen · a hen and a rooster · a pair of them; then the guide is done |
+| A first pair (0613) | a pen · a hen and a rooster · a pair of them |
+| To the coin (0719) | enough small crates for a bundle · the bundle made and sold; then the guide is done |
 
 When the guide leaves a page, that page's other skills are told of: Forestry
 after the first birches, Prospecting after the first ore (`skills.md` §9).
@@ -76,14 +77,14 @@ Smithing 1.5. [tune]
 
 | Around | Beat |
 |---|---|
-| 15 min | Smith iron nails; sell a batch to the Trader for your first coins |
+| 15 min | Smith iron nails, for the first small crate |
 | 20 min | **Combat**: barn rats at the treeline. The shortsword and the buckler you start with are your arms. First kill gives meat and a pelt |
 | 25 min | **Cooking**: fry the meat. Eating it reveals its **Talent**: "+10% Mining for 5 minutes". The cookbook remembers |
 | 25 min | **Foraging**: berries and mushrooms for better meals |
 | 30 min | Blacksmithing 5: smith a **pickaxe blade**, carve a handle, **assemble a pickaxe** (QL about 12) |
 | 35 min | The **Upgrade** tab has been open since Blacksmithing 3. A pass over the pickaxe takes two logs to burn, a file, animal fat (from a rat, or the Trader) and a rock shard. Upgrade it from 12 to 20 |
 | 45 min | Swap to the new pickaxe: mining is visibly faster and its ore better. **The QL chain clicks** |
-| 50 min | Buy the first bank expansion (20s) or save for a better saw |
+| 50 min | Buy the first bank expansion (20c of the 50c a new game starts with). The first sales come later: poor goods are worth so little that a bundle takes many (`economy.md` §3) |
 | 1 to 3 h | The first **lucky moment** (`quality.md` §7); the log explains it once |
 
 At one hour, split across skills [tune]: Woodcutting ~9, Mining ~8,

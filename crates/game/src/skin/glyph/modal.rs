@@ -14,12 +14,13 @@ use super::shell::cols;
 use crate::shell::layout::Region;
 use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
+use crate::skin::measure::Label;
 use crate::skin::pets::{Pose, is_face};
 use crate::skin::space::{BAR, BUTTON, GAP, PAD, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, motion, target, widget};
 use crate::view::overlay::{
-    AllowView, AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView, UsesView,
-    WonView,
+    AllowView, AwayLine, AwayRow, AwayView, FindView, ModalBody, ModalView, PetCardView,
+    QuantityView, UsesView, WonView,
 };
 use crate::view::{ButtonView, ScrollView};
 
@@ -144,20 +145,34 @@ pub fn paint(
                 kit.coins(Face::Name, copper, (x, y + S1), Ink::Ochre);
             }
         }
-        ModalBody::Quantity(quantity) => {
-            let most = format!("/ {}", quantity.max);
-            let count = &quantity.count_text;
-            let wide = kit.width(Face::Display, count) + S2 + kit.width(Face::Body, &most);
-            let x = body.x + (body.w - wide) / 2;
-            let end = kit.text(Face::Display, count, x, body.y, Ink::Ochre);
-            kit.text(Face::Body, &most, end + S2, body.y + 24, Ink::Dim);
-        }
+        ModalBody::Quantity(quantity) => quantity_body(&mut kit, quantity, body),
         ModalBody::Pet(card) => pet_card(&mut kit, card, body, look.now()),
         ModalBody::Won(won) => won_body(&mut kit, won, body),
         ModalBody::StorageFull(lines) => full_body(&mut kit, lines, body),
     }
     let gone = matches!(view.body, ModalBody::Confirm(_));
     buttons(&mut Kit::new(skin, look, buf), &view.buttons, gone, r);
+}
+
+/// The count picked of the most it can be, and what that many come to.
+fn quantity_body(kit: &mut Kit<'_>, quantity: &QuantityView, body: PxRect) {
+    let most = format!("/ {}", quantity.max);
+    let count = &quantity.count_text;
+    let wide = kit.width(Face::Display, count) + S2 + kit.width(Face::Body, &most);
+    let x = body.x + (body.w - wide) / 2;
+    let end = kit.text(Face::Display, count, x, body.y, Ink::Ochre);
+    kit.text(Face::Body, &most, end + S2, body.y + 24, Ink::Dim);
+    let mut y = body.y + kit.line_height(Face::Display) + S2;
+    for fact in &quantity.facts {
+        let at = Rect::new(body.x, y, body.w, LINE);
+        match fact.coins {
+            Some(copper) => {
+                kit.price(&fact.label, copper, at, Ink::Ochre);
+            }
+            None => kit.fact(&fact.label, &fact.value, at, Ink::Parchment),
+        }
+        y += LINE;
+    }
 }
 
 /// The tray of something found.
@@ -426,7 +441,10 @@ fn small_height(kit: &Kit<'_>, body: &ModalBody, w: i32) -> i32 {
             let rows = i32::try_from(allow.rows.len().min(ALLOWS)).unwrap_or(1);
             allow_head(allow) + S3 + rows * ROW
         }
-        ModalBody::Quantity(_) => kit.line_height(Face::Display),
+        ModalBody::Quantity(quantity) => {
+            let facts = i32::try_from(quantity.facts.len()).unwrap_or(0);
+            kit.line_height(Face::Display) + facts * LINE + facts.min(1) * S2
+        }
         ModalBody::StorageFull(_) => PICTURE,
         ModalBody::Won(won) => PORTRAIT.max(WON.0 + nth(won.goods.len()) * WON.1),
         ModalBody::Pet(card) => {
@@ -536,21 +554,21 @@ pub fn close_mark(kit: &mut Kit<'_>, mark: &str, r: PxRect) {
 /// The buttons along the foot of `r`, centred; the first of a question
 /// takes something away for good, and says so in rust (`gone`).
 fn buttons(kit: &mut Kit<'_>, buttons: &[ButtonView], gone: bool, r: PxRect) {
-    let widths: Vec<i32> = buttons.iter().map(|b| kit.button_width(&b.label)).collect();
-    let gaps = i32::try_from(buttons.len().saturating_sub(1)).unwrap_or(0);
-    let all = widths.iter().sum::<i32>() + gaps * S2;
-    let mut x = r.x + ((r.w - all) / 2).max(PAD) / 2 * 2;
+    let labels: Vec<Label<'_>> = buttons.iter().map(|b| b.label.as_str().into()).collect();
+    // Closer together where they would lie on the box's edge.
+    let (places, _) = kit.measure().row(&labels, (r.w - 2 * PAD, BUTTON));
+    let all = places.last().map_or(0, |last| last.x + last.w);
+    let x = r.x + ((r.w - all) / 2).max(PAD) / 2 * 2;
     let y = r.y + r.h - PAD - BUTTON;
-    for (item, (one, w)) in (0..).zip(buttons.iter().zip(widths)) {
+    for (item, (one, place)) in (0..).zip(buttons.iter().zip(places)) {
         let press = match (one.enabled, one.lit) {
             (false, _) => Press::Off,
             (true, true) => Press::Main,
             (true, false) if gone && item == 0 => Press::Danger,
             (true, false) => Press::Quiet,
         };
-        let at = Rect::new(x, y, w, BUTTON);
+        let at = Rect::new(x + place.x, y + place.y, place.w, BUTTON);
         kit.button(&one.label, at, press, (widget::MODAL, item));
-        x += w + S2;
     }
 }
 

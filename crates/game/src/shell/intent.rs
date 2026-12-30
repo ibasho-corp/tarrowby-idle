@@ -10,6 +10,7 @@
 use rules::allow::Taker;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::PetId;
+use rules::state::StackKey;
 use rules::{ActionId, Command, Holding, InstanceId, SkillId, SpeciesId, TagId};
 use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
@@ -148,6 +149,8 @@ pub enum Intent {
     Coats(SpeciesId),
     /// Show a thing in the bank or the pantry, picked.
     See(Holding),
+    /// Show the bundles of an item in the bank or the pantry, picked.
+    Bundles(StackKey),
     /// Show where a thing in use is told of, else the thing in the bank.
     Thing(Holding),
     /// Show the row of the Tools page that tells of a tool in use.

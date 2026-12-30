@@ -1860,6 +1860,8 @@ name = "tarrowby-idle"
 version = "0.6.2"
 dependencies = [
  "miniquad",
+ "miniz_oxide 0.9.1",
+ "proptest",
  "ron",
  "schemars",
  "serde",
