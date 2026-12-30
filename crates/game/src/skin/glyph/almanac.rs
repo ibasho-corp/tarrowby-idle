@@ -668,7 +668,7 @@ fn sheet(kit: &mut Kit<'_>, page: &Page, go: Option<&ButtonView>, r: PxRect) {
     }
 }
 
-/// What it sells for from the top of `r`, the row nearest the player's own
+/// What it sells for from the top of `r`, the rows of the player's own quality
 /// lit.
 // check-text: not a data name, the view's words in the player's language
 fn sells(kit: &mut Kit<'_>, view: &SellsView, r: PxRect) {

@@ -6,11 +6,13 @@
 use std::collections::BTreeMap;
 
 use super::Content;
-use super::kinds::action::{ActionDef, ActionKind, Input, Output};
-use super::kinds::loot::{LootDef, LootRow};
+use super::kinds::action::{ActionDef, ActionKind, Input};
+use super::kinds::loot::LootDef;
 use super::kinds::shop::Give;
+use crate::combat::{self, spawn};
 use crate::ids::{ActionId, AreaId, CasketId, CreatureId, CropId, ItemId, LootId, ShopId};
-use crate::units::{Chance, mul_div};
+use crate::loot;
+use crate::units::{Chance, Mult, mul_div};
 
 /// The thousandths of one unit.
 pub const ONE: u64 = 1_000;
@@ -48,30 +50,151 @@ pub struct Gives {
     pub by: Giver,
     /// How many one success brings on average, in thousandths.
     pub milli: u64,
+    /// How often one success brings some, and how many.
+    pub share: Share,
+    /// Whether it is cut from what `by` leaves.
+    pub cut: bool,
 }
 
 /// What gives each item.
 pub type Givers = BTreeMap<ItemId, Vec<Gives>>;
 
-/// The middle of a count's span, in thousandths.
-fn middle((least, most): (u32, u32)) -> u64 {
-    (u64::from(least) + u64::from(most)) * ONE / 2
+/// How often something comes, and how many at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Share {
+    /// The chance that any comes.
+    pub chance: Chance,
+    /// The fewest and the most there are where some come.
+    pub count: (u32, u32),
+    /// How many come on average, in billionths.
+    average: u64,
 }
 
-/// How many of each item `table` gives on average, in thousandths.
-fn drawn(table: &LootDef) -> BTreeMap<ItemId, u64> {
+impl Share {
+    /// One, every time.
+    pub const ONE: Share = Share {
+        chance: Chance::ONE,
+        count: (1, 1),
+        average: Chance::ONE.0 as u64,
+    };
+
+    /// `count` as often as `chance`.
+    fn of((least, most): (u32, u32), chance: Chance) -> Share {
+        let one = |n: u32| u64::from(n) * u64::from(chance.0);
+        // A wrong content file may have them the other way round.
+        let (least, most) = (least.min(most), least.max(most));
+        let all = u64::from(most - least) + 1;
+        // A count of none is no hit: it comes less often.
+        let (shown, some) = if least == 0 {
+            (most.min(1), all - 1)
+        } else {
+            (least, all)
+        };
+        Share {
+            chance: part(chance.0.into(), some, all),
+            count: (shown, most),
+            average: one(least).midpoint(one(most)),
+        }
+    }
+
+    /// How many come on average, in thousandths.
+    #[must_use]
+    pub fn milli(&self) -> u64 {
+        // A third of three is one: what the divisions cut off is put back.
+        (self.average + 1_000) / (u64::from(Chance::ONE.0) / ONE)
+    }
+
+    /// Whether some always come.
+    #[must_use]
+    pub fn sure(&self) -> bool {
+        self.chance >= Chance::ONE
+    }
+
+    /// What comes of this and `other`, each by its own luck.
+    fn and(self, other: Share) -> Share {
+        if self.chance.0 == 0 || other.chance.0 == 0 {
+            return if self.chance.0 == 0 { other } else { self };
+        }
+        let one = Chance::ONE.0;
+        let [a, b] = [self, other].map(|s| u64::from(one - s.chance.0.min(one)));
+        let least = match (self.sure(), other.sure()) {
+            (true, true) => self.count.0 + other.count.0,
+            (true, false) => self.count.0,
+            (false, true) => other.count.0,
+            (false, false) => self.count.0.min(other.count.0),
+        };
+        Share {
+            chance: Chance(one - part(a, b, one.into()).0),
+            count: (least, self.count.1 + other.count.1),
+            average: self.average + other.average,
+        }
+    }
+
+    /// What comes of it `n` times over.
+    fn times(self, n: u32) -> Share {
+        (0..n).fold(Share::default(), |all, _| all.and(self))
+    }
+
+    /// It, only as often as `chance`.
+    fn only(self, chance: Chance) -> Share {
+        let own = u64::from(chance.0);
+        one_of(&[(self, own)], Chance::ONE.0.into())
+    }
+}
+
+/// `n` of `of` parts of `whole`, as a chance.
+fn part(whole: u64, n: u64, of: u64) -> Chance {
+    Chance(u32::try_from(mul_div(whole, n, of.max(1))).unwrap_or(u32::MAX))
+}
+
+/// What comes where one of `all` does, each as often as its weight of `total`.
+fn one_of(all: &[(Share, u64)], total: u64) -> Share {
+    let some = all
+        .iter()
+        .filter(|(s, weight)| s.chance.0 > 0 && *weight > 0);
+    // Summed before it is divided: what every one of them brings is sure.
+    let sum = |of: fn(&Share) -> u64| {
+        let all = some
+            .clone()
+            .map(|(s, w)| u128::from(of(s)) * u128::from(*w));
+        u64::try_from(all.sum::<u128>() / u128::from(total.max(1))).unwrap_or(u64::MAX)
+    };
+    let counts = some.clone().map(|(s, _)| s.count);
+    let least = counts.clone().map(|(least, _)| least).min();
+    Share {
+        chance: part(sum(|s| s.chance.0.into()), 1, 1),
+        count: (
+            least.unwrap_or(0),
+            counts.map(|(_, most)| most).max().unwrap_or(0),
+        ),
+        average: sum(|s| s.average),
+    }
+}
+
+/// What a table brings of each item.
+type Shares = BTreeMap<ItemId, Share>;
+
+/// Adds `share` of `item` to `all`, each by its own luck.
+fn put(all: &mut Shares, item: ItemId, share: Share) {
+    let own = all.entry(item).or_default();
+    *own = own.and(share);
+}
+
+/// What `table` brings, rolled as a drop is ([`crate::loot::drops`]) with `bonus`.
+fn drawn(table: &LootDef, bonus: Mult) -> Shares {
     let weights = table.entries.iter().map(|r| u64::from(r.weight));
-    let total = u64::from(table.nothing) + weights.sum::<u64>();
-    let mut out = BTreeMap::new();
-    let mut add = |row: &LootRow, milli: u64| *out.entry(row.item).or_default() += milli;
-    for row in &table.always {
-        add(row, middle(row.count));
-    }
+    let total = loot::nothing(table, bonus) + weights.sum::<u64>();
+    let mut once: BTreeMap<ItemId, Vec<(Share, u64)>> = BTreeMap::new();
     for row in &table.entries {
-        let rolls = u64::from(table.rolls) * u64::from(row.weight);
-        add(row, mul_div(middle(row.count), rolls, total.max(1)));
+        let own = once.entry(row.item).or_default();
+        own.push((Share::of(row.count, Chance::ONE), row.weight.into()));
     }
-    out.retain(|_, milli| *milli > 0);
+    let rolled = |all: Vec<_>| one_of(&all, total).times(table.rolls.into());
+    let mut out: Shares = once.into_iter().map(|(i, all)| (i, rolled(all))).collect();
+    for row in &table.always {
+        put(&mut out, row.item, Share::of(row.count, Chance::ONE));
+    }
+    out.retain(|_, share| share.chance.0 > 0);
     out
 }
 
@@ -85,106 +208,136 @@ fn treats(content: &Content, def: &ActionDef) -> bool {
         && !def.outputs.iter().any(|out| cure(&out.item))
 }
 
-/// What a table brings on average, in thousandths.
-pub fn table(content: &Content, loot: LootId) -> BTreeMap<ItemId, u64> {
-    drawn(content.loot.get(loot))
-}
-
-/// What a creature leaves, in thousandths of one on average.
+/// What a creature leaves, over all the ways it comes: plain or with a prefix.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Leaves {
+pub struct Left {
     /// What it drops, its corpse too.
-    pub drops: Vec<(ItemId, u64)>,
+    pub drops: Vec<(ItemId, Share)>,
     /// What butchering its corpse gives.
-    pub cuts: Vec<(ItemId, u64)>,
+    pub cuts: Vec<(ItemId, Share)>,
 }
 
 /// What each corpse is cut into.
-type Cuts = BTreeMap<ItemId, Vec<(ItemId, u64)>>;
+pub type Cuts = BTreeMap<ItemId, Vec<(ItemId, Share)>>;
 
-/// What one success of a work's `output` brings.
-fn brings(output: &Output) -> u64 {
-    let (chance, one) = (u64::from(output.chance.0), u64::from(Chance::ONE.0));
-    mul_div(middle(output.count), chance, one)
-}
-
-fn butchered(content: &Content) -> Cuts {
+/// What the corpses of `content` are cut into.
+#[must_use]
+pub fn butchered(content: &Content) -> Cuts {
     let mut cut = Cuts::new();
     let actions = content.actions.iter().map(|(_, def)| def);
     for def in actions.filter(|def| def.kind == ActionKind::Butcher) {
         if let [Input::Item { item, .. }] = def.inputs[..] {
             let own = cut.entry(item).or_default();
-            own.extend(def.outputs.iter().map(|o| (o.item, brings(o))));
+            let parts = def.outputs.iter();
+            own.extend(parts.map(|o| (o.item, Share::of(o.count, o.chance))));
         }
     }
     cut
 }
 
-/// What `creature` leaves.
-pub fn leaves(content: &Content, creature: CreatureId) -> Leaves {
-    leaves_of(content, creature, &butchered(content))
-}
+/// Of each item: the share of each way its creature comes, that way's weight, and
+/// whether it leaves its loot once.
+type Ways = BTreeMap<ItemId, Vec<(Share, u64, bool)>>;
 
-fn leaves_of(content: &Content, foe: CreatureId, cut: &Cuts) -> Leaves {
-    let row = content.creatures.get(foe);
-    let left = row.corpse.map(|corpse| (corpse, ONE));
-    // What only one with a prefix leaves: an alpha's ear.
-    let prefixes = row.prefixes.iter().map(|&p| content.prefixes.get(p));
-    let all: u64 = prefixes.clone().map(|p| u64::from(p.weight)).sum();
-    let more = prefixes.filter_map(|p| Some((p.extra?, u64::from(p.weight))));
-    let more = more.flat_map(|(loot, weight)| {
-        let share = move |n| mul_div(n, weight, all.max(1));
-        let drops = table(content, loot).into_iter();
-        drops.map(move |(item, n)| (item, share(n)))
-    });
-    let own = table(content, row.loot).into_iter();
-    let drops: Vec<(ItemId, u64)> = own.chain(left).chain(more).collect();
-    let cuts = drops.iter().flat_map(|&(item, milli)| {
-        let parts = cut.get(&item).into_iter().flatten();
-        parts.map(move |&(part, each)| (part, mul_div(milli, each, ONE)))
-    });
-    Leaves {
-        cuts: cuts.collect(),
-        drops,
+/// What a kill of `foe` leaves, by the tables a kill rolls ([`combat::tables`]) and
+/// the prefixes a spawn draws ([`spawn::kinds`]). The counts are those of one that
+/// leaves its loot once; how often and how many on average is of them all.
+#[must_use]
+pub fn left(content: &Content, foe: CreatureId, cut: &Cuts) -> Left {
+    let mut kinds: Vec<_> = spawn::kinds(content, foe).collect();
+    kinds.retain(|(_, weight)| *weight > 0);
+    if kinds.is_empty() {
+        kinds.push((None, 1));
     }
+    let total = kinds.iter().map(|(_, weight)| u64::from(*weight)).sum();
+    let [mut drops, mut cuts] = [Ways::new(), Ways::new()];
+    for (prefix, weight) in kinds {
+        let once = prefix.is_none_or(|p| content.prefixes.get(p).rolls <= 1);
+        let (bonus, tables) = combat::tables(content, (foe, prefix));
+        let [mut own, mut parts] = [Shares::new(), Shares::new()];
+        for table in tables {
+            for (item, share) in drawn(content.loot.get(table), bonus) {
+                put(&mut own, item, share);
+            }
+        }
+        for (corpse, share) in &own {
+            for &(item, each) in cut.get(corpse).into_iter().flatten() {
+                let (least, most) = share.count;
+                let some = (least..=most).map(|n| (each.times(n), 1));
+                let some = one_of(&some.collect::<Vec<_>>(), u64::from(most - least) + 1);
+                put(&mut parts, item, some.only(share.chance));
+            }
+        }
+        for (all, own) in [(&mut drops, own), (&mut cuts, parts)] {
+            for (item, share) in own {
+                let ways = all.entry(item).or_default();
+                ways.push((share, weight.into(), once));
+            }
+        }
+    }
+    let over_all = |ways: Vec<(Share, u64, bool)>| {
+        let all: Vec<_> = ways.iter().map(|&(s, w, _)| (s, w)).collect();
+        let once = ways.iter().filter(|(.., once)| *once);
+        let once: Vec<_> = once.map(|&(s, w, _)| (s, w)).collect();
+        let of = if once.is_empty() { &all } else { &once };
+        Share {
+            count: one_of(of, total).count,
+            ..one_of(&all, total)
+        }
+    };
+    let [drops, cuts] = [drops, cuts].map(|all| {
+        let all = all.into_iter().map(|(item, ways)| (item, over_all(ways)));
+        all.collect()
+    });
+    Left { drops, cuts }
 }
 
 /// What gives each item of `content`.
 #[must_use]
 pub(super) fn of(content: &Content) -> Givers {
     let mut out = Givers::new();
-    let mut add = |item: ItemId, by: Giver, milli: u64| {
+    let mut push = |item: ItemId, by: Giver, share: Share, cut: bool| {
+        let milli = share.milli();
         if milli > 0 {
-            out.entry(item).or_default().push(Gives { by, milli });
+            let own = out.entry(item).or_default();
+            own.push(Gives {
+                by,
+                milli,
+                share,
+                cut,
+            });
         }
     };
-    let table = |loot: LootId| drawn(content.loot.get(loot));
+    let table = |loot: LootId| drawn(content.loot.get(loot), Mult::ONE);
     let cut = butchered(content);
     for (action, def) in content.actions.iter() {
         let present = treats(content, def);
+        let mut finds = def.extra.map_or_default(table);
         for output in &def.outputs {
-            let milli = brings(output);
+            let mut share = Share::of(output.count, output.chance);
+            // Worms dug for may turn up beside those as well.
+            if let Some(more) = finds.remove(&output.item) {
+                share = share.and(more);
+            }
             let own = !present;
-            add(output.item, Giver::Work { action, own }, milli);
+            push(output.item, Giver::Work { action, own }, share, false);
         }
         // Looking after a field or a herd is not done for what turns up at it.
         let own = def.only_finds() && def.kind != ActionKind::Tend;
-        for (item, milli) in def.extra.map_or_default(table) {
-            if def.outputs.iter().all(|o| o.item != item) {
-                add(item, Giver::Work { action, own }, milli);
-            }
+        for (item, share) in finds {
+            push(item, Giver::Work { action, own }, share, false);
         }
         if let Some(heart) = def.tree.as_ref().and_then(|t| t.heart) {
-            add(heart, Giver::Tree(action), ONE);
+            push(heart, Giver::Tree(action), Share::ONE, false);
         }
     }
     for (id, crop) in content.crops.iter() {
-        add(crop.item, Giver::Crop(id), ONE);
+        push(crop.item, Giver::Crop(id), Share::ONE, false);
     }
     for (shop, def) in content.shops.iter() {
         for (n, offer) in (0u16..).zip(&def.offers) {
             if let Give::Item { item, .. } = offer.give {
-                add(item, Giver::Offer(shop, n), ONE);
+                push(item, Giver::Offer(shop, n), Share::ONE, false);
             }
         }
     }
@@ -194,21 +347,23 @@ pub(super) fn of(content: &Content) -> Givers {
         let beasts = def.beasts.iter();
         let beasts = beasts.map(|&(foe, _)| (foe, Giver::Beast(area, foe)));
         for (foe, by) in foes.chain(beasts) {
-            let Leaves { drops, cuts } = leaves_of(content, foe, &cut);
-            for (item, milli) in drops.into_iter().chain(cuts) {
-                add(item, by, milli);
+            let Left { drops, cuts } = left(content, foe, &cut);
+            for (all, cut) in [(drops, false), (cuts, true)] {
+                for (item, share) in all {
+                    push(item, by, share, cut);
+                }
             }
         }
     }
     for (id, casket) in content.caskets.iter() {
-        for (item, milli) in table(casket.loot) {
-            add(item, Giver::Casket(id), milli);
-        }
+        let mut all = table(casket.loot);
         if let Some((chance, loot)) = casket.only {
-            for (item, milli) in table(loot) {
-                let milli = mul_div(milli, u64::from(chance.0), u64::from(Chance::ONE.0));
-                add(item, Giver::Casket(id), milli);
+            for (item, share) in table(loot) {
+                put(&mut all, item, share.only(chance));
             }
+        }
+        for (item, share) in all {
+            push(item, Giver::Casket(id), share, false);
         }
     }
     out

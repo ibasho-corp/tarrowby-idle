@@ -8,7 +8,7 @@ use std::sync::Arc;
 use game::Data;
 use game::fmt::Fmt;
 use game::pages::almanac::index::Tie;
-use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row, links};
+use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row, links, prices};
 use game::pages::gear_facts;
 use game::skin::measure::Measure;
 use game::skin::{Face, Look};
@@ -29,6 +29,8 @@ use serde_json::Value;
 use shuyi::core::TurnRules;
 use shuyi::prelude::Ctx;
 
+#[path = "almanac/numbers.rs"]
+mod numbers;
 #[path = "almanac/worlds.rs"]
 mod worlds;
 
@@ -178,6 +180,13 @@ fn every_kind_of_page_is_led_back_to() {
         if let Entry::Project(project) = entry {
             let builder = almanac.index.builders.get(project);
             own.extend(builder.map(|a| Entry::Recipe(*a)));
+            // A grade goes by its station, and one that takes work over by the
+            // station that work names.
+            if let Some(station) = &content.projects.get(*project).station {
+                own.insert(Entry::Project(station.of));
+                let served = content.actions.iter().filter(|(_, a)| station.serves(a));
+                own.extend(served.filter_map(|(_, a)| a.station.map(Entry::Project)));
+            }
         }
         // Work goes by what it makes.
         if let Entry::Recipe(action) = entry {
@@ -530,13 +539,16 @@ fn the_prices_are_what_the_bank_pays() {
         if !bank_cmd::sold(content, item) {
             assert!(sells.rows.is_empty(), "{}", page.name);
         }
-        assert_eq!(sells.bundle.is_some(), sells.rows.iter().any(|r| r.bundle));
+        // With one held it is the size of theirs.
+        let own = |r: &&prices::PriceRow| r.yours || prices::best(world, item).is_none();
+        let sized = sells.rows.iter().filter(own).any(|r| r.bundle);
+        assert_eq!(sells.bundle.is_some(), sized);
         if !content.items.get(item).stack {
             continue;
         }
         for row in &sells.rows {
             // One more than go: of what is in use the best stays.
-            let units = (row.count + 1, Ql(row.ql * Ql::SCALE));
+            let units = (row.count + 1, Ql(row.ql));
             let (mut sim, key) = holding(content, item, units);
             sim.world.roads = world.world.roads.clone();
             let before = sim.world.coins.0;
@@ -565,7 +577,7 @@ fn the_prices_are_what_the_bank_pays() {
 }
 
 #[test]
-fn the_row_nearest_the_players_own_is_marked() {
+fn the_row_of_the_players_own_quality_is_marked() {
     let ctx = game();
     let content = &ctx.game.own;
     let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
@@ -582,7 +594,7 @@ fn the_row_nearest_the_players_own_is_marked() {
     assert_eq!(page.have.map(|h| h.value), Some("7".to_owned()));
     let rows = page.sells.map_or_default(|s| s.rows);
     let marked: BTreeSet<u32> = rows.iter().filter(|r| r.yours).map(|r| r.ql).collect();
-    assert_eq!(marked, BTreeSet::from([60]));
+    assert_eq!(marked, BTreeSet::from([57 * Ql::SCALE]));
     let (sim, _) = holding(content, item, (0, Ql(0)));
     let rows = see(&sim).sells.map_or_default(|s| s.rows);
     assert_ne!(rows, []);

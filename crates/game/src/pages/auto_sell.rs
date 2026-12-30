@@ -97,13 +97,16 @@ fn number(mark: i32, rule: &Rule, fmt: &Fmt) -> NumberView {
     }
 }
 
-/// What is saved up in `pile` of how many a sale takes; what is rare says so.
+/// What is saved up in `pile` of how many a sale takes, if any; what is rare says so.
 fn saved(key: StackKey, pile: &Pile, text: &Text<'_>, fmt: &Fmt) -> String {
     let n = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
     let (count, of) = (n(pile.count()), n(pile.size));
     // check-text: not player text, the names of the text's parts
     let words = [("count", &count as _), ("of", &of as _)];
-    let words = text.ctx().text_with("autosell.count_of", &words);
+    let words = match pile.size {
+        0 => count,
+        _ => text.ctx().text_with("autosell.count_of", &words),
+    };
     if key.rarity == Rarity::Common {
         return words;
     }

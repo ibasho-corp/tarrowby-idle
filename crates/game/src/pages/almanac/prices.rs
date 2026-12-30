@@ -1,6 +1,8 @@
 //! What an item sells for, as a table: by its quality, one at a time, ten at
 //! once or in bundles. The sums are the bank's own (`rules::trade`).
 
+use std::collections::BTreeSet;
+
 use rules::ids::ItemId;
 use rules::state::{Lot, Rarity};
 use rules::trade::{Goods, cheap};
@@ -12,8 +14,10 @@ use crate::fmt::Fmt;
 use crate::pages::bundles::many;
 use crate::text::Text;
 
-/// The qualities the table has a row for.
+/// The qualities the table has a row for, beside the player's own.
 const STEPS: [u32; 5] = [20, 40, 60, 80, 100];
+/// The most rows there is room for: two for each step.
+const MOST: usize = 2 * STEPS.len();
 /// How many are sold at once where that pays more.
 const AT_ONCE: u64 = 10;
 
@@ -38,9 +42,9 @@ pub struct PriceRow {
     pub method: String,
     /// What that pays.
     pub pays: PriceView,
-    /// Whether it is the row nearest the best the player has.
+    /// Whether it is of the best quality the player has.
     pub yours: bool,
-    /// The quality in points.
+    /// The quality, raw.
     pub ql: u32,
     /// How many are sold.
     pub count: u64,
@@ -58,12 +62,12 @@ pub struct SellsView {
     pub none: String,
     /// The headings of the columns.
     pub heads: [String; 3],
-    /// What marks the row nearest the player's own.
+    /// What marks the rows of the player's own quality.
     pub yours: String,
     /// The rows, the worst quality first.
     pub rows: Vec<PriceRow>,
-    /// The heading of the bundle size and the size, where it sells in
-    /// bundles.
+    /// The heading of the bundle size and the size at the player's own quality,
+    /// where that sells in bundles; with none of it, from the least to the most.
     pub bundle: Option<(String, String)>,
 }
 
@@ -114,14 +118,18 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
     };
     let better = mods::prices(&sim.content, &sim.world);
     let own = best(sim, item);
-    let near = own.and_then(|own| {
-        let off = |step: &u32| (step * Ql::SCALE).abs_diff(own.0);
-        STEPS.into_iter().min_by_key(off)
-    });
+    let steps = STEPS.map(|points| Ql(points * Ql::SCALE));
+    let all: BTreeSet<Ql> = steps.into_iter().chain(own).collect();
     let kind = (item, Rarity::Common);
     if bank_cmd::sold(&sim.content, item) {
-        for points in STEPS {
-            let ql = Ql(points * Ql::SCALE);
+        for ql in all {
+            let yours = own == Some(ql);
+            // A step is whole; the player's own is said as the bank does.
+            let quality = if yours {
+                fmt.ql(ql.0)
+            } else {
+                (ql.0 / Ql::SCALE).to_string()
+            };
             let mut row = |count: u64, bundle: bool| {
                 let copper = pays(sim, item, better, (count, ql));
                 let n = many(fmt, count);
@@ -132,14 +140,14 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
                 };
                 if copper > 0 {
                     view.rows.push(PriceRow {
-                        quality: points.to_string(),
+                        quality: quality.clone(),
                         method,
                         pays: PriceView {
                             words: fmt.coins(copper),
                             copper,
                         },
-                        yours: near == Some(points),
-                        ql: points,
+                        yours,
+                        ql: ql.0,
                         count,
                         bundle,
                     });
@@ -158,16 +166,20 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
             }
         }
     }
+    if let Some(own) = own.filter(|_| view.rows.len() > MOST) {
+        // The player's own quality stands in place of the step nearest it.
+        let others = steps.iter().filter(|step| **step != own);
+        let near = others.min_by_key(|step| step.0.abs_diff(own.0));
+        view.rows.retain(|r| near.is_none_or(|near| r.ql != near.0));
+    }
     if view.rows.is_empty() {
         view.none = text.get("almanac.not_sold");
     }
-    let bundles = || view.rows.iter().filter(|r| r.bundle);
-    let mine = bundles().find(|r| r.yours).map(|r| (r.count, r.count));
-    let least = bundles().map(|r| r.count).min();
-    let span = mine.or_else(|| Some((least?, bundles().map(|r| r.count).max()?)));
-    // One held that sells by itself has no bundle.
-    let single = view.rows.iter().any(|r| r.yours && !r.bundle);
-    view.bundle = span.filter(|_| !single).map(|(least, most)| {
+    // With one held only theirs count: one that sells by itself has no bundle.
+    let of = view.rows.iter().filter(|r| r.yours || own.is_none());
+    let sizes = of.filter(|r| r.bundle).map(|r| r.count);
+    let span = sizes.clone().min().zip(sizes.max());
+    view.bundle = span.map(|(least, most)| {
         let words = if least == most {
             many(fmt, most)
         } else {

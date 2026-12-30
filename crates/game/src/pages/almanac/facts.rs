@@ -3,23 +3,23 @@
 //! shop, a casket and a kind of material, taken from the content and from the
 //! functions the game's own pages go by.
 
-use rules::content::givers;
-use rules::content::kinds::action::Req;
+use rules::content::Content;
+use rules::content::kinds::action::{ActionDef, Req};
 use rules::content::kinds::crop::CropDef;
 use rules::content::kinds::page::PageLayout;
 use rules::content::kinds::shop::{Give, Offer};
 use rules::ids::{
-    ActionId, AreaId, CasketId, CharId, CreatureId, CropId, ItemId, PageId, ProjectId, ShopId,
-    SkillId, SpeciesId,
+    ActionId, AreaId, CasketId, CharId, CreatureId, CropId, PageId, ProjectId, ShopId, SkillId,
+    SpeciesId,
 };
 use rules::ranch::work::is_for_kind;
-use rules::units::{Pts, Ql};
-use rules::{farm, fires, lessons, shop};
+use rules::units::{Mult, Pts, Ql};
+use rules::{caskets, farm, fires, lessons, shop};
 use serde::Serialize;
 
 use super::index::{self, Lives};
-use super::{Entry, Index, Line, Need, Page, Row, Section, Writer};
-use crate::pages::{self, combat, homestead, hunt};
+use super::{Entry, Index, Line, Need, Page, Role, Row, Section, Writer};
+use crate::pages::{self, combat, food, homestead, hunt};
 
 /// A fact on a page's left side.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -37,6 +37,23 @@ pub struct Told {
 
 /// The most of a skill's next things a page names.
 const NEXT: usize = 4;
+
+/// Keeps what `offer`'s price grows by, once.
+fn grows(all: &mut Vec<Mult>, offer: &Offer) {
+    if offer.growth != Mult::ONE && !all.contains(&offer.growth) {
+        all.push(offer.growth);
+    }
+}
+
+/// Whether work of `def` can be done at `project`: at the station it names, any
+/// grade of it, or one that takes it over.
+fn done_at(content: &Content, def: &ActionDef, project: ProjectId) -> bool {
+    let Some(named) = def.station else {
+        return false;
+    };
+    let station = content.projects.get(project).station.as_ref();
+    named == project || station.is_some_and(|s| s.of == named || s.serves(def))
+}
 
 fn plain(entry: Entry) -> Line {
     (entry, String::new(), String::new())
@@ -62,13 +79,27 @@ impl Writer<'_> {
         });
     }
 
+    /// The fact whose label is `key` with `word` in the place `of`.
+    fn told_of(&self, page: Out<'_>, (key, of, word): (&str, &str, &String), value: String) {
+        page.facts.push(Told {
+            label: self.text.ctx().text_with(key, &[(of, word as _)]),
+            value,
+            copper: None,
+        });
+    }
+
     /// `least` to `most`, once where they are the same.
     fn between(&self, least: u32, most: u32) -> String {
         let of = |n: u32| self.fmt.count(i64::from(n));
-        if least == most {
-            return of(least);
+        self.range(of(least), &of(most))
+    }
+
+    fn range(&self, least: String, most: &String) -> String {
+        if least == *most {
+            return least;
         }
-        let words = [("least", &of(least) as _), ("most", &of(most) as _)];
+        // check-text: not player text, the names of the text's parts
+        let words = [("least", &least as _), ("most", most as _)];
         self.text.ctx().text_with("combat.range", &words)
     }
 
@@ -259,6 +290,10 @@ impl Writer<'_> {
         page.left.push(needs);
         page.sections.push(own.materials);
         page.sections.extend(own.gives);
+        // What a building does is on its own page.
+        let built = content.actions.get(action).project;
+        let built = built.map(|p| plain(Entry::Project(p)));
+        page.sections.push(self.section("almanac.gives", built));
         let herd = content.actions.get(action).herd.as_ref();
         let kinds = content.species.names.ids();
         let kinds = kinds.filter(|id| herd.is_some_and(|h| is_for_kind(content, h, *id)));
@@ -275,21 +310,25 @@ impl Writer<'_> {
             words.join(" · ")
         };
         let (low, high) = (at(20), at(100));
+        let yours = self.sim.world.projects.built.get(&project);
+        if let Some(ql) = yours.filter(|_| low != high) {
+            let value = homestead::gives(def, *ql, self.text, self.fmt).join(" · ");
+            let ql = self.fmt.count(i64::from(ql.0 / Ql::SCALE));
+            self.told_of(page, ("almanac.effect_yours", "ql", &ql), value);
+        }
         if low == high {
             if !low.is_empty() {
                 self.told(page, "almanac.effect", low);
             }
         } else {
-            for (ql, value) in [(20, low), (100, high)] {
+            // Of one that stands, what it gives now and at its best.
+            let first = yours.is_none().then_some((20, low));
+            for (ql, value) in first.into_iter().chain([(100, high)]) {
                 let ql = self.fmt.count(ql);
-                let words = [("ql", &ql as _)];
-                page.facts.push(Told {
-                    label: self.text.ctx().text_with("almanac.effect_at", &words),
-                    value,
-                    copper: None,
-                });
+                self.told_of(page, ("almanac.effect_at", "ql", &ql), value);
             }
         }
+        self.station(project, page);
         if let Some(&action) = self.of.index.builders.get(&project) {
             page.recipes = vec![self.recipe(action, None)];
             page.recipes_title = self.text.get("almanac.builds_from");
@@ -298,6 +337,7 @@ impl Writer<'_> {
             let station = content.projects.get(p).station.as_ref();
             station.map(|s| (s.of, s.grade))
         };
+        let mut grades = None;
         if let Some((own, _)) = of(project) {
             let all = content.projects.names.ids();
             let all = all.filter(|p| *p != project);
@@ -305,17 +345,78 @@ impl Writer<'_> {
             let mut same: Vec<(u8, ProjectId)> = same.collect();
             same.sort_unstable();
             let same = same.into_iter().map(|(_, p)| plain(Entry::Project(p)));
-            page.left.push(self.section("almanac.grades", same));
+            grades = Some(self.section("almanac.grades", same));
+        }
+        // Under what it is built from, the work done there comes first.
+        if page.recipes.is_empty() {
+            page.left.extend(grades.take());
         }
         let work = content.actions.iter();
-        let work = work.filter(|(_, d)| Index::is_work(d) && d.station == Some(project));
+        let work = work.filter(|(_, d)| Index::is_work(d) && done_at(content, d, project));
         let mut work: Vec<(SkillId, Pts, Entry)> = work
             .map(|(id, d)| (d.skill, pages::needs_level(d), Entry::Recipe(id)))
             .collect();
         work.sort();
         let work = work.into_iter().map(|(.., e)| plain(e));
         page.sections.push(self.section("almanac.work", work));
+        page.sections.extend(grades);
         page.sections.push(self.asked(Entry::Project(project)));
+    }
+
+    /// What station `project` asks, and how much faster work is there than at the
+    /// grade under it.
+    fn station(&self, project: ProjectId, page: Out<'_>) {
+        let (content, world) = (&*self.sim.content, &self.sim.world);
+        let Some(own) = &content.projects.get(project).station else {
+            return;
+        };
+        // The station says it itself, for all its grades.
+        let lit = fires::needs(content, own.of);
+        let log = fires::basic(content).filter(|_| lit);
+        let log = log.map(|log| (Entry::Kind(log), String::new(), self.role(Role::Fuel)));
+        page.left.push(self.section("almanac.requirements", log));
+        let grades = content.projects.iter().filter_map(|(id, def)| {
+            let station = def.station.as_ref()?;
+            (station.of == own.of && station.grade < own.grade).then_some((station, id))
+        });
+        let Some((under, below)) = grades.max_by_key(|(station, _)| station.grade) else {
+            return;
+        };
+        let built = |p: ProjectId| world.projects.built.get(&p).copied();
+        // What it is faster by at quality `ql`, with a fire of `heat`.
+        let faster = |ql: Ql, heat: Mult| {
+            let ours = homestead::faster_at(own, ql, heat);
+            let theirs = homestead::faster_at(under, built(below).unwrap_or(ql), heat);
+            food::share(Mult(ours.0.saturating_sub(theirs.0)), self.fmt)
+        };
+        let whole = |ql: u32| Ql(ql * Ql::SCALE);
+        let (low, high) = built(project).map_or((whole(20), whole(100)), |ql| (ql, ql));
+        let range = |heat: Mult| self.range(faster(low, heat), &faster(high, heat));
+        let needs = self.of.index.needs.get(&Entry::Project(project));
+        let fuels = needs
+            .into_iter()
+            .flatten()
+            .filter_map(|need| match need.at {
+                Entry::Item(item) => fires::fuel(content, item).map(|(heat, _)| heat),
+                _ => None,
+            });
+        let hottest = fuels.max().unwrap_or(Mult::ZERO);
+        let least = if lit {
+            content.tuning.fires.heat
+        } else {
+            Mult::ZERO
+        };
+        let (plain, hot) = (range(least), range(hottest));
+        let nothing = food::share(Mult::ZERO, self.fmt);
+        if hot == nothing {
+            return;
+        }
+        let name = super::name(content, Entry::Project(below), self.text);
+        let more = plain != hot;
+        self.told_of(page, ("almanac.faster_than", "name", &name), plain);
+        if more {
+            self.told(page, "almanac.hottest", hot);
+        }
     }
 
     fn system(&self, id: PageId, page: Out<'_>) {
@@ -386,23 +487,7 @@ impl Writer<'_> {
             (Entry::Area(area), note, String::new())
         });
         page.left.push(self.section("almanac.places", homes));
-        let givers::Leaves { drops, cuts } = givers::leaves(content, foe);
-        let list = |key, all: Vec<(ItemId, u64)>| {
-            // One left by two of its tables is had from both.
-            let mut own: Vec<(ItemId, u64)> = Vec::new();
-            for (item, milli) in all.into_iter().filter(|(_, milli)| *milli > 0) {
-                match own.iter_mut().find(|(there, _)| *there == item) {
-                    Some((_, sum)) => *sum += milli,
-                    None => own.push((item, milli)),
-                }
-            }
-            own.sort_by_key(|&(_, milli)| std::cmp::Reverse(milli));
-            let own = own.into_iter();
-            let own = own.map(|(i, milli)| (Entry::Item(i), self.often(milli), String::new()));
-            self.section(key, own)
-        };
-        page.sections.push(list("almanac.drops", drops));
-        page.sections.push(list("almanac.butchering", cuts));
+        self.left_by(foe, page);
     }
 
     /// How a creature lives in a place, in a word.
@@ -449,10 +534,11 @@ impl Writer<'_> {
         let grown = |female: bool| pages::ranch::grown_name(self.sim, species, female, self.text);
         let pens = def.beast.is_none();
         if def.sold {
-            for (female, price) in [(true, def.price.0), (false, def.price.1)] {
+            for female in [true, false] {
+                let price = rules::ranch::price(content, &self.sim.world, species, female);
                 let words = [("name", &grown(female) as _)];
                 let label = self.text.ctx().text_with("almanac.price_of", &words);
-                money(page, label, price.copper().0);
+                money(page, label, price.0);
             }
         }
         if pens {
@@ -552,11 +638,15 @@ impl Writer<'_> {
 
     fn shop(&self, shop: ShopId, page: Out<'_>) {
         let content = &*self.sim.content;
+        let world = &self.sim.world;
         let (mut rows, mut taught) = (Vec::new(), Vec::new());
-        for offer in &content.shops.get(shop).offers {
-            let copper = shop::cost_at(offer, 0).0;
+        let mut growth: Vec<Mult> = Vec::new();
+        for (place, offer) in (0u16..).zip(&content.shops.get(shop).offers) {
+            let bought = shop::bought(world, shop, place, offer);
+            let copper = shop::cost_at(offer, bought).0;
+            let sold_out = shop::left(world, offer, bought) == Some(0);
             let price = |entry: Entry| Row {
-                pays: Some(copper),
+                pays: (!sold_out).then_some(copper),
                 locked: self.waits(&offer.requires),
                 ..self.row(entry)
             };
@@ -583,17 +673,42 @@ impl Writer<'_> {
                         Some(level) if self.sim.world.skill(*skill) < level => self.level(level),
                         _ => row.locked,
                     };
+                    let amount = if sold_out {
+                        self.text.get("refused.sold_out")
+                    } else {
+                        String::new()
+                    };
                     taught.push(offer);
-                    rows.push(Row { locked, ..row });
+                    grows(&mut growth, offer);
+                    rows.push(Row {
+                        amount,
+                        locked,
+                        ..row
+                    });
                 }
                 Give::BankSlots(n) => {
                     // check-text: not player text, a word's place
                     let words = [("count", n as _)];
                     let label = self.text.ctx().text_with("shop.bank_slots", &words);
-                    money(page, label, copper);
+                    if sold_out {
+                        page.facts.push(Told {
+                            label,
+                            value: self.text.get("refused.sold_out"),
+                            copper: None,
+                        });
+                    } else {
+                        money(page, label, copper);
+                        grows(&mut growth, offer);
+                    }
                 }
                 Give::Item { .. } | Give::Upgrade(_) => {}
             }
+        }
+        for mult in growth {
+            let mult = pages::shop::mult_text(mult, self.fmt);
+            let words = [("mult", &mult as _)];
+            let value = self.text.ctx().text_with("almanac.each_time", &words);
+            self.told(page, "almanac.growth", value);
         }
         self.lessons(&taught, page);
         let empty = self.section("almanac.sells", []);
@@ -631,7 +746,9 @@ impl Writer<'_> {
     fn casket(&self, casket: CasketId, page: Out<'_>) {
         let content = &*self.sim.content;
         let def = content.caskets.get(casket);
-        let [least, most] = [def.coins.0, def.coins.1].map(|w| w.copper().0);
+        // The last draw gives the part of a copper to nobody, the first to all.
+        let least = caskets::money(u32::MAX, (def.coins.0, def.coins.0)).0;
+        let most = caskets::money(0, (def.coins.1, def.coins.1)).0;
         if most > 0 {
             money(page, self.text.get("almanac.least_money"), least);
             money(page, self.text.get("almanac.most_money"), most);

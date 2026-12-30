@@ -796,3 +796,32 @@ fn the_mark_can_be_typed() {
     press(&mut h, STEP + 2);
     assert_eq!(mark(&h), is("1", 1));
 }
+
+/// A spare worn down to 25 that is 80 once mended is not among what is below 30 (ticket
+/// 0744).
+#[test]
+fn a_worn_spare_is_not_among_the_poor() {
+    let (mut h, tool, _) = selecting();
+    let world = &mut sim_mut(&mut h).world;
+    let mut worn = Instance::new(tool.item, ql(80));
+    worn.ql = ql(25);
+    let id = world.new_instance();
+    world.bank.instances.insert(id, worn);
+    h.steps(1);
+    show(&mut h, QUALITY, 1);
+    let there = |h: &H| {
+        let slots = bank(h).slots;
+        slots
+            .iter()
+            .any(|s| s.id().holding == Holding::Instance(id))
+    };
+    assert!(!there(&h));
+    press(&mut h, ALL);
+    assert_eq!(units(&h), 5);
+    press(&mut h, SELL);
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(3);
+    assert!(sim(&h).world.bank.instances.contains_key(&id));
+    show(&mut h, QUALITY, 2);
+    assert!(there(&h), "it is of 30 or more");
+}

@@ -113,11 +113,11 @@ pub fn picks(content: &Content, action: ActionId) -> bool {
 }
 
 /// Applies `cmd`. An action, tag or stack that doesn't fit is `Unknown`.
-pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
+pub(crate) fn apply(sim: &mut Sim, cmd: &SettingCmd, sink: &mut dyn Sink) -> Result<(), Refusal> {
     match *cmd {
         SettingCmd::Allow { taker, tag, what } => allow::apply(sim, (taker, tag), what),
         SettingCmd::Tool { kind, skill, pick } => pick::apply(sim, (kind, skill), pick),
-        SettingCmd::AutoSell { action, what } => autosell::apply(sim, action, what),
+        SettingCmd::AutoSell { action, what } => autosell::apply(sim, action, what, sink),
         SettingCmd::KeepRested(on) => {
             buffs::keep(&mut sim.world, on);
             Ok(())

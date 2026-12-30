@@ -31,7 +31,7 @@ use crate::butchery;
 use crate::combat::{self, FightCmd};
 use crate::command::{Command, Holding};
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, ActionKind};
+use crate::content::kinds::action::{ActionDef, ActionKind, Output};
 use crate::event::{Event, Sink, StopReason};
 use crate::farm;
 use crate::fires;
@@ -962,6 +962,16 @@ pub(crate) fn use_up(world: &mut World, take: &Take, n: u64, sink: &mut dyn Sink
     }
 }
 
+/// How many a success brings of `out` by the raw draws of its chance and its count,
+/// before anything the player has betters it.
+#[must_use]
+pub fn brought(out: &Output, (chance, count): (u32, u32)) -> u64 {
+    if !ppb_hit(chance, out.chance) {
+        return 0;
+    }
+    span(count, u64::from(out.count.0), u64::from(out.count.1))
+}
+
 /// Step 6: what a success pays, its outputs into the bank (the plan checked the room
 /// for each at its most, or work that passes things by leaves it), then its
 /// finds, then the one that is `rare`, room or not. Says whether something came
@@ -988,10 +998,7 @@ fn give(
     }
     let mut made: Vec<Drop> = Vec::new();
     for out in &def.outputs {
-        if !ppb_hit(d[4], out.chance) {
-            continue;
-        }
-        let n = span(d[5], u64::from(out.count.0), u64::from(out.count.1));
+        let n = brought(out, (d[4], d[5]));
         if n == 0 {
             continue;
         }

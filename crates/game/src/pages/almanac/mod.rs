@@ -25,11 +25,12 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::Content;
+use rules::content::givers::Share;
 use rules::content::kinds::action::{ActionDef, ActionKind, Need as ToolNeed, Req};
 use rules::content::kinds::creature::DmgKind;
 use rules::content::kinds::item::{ItemDef, TrapDef};
 use rules::content::kinds::page::PageLayout;
-use rules::ids::{ActionId, AreaId, ItemId, ShopId, SkillId};
+use rules::ids::{ActionId, AreaId, CreatureId, ItemId, ShopId, SkillId};
 use rules::refusal::Refusal;
 use rules::units::{Chance, Pts};
 use rules::{Sim, farm, fires, kitchen};
@@ -632,21 +633,54 @@ impl Writer<'_> {
         }
     }
 
-    /// How many a [`Gift`] brings: a chance where it is less than one.
-    fn often(&self, milli: u64) -> String {
-        match milli {
-            0 | index::ONE_MILLI => String::new(),
-            1..index::ONE_MILLI => {
-                let ppb = u64::from(Chance::ONE.0) * milli / index::ONE_MILLI;
-                self.fmt.chance(u32::try_from(ppb).unwrap_or(u32::MAX))
-            }
-            _ if milli.is_multiple_of(index::ONE_MILLI) => {
-                self.times(u32::try_from(milli / index::ONE_MILLI).unwrap_or(u32::MAX))
-            }
-            _ => {
-                let (whole, tenth) = (milli / 1_000, milli % 1_000 / 100);
-                let n = format!("{whole}{}{tenth}", self.fmt.decimal());
-                self.text.ctx().text_with("almanac.average", &[("n", &n)])
+    /// How often a [`Gift`] brings some, and how many beside it (`10%, 1-3`); how
+    /// many alone where it always does (`2-4 ×`).
+    fn brings(&self, share: Option<Share>) -> String {
+        let Some(share) = share else {
+            return String::new();
+        };
+        let (least, most) = share.count;
+        let of = |n: u32| self.fmt.count(i64::from(n));
+        let n = if least == most {
+            of(least)
+        } else {
+            let words = [("least", &of(least) as _), ("most", &of(most) as _)];
+            self.text.ctx().text_with("combat.range", &words)
+        };
+        if share.sure() {
+            let one = (least, most) == (1, 1);
+            let words = || self.text.ctx().text_with("almanac.times", &[("n", &n)]);
+            return if one { String::new() } else { words() };
+        }
+        let chance = self.fmt.chance(share.chance.0);
+        if most == 1 {
+            return chance;
+        }
+        let words = [("chance", &chance as _), ("n", &n as _)];
+        self.text.ctx().text_with("almanac.chance_of", &words)
+    }
+
+    /// What `foe` drops and what its corpse is cut into, on its `page`, and which of
+    /// its kinds leaves more.
+    fn left_by(&self, foe: CreatureId, page: &mut Page) {
+        let content = &self.sim.content;
+        let gives = self.of.index.gives.get(&Entry::Creature(foe));
+        for (key, cut) in [("almanac.drops", false), ("almanac.butchering", true)] {
+            let own = gives.into_iter().flatten().filter(|g| g.cut == cut);
+            let mut own: Vec<&Gift> = own.collect();
+            own.sort_by_key(|g| std::cmp::Reverse(g.share.map(|s| (s.chance, s.milli()))));
+            let own = own.into_iter();
+            let own = own.map(|g| (g.at, self.brings(g.share), String::new()));
+            page.sections.push(self.section(key, own));
+        }
+        for &prefix in &content.creatures.get(foe).prefixes {
+            let def = content.prefixes.get(prefix);
+            if def.rolls > 1 {
+                page.facts.push(Told {
+                    label: self.text.get(&format!("prefix.{}", def.id)),
+                    value: self.text.get("almanac.twice"),
+                    copper: None,
+                });
             }
         }
     }
@@ -785,7 +819,10 @@ impl Writer<'_> {
         // A shop doesn't show what nothing uses yet.
         let wanted = super::has_use(content, item);
         let others = others.filter(|gift| wanted || !matches!(gift.at, Entry::Shop(_)));
-        let sources = others.map(|gift| (gift.at, self.often(gift.milli), String::new()));
+        let sources = others.map(|gift| {
+            let cut = gift.cut.then(|| self.text.get("almanac.butchering"));
+            (gift.at, self.brings(gift.share), cut.unwrap_or_default())
+        });
         let mut sources = self.section("almanac.sources", sources);
         for row in &mut sources.rows {
             if let Entry::Shop(shop) = row.leads {
@@ -980,7 +1017,13 @@ impl Writer<'_> {
     /// What is given at `by`.
     fn gives(&self, by: Entry) -> Section {
         let gives = self.of.index.gives.get(&by).into_iter().flatten();
-        let gives = gives.map(|g| (g.at, self.often(g.milli), String::new()));
+        // The surest first: a long list is cut short.
+        let mut gives: Vec<&Gift> = gives.collect();
+        let chance = |g: &&Gift| g.share.map_or(Chance::ONE, |s| s.chance);
+        gives.sort_by_key(|g| std::cmp::Reverse(chance(g)));
+        let gives = gives
+            .into_iter()
+            .map(|g| (g.at, self.brings(g.share), String::new()));
         self.section("almanac.gives", gives)
     }
 

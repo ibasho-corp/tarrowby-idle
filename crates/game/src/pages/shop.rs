@@ -190,7 +190,7 @@ pub fn lessons_open(sim: &Sim) -> Option<u8> {
 
 /// A multiplier in words: its whole part and up to four decimals,
 /// trailing zeros cut (`1.5`, `2`).
-fn mult_text(m: Mult, fmt: &Fmt) -> String {
+pub fn mult_text(m: Mult, fmt: &Fmt) -> String {
     let whole = m.0 / Mult::SCALE;
     let frac = format!("{:04}", m.0 % Mult::SCALE);
     let frac = frac.trim_end_matches('0');

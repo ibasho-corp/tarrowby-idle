@@ -13,7 +13,8 @@
 //! - What is saved up is a [`Pile`] of the recipe's own, not a mark on what the bank
 //!   has: a stack's units and plain copies are only counts by quality there, so a mark
 //!   could pass to an older one. It takes no slot and nothing uses it up. The player may
-//!   take it back; switching the mark off gives it back too, if the bank has room for it.
+//!   take it back; a lower mark, or none, gives back what isn't below it too, if the bank
+//!   has room for it. Without room it stays, and is never sold under that mark.
 //! - What sells one by one waits too while it is worth less than [`WAITS`]: a sale pays
 //!   whole copper, so ten of 1.9c bring 19c together and 10c alone.
 //! - Its bundles are the bank's own: the size of [`Goods::bundle`], but no fewer than
@@ -57,7 +58,7 @@ const TOGETHER: u64 = 10;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AutoSell {
     /// Sells those below this quality, or with `None` keeps them all, and gives back
-    /// what is saved up as far as there is room.
+    /// what is saved up and isn't below it, if there is room for all of that.
     Below(Option<Ql>),
     /// Keeps the rare ones, or sells them as the others.
     KeepRare(bool),
@@ -74,24 +75,36 @@ pub struct Rule {
     /// Whether rare ones are too.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sell_rare: bool,
-    /// What waits until there is enough of it for a sale, whose size it has.
+    /// What waits until there is enough of it for a sale, whose size it has: 0 where no
+    /// number makes one, and where some of it isn't below the mark.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub saved: BTreeMap<StackKey, Pile>,
 }
 
 impl Rule {
-    /// Saves up `pile` too, with what there is of `key`.
-    fn join(&mut self, content: &Content, key: StackKey, pile: Pile) {
+    /// Saves up `pile` too, with what there is of `key`; [`Rule::settle`] comes after.
+    fn join(&mut self, key: StackKey, pile: Pile) {
         match self.saved.entry(key) {
             Entry::Vacant(none) => {
                 none.insert(pile);
             }
-            Entry::Occupied(own) => {
-                let own = own.into_mut();
-                own.join(pile);
-                measure(content, (key.item, key.rarity), own);
-            }
+            Entry::Occupied(own) => own.into_mut().join(pile),
         }
+    }
+
+    /// Sets how many of each pile a sale takes, by the mark as it is now.
+    fn settle(&mut self, content: &Content) {
+        for (key, pile) in &mut self.saved {
+            size_up(content, (key.item, key.rarity), pile, self.below);
+        }
+    }
+
+    /// What is saved up and not below the mark: all of it without one.
+    fn over(&self) -> BTreeMap<StackKey, Pile> {
+        let below = self.below.unwrap_or(Ql::ZERO);
+        let all = self.saved.iter();
+        let all = all.map(|(key, pile)| (*key, pile.clone().split_from(below)));
+        all.filter(|(_, pile)| pile.count() > 0).collect()
     }
 
     /// Takes in the rule of another recipe that is this one now: what both saved up, and
@@ -101,8 +114,9 @@ impl Rule {
         self.below = self.below.min(other.below);
         self.sell_rare &= other.sell_rare;
         for (key, pile) in other.saved {
-            self.join(content, key, pile);
+            self.join(key, pile);
         }
+        self.settle(content);
     }
 }
 
@@ -127,11 +141,17 @@ pub fn can(content: &Content, action: ActionId) -> bool {
 }
 
 /// Applies what the player says of `action`.
-pub(crate) fn apply(sim: &mut Sim, action: ActionId, what: AutoSell) -> Result<(), Refusal> {
+pub(crate) fn apply(
+    sim: &mut Sim,
+    action: ActionId,
+    what: AutoSell,
+    sink: &mut dyn Sink,
+) -> Result<(), Refusal> {
     if action.0 >= sim.content.actions.len() || !can(&sim.content, action) {
         return Err(Refusal::Unknown);
     }
-    let room = room_back(&sim.content, &sim.world, action);
+    let content = Arc::clone(&sim.content);
+    let room = room_back(&content, &sim.world, action);
     let rule = sim.world.autosell.entry(action).or_default();
     let mut back = BTreeMap::new();
     match what {
@@ -139,9 +159,16 @@ pub(crate) fn apply(sim: &mut Sim, action: ActionId, what: AutoSell) -> Result<(
             rule.below = below
                 .filter(|&ql| ql > Ql::ZERO)
                 .map(|ql| ql.clamp(Ql::MIN_MADE, Ql::MAX));
-            if rule.below.is_none() && room {
-                back = std::mem::take(&mut rule.saved);
+            let over = rule.over();
+            if room_for(&content, &sim.world.bank, &over) {
+                let below = rule.below.unwrap_or(Ql::ZERO);
+                for pile in rule.saved.values_mut() {
+                    drop(pile.split_from(below));
+                }
+                rule.saved.retain(|_, pile| pile.count() > 0);
+                back = over;
             }
+            rule.settle(&content);
         }
         AutoSell::KeepRare(on) => rule.sell_rare = !on,
         AutoSell::TakeBack if !room => return Err(Refusal::BankFull),
@@ -153,16 +180,30 @@ pub(crate) fn apply(sim: &mut Sim, action: ActionId, what: AutoSell) -> Result<(
     for (key, pile) in back {
         give_back(&mut sim.world, key, pile);
     }
+    // What waited over the mark can be enough for a sale under a higher one.
+    let rule = sim.world.autosell.get(&action);
+    let enough = rule.into_iter().flat_map(|rule| {
+        let goes = |key: &StackKey| rule.sell_rare || key.rarity == Rarity::Common;
+        let full = rule.saved.iter().filter(|(_, pile)| pile.bundles() > 0);
+        full.map(|(key, _)| *key).filter(move |key| goes(key))
+    });
+    for key in enough.collect::<Vec<_>>() {
+        sell_saved(sim, action, key, sink);
+    }
     Ok(())
 }
 
 /// Whether the bank has room for all that `action` has saved up. Single things take none.
 #[must_use]
 pub fn room_back(content: &Content, world: &World, action: ActionId) -> bool {
-    let bank = &world.bank;
-    let saved = world.autosell.get(&action).into_iter();
+    let rule = world.autosell.get(&action);
+    rule.is_none_or(|rule| room_for(content, &world.bank, &rule.saved))
+}
+
+/// Whether `bank` has room for all of `saved`.
+fn room_for(content: &Content, bank: &Bank, saved: &BTreeMap<StackKey, Pile>) -> bool {
     let new: BTreeSet<StackKey> = saved
-        .flat_map(|rule| &rule.saved)
+        .iter()
         .flat_map(|(key, pile)| {
             let tier = |units: Lot| bank.tier_of(key.item, units.ql());
             let lots = lots(pile).into_iter();
@@ -384,6 +425,22 @@ fn sell(
             None => own.put(lot),
         }
     }
+    sell_saved(sim, action, key, sink);
+}
+
+/// Sells what `action` has saved up of `key` as far as there is enough of it below the
+/// mark. The rest, saved up under a higher one when the bank had no room to take it back,
+/// stays.
+fn sell_saved(sim: &mut Sim, action: ActionId, key: StackKey, sink: &mut dyn Sink) {
+    let (content, kind) = (Arc::clone(&sim.content), (key.item, key.rarity));
+    let Some(rule) = sim.world.autosell.get_mut(&action) else {
+        return;
+    };
+    let below = rule.below;
+    let Some(own) = rule.saved.get_mut(&key) else {
+        return;
+    };
+    let over = own.split_from(below.unwrap_or(Ql::ZERO));
     let mut sales = Vec::new();
     // Those that are left are the best, of which fewer may be enough.
     loop {
@@ -393,6 +450,10 @@ fn sell(
             break;
         }
         sales.push((bundles, own.split(bundles)));
+    }
+    if over.count() > 0 {
+        own.join(over);
+        size_up(&content, kind, own, below);
     }
     if own.count() == 0 {
         rule.saved.remove(&key);
@@ -408,9 +469,20 @@ fn sell(
     }
 }
 
+/// [`measure`] of a pile that waits under the mark `below`: none where some of it isn't
+/// below that.
+fn size_up(content: &Content, kind: (ItemId, Rarity), pile: &mut Pile, below: Option<Ql>) {
+    measure(content, kind, pile);
+    let lots = pile.first(u64::MAX);
+    let under = |lot: &Lot| below.is_some_and(|below| lot.ql() < below);
+    if !lots.iter().all(under) {
+        pile.size = 0;
+    }
+}
+
 /// Sets how many of what is saved up in `pile` are sold at once: as many as the bank puts
 /// in a bundle, and no fewer than [`TOGETHER`] with one in it that sells by itself.
-pub(crate) fn measure(content: &Content, kind: (ItemId, Rarity), pile: &mut Pile) {
+fn measure(content: &Content, kind: (ItemId, Rarity), pile: &mut Pile) {
     let lots = pile.first(u64::MAX);
     let best = lots.iter().map(Lot::ql).max();
     let sells = best.is_some_and(|ql| !trade::cheap(content, kind, ql));
@@ -527,10 +599,9 @@ pub(crate) fn load(saved: &[String], world: &mut World, load: &mut Loader<'_>) {
         let action = action.filter(|&action| can(load.content, action));
         let mut held = Bank::from_dto(held, load);
         for (key, piles) in std::mem::take(&mut held.bundles) {
-            for mut pile in piles {
+            for pile in piles {
                 if action.is_some() {
-                    measure(load.content, (key.item, key.rarity), &mut pile);
-                    rule.join(load.content, StackKey { tier: 0, ..key }, pile);
+                    rule.join(StackKey { tier: 0, ..key }, pile);
                 } else {
                     give_back(world, key, pile);
                 }
@@ -541,6 +612,7 @@ pub(crate) fn load(saved: &[String], world: &mut World, load: &mut Loader<'_>) {
             world.bank.join(key, &stack);
         }
         world.bank.instances.append(held.instances);
+        rule.settle(load.content);
         if let Some(action) = action.filter(|_| rule != Rule::default()) {
             match world.autosell.entry(action) {
                 Entry::Vacant(none) => {

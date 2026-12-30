@@ -93,6 +93,27 @@ impl Pile {
         out
     }
 
+    /// Takes out what isn't below `mark`, as a pile of its own.
+    #[must_use]
+    pub(crate) fn split_from(&mut self, mark: Ql) -> Pile {
+        let mut out = Pile {
+            size: self.size,
+            ..Pile::default()
+        };
+        for lot in self
+            .units
+            .take_lots_of(u64::MAX, Pick::Worst, |ql| ql >= mark)
+        {
+            out.put(lot);
+        }
+        let things = self.ordered().into_iter().filter(|(ql, ..)| *ql >= mark);
+        let things: Vec<_> = things.map(|(_, id, n)| (id, n)).collect();
+        if !things.is_empty() {
+            out.singles = self.singles.split(&things);
+        }
+        out
+    }
+
     /// Whether `other` can join it: bundles of the same size, each of units of the one
     /// same quality band, so that every bundle stays worth what it was.
     fn alike(&self, other: &Pile) -> bool {

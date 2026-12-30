@@ -835,8 +835,8 @@ impl Held {
         self.cut.unwrap_or_else(|| self.pick.into())
     }
 
-    /// Its units of the qualities `way` takes, if there are any. A thing by itself and
-    /// bundles go whole, by the quality they show.
+    /// Its units of the qualities `way` takes, if there are any. A thing by itself
+    /// goes by the best it had, for it can be mended, and bundles by the quality they show.
     pub(super) fn cut(self, sim: &Sim, way: Way) -> Option<Held> {
         let lot = match self.sells() {
             Holding::Stack(key) if self.bundles.is_none() => match sim.world.bank.stack(key) {
@@ -849,7 +849,8 @@ impl Held {
                 }
                 None => self.alike(sim)?.lot(sim, (key, self.apart), way),
             },
-            _ => return way.holds(self.ql).then_some(self),
+            Holding::Stack(_) => return way.holds(self.ql).then_some(self),
+            Holding::Instance(_) => return way.holds(self.best).then_some(self),
         };
         (lot.count > 0).then(|| Held {
             cut: Some(way),

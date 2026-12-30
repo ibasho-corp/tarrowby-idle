@@ -499,3 +499,35 @@ proptest! {
         prop_assert!(said.sale.count <= said.units && said.bundled <= said.units);
     }
 }
+
+/// A spare worn down to 25 that is 80 once mended is no poor one: neither a sale below 30
+/// nor a choice of what is below 30 takes it.
+#[test]
+fn a_worn_thing_is_judged_by_its_best_quality() {
+    let mut sim = bare();
+    let mut saw = Instance::new(item(&sim, "saw"), ql(80));
+    saw.ql = ql(25);
+    let id = InstanceId(7);
+    sim.world.bank.instances.insert(id, saw);
+    // The better one is the saw in use.
+    copies(&mut sim, "saw", 1, ql(90));
+    let below = |to| Chosen {
+        to: ql(to),
+        ..all_of(Holding::Instance(id))
+    };
+    let units = |chosen| choice::takes(&sim, &[chosen]).units;
+    assert_eq!((units(below(30)), units(below(81))), (0, 1));
+    let from = |from| Chosen {
+        from: ql(from),
+        ..all_of(Holding::Instance(id))
+    };
+    assert_eq!((units(from(30)), units(from(81))), (1, 0));
+    let mut swept = sim.clone();
+    let sweep = BankCmd::SellBelow {
+        item: None,
+        below: ql(30),
+    };
+    assert!(bank(&mut swept, sweep).is_err());
+    assert!(bank(&mut sim, BankCmd::SellMany(vec![below(30)])).is_err());
+    assert!(sim.world.bank.instances.contains_key(&id));
+}
