@@ -122,7 +122,7 @@ pub enum PageView {
     /// The settings (ticket 0407), boxed as the combat page is.
     Settings(Box<SettingsView>),
     /// Where things come from and go.
-    Almanac(AlmanacView),
+    Almanac(Box<BookView>),
     /// The pets, and what else is gathered for good (ticket 0416).
     Collection(CollectionView),
     /// Treasure caskets and the trail (ticket 0388), boxed as the combat page is.
@@ -222,6 +222,7 @@ macro_rules! empty_views {
     };
 }
 
+pub use crate::pages::almanac::book::BookView;
 pub use crate::pages::bag::BagView;
 pub use crate::pages::cards::CardsView;
 pub use crate::pages::closed::ClosedView;
@@ -244,8 +245,6 @@ empty_views! {
     ShrineView;
     /// The meditation page's body.
     MeditationView;
-    /// The almanac's body.
-    AlmanacView;
 }
 
 /// An icon by id: the skin decides whether it is a glyph or a sprite.
@@ -400,6 +399,7 @@ impl ShellView {
                 | PageView::Shop(_)
                 | PageView::Kitchen(_)
                 | PageView::Collection(_)
+                | PageView::Almanac(_)
                 | PageView::Gear(_)
                 | PageView::Pens(_)
         )

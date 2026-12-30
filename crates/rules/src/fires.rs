@@ -130,6 +130,13 @@ fn must(content: &Content, def: &ActionDef, p: ProjectId) -> bool {
     needs(content, p) && !brings()
 }
 
+/// Whether `def` is work that can't be done without a fire at its station, whatever
+/// stands and burns now.
+#[must_use]
+pub fn asks(content: &Content, def: &ActionDef) -> bool {
+    def.station.is_some_and(|p| must(content, def, p))
+}
+
 /// Whether the fire of `p` stays out of `def`, which brings its own fuel: none was
 /// picked for a station that needs one. What burns there waits for other work.
 fn rests(content: &Content, world: &World, def: &ActionDef, p: ProjectId) -> bool {

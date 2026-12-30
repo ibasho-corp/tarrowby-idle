@@ -39,7 +39,7 @@ pub enum RowKind {
     Group,
     /// A content page.
     Page,
-    /// A fixed page (Bank, Pantry, Shop, Collection, Log, Settings).
+    /// A fixed page (Bank, Pantry, Shop, Collection, Almanac, Log, Settings).
     Fixed,
 }
 
@@ -525,6 +525,7 @@ mod tests {
                 "group gathering",
                 "page woodland",
                 "fixed collection",
+                "fixed almanac",
                 "fixed log",
                 "fixed settings"
             ]

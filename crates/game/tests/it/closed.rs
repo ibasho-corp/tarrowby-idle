@@ -97,10 +97,11 @@ fn closed(h: &H) -> ClosedView {
 /// How each page stands in a new game, all of them. A page missing here fails
 /// the test below: say which of the three it is, so that none is left out of
 /// the menu unseen.
-const PAGES: [(&str, Standing); 38] = {
+const PAGES: [(&str, Standing); 39] = {
     use Standing::{Empty, Locked, Open};
     [
         ("alchemy", Locked),
+        ("almanac", Open),
         ("archaeology", Empty),
         ("archery", Locked),
         ("arms", Open),

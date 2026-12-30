@@ -16,6 +16,7 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::Fmt;
+use crate::pages::almanac::{Entry, book};
 use crate::pages::tool_pick::ToolOpen;
 use crate::pages::{
     Place, bag, bank, camps, cards, character, closed, collection, combat, gear, grove, homestead,
@@ -24,7 +25,7 @@ use crate::pages::{
 };
 use crate::text::Text;
 use crate::view::overlay::ToastKind;
-use crate::view::{AlmanacView, MeditationView, PageView, ShrineView, sidebar};
+use crate::view::{MeditationView, PageView, ShrineView, sidebar};
 
 use super::finds::Found;
 use super::layout::Head;
@@ -47,6 +48,8 @@ pub enum PageRef {
     Homestead,
     /// What is gathered for good: the pets.
     Collection,
+    /// A page for everything there is.
+    Almanac,
     /// The log.
     Log,
     /// The settings.
@@ -55,12 +58,13 @@ pub enum PageRef {
 
 impl PageRef {
     /// The fixed pages, in the sidebar's order.
-    pub const FIXED: [PageRef; 7] = [
+    pub const FIXED: [PageRef; 8] = [
         PageRef::Bank,
         PageRef::Pantry,
         PageRef::Shop,
         PageRef::Homestead,
         PageRef::Collection,
+        PageRef::Almanac,
         PageRef::Log,
         PageRef::Settings,
     ];
@@ -75,6 +79,7 @@ impl PageRef {
             PageRef::Shop => "shop",
             PageRef::Homestead => "homestead",
             PageRef::Collection => "collection",
+            PageRef::Almanac => "almanac",
             PageRef::Log => "log",
             PageRef::Settings => "settings",
         }
@@ -143,6 +148,8 @@ pub enum Intent {
     Go(Place),
     /// Show a thing on the Upgrade tab of its trade.
     Upgrade(InstanceId),
+    /// Open the Almanac at the page of this.
+    Almanac(Entry),
     /// Show the pet of this skill on the Collection page.
     Pet(SkillId),
     /// Show this one of a skill that is no more.
@@ -224,6 +231,7 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
         PageRef::Shop => PageView::Shop(shop::build(sim, ui, text, &fmt)),
         PageRef::Homestead => PageView::Homestead(homestead::build(sim, ui, text, &fmt)),
         PageRef::Collection => PageView::Collection(collection::build(sim, ui, text, &fmt)),
+        PageRef::Almanac => PageView::Almanac(Box::new(book::build(ui, text))),
         PageRef::Log => PageView::Log(super::toasts::log_view(ui, text)),
         PageRef::Settings => {
             PageView::Settings(Box::new(settings::build(ui, text, &text.ctx().platform)))
@@ -270,12 +278,6 @@ pub fn page_view(page: &PageRef, text: &Text<'_>, sim: &rules::Sim, ui: &UiState
     }
 }
 
-/// Bodies no layout of content shows yet, named so the match above stays
-/// complete when they arrive (the Almanac).
-pub fn later_views() -> [PageView; 1] {
-    [PageView::Almanac(AlmanacView::default())]
-}
-
 /// Opens the item menu of what the pointer is `over` on `page` (a
 /// right-click); says whether it did. Each page with item menus routes its own line.
 pub fn page_item_menu(page: &PageView, ui: &mut UiState, over: Option<Hit>) -> bool {
@@ -317,6 +319,7 @@ pub fn page_pointer(page: &PageView, ui: &mut UiState, pointer: &PointerInput) -
         PageView::Character(view) => character::input(view, pointer),
         PageView::Log(view) => super::toasts::log_input(view, ui, pointer),
         PageView::Collection(view) => collection::input(view, pointer),
+        PageView::Almanac(view) => book::input(view, ui, pointer),
         PageView::Gear(view) => gear::input(view, ui, pointer),
         PageView::Closed(view) => closed::input(view, pointer),
         PageView::Settings(view) => settings::input(view, pointer),

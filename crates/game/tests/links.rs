@@ -28,6 +28,7 @@ use game::shell::layout::Head;
 use game::shell::state::UiState;
 use game::shell::toasts::Toasts;
 use game::shell::{Shell, asks, cheats, guide};
+use game::skin::measure::Measure;
 use game::skin::{self, Look, widget};
 use game::text::Text;
 use game::view::sidebar::{Standing, listed, standing};
@@ -161,13 +162,14 @@ fn see(ctx: &Ctx<Data>, sim: &Sim, ui: &UiState) -> Seen {
     let text = Text::over(ctx, &sim.content.text);
     let page = page_view(&ui.page, &text, sim, ui);
     let layout = Shell::layout(ctx, Head::of(&page));
-    let scroll = skin::glyph::scroll::window(&page, ui.scroll(), &layout);
+    let look = Look::of(ctx);
+    let measure = Measure::new(look.letters(), layout.page.cell);
+    let scroll = skin::glyph::scroll::window(&page, ui.scroll(), &layout, measure);
     let view = ShellView {
         page,
         scroll,
         ..ShellView::default()
     };
-    let look = Look::of(ctx);
     let ground = look.ink(skin::Ink::Ground);
     let skin = skin::of(&ctx.game);
     let inside = layout.page.px();

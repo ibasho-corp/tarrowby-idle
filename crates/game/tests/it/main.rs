@@ -3,6 +3,7 @@
 //! (ADR-0011), so the tests click; a key name here is the Harness's
 //! test-script name, pressed to show that it does nothing.
 
+mod almanac;
 mod bank;
 mod bench;
 mod bundles;

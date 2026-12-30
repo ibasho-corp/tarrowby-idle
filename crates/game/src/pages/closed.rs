@@ -6,6 +6,8 @@
 //! What opens a page is read from the content: the levels its first work asks
 //! for of skills that can rise now ([`ways`]). Several works may each open it.
 
+use std::collections::BTreeMap;
+
 use rules::Sim;
 use rules::content::kinds::action::{ActionDef, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
@@ -108,10 +110,17 @@ fn ways<'a>(sim: &Sim, all: impl Iterator<Item = &'a [Req]>) -> Vec<Levels> {
         unmet.collect::<Option<Levels>>().filter(|l| !l.is_empty())
     };
     let mut all: Vec<Levels> = all.filter_map(short).collect();
-    if all.iter().any(|l| l.iter().all(|&(s, _)| rises(sim, s))) {
-        all.retain(|l| l.iter().all(|&(s, _)| rises(sim, s)));
+    // Each skill is asked about once: that looks at all its work.
+    let mut known: BTreeMap<SkillId, bool> = BTreeMap::new();
+    let mut open = |l: &Levels| {
+        let mut skills = l.iter().map(|&(s, _)| s);
+        skills.all(|s| *known.entry(s).or_insert_with(|| rises(sim, s)))
+    };
+    if all.iter().any(&mut open) {
+        all.retain(open);
     }
-    all.sort_by_key(|l| (l.iter().map(|&(_, at)| at).max(), l.len(), l.clone()));
+    let hard = |l: &Levels| (l.iter().map(|&(_, at)| at).max(), l.len());
+    all.sort_by(|a, b| hard(a).cmp(&hard(b)).then_with(|| a.cmp(b)));
     let mut out: Vec<Levels> = Vec::new();
     for levels in all {
         let within = |way: &Levels| {

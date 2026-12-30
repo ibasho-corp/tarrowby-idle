@@ -1,0 +1,474 @@
+//! The Almanac over the whole game (ticket 0729): each thing has a page, no
+//! row leads nowhere, whatever leads to a page is led back to, a dish to
+//! discover is told by nothing, and prices are the bank's.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use game::Data;
+use game::fmt::Fmt;
+use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row};
+use game::text::Text;
+use rules::allow::Taker;
+use rules::bank_cmd::BankCmd;
+use rules::content::kinds::action::Input;
+use rules::ids::TagId;
+use rules::roads::Laid;
+use rules::state::{Rarity, StackKey};
+use rules::{Command, Content, Holding, ItemId, Mult, Ql, Sim, bank_cmd, bundle, fires, mods};
+use serde_json::Value;
+use shuyi::core::TurnRules;
+use shuyi::prelude::Ctx;
+
+#[path = "almanac/worlds.rs"]
+mod worlds;
+
+use worlds::{fresh, game, learned};
+
+/// Every row of `page`.
+fn rows(page: &Page) -> Vec<&Row> {
+    let recipes = page.recipes.iter().flat_map(|r| {
+        let lists = r.gives.iter().chain([&r.materials]);
+        r.needs.iter().chain(lists.flat_map(|s| &s.rows))
+    });
+    let lists = page.sections.iter().flat_map(|s| &s.rows);
+    recipes.chain(lists).collect()
+}
+
+/// Every text of `value`.
+fn texts<'v>(value: &'v Value, out: &mut Vec<&'v str>) {
+    match value {
+        Value::String(text) => out.push(text),
+        Value::Array(all) => all.iter().for_each(|v| texts(v, out)),
+        Value::Object(all) => all.values().for_each(|v| texts(v, out)),
+        _ => {}
+    }
+}
+
+/// Every open page of `sim`'s Almanac.
+fn pages(ctx: &Ctx<Data>, almanac: &Almanac, sim: &Sim) -> BTreeMap<Entry, Page> {
+    let (text, fmt) = (Text::over(ctx, &sim.content.text), Fmt::of(ctx));
+    let all = almanac.entries();
+    let all = all.filter_map(|e| Some((e, almanac.page(sim, e, &text, &fmt)?)));
+    all.collect()
+}
+
+/// What `item` is taken as: itself, its kinds and its kind of tool.
+fn names_of(content: &Content, item: ItemId) -> BTreeSet<Entry> {
+    let def = content.items.get(item);
+    let mut out: BTreeSet<Entry> = def.tags.iter().map(|t| Entry::Kind(*t)).collect();
+    out.insert(Entry::Item(item));
+    out.extend(def.tool.as_ref().map(|t| Entry::Tool(t.kind)));
+    out
+}
+
+#[test]
+fn every_item_has_a_page_and_no_row_leads_nowhere() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let mut wrong = Vec::new();
+    for (world, sim) in [("fresh", fresh(content)), ("learned", learned(content))] {
+        let pages = pages(&ctx, &almanac, &sim);
+        for (item, def) in content.items.iter() {
+            let entry = Entry::Item(item);
+            if almanac.secret(&sim, entry) == pages.contains_key(&entry) {
+                wrong.push(format!("{world}: {} has the wrong page", def.id));
+            }
+        }
+        for page in pages.values() {
+            for row in rows(page) {
+                if !pages.contains_key(&row.leads) {
+                    wrong.push(format!("{world}: {} to {}: nowhere", page.name, row.name));
+                }
+                if row.icon.id.is_empty() {
+                    wrong.push(format!("{world}: {} has no icon", row.name));
+                }
+            }
+            // A key in place of its text has dots and no space.
+            let value = serde_json::to_value(page).unwrap_or_default();
+            for name in [&value["name"], &value["about"], &value["sort"]] {
+                let name = name.as_str().unwrap_or_default();
+                if name.contains('.') && !name.contains(' ') {
+                    wrong.push(format!("{world}: {name} has no text"));
+                }
+            }
+        }
+    }
+    wrong.sort();
+    wrong.dedup();
+    assert!(
+        wrong.is_empty(),
+        "{}: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(40)]
+    );
+}
+
+#[test]
+fn a_page_never_repeats_its_items_name() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let sim = learned(content);
+    for (entry, page) in pages(&ctx, &almanac, &sim) {
+        if !matches!(entry, Entry::Item(_)) {
+            continue;
+        }
+        let sells = page.sells.iter().flat_map(|s| &s.rows);
+        for text in sells.flat_map(|r| [&r.method, &r.quality, &r.pays.words]) {
+            assert!(!text.contains(&page.name), "{}: {text}", page.name);
+        }
+        for recipe in &page.recipes {
+            assert_ne!(recipe.name, page.name);
+        }
+        // Not even as a thing of itself.
+        for section in &page.sections {
+            assert!(
+                section.rows.iter().all(|r| r.leads != entry),
+                "{}",
+                page.name
+            );
+        }
+    }
+}
+
+#[test]
+fn each_from_has_its_into_on_the_other_side() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let sim = learned(content);
+    let pages = pages(&ctx, &almanac, &sim);
+    let leads = |entry: Entry| -> BTreeSet<Entry> {
+        rows(&pages[&entry]).iter().map(|r| r.leads).collect()
+    };
+    let mut wrong = Vec::new();
+    for (item, def) in content.items.iter() {
+        let page = &pages[&Entry::Item(item)];
+        let own = names_of(content, item);
+        for section in &page.sections {
+            let both = ["almanac.builds_into", "almanac.uses", "almanac.sources"];
+            if both.contains(&section.key) {
+                for row in &section.rows {
+                    if leads(row.leads).is_disjoint(&own) {
+                        wrong.push(format!("{} to {}", def.id, row.name));
+                    }
+                }
+            }
+        }
+        for recipe in &page.recipes {
+            for row in &recipe.materials.rows {
+                let back = leads(row.leads);
+                // Of a thing made of itself the work is named.
+                if !back.contains(&Entry::Item(item)) && !back.contains(&recipe.leads) {
+                    wrong.push(format!("{} from {}", def.id, row.name));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{}: {:#?}",
+        wrong.len(),
+        &wrong[..wrong.len().min(40)]
+    );
+}
+
+/// What the index says is what the rules do: each piece of work, and each
+/// other taker of a kind.
+#[test]
+fn the_index_says_what_the_rules_take_and_give() {
+    let ctx = game();
+    let content = &*ctx.game.own;
+    let index = Index::of(content);
+    let takes = |by: Entry, what: Entry| {
+        let own = index.into.get(&what).into_iter().flatten();
+        own.into_iter().any(|need| need.at == by)
+    };
+    for (id, def) in content.actions.iter().filter(|(_, d)| Index::is_work(d)) {
+        let by = Entry::Recipe(id);
+        for input in &def.inputs {
+            let what = match input {
+                Input::Item { item, .. } => Entry::Item(*item),
+                Input::Tag { tag, .. } => Entry::Kind(*tag),
+            };
+            assert!(takes(by, what), "{}", def.id);
+        }
+        for item in def.gives(content) {
+            let from = index.from.get(&item).into_iter().flatten();
+            assert!(from.into_iter().any(|g| g.at == by), "{}", def.id);
+        }
+        for tag in content.tags.ids() {
+            let rule = Taker::Action(id).takes(content, tag);
+            assert_eq!(rule, takes(by, Entry::Kind(tag)), "{}", def.id);
+        }
+    }
+    let role = |tag: TagId, role: Role| {
+        let own = index.into.get(&Entry::Kind(tag)).into_iter().flatten();
+        own.into_iter().any(|need| need.role == role)
+    };
+    for tag in content.tags.ids() {
+        let ground = [Taker::Plot, Taker::Pen].map(|t| t.takes(content, tag));
+        assert_eq!(ground.contains(&true), role(tag, Role::Ground));
+        assert_eq!(Taker::Compost.takes(content, tag), role(tag, Role::Compost));
+        assert_eq!(Taker::Trough.takes(content, tag), role(tag, Role::Feed));
+        assert_eq!(Taker::Bow.takes(content, tag), role(tag, Role::Arrow));
+    }
+    for (item, all) in &content.givers {
+        let there = index.from.get(item).map_or(0, Vec::len);
+        assert!(there > 0 || all.is_empty());
+    }
+}
+
+#[test]
+fn nothing_tells_of_a_dish_to_discover() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let mut sim = fresh(content);
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let secret: Vec<Entry> = almanac
+        .entries()
+        .filter(|e| almanac.secret(&sim, *e))
+        .collect();
+    assert_ne!(secret, []);
+    let name = |entry: &Entry| match entry {
+        Entry::Item(id) => text.get(&format!("item.{}", content.items.get(*id).id)),
+        Entry::Recipe(id) => text.get(&format!("action.{}", content.actions.get(*id).id)),
+        other => panic!("{other:?} is no dish"),
+    };
+    let icon = |entry: &Entry| match entry {
+        Entry::Item(id) => content.items.get(*id).icon.clone(),
+        Entry::Recipe(id) => {
+            let def = content.actions.get(*id);
+            game::pages::action_icon_id(content, def).to_owned()
+        }
+        _ => String::new(),
+    };
+    // What another thing is called or looks like tells of that one.
+    let known: Vec<Entry> = almanac
+        .entries()
+        .filter(|e| !almanac.secret(&sim, *e))
+        .collect();
+    let pages = pages(&ctx, &almanac, &sim);
+    let open: BTreeSet<&str> = pages.values().map(|p| p.name.as_str()).collect();
+    let icons: BTreeSet<&str> = pages.values().map(|p| p.icon.id.as_str()).collect();
+    let names: Vec<String> = secret.iter().map(name).collect();
+    let mut hidden: BTreeSet<String> = names.iter().cloned().collect();
+    hidden.extend(secret.iter().map(icon).filter(|i| !icons.contains(&**i)));
+    hidden.retain(|word| !open.contains(&**word));
+    hidden.extend(secret.iter().map(|e| {
+        let (kind, id) = e.parts();
+        format!("{kind}:{id}")
+    }));
+    let clean = |value: &Value, at: &str| {
+        let mut all = Vec::new();
+        texts(value, &mut all);
+        for text in all {
+            assert!(!hidden.contains(text), "{at} tells of {text}");
+        }
+    };
+    for page in pages.values() {
+        clean(&serde_json::to_value(page).unwrap_or_default(), &page.name);
+    }
+    for entry in &secret {
+        assert!(almanac.page(&sim, *entry, &text, &fmt).is_none());
+    }
+    // What takes an ingredient says how many there are, until all are learned.
+    let counts = |pages: &BTreeMap<Entry, Page>| {
+        let lists = pages.values().flat_map(|p| &p.sections);
+        lists.filter(|s| !s.undiscovered.is_empty()).count()
+    };
+    assert!(counts(&pages) > 0);
+    let all = learned(content);
+    assert_eq!(counts(&self::pages(&ctx, &almanac, &all)), 0);
+    // By its whole name, each word of it and the first letters of each.
+    let mut queries: BTreeSet<String> = names.iter().cloned().collect();
+    for word in names.iter().flat_map(|n| n.split_whitespace()) {
+        queries.insert(word.to_owned());
+        queries.insert(word.chars().take(3).collect());
+    }
+    for query in &queries {
+        let found = almanac.search(&sim, query, usize::MAX, &text);
+        assert!(found.iter().all(|r| known.contains(&r.leads)), "{query}");
+        clean(&serde_json::to_value(&found).unwrap_or_default(), query);
+    }
+    // Learned, it opens and is found.
+    let Some(dish) = content.kitchen.hidden.iter().copied().find(|a| {
+        let first = content.actions.get(*a).outputs.first();
+        first.is_some_and(|o| secret.contains(&Entry::Item(o.item)))
+    }) else {
+        panic!("no dish");
+    };
+    sim.world.kitchen.learned.insert(dish);
+    let item = Entry::Item(content.actions.get(dish).outputs[0].item);
+    for entry in [item, Entry::Recipe(dish)] {
+        assert!(almanac.page(&sim, entry, &text, &fmt).is_some());
+        let found = almanac.search(&sim, &name(&entry), usize::MAX, &text);
+        assert!(found.iter().any(|r| r.leads == entry));
+    }
+}
+
+/// Work that can't be done without a fire names the logs the forge burns, and the
+/// logs name the forge; no other work names a fuel it doesn't take.
+#[test]
+fn work_at_the_forge_names_its_fuel() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let sim = learned(content);
+    let pages = pages(&ctx, &almanac, &sim);
+    let Some(log) = fires::basic(content).map(Entry::Kind) else {
+        panic!("no log");
+    };
+    let fuel = Text::over(&ctx, &content.text).get("almanac.role.fuel");
+    let burns = |rows: &[Row]| rows.iter().any(|r| r.leads == log && r.note == fuel);
+    let mut with = 0;
+    for page in pages.values() {
+        for recipe in &page.recipes {
+            let Entry::Recipe(action) = recipe.leads else {
+                panic!("{}", page.name);
+            };
+            let def = content.actions.get(action);
+            assert_eq!(
+                burns(&recipe.needs),
+                fires::asks(content, def),
+                "{}",
+                def.id
+            );
+            with += usize::from(burns(&recipe.needs));
+        }
+    }
+    assert!(with > 0);
+    for (p, def) in content
+        .projects
+        .iter()
+        .filter(|(p, _)| fires::needs(content, *p))
+    {
+        let uses = pages[&log].sections.iter();
+        let mut uses = uses
+            .filter(|s| s.key == "almanac.uses")
+            .flat_map(|s| &s.rows);
+        assert!(uses.any(|r| r.leads == Entry::Project(p)), "{}", def.id);
+    }
+}
+
+/// Alike tools, which the bank counts, are each one more on the page.
+#[test]
+fn every_one_of_alike_tools_is_counted() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let almanac = Almanac::of(content);
+    let tool = content.items.iter().find(|(_, def)| def.tool.is_some());
+    let Some((item, _)) = tool else {
+        panic!("no tool");
+    };
+    let (mut sim, _) = holding(content, item, (0, Ql(0)));
+    sim.world.grant(content, item, 5, Ql(40 * Ql::SCALE));
+    sim.world.bank.instances.gather(|_| false);
+    assert_eq!(sim.world.bank.instances.of(item).count(), 1);
+    let page = almanac.page(&sim, Entry::Item(item), &text, &fmt);
+    let have = page.and_then(|page| page.have).map(|h| h.value);
+    assert_eq!(have, Some("5".to_owned()));
+}
+
+/// A world that has `count` of `item` of quality `ql` and nothing else.
+fn holding(content: &Arc<Content>, item: ItemId, (count, ql): (u64, Ql)) -> (Sim, StackKey) {
+    let mut sim = fresh(content);
+    sim.world.bank.slots = u16::MAX;
+    sim.world.bank.stacks.clear();
+    sim.world.bank.instances.clear();
+    let key = sim.world.bank.put(item, Rarity::Common, count, ql);
+    (sim, key)
+}
+
+/// Lays every road there is, some of which better the prices.
+fn pave(sim: &mut Sim) {
+    for (road, def) in sim.content.roads.iter() {
+        let stretches = def.stretches();
+        let laid = Laid { stretches, part: 0 };
+        sim.world.roads.laid.insert(road, laid);
+    }
+}
+
+#[test]
+fn the_prices_are_what_the_bank_pays() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let fmt = Fmt::of(&ctx);
+    let almanac = Almanac::of(content);
+    let (mut sold, mut bundled) = (0, 0);
+    let mut worlds = [learned(content), learned(content)];
+    pave(&mut worlds[1]);
+    assert!(mods::prices(content, &worlds[1].world) > Mult::ONE);
+    let both = worlds.iter().flat_map(|sim| {
+        let pages = pages(&ctx, &almanac, sim);
+        pages.into_iter().map(move |(e, page)| (sim, e, page))
+    });
+    for (world, entry, page) in both {
+        let (Entry::Item(item), Some(sells)) = (entry, &page.sells) else {
+            continue;
+        };
+        assert_eq!(sells.rows.is_empty(), !sells.none.is_empty());
+        if !bank_cmd::sold(content, item) {
+            assert!(sells.rows.is_empty(), "{}", page.name);
+        }
+        assert_eq!(sells.bundle.is_some(), sells.rows.iter().any(|r| r.bundle));
+        if !content.items.get(item).stack {
+            continue;
+        }
+        for row in &sells.rows {
+            // One more than go: of what is in use the best stays.
+            let units = (row.count + 1, Ql(row.ql * Ql::SCALE));
+            let (mut sim, key) = holding(content, item, units);
+            sim.world.roads = world.world.roads.clone();
+            let before = sim.world.coins.0;
+            if row.bundle {
+                let offer = bundle::offer(&sim, Holding::Stack(key));
+                let Some(offer) = offer else {
+                    panic!("{}: no bundle", page.name);
+                };
+                assert_eq!((offer.size, offer.most()), (row.count, 1), "{}", page.name);
+                assert_eq!(offer.pays(&sim, 1).0, row.pays.copper, "{}", page.name);
+                bundled += 1;
+            } else {
+                let sell = BankCmd::Sell {
+                    what: Holding::Stack(key),
+                    count: row.count,
+                };
+                let done = sim.apply(&Command::Bank(sell));
+                assert!(done.is_ok(), "{}: {done:?}", page.name);
+                assert_eq!(sim.world.coins.0 - before, row.pays.copper, "{}", page.name);
+                sold += 1;
+            }
+            assert_eq!(row.pays.words, fmt.coins(row.pays.copper));
+        }
+    }
+    assert!(sold > 0 && bundled > 0, "{sold} {bundled}");
+}
+
+#[test]
+fn the_row_nearest_the_players_own_is_marked() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let almanac = Almanac::of(content);
+    let Some((item, _)) = content.items.find("log_birch") else {
+        panic!("no log");
+    };
+    let see = |sim: &Sim| {
+        let page = almanac.page(sim, Entry::Item(item), &text, &fmt);
+        page.unwrap_or_else(|| panic!("no page"))
+    };
+    let (sim, _) = holding(content, item, (7, Ql(57 * Ql::SCALE)));
+    let page = see(&sim);
+    assert_eq!(page.have.map(|h| h.value), Some("7".to_owned()));
+    let rows = page.sells.map_or_default(|s| s.rows);
+    let marked: BTreeSet<u32> = rows.iter().filter(|r| r.yours).map(|r| r.ql).collect();
+    assert_eq!(marked, BTreeSet::from([60]));
+    let (sim, _) = holding(content, item, (0, Ql(0)));
+    let rows = see(&sim).sells.map_or_default(|s| s.rows);
+    assert_ne!(rows, []);
+}

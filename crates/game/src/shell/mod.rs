@@ -54,6 +54,7 @@ use shuyi::ui::storage::StorageError;
 
 use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
+use crate::pages::almanac::{Entry, book};
 use crate::pages::in_use;
 use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
@@ -148,6 +149,7 @@ fn settle(sim: &rules::Sim, ui: &mut UiState, text: &Text<'_>) {
         }
     }
     upgrade::settle(sim, ui);
+    book::settle(sim, ui, text);
     bank::settle(sim, ui, text);
 }
 
@@ -453,7 +455,9 @@ impl Shell {
         lead(ui, sim, &rows, (guide.is_some(), shown));
         let rows_shown = ScrollView::new(ui.sidebar_scroll, shown, rows.len());
         ui.sidebar_scroll = rows_shown.first;
-        let mut scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout);
+        let look = Look::of(ctx);
+        let measure = Measure::new(look.letters(), layout.page.cell);
+        let mut scroll = crate::skin::glyph::scroll::window(&page, ui.scroll(), &layout, measure);
         let found = ui.aim.as_ref().and_then(|(id, _)| page.find(id));
         if let (Some((_, seen @ false)), Some((_, at))) = (&mut ui.aim, found) {
             // Brought in sight, once.
@@ -470,8 +474,6 @@ impl Shell {
         if ui.scroll() != scroll.first {
             ui.scrolls.insert(ui.page.clone(), scroll.first);
         }
-        let look = Look::of(ctx);
-        let measure = Measure::new(look.letters(), layout.page.cell);
         let side = crate::skin::glyph::scroll::side(&page, ui.side_scroll, &layout, measure);
         ui.side_scroll = side.0.first;
         let modal = modal::shown(sim, ui, &layout.modal, &text, &fmt);
@@ -591,6 +593,11 @@ impl Shell {
                     intents.extend(view.modal.is_some().then_some(Intent::Close));
                     intents.extend(need::go(&session.sim, hit.item));
                 }
+                // A thing's name that leads to its page of the Almanac.
+                widget::ALMANAC => {
+                    intents.extend(view.modal.is_some().then_some(Intent::Close));
+                    intents.extend(Entry::from_hit(hit.item).map(Intent::Almanac));
+                }
                 widget::SIDEBAR => intents.extend(sidebar::row_intent(&view.sidebar, item)),
                 widget::HEADER if hit.item == header::MENU => intents.push(Intent::Pause),
                 widget::HEADER if hit.item == header::RESTED => {
@@ -658,6 +665,7 @@ impl Shell {
                 | Intent::Thing(_)
                 | Intent::Kit(_)
                 | Intent::Road(_)
+                | Intent::Almanac(_)
                 | Intent::Pet(_)
                 | Intent::OldPet(_)
                 | Intent::Coats(_)
@@ -744,6 +752,7 @@ impl Shell {
         match intent {
             Intent::Open(page) => {
                 self.leave_bank();
+                self.ui.almanac.stale();
                 self.ui.page = page;
                 self.ui.aim = None;
                 self.ui.notice = None;
@@ -767,6 +776,10 @@ impl Shell {
                 self.leave_bank();
                 roads::go(&mut self.ui, &self.session.sim, road);
                 self.ui.shop.pick = None;
+            }
+            Intent::Almanac(entry) => {
+                self.leave_bank();
+                book::open(&mut self.ui, entry);
             }
             Intent::Pet(skill) => {
                 self.leave_bank();
@@ -840,6 +853,7 @@ impl Shell {
     fn search(&mut self) -> &mut SearchBox {
         match self.view.page {
             PageView::Bank(_) => &mut self.ui.room_mut().search,
+            PageView::Almanac(_) => &mut self.ui.almanac.search,
             _ => &mut self.ui.bench.search,
         }
     }
@@ -1150,6 +1164,7 @@ impl Shell {
         };
         if let Some(words) = click.typed() {
             words.clone_into(&mut self.search().query);
+            book::searched(&mut self.ui);
             return Vec::new();
         }
         let Some((pointer, other)) = click.pointer(&self.view) else {
@@ -1289,7 +1304,7 @@ impl Screen<Data> for Shell {
         // then is it built again below.
         let mut acted = self.search().typing.is_some() || acts(input);
         if self.search().type_into(input, ctx) {
-            self.ui.scrolls.remove(&self.ui.page);
+            book::searched(&mut self.ui);
         }
         let layout = Self::layout(ctx, Head::of(&self.view.page));
         // The mouse's other buttons come as presses of their own.

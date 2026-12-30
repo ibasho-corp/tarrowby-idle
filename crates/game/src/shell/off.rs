@@ -4,6 +4,7 @@
 
 use shuyi::ui::frame::Hit;
 
+use crate::pages::almanac::book;
 use crate::pages::search::CLEAR_SEARCH;
 use crate::pages::{
     bag, bank, combat, grove, homestead, kitchen, loads, plots, ranch, upgrade, workbench,
@@ -102,6 +103,7 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
             let flee = on.item == combat::FLEE && !fight.flee.enabled;
             flee || nth(&fight.you.styles, combat::STYLE)
         }
+        PageView::Almanac(page) => book::off(page, on.item),
         PageView::Bank(page) => {
             let button = !matches!(on.item, bank::SEARCH_BOX | CLEAR_SEARCH);
             let detail = page.detail.as_ref().filter(|_| button);

@@ -58,6 +58,7 @@ fn new_game_opens_the_shell_on_the_contents_pages() {
         "shop",
         "homestead",
         "collection",
+        "almanac",
         "log",
         "settings",
     ];
