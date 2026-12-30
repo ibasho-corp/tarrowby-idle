@@ -46,7 +46,7 @@ use rules::combat::CombatEvent;
 use rules::event::StopReason;
 use rules::state::Activity;
 use rules::units::Pts;
-use rules::{Command, Content, Event, ItemId, Refusal};
+use rules::{Command, Content, Event, ItemId, Refusal, Sim};
 use shuyi::prelude::*;
 use shuyi::ui::input::PointerInput;
 use shuyi::ui::player_files::Folder;
@@ -59,7 +59,8 @@ use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
 use crate::pages::settings::{self, Notice};
 use crate::pages::{
-    self, bank, bench_list, collection, combat, kitchen, need, roads, upgrade, workbench, yard,
+    self, bank, bench_list, collection, combat, ends, kitchen, need, roads, upgrade, workbench,
+    yard,
 };
 use crate::pointing::{self, Gate};
 use crate::session::run::{self as ended, Run};
@@ -72,6 +73,7 @@ use crate::sound::{self, Mood, Sounds, phrase};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::title::load_failed;
+use crate::view::header::HeaderView;
 use crate::view::sidebar::{self, SidebarParts};
 use crate::view::{HoverRef, PageView, ScrollView, ShellView, header};
 use crate::{Data, clock};
@@ -111,6 +113,24 @@ pub struct Shell {
     /// The clicks a debug channel asked for, one a frame.
     #[cfg(feature = "tools")]
     script: std::collections::VecDeque<cheats::Click>,
+}
+
+/// Says in `header` when the work under way stops, or why the last one did.
+fn stops(header: &mut HeaderView, ui: &UiState, sim: &Sim, text: &Text<'_>, fmt: &Fmt) {
+    if let Some(active) = &mut header.active {
+        active.ends = ui.ends.strip(sim, text, fmt);
+    }
+    header.stopped = ui.stopped.as_ref().map(|why| {
+        let why = toasts::stop_words(why, sim, text);
+        match ui.stopped {
+            Some(StopReason::UntilMet) => text.get("stop.met"),
+            _ => text.ctx().text_with("toast.stopped", &[("why", &why)]),
+        }
+    });
+    header.finished = ui.stopped == Some(StopReason::UntilMet);
+    let want = ui.stopped.as_ref().and_then(need::Want::of_stop);
+    let lack = want.map(|want| need::plain(sim, want, true, text));
+    header.lack = lack.filter(need::NeedView::leads);
 }
 
 impl Shell {
@@ -409,7 +429,7 @@ impl Shell {
         if ui.page == intent::PageRef::Homestead && !covered {
             yard::settle(sim, &mut ui.homestead.yard, true);
         }
-        let page = intent::page_view(&ui.page, &text, sim, ui);
+        let page = ends::page(sim, ui, &text, &fmt);
         let layout = Self::layout(ctx, Head::of(&page));
         let shut = sidebar::shut(sim, &ui.folded, &ui.unfolded);
         let rows = sidebar::rows(sim, &shut);
@@ -466,17 +486,7 @@ impl Shell {
         if !matches!(sim.world.activity, Activity::Idle) {
             ui.stopped = None;
         }
-        view.header.stopped = ui.stopped.as_ref().map(|why| {
-            let why = toasts::stop_words(why, sim, &text);
-            match ui.stopped {
-                Some(StopReason::UntilMet) => text.get("stop.met"),
-                _ => text.ctx().text_with("toast.stopped", &[("why", &why)]),
-            }
-        });
-        view.header.finished = ui.stopped == Some(StopReason::UntilMet);
-        let want = ui.stopped.as_ref().and_then(need::Want::of_stop);
-        let lack = want.map(|want| need::plain(sim, want, true, &text));
-        view.header.lack = lack.filter(need::NeedView::leads);
+        stops(&mut view.header, ui, sim, &text, &fmt);
         let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
@@ -610,6 +620,7 @@ impl Shell {
             match intent {
                 Intent::Run(command) => match self.session.apply(&command) {
                     Ok(events) => {
+                        self.ui.ends.forget();
                         self.sounds.ran(&command);
                         if pages::camps::opens(&self.session.sim, &command) {
                             self.ui.chests_opened = Some(events.clone());

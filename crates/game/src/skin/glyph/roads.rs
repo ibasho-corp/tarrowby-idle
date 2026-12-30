@@ -296,6 +296,12 @@ fn paint_foot(skin: &dyn Skin, d: &RoadDetail, r: PxRect, look: &Look, buf: &mut
         let line = Rect::new(x, r.y + 10 + n * ROW, right - x, ROW);
         kit.fact(&fact.label, &fact.value, line, Ink::Parchment);
     }
+    // When laying stops, under them.
+    let below = i32::try_from(d.facts.len()).unwrap_or(0);
+    if let Some(ends) = &d.ends {
+        let line = kit.fitted(Face::Note, &ends.text, right - x);
+        kit.text(Face::Note, &line, x, r.y + 12 + below * ROW, Ink::Ochre);
+    }
     let y = r.y + r.h - PRESS.1 - 10;
     let at = Rect::new(right - PRESS.0, y, PRESS.0, PRESS.1);
     let press = match (button.enabled, d.progress) {
@@ -303,7 +309,12 @@ fn paint_foot(skin: &dyn Skin, d: &RoadDetail, r: PxRect, look: &Look, buf: &mut
         (true, Some(_)) => Press::Quiet,
         (true, None) => Press::Main,
     };
-    kit.button(&button.label, at, press, (widget::ROAD, item::MAIN));
+    let hit = (widget::ROAD, item::MAIN);
+    if d.progress.is_some() {
+        kit.button(&button.label, at, press, hit);
+    } else {
+        kit.loop_button(&button.label, at, press, hit);
+    }
     let wide = at.x - S3 - x;
     if let Some((done, of)) = d.progress {
         let bar = Rect::new(x, y + (PRESS.1 - BAR) / 2, wide, BAR);

@@ -1118,8 +1118,8 @@ kill ends the foe's turn), then the foe swings and death (100 wounds) then the f
 checked. Natural healing is the body's `HOOKS`: a `Countdown` (an `Every` is never "due now" in
 `advance_by`'s sense) that runs only while there are wounds. Until T18's `Mods`, combat folds its
 own sources: prefix modifiers and characteristics' `per_point` (`Damage`, `Defense`). The
-character's defense is `tuning.combat.defense + Fighting / fighting_divisor` with those folds; the
-skills a swing trains are named in `tuning/combat.ron` (`fighting`, `normal`). A loot roll's
+character's defense is `tuning.combat.defense + Fighting x fighting_defense` with those folds; a
+swing trains the weapon's skill and `tuning/combat.ron`'s `fighting`. A loot roll's
 prefix `loot_bonus` divides the `nothing` weight; `always` rows take their count from the first
 roll's count draw. `combat::swing::{character, foe}` are the numbers the combat page shows.
 `combat::bench_fight` is the bench's day of combat.
@@ -1227,7 +1227,7 @@ pub struct AwayReport {
 
 ```
 crates/game/files/content/            public stand-ins (CI, forks, Dependabot PRs build on them)
-  tree/{chars,groups,pages,skills}.ron      the whole roster: 66 skills and 7 characteristics
+  tree/{chars,groups,pages,skills}.ron      the whole roster: 63 skills and 7 characteristics
   materials.ron
   items/<family>.ron
   actions/<page>.ron                        one file per sidebar page: content tickets don't collide
@@ -1478,7 +1478,7 @@ pub trait SavePart { type Dto; fn to_dto(&self, &Content) -> Self::Dto; fn from_
 - Golden fixtures: `crates/rules/tests/saves/v<N>_<what>.ron` (fresh, mid-gather, mid-away-run,
   in combat, priest, full bank), each loaded by every later build. Engine 2110's `Migrate` replaces
   the chain when it lands; the fixtures stay.
-- Size: a late save (66 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
+- Size: a late save (63 skills, 500 stacks, 100 instances, 300 familiarity rows) is ~60-120 KB
   compact RON; a test asserts a maxed fixture stays under 512 KB (`localStorage` is ~5 MB).
 
 Storage (engine `ProfileStore` through `ctx.storage`; keys `^[a-z0-9_-]{1,64}$`):
@@ -1798,7 +1798,7 @@ table's Keys column, and top-level `Cancel` opening the pause menu.
 | Butchery | Kitchen | Workbench | butchering (corpse queue) | M2 |
 | Farming | Husbandry | Plots | farming (Fields, Garden) | M2 |
 | Ranch | Husbandry | Cards (its first tab is Pens) | ranching | M2 |
-| Combat | Combat | Combat | fighting + modes, weaponless, shield bashing | M1 (one area) |
+| Combat | Combat | Combat | fighting (three styles), weaponless, shield bashing | M1 (one area) |
 | Arms | Combat | Sheet | 8 weapon, knife and shield skills (practice dummy actions) | M1 (sheet), M2 |
 | Archery | Combat | Cards | archery | M2 |
 | Thievery | Combat | Cards | thievery, lockpicking, stealing, traps | M2 |

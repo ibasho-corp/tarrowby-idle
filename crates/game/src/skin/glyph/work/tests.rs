@@ -256,7 +256,7 @@ fn meets(motion: Motion) -> Option<Meets> {
         Motion::Lay => (62, tool, (0, 0), Focus, [-14, -2, 8, 16]),
         Motion::Break => (26, tool, (0, 0), ON, THING),
         Motion::Wall => (38, tool, (0, 0), ON, [-7, -9, 7, 0]),
-        Motion::Throw => (50, By("hand.open"), (0, 0), ON, THING),
+        Motion::Throw => (50, By("hand.shape"), (0, 0), ON, THING),
         Motion::Chisel => (
             26,
             By("item.hammer"),
@@ -265,7 +265,8 @@ fn meets(motion: Motion) -> Option<Meets> {
             [-3, -15, 3, -10],
         ),
         Motion::Sew => (7, tool, (0, 0), ON, THING),
-        Motion::Twist => (20, By("hand.grip"), (0, 0), Focus, [-16, -12, 16, -5]),
+        Motion::Spin => (30, tool, (0, 0), Focus, [-1, -5, 1, 4]),
+        Motion::Twist => (50, By("turner"), (0, 0), Focus, [-1, 16, 1, 18]),
         Motion::Stir => (
             40,
             By("pestle"),
@@ -504,4 +505,251 @@ fn a_tool_is_held_in_its_own_metal() {
         }
     }
     assert!(kinds.len() >= 12, "{kinds:?}");
+}
+
+/// Where each picture's own pixels are: its box in it, from its middle, in
+/// the art's pixels. Nothing round them counts.
+#[derive(Default)]
+struct Drawn {
+    images: std::collections::BTreeMap<&'static str, shuyi::assets::image::Image>,
+    boxes: std::collections::BTreeMap<String, [i32; 4]>,
+}
+
+impl Drawn {
+    /// The box of the pixels of `picture`: left, top, right, foot.
+    fn of(&mut self, picture: Picture) -> [i32; 4] {
+        let key = format!("{picture:?}");
+        if let Some(found) = self.boxes.get(&key) {
+            return *found;
+        }
+        let path = picture.image.path();
+        let image = self.images.entry(path).or_insert_with(|| {
+            crate::skin::ground::decoded(&crate::game().bundle(), picture.image)
+                .unwrap_or_else(|| panic!("{path} can't be read"))
+        });
+        let r = PxRect::from(picture.rect);
+        let across = usize::try_from(image.width).unwrap();
+        let mut found = [FAR, FAR, -FAR, -FAR];
+        for (y, x) in (r.y..r.y + r.h).flat_map(|y| (r.x..r.x + r.w).map(move |x| (y, x))) {
+            let at = usize::try_from(y).unwrap() * across + usize::try_from(x).unwrap();
+            if image.rgba[at * 4 + 3] > 0 {
+                let (dx, dy) = (x - r.x - r.w / 2, y - r.y - r.h / 2);
+                let [left, top, right, foot] = found;
+                found = [
+                    left.min(dx),
+                    top.min(dy),
+                    right.max(dx + 1),
+                    foot.max(dy + 1),
+                ];
+            }
+        }
+        self.boxes.insert(key, found);
+        found
+    }
+}
+
+/// The hand itself in a hand's picture, its cuff too: the arm comes from
+/// outside, so it is always cut.
+fn without_its_arm(name: &str) -> Option<[i32; 4]> {
+    Some(match name {
+        "hand.open" => [-32, -9, 2, 9],
+        "hand.grip" => [-28, -8, 0, 8],
+        "hand.cup" => [-21, -4, 12, 12],
+        "hand.shape" => [-15, -5, 1, 5],
+        "hand.offer" | "hand.empty" => [-24, -8, 6, 8],
+        "hand.sow" => [-8, -8, 8, 8],
+        "hand.hold" => [-12, -10, 12, 14],
+        _ => return None,
+    })
+}
+
+/// What runs out of the picture for good: a long handle held from outside, and
+/// a wall that goes on.
+fn goes_on(motion: Motion, name: &str) -> bool {
+    match motion {
+        Motion::Fell | Motion::Mine | Motion::Spear => name.starts_with("item."),
+        Motion::Wall => name == "a thing",
+        _ => false,
+    }
+}
+
+/// How much of it, a percent, may be out of the picture at work: a pail stands
+/// as low as the animal's feet, which are at the picture's foot.
+fn may_lose(name: &str) -> i32 {
+    if name == "pail.front" { 60 } else { 24 }
+}
+
+/// The most ticks in a row that a hand may be cut by more than it may lose: it
+/// comes in and goes out, and does no work so.
+const HAND_CUT: u32 = 30;
+/// The same for a tool, a prop or a thing.
+const THING_CUT: u32 = 60;
+
+#[test]
+fn nothing_at_work_stands_cut_by_the_pictures_edge() {
+    let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let skin = crate::skin::of(&ctx.game);
+    let Some(art) = skin.art() else { return };
+    let mut drawn = Drawn::default();
+    let mut faults = std::collections::BTreeMap::new();
+    for (_, def) in data.own.actions.iter() {
+        let work = Work::shown(&data.own, def, false);
+        let (length, _) = work.motion.script();
+        let (sizes, edge): (&[(i32, i32)], i32) = if work.motion.outdoors() {
+            (&[(218, 84), (304, 188)], 6)
+        } else {
+            (&[(104, 104)], 4)
+        };
+        for &(w, h) in sizes {
+            let within = Rect::new(0, 0, w, h);
+            let room = Rect::new(edge, edge, w - 2 * edge, h - 2 * edge);
+            let (focus, stage) = set_in(skin.as_ref(), &work, within, room);
+            let mut runs = std::collections::BTreeMap::new();
+            // Twice round, so that what goes on over the end counts whole.
+            for now in 0..u64::try_from(length).unwrap() * 2 {
+                let mut cut = std::collections::BTreeSet::new();
+                for bit in scene(&work, stage, now) {
+                    let (name, picture) = match bit.what {
+                        What::Prop(name) => (name, art.prop(name)),
+                        What::Tool(icon, part, pose) => {
+                            let own = held(skin.as_ref(), icon, part, pose);
+                            (icon, own.or_else(|| skin.picture_of(icon)))
+                        }
+                        What::Icon(icon) => ("a thing", skin.picture_of(icon)),
+                        _ => continue,
+                    };
+                    let Some(picture) = picture else { continue };
+                    let own = without_its_arm(name).unwrap_or_else(|| drawn.of(picture));
+                    let [mut left, top, mut right, foot] = own;
+                    if bit.flip {
+                        (left, right) = (-right, -left);
+                    }
+                    let shows = Rect::new(
+                        focus.0 + (bit.x + left).max(bit.shown[0]) * ZOOM,
+                        focus.1 + (bit.y + top).max(bit.shown[1]) * ZOOM,
+                        ((bit.x + right).min(bit.shown[2]) - (bit.x + left).max(bit.shown[0]))
+                            * ZOOM,
+                        ((bit.y + foot).min(bit.shown[3]) - (bit.y + top).max(bit.shown[1])) * ZOOM,
+                    );
+                    let seen = both(shows, room);
+                    if seen.w > 0 && seen.h > 0 && seen != shows {
+                        let lost = 100 - seen.w * seen.h * 100 / (shows.w * shows.h);
+                        if lost > may_lose(name) && !goes_on(work.motion, name) {
+                            // A prop's frames are one prop.
+                            let mut parts = name.split('.');
+                            let one = [parts.next(), parts.next()].into_iter().flatten();
+                            cut.insert(one.collect::<Vec<_>>().join("."));
+                        }
+                    }
+                }
+                runs.retain(|name, _| cut.contains(name));
+                for name in cut {
+                    let run = runs.entry(name.clone()).or_insert(0);
+                    *run += 1;
+                    let hand = name.starts_with("hand.");
+                    if *run > if hand { HAND_CUT } else { THING_CUT } {
+                        faults.insert((def.id.clone(), name, w), *run);
+                    }
+                }
+            }
+        }
+    }
+    assert!(faults.is_empty(), "cut by the edge: {faults:#?}");
+}
+
+/// A thread runs from the fiber to the spindle, and a cord from what its
+/// strands are of to the stick that turns them, with no gap, at every tick
+/// (ticket 0718).
+#[test]
+fn a_thread_and_a_cord_are_never_broken() {
+    let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let skin = crate::skin::of(&ctx.game);
+    let Some(art) = skin.art() else { return };
+    let mut drawn = Drawn::default();
+    let mut lines = 0;
+    for (_, def) in data.own.actions.iter() {
+        let work = Work::shown(&data.own, def, false);
+        if !matches!(work.motion, Motion::Spin | Motion::Twist) {
+            continue;
+        }
+        let (length, _) = work.motion.script();
+        for now in 0..u64::try_from(length).unwrap() {
+            let bits = scene(&work, Stage::default(), now);
+            // From where to where what is named so shows, down the middle.
+            let mut span = |start: &str| {
+                let named = |b: &&Bit<'_>| match b.what {
+                    What::Prop(name) | What::Tool(name, ..) => name.starts_with(start),
+                    _ => false,
+                };
+                let bit = bits.iter().find(named)?;
+                let picture = match bit.what {
+                    What::Prop(name) => art.prop(name),
+                    What::Tool(icon, part, pose) => held(skin.as_ref(), icon, part, pose),
+                    _ => None,
+                };
+                let [_, top, _, foot] = drawn.of(picture?);
+                let (top, foot) = (bit.y + top, bit.y + foot);
+                Some((bit.x, top.max(bit.shown[1]), foot.min(bit.shown[3])))
+            };
+            let parts: &[&str] = if work.motion == Motion::Spin {
+                &["thread", "item."]
+            } else {
+                &["loop", "strands", "twisted", "turner"]
+            };
+            let Some(first) = span(parts[0]) else {
+                continue;
+            };
+            let fiber = bits.iter().find(|b| matches!(b.what, What::Icon(_)));
+            let fiber = fiber.unwrap_or_else(|| panic!("{}: a thread of nothing", def.id));
+            // An icon's own pixels end a little over its foot.
+            assert!(first.1 <= fiber.y + 6, "{} at {now}: off its fiber", def.id);
+            if now < 12 {
+                // It is still coming down.
+                continue;
+            }
+            lines += 1;
+            let mut foot = first.2;
+            for part in &parts[1..] {
+                let next = span(part).unwrap_or_else(|| panic!("{}: no {part}", def.id));
+                assert_eq!(next.0, first.0, "{} at {now}: {part}", def.id);
+                assert!(next.1 <= foot, "{} at {now}: a gap over {part}", def.id);
+                foot = next.2;
+            }
+        }
+    }
+    assert!(lines > 0);
+}
+
+/// The thread a needle draws is one line from the seam to its eye, not dots
+/// (ticket 0718).
+#[test]
+fn a_needles_thread_is_one_line() {
+    let data = crate::game().data().unwrap_or_else(|e| panic!("{e:?}"));
+    let mut seen = 0;
+    for (_, def) in data.own.actions.iter() {
+        let work = Work::shown(&data.own, def, false);
+        if work.motion != Motion::Sew {
+            continue;
+        }
+        seen += 1;
+        for now in 0..u64::try_from(work.motion.script().0).unwrap() {
+            let bits = scene(&work, Stage::default(), now);
+            let dots = bits
+                .iter()
+                .filter(|b| matches!(b.what, What::Dot(Ink::Parchment, 1, 1)));
+            let thread: Vec<_> = dots.map(|b| (b.x, b.y)).collect();
+            assert!(thread.len() > 8, "{} at {now}", def.id);
+            for two in thread.windows(2) {
+                let (across, down) = (two[1].0 - two[0].0, two[1].1 - two[0].1);
+                assert!(
+                    across.abs() <= 1 && down.abs() <= 1,
+                    "{} at {now}: a gap at {two:?}",
+                    def.id
+                );
+            }
+        }
+    }
+    assert!(seen > 0);
 }

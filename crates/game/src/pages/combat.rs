@@ -1570,14 +1570,15 @@ fn rest_bar(sim: &Sim, fmt: &Fmt) -> BarView {
 /// only one.
 fn styles(sim: &Sim, text: &Text<'_>) -> Vec<ButtonView> {
     let (content, world) = (&sim.content, &sim.world);
-    let tuning = &content.tuning.combat;
-    if tuning.styles.is_empty() {
+    if content.tuning.combat.styles.is_empty() {
         return Vec::new();
     }
     let view = |mode: FightMode| ButtonView {
-        label: tuning
-            .mode_skill(mode)
-            .map_or_default(|skill| text.get(&format!("skill.{}", content.skills.get(skill).id))),
+        label: text.get(match mode {
+            FightMode::Normal => "combat.style.footwork",
+            FightMode::Onslaught => "combat.style.onslaught",
+            FightMode::Guard => "combat.style.guard",
+        }),
         enabled: combat::can_fight_as(content, world, mode),
         lit: world.hunt.style == mode,
     };

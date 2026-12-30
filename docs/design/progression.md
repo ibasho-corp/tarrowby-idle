@@ -9,7 +9,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 ## Summary
 
 The game opens small (one clearing, a few tools, about 9 sidebar rows) and
-grows into a homestead with 66 skills. The first hour teaches the core
+grows into a homestead with 63 skills. The first hour teaches the core
 chain (**gather → refine → make → improve**) and the first meal; the first
 day teaches **time away**; the first week brings the **big choices**
 (priest or improver, a deity, a meditation path); months go to **QL 90+,
@@ -141,9 +141,9 @@ The first playable build proves the core loop end to end.
 | Area | Content |
 |---|---|
 | Skills with actions | Woodcutting, Mining, Digging, Fishing, Foraging, Carpentry, Smithing, Blacksmithing, Cooking, Fighting |
-| Skills that rise passively (and the 7 characteristics) | Footwork, Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw and the other tools' |
+| Skills that rise passively (and the 7 characteristics) | Swords, Axes, Shields, Knives, Carving knife, Hammer, Pickaxe, Saw and the other tools' |
 | Pages | Woodcutting, Mining, Digging, Fishing, Foraging, Carpentry, Smithing, Cooking, Combat, Character; the Arms and Tools sheets; Bank, Pantry, Shop, Log, Settings |
-| Content | 3 trees (birch, pine, oak); rock and 3 ores (iron, copper, tin); planks, shafts, handles, crates, shields and a bed; smelting 3 metals, nails, tool heads and blades, tools fitted together; upgrading metal and wood; 703 cooking recipes, 623 of them to find; the treeline with 4 creatures (Normal mode, fixed drops); the Trader |
+| Content | 3 trees (birch, pine, oak); rock and 3 ores (iron, copper, tin); planks, shafts, handles, crates, shields and a bed; smelting 3 metals, nails, tool heads and blades, tools fitted together; upgrading metal and wood; 703 cooking recipes, 623 of them to find; the treeline with 4 creatures (one style, fixed drops); the Trader |
 | Systems | QL everywhere, tool wear, upgrading, Familiarity, meals, Rested (with a bed), the save, time away with the summary card |
 | Look | the picture look of `look.md` with the bought icons, music and sound |
 

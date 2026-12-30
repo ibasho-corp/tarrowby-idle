@@ -32,6 +32,7 @@ use shuyi::ui::input::PointerInput;
 use super::cards::item_of;
 use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
+use super::rough::{self, BetterView};
 use super::{gear_facts, item_name, refusal_text, toward};
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, PageRef};
@@ -218,6 +219,9 @@ pub struct FootView {
     pub progress: Option<(u32, u32)>,
     /// Start or Stop.
     pub button: ButtonView,
+    /// Whether the button goes to the recipe of a better one instead.
+    #[serde(skip)]
+    pub leads: bool,
 }
 
 /// The thing picked.
@@ -266,6 +270,9 @@ pub struct UpgradeDetail {
     pub pick: Option<PickView>,
     /// Where it is worked on.
     pub foot: FootView,
+    /// What to make in its place, for a free thing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub better: Option<BetterView>,
     /// How the work on it moves, while it runs.
     pub motion: Option<Motion>,
     /// What that work uses: a tool, or a material.
@@ -628,7 +635,7 @@ impl Maker<'_> {
             ),
         };
         Some(UpgradeDetail {
-            start: foot.button.enabled.then_some(start),
+            start: (foot.button.enabled && !foot.leads).then_some(start),
             name: item_name(content, held.item, text),
             icon: icon(held.item),
             ql: fmt.ql(held.ql.0),
@@ -649,6 +656,7 @@ impl Maker<'_> {
             pick: picks::build(sim, ui, self.action, text, fmt)
                 .filter(|_| !profile.steps.is_empty()),
             foot,
+            better: rough::better_view(sim, held.item, text),
             motion,
             using,
         })
@@ -911,7 +919,8 @@ impl Maker<'_> {
         if profile.steps.is_empty() {
             return FootView {
                 first: text.get("upgrade.at_best"),
-                button: button("pages.start", false),
+                button: button("upgrade.see_recipe", true),
+                leads: true,
                 ..FootView::default()
             };
         }
@@ -1052,7 +1061,11 @@ fn press(detail: &UpgradeDetail) -> Vec<Intent> {
     if !detail.foot.button.enabled {
         return Vec::new();
     }
-    detail.start.clone().map(Intent::Run).into_iter().collect()
+    let better = detail.better.as_ref().and_then(|b| b.need.source.as_ref());
+    match better.filter(|_| detail.foot.leads) {
+        Some(place) => vec![super::workbench::visit(place)],
+        None => detail.start.clone().map(Intent::Run).into_iter().collect(),
+    }
 }
 
 /// What the pointer asks of the tab this frame.

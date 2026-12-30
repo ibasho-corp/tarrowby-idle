@@ -3,26 +3,28 @@
 // (D04: gear wears, nothing is lost) and drops. The game's own numbers; no
 // private file replaces them today.
 (tuning: [Combat((
-    // Every swing trains the weapon's skill, Normal fighting and, through
-    // it, Fighting; Fighting / 10 helps every check.
-    fighting: "fighting", normal: "footwork", fighting_divisor: 10,
+    // Every swing trains the weapon's skill and Fighting; Fighting / 10 helps
+    // the character's aim.
+    fighting: "fighting", fighting_divisor: 10,
     // The character's defense before Fighting and Finesse: a new character
-    // about holds its own against large rats. Half its fighting style's skill
-    // is added, so it grows with the places it fights in.
-    defense: "25", mode_defense: "50%",
-    // A weapon or a style never used is as good as this share of Fighting.
+    // about holds its own against large rats. 60% of Fighting is added, so it
+    // grows with the places it fights in.
+    defense: "25", fighting_defense: "60%",
+    // A weapon never used is as good as this share of Fighting.
     floor: "60%",
-    // The other two ways to fight: one hits harder and is hit more, one the
-    // other way round.
+    // The three ways to fight (ticket 0716: no skills): one changes nothing, one
+    // hits harder and is hit more, one the other way round. Each trains
+    // characteristics of its own, beside those of Fighting and of the weapon.
     styles: [
-        (mode: Onslaught, skill: "onslaught", from: "5",
+        (mode: Normal, from: "0", chars: [("quickness", "2%"), ("finesse", "1%")], mods: []),
+        (mode: Onslaught, from: "5", chars: [("might", "2%"), ("quickness", "1%")],
          mods: [(target: Accuracy, op: Add("5")), (target: Damage, op: Pct("20%")), (target: Defense, op: Add("-10"))]),
-        (mode: Guard, skill: "guard", from: "15",
+        (mode: Guard, from: "15", chars: [("endurance", "2%"), ("resolve", "1%")],
          mods: [(target: Accuracy, op: Add("-3")), (target: Damage, op: Pct("-20%")), (target: Defense, op: Add("10"))]),
     ],
-    // A swing's gain per ten seconds of swing time: the weapon's and the
-    // style's skill, and Fighting's own beside its share of theirs.
-    base_gain: "0.03", fighting_gain: "0.025",
+    // A swing's gain per ten seconds of swing time: the weapon's skill, of which
+    // the style's characteristics are shares too, and Fighting.
+    base_gain: "0.03", fighting_gain: "0.031",
     // Crits: about one hit in fourteen, three fifths harder.
     crit: "7%", crit_mult: "1.6",
     // A weapon's damage by its quality.

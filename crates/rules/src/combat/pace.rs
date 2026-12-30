@@ -310,7 +310,7 @@ fn a_swing(
         };
         gain(true) * u128::from(hit) + gain(false) * u128::from(one - hit)
     };
-    let all: u128 = swing::trains(content, world, taught).map(of).sum();
+    let all: u128 = swing::trains(content, taught).map(of).sum();
     all * PARTS / u128::from(one)
 }
 

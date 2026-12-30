@@ -13,6 +13,7 @@ use shuyi::ui::frame::WidgetKey;
 use crate::pages::bank::BankUi;
 use crate::pages::bench_list::{BenchMenu, BenchUi};
 use crate::pages::combat::LootLine;
+use crate::pages::ends::EndsUi;
 use crate::pages::grove::GroveUi;
 use crate::pages::homestead::HomesteadUi;
 use crate::pages::kitchen::KitchenUi;
@@ -87,6 +88,8 @@ pub struct UiState {
     pub bank: BankUi,
     /// The pantry's (ticket 0217).
     pub pantry: BankUi,
+    /// When the work under way and that on the sheet stop (ticket 0708).
+    pub ends: EndsUi,
     /// The workbenches' picked recipes and long lists' filters (ticket 0412).
     pub bench: BenchUi,
     /// The Upgrade tabs' pick and how far to go (ticket 0221).
@@ -203,6 +206,7 @@ impl UiState {
             guide: GuideUi::default(),
             bank: BankUi::default(),
             pantry: BankUi::default(),
+            ends: EndsUi::default(),
             bench: BenchUi::default(),
             upgrade: UpgradeUi::default(),
             kitchen: KitchenUi::default(),

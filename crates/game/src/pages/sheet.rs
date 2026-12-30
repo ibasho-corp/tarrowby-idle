@@ -341,10 +341,8 @@ fn rises(sim: &Sim, skill: SkillId) -> Vec<(PageId, Place)> {
     let content = &sim.content;
     let all = family(sim, skill);
     let mut tools = BTreeSet::new();
-    let mut fights = [content.tuning.combat.fighting, content.tuning.combat.normal]
-        .iter()
-        .flatten()
-        .any(|s| all.contains(s));
+    let fighting = content.tuning.combat.fighting;
+    let mut fights = fighting.is_some_and(|s| all.contains(&s));
     for (_, item) in content.items.iter() {
         let tool = item.tool.as_ref();
         tools.extend(

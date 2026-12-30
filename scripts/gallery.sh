@@ -227,6 +227,9 @@ long-no-match|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__
 long-running|cheat_long_list,cheat_skill_50,cheat_hoard,click_sidebar_cooking__button_0|3
 smithing-forge|click_sidebar_smithing__tab_1|0.2
 smithing-metals|cheat_skill_50,cheat_hoard,click_sidebar_smithing__recipe_9|0.2
+smithing-nails|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0|0.2
+smithing-nails-running|cheat_skill_50,cheat_kit_slice,click_sidebar_smithing__tab_1__recipe_0__button_0|2
+smithing-one|cheat_skill_50,cheat_kit_slice,click_card_0__sidebar_smithing__tab_tools__type_file__recipe_0__button_61|2
 smithing-tools|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__recipe_6|0.2
 smithing-tools-new|click_sidebar_smithing__tab_tools|0.2
 smithing-tools-steel|cheat_skill_50,cheat_hoard,click_sidebar_smithing__tab_tools__type_steel__recipe_4|0.2
@@ -586,7 +589,7 @@ rare-tool|cheat_rares,click_sidebar_bank__tab_2__slot_7|0.2
 rare-strap|cheat_rares,click_sidebar_carpentry__recipe_0|0.2
 rare-strap-chosen|cheat_rares,click_sidebar_carpentry__recipe_0__find_10|0.2
 rare-strap-many|cheat_skill_50,cheat_rares,click_sidebar_carpentry__recipe_19__find_10__find_11|0.2
-rare-strap-running|cheat_rares,click_sidebar_carpentry__recipe_0__find_10__button_0|2
+rare-strap-running|cheat_rares,click_sidebar_carpentry__recipe_0__find_10__button_61|2
 rare-away|cheat_skill_50,cheat_rares,click_card_0,cheat_lucky,cheat_away_1h|1.5
 '
 

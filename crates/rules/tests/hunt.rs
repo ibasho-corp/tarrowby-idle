@@ -679,7 +679,7 @@ fn an_alpha_has_more_health_and_leaves_twice_as_much() {
 }
 
 #[test]
-fn a_style_changes_both_sides_and_trains_its_own_skill() {
+fn a_style_changes_both_sides_and_trains_characteristics_of_its_own() {
     let mut sim = at(20, 7);
     let style = |mode| Command::Fight(FightCmd::Style(mode));
     let foe = |prefix: Option<PrefixId>, sim: &Sim| Foe {
@@ -694,7 +694,7 @@ fn a_style_changes_both_sides_and_trains_its_own_skill() {
         let its = swing::foe(&sim.content, &sim.world, &foe);
         (mine.eff.0 / 100_000, mine.mults[1], its.defense.0 / 100_000)
     };
-    // 30 + 20 / 10 + 50% of 20; Slash finds a boar soft.
+    // 30 + 60% of 20; Slash finds a boar soft.
     assert_eq!(sides(&sim), (240, Mult(10_000), 420));
     let (mine, ..) = swing::character(&sim.content, &sim.world, &foe(None, &sim)).unwrap();
     assert_eq!(mine.mults[2], Mult(12_500));
@@ -702,12 +702,26 @@ fn a_style_changes_both_sides_and_trains_its_own_skill() {
     assert_eq!(sides(&sim), (290, Mult(12_000), 320));
     sim.apply(&style(FightMode::Guard)).unwrap();
     assert_eq!(sides(&sim), (210, Mult(8_000), 520));
-    let command = engage(&sim, None);
-    sim.apply(&command).unwrap();
-    advance(&mut sim, HOUR);
-    let points = |sim: &Sim, name| sim.world.skill(sim.content.skills.names.get(name).unwrap());
-    assert!(points(&sim, "guard") > Pts::points(20));
-    assert_eq!(points(&sim, "normal_fighting"), Pts::points(20));
+    // One swing in each: the same Fighting, and what the style trains.
+    let reason = sim.content.chars.find("reason").unwrap().0;
+    let fighting = sim.content.skills.names.get("fighting").unwrap();
+    let a_swing = |mode| {
+        let mut sim = sim.clone();
+        sim.world.hunt.style = mode;
+        let command = engage(&sim, Some("boar"));
+        sim.apply(&command).unwrap();
+        let events = until_swung(&mut sim);
+        let gained = |e: &Event| match e {
+            Event::CharGained { ch, by } if *ch == reason => Some(by.0),
+            _ => None,
+        };
+        let taught = sim.world.skill(fighting).0 - Pts::points(20).0;
+        (taught, events.iter().filter_map(gained).sum::<u32>())
+    };
+    let [plain, guard] = [FightMode::Normal, FightMode::Guard].map(a_swing);
+    assert!(plain.0 > 0 && guard.0 > 0, "{plain:?} {guard:?}");
+    // Fighting trains Reason too, by 1% of 0.031; Guard by 2% of 0.03 beside it.
+    assert!(guard.1 > 2 * plain.1, "{plain:?} {guard:?}");
     // Not open yet.
     let mut young = at(14, 7);
     assert_eq!(
@@ -720,6 +734,21 @@ fn a_style_changes_both_sides_and_trains_its_own_skill() {
     young.world.skills[usize::from(hatchet.0)] = Pts::points(1);
     // 30 + 50 / 10 + the hatchet's 2
     assert_eq!(sides(&young).0, 370);
+}
+
+/// The events up to the character's first swing, its own in.
+fn until_swung(sim: &mut Sim) -> Vec<Event> {
+    let mut all = Vec::new();
+    for _ in 0..10_000 {
+        all.extend(advance(sim, 1));
+        if all
+            .iter()
+            .any(|e| matches!(e, Event::Combat(CombatEvent::Swung { .. })))
+        {
+            return all;
+        }
+    }
+    panic!("no swing");
 }
 
 fn saved(sim: &Sim) -> Sim {

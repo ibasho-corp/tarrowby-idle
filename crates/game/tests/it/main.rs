@@ -21,6 +21,7 @@ mod great;
 mod homestead;
 mod kitchen;
 mod look;
+mod making;
 mod modal;
 mod mouse;
 mod names;

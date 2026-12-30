@@ -11,7 +11,8 @@ use rules::event::StopReason;
 use rules::roads::{self, Laid, RoadEvent};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Pick, Rarity, Until};
-use rules::units::{Chance, Coins, Pts, Ql};
+use rules::units::{Coins, Pts, Ql};
+use rules::work::ends::ends;
 use rules::{
     ActionId, Command, Event, ItemId, Refusal, RoadId, Sim, SkillId, Steps, bank_cmd, save,
 };
@@ -372,25 +373,30 @@ fn the_forecast_is_what_playing_takes() {
     let near = |a: u64, b: u64| a.abs_diff(b) * 100 <= b * 8;
     assert!(near(says.needs[0].0, used), "{says:?}, used {used}");
     assert!(near(says.steps, steps), "{says:?}, took {steps}");
-    let (lasts, _) = says.lasts.unwrap();
-    assert!(near(lasts * used, 9_000 * steps), "{says:?}");
 }
 
-/// A tool that gives a load's materials back now and then makes them last longer.
+/// Laying ends for want of materials when it is told to (ticket 0708).
 #[test]
-fn the_forecast_counts_the_materials_given_back() {
-    let mut sim = sim();
-    skill(&mut sim, "carpentry", 90);
-    give(&mut sim, "grit", 9_000, 40);
-    let lay = action(&sim, "lay_wood_grit");
-    let mut plan = sim.plan(lay, None).unwrap();
-    plan.chance = Chance::ONE;
-    let without = roads::forecast(&sim, lay, &plan).unwrap();
-    plan.refund = Chance(Chance::ONE.0 / 2);
-    let with = roads::forecast(&sim, lay, &plan).unwrap();
-    assert_eq!(with.attempts, without.attempts);
-    let lasts = |f: &roads::Forecast| f.lasts.unwrap().0;
-    assert_eq!(lasts(&with), 2 * lasts(&without), "{with:?}, {without:?}");
+fn laying_ends_when_it_is_told_to() {
+    const SEEDS: u64 = 40;
+    let mut told = 0;
+    let mut steps = 0;
+    for seed in 0..SEEDS {
+        let mut sim = Sim::new(with_roads(), seed);
+        skill(&mut sim, "carpentry", 90);
+        give(&mut sim, "grit", 300, 40);
+        let lay = action(&sim, "lay_wood_grit");
+        told += ends(&sim, (lay, None, Until::Forever), &[]).unwrap().steps;
+        start(&mut sim, "lay_wood_grit", Until::Forever).unwrap();
+        while !sim.world.activity.is_idle() {
+            advance(&mut sim, 10);
+            steps += 10;
+        }
+    }
+    assert!(
+        told.abs_diff(steps) * 100 <= steps * 5,
+        "{told}, took {steps}"
+    );
 }
 
 #[test]

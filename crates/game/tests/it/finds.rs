@@ -3,7 +3,7 @@
 //! and what an away report says of it.
 
 use game::fmt::Fmt;
-use game::pages::workbench::RecipeDetail;
+use game::pages::workbench::{RecipeDetail, item};
 use game::shell::Shell;
 use game::shell::finds::{Card, Found, STAYS, hit};
 use game::shell::modal;
@@ -181,7 +181,9 @@ fn a_rare_log_goes_from_its_card_to_the_saw_and_is_used_up_there() {
     let strap = shown.rare.clone().unwrap();
     assert!(strap.trays[0].chosen, "one of it is chosen");
     assert!(strap.odds.starts_with("Rare "), "{}", strap.odds);
-    assert_eq!(shown.button.label, h.ctx().text("rare.make_one"));
+    let one = shown.one.clone().unwrap();
+    assert_eq!(one.label, h.ctx().text("pages.make_one"));
+    assert!(one.enabled && !shown.button.enabled, "one at a time");
     // Its chance is the plan's, and the list said the same.
     let chance = strap.odds.trim_start_matches("Rare ").to_owned();
     assert!(
@@ -189,7 +191,7 @@ fn a_rare_log_goes_from_its_card_to_the_saw_and_is_used_up_there() {
             .note
             .contains(&chance)
     );
-    click_hit(&mut h, widget::BUTTON, 0);
+    click_hit(&mut h, widget::BUTTON, item::MAKE_ONE);
     let work = |h: &H| shell(h).session().sim.world.activity.clone();
     assert!(detail(&h).active);
     let mut tries = 0;
@@ -274,8 +276,8 @@ fn a_recipe_that_runs_plainly_can_still_take_a_rare_unit() {
     click_hit(&mut h, widget::FIND, hit::PICK);
     let chosen = detail(&h);
     assert!(!chosen.active, "with it, it is another job");
-    assert_eq!(chosen.button.label, h.ctx().text("rare.make_one"));
-    click_hit(&mut h, widget::BUTTON, 0);
+    assert!(chosen.one.as_ref().unwrap().enabled && !chosen.button.enabled);
+    click_hit(&mut h, widget::BUTTON, item::MAKE_ONE);
     assert!(detail(&h).active);
     assert!(detail(&h).rare.as_ref().unwrap().runs);
     for _ in 0..200 {

@@ -61,6 +61,12 @@ Built in this order, after upgrading (0220), more smithing
 
 Until one is built its page is hidden.
 
+## Before 1.0 (M4)
+
+- 0717: in the version right before the release, ask Nick whether Fighting gets a tree of
+  passive bonuses bought with coins, and each weapon skill a tree of its own, and whether
+  that goes in 1.0 or after.
+
 ## After 1.0
 
 - Locksmithing: after 1.0.

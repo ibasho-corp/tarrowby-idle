@@ -105,7 +105,7 @@ fn nights_on_the_weakest_foe_end_in_the_thirties() {
         assert_eq!(caught_up, Ok(()));
         assert_eq!(sim.world.skills, away.world.skills, "night {night}");
     }
-    for id in ["fighting", "swords", "footwork", "shields"] {
+    for id in ["fighting", "swords", "shields"] {
         let level = sim.world.skill(skill(&content, id)).whole();
         assert!((10..=39).contains(&level), "{id}: {level}");
     }
@@ -117,10 +117,10 @@ fn nights_on_the_weakest_foe_end_in_the_thirties() {
     assert!(more > 0 && more < Pts::points(1).0, "{more}");
 }
 
-/// A fighter whose style or weapon is new learns that from a weak foe, and no
-/// Fighting by it.
+/// A fighter whose weapon is new learns that from a weak foe, and no Fighting
+/// by it.
 #[test]
-fn a_new_style_against_a_weak_foe_is_no_way_round() {
+fn a_new_weapon_against_a_weak_foe_is_no_way_round() {
     let content = content();
     let (rat, _) = content
         .creatures
@@ -128,10 +128,10 @@ fn a_new_style_against_a_weak_foe_is_no_way_round() {
         .unwrap_or_else(|| panic!("no rat"));
     let mut sim = Sim::new(content.clone(), 1);
     sim.world.skills.fill(Pts::points(60));
-    let [fighting, footwork] = ["fighting", "footwork"].map(|id| skill(&content, id));
-    sim.world.skills[usize::from(footwork.0)] = Pts::points(1);
+    let [fighting, swords] = ["fighting", "swords"].map(|id| skill(&content, id));
+    sim.world.skills[usize::from(swords.0)] = Pts::points(1);
     assert!(fight(&mut sim, rat, 12 * HOUR));
-    assert!(sim.world.skill(footwork) > Pts::points(10));
+    assert!(sim.world.skill(swords) > Pts::points(10));
     let more = sim.world.skill(fighting).0 - Pts::points(60).0;
     assert!(more < Pts::points(1).0 / 4, "{more}");
 }

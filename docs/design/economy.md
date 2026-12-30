@@ -154,18 +154,19 @@ Always available from the Shop row in the sidebar.
 **Buys**: anything not locked, at 40% of its value above. Bulk sell with a
 quantity box, "all", "all but 1".
 
-**Gives away** a basic tool of each kind that work needs (hatchet, pickaxe,
-hammer, carving knife, saw...), a basic sword and a basic shield, all QL 5, free, worth nothing when sold, and
+**Gives away** a stone or wooden tool of each kind that work needs (hatchet, pickaxe,
+hammer, carving knife, saw...), a stone sword and a wooden shield, all QL 5, free, worth nothing when sold, and
 shown only to a player with nothing of that kind, so no one is stranded
 without a tool. Better tools are made. Decided: 2026-12-22. Source: ticket 0214
 (the sword and the shield: ticket 0219).
 Nick's words: "just make them uniform across the board in QL and being free".
+They are worse than any made one ([`quality.md`](quality.md) §4, *The free tools*).
 
 **Sells** (at the prices in `shops.ron`):
 
 | Stock | Notes |
 |---|---|
-| What upgrading uses | animal fat at QL 20; a basic file for nothing |
+| What upgrading uses | animal fat at QL 20; a stone file for nothing |
 | Kitchen foods | milk, fowl, mutton, pepper, raisins, ginger, cinnamon, sugar, lemon and eggs, at QL 40 |
 | Bank slots | as above |
 | The Seed stall | a first sowing of every crop, from the level it is grown at, at twice its value |

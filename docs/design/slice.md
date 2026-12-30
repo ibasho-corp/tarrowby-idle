@@ -24,7 +24,7 @@ it from end to end.
 | Build better hearths, forges, ovens, smelters and kilns, and pick what their fires burn | Homestead |
 | See the quality of everything made, and what sets it | every card and recipe |
 | Search, sort by tab, lock and sell what is held | Bank, Pantry |
-| Buy more bank slots, fat and kitchen foods; take a basic tool, sword or shield for nothing when they have none of its kind | Shop |
+| Buy more bank slots, fat and kitchen foods; take a stone or wooden tool, sword or shield for nothing when they have none of its kind | Shop |
 | Fight four creatures at the treeline with a sword and a shield, flee when too hurt, heal, go back | Combat |
 | See every skill, characteristic, arm and tool, and where each rises; choose the weapon and the shield to fight with | Character, Arms, Tools |
 | Read what happened | Log |

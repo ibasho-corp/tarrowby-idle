@@ -252,6 +252,10 @@ What a scene keeps to:
   card's picture may have a second one for that, `<action>.work`, and one
   without what the scene draws itself, so no tool is seen twice.
 - **No hand over a head.** No hand or arm is ever over an animal's head.
+- **Whole, or on its way** (0718). What works in the picture is in it whole. The
+  edge cuts only what is coming in or going out, an arm, a long handle held from
+  outside, a wall that goes on and the foot of a milk pail. A thread or a cord
+  is one line, from what it is made of to what it runs to.
 - **What is found lands in the middle** of its basket or of the card's tray.
 - **Nothing that reads as rude.** Look at the bare outline of every frame. No
   round things at the foot of a long one, no fist that slides on a rod, no rod
@@ -289,6 +293,9 @@ The scenes:
   strikes sparks, ore melts in a crucible, parts are knocked together. A chisel
   stands on a squared block and splits it; stones are knocked level in a row; a
   shuttle goes to and fro in a loom; candles are dipped.
+- A spindle turns under the fiber and sinks as the thread is drawn out, and the
+  thread is wound on it, more each time (0718). A stick turned at the foot of two
+  or three strands winds them into a string, a cord or a rope.
 - A spade tips its load on a road and pats it flat; a stone is set and knocked
   level; in the yard a hammer breaks one, chips flying (0227).
 - An upgrade's step (`Motion::of_step`, 0221) works on the thing itself: it lies

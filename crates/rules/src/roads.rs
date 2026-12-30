@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::allow::{self, Taker};
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, Input};
+use crate::content::kinds::action::Input;
 use crate::content::kinds::road::RoadDef;
 use crate::event::{Event, Sink, StopReason};
 use crate::ids::{ActionId, RoadId};
@@ -37,6 +37,7 @@ use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
 use crate::state::{Pick, World};
 use crate::units::{Chance, Ql, mul_div};
+use crate::work::ends::each_uses;
 use crate::work::plan::{Plan, weighted};
 use crate::work::stop_of;
 
@@ -223,8 +224,6 @@ pub struct Forecast {
     /// For each input, how many units the stretch still uses and how many
     /// are held.
     pub needs: Vec<(u64, u64)>,
-    /// How long what is held lasts, in steps, and which input ends first.
-    pub lasts: Option<(u64, usize)>,
 }
 
 /// About how much `action`, planned as `plan`, still takes for its stretch at
@@ -247,8 +246,7 @@ pub fn forecast(sim: &Sim, action: ActionId, plan: &Plan) -> Option<Forecast> {
     let attempts = loads.saturating_mul(one).div_ceil(chance);
     let step = u64::from(plan.steps.max(1));
     let mut needs = Vec::with_capacity(def.inputs.len());
-    let mut lasts: Option<(u64, usize)> = None;
-    for (n, input) in def.inputs.iter().enumerate() {
+    for input in &def.inputs {
         let (count, held) = (
             count_of(input),
             held(sim, action, input, sim.world.settings.pick(action)),
@@ -260,27 +258,12 @@ pub fn forecast(sim: &Sim, action: ActionId, plan: &Plan) -> Option<Forecast> {
             u64::try_from(need).unwrap_or(u64::MAX).max(count.into()),
             held,
         ));
-        let time = u128::from(held) * u128::from(one) / u128::from(each.max(1)) * u128::from(step);
-        let time = u64::try_from(time).unwrap_or(u64::MAX);
-        if lasts.is_none_or(|(least, _)| time < least) {
-            lasts = Some((time, n));
-        }
     }
     Some(Forecast {
         attempts,
         steps: attempts.saturating_mul(step),
         needs,
-        lasts,
     })
-}
-
-/// How many units of an input of `count` an attempt of `def` uses on
-/// average, in parts per billion: a success gives them back at the chance `back`.
-fn each_uses(def: &ActionDef, count: u32, chance: u64, back: Chance) -> u64 {
-    let one = u64::from(Chance::ONE.0);
-    let used = chance - mul_div(chance, back.0.into(), one).min(chance);
-    let missed = def.fail_consumes.apply(count.into());
-    u64::from(count) * used + missed * one.saturating_sub(chance)
 }
 
 /// How many units a load takes of `input`.

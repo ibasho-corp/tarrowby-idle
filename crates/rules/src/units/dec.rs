@@ -373,7 +373,7 @@ pub fn parse_weight(text: &str) -> Result<Grams, DecError> {
 
 /// A content value of unit `T`, read from text or a whole number, never a
 /// float.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Dec<T>(pub T);
 
 struct DecVisitor<T>(PhantomData<T>);

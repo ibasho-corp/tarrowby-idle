@@ -734,11 +734,14 @@ pub fn throw(set: &mut Set<'_>) {
     };
     set.icon(thing, wobble, y - away);
     set.splash([Ink::Tan, Ink::Bark], PLOP, (0, top - 2));
-    // Open hands close in from both sides, go up along the clay, and let go.
-    let apart = 32 - set.go(PLOP, 30, 0, 24) + set.go(82, 96, 0, 24);
+    // Small hands, whole beside it: they close in from both sides, go up
+    // along the clay, and let go.
+    let apart = 31 - set.go(PLOP, 30, 0, 24) + set.go(82, 96, 0, 26);
+    // What is made is slimmer than the clay.
+    let apart = apart - set.go(UP - 6, UP + 2, 0, 2);
     let rise = set.go(34, UP, 0, 4) - set.go(UP, 80, 0, 3);
-    set.prop("hand.open", -apart, y + 2 - rise);
-    set.prop("hand.open", apart, y + 2 - rise).flip = true;
+    set.prop("hand.shape", -apart, y + 2 - rise);
+    set.prop("hand.shape", apart, y + 2 - rise).flip = true;
 }
 
 /// A needle goes in and out along a seam, its thread after it, stitches
@@ -746,6 +749,8 @@ pub fn throw(set: &mut Set<'_>) {
 pub fn sew(set: &mut Set<'_>) {
     const STITCH: i32 = 24;
     const STITCHES: i32 = 4;
+    // Of its thread, so many that they touch.
+    const PARTS: i32 = 40;
     board(set);
     let y = TOP - LIES;
     set.icon(set.work.makes, 0, y);
@@ -767,31 +772,200 @@ pub fn sew(set: &mut Set<'_>) {
     // The thread, from the last stitch to its eye, slack.
     let eye = (x + 9, point - 9);
     let (sx, sy) = (place(n - 1) + 1, y - 1);
-    for step in 1..16 {
-        let tx = sx + (eye.0 - sx) * step / 16;
-        let sag = step * (16 - step) / 12;
-        let ty = sy + (eye.1 - sy) * step / 16 - sag;
+    for step in 1..PARTS {
+        let tx = sx + (eye.0 - sx) * step / PARTS;
+        let sag = PARTS - step;
+        let ty = sy + step * (2 * (eye.1 - sy) - sag) / (2 * PARTS);
         set.dot(Ink::Parchment, tx, ty, 1, 1);
     }
 }
 
-/// Two strands wind round each other over what they make.
-pub fn twist(set: &mut Set<'_>) {
-    const ROUND: [i32; 12] = [0, 2, 4, 5, 4, 2, 0, -2, -4, -5, -4, -2];
-    let turned = set.t / 3;
-    set.icon(set.work.makes, 0, 12);
-    for (strand, inks) in [(0, [Ink::Tan, Ink::Dim]), (6, [Ink::Parchment, Ink::Tan])] {
-        for n in -7..=7 {
-            let place = at((n + turned + strand).rem_euclid(12), 12);
-            // The one in front is lighter.
-            let ink = inks[usize::from(ROUND[(place + 3) % 12] < 0)];
-            set.dot(ink, n * 2, ROUND[place] - 9, 2, 2);
-        }
+/// The row of `rows` one of whose words is in the icon's id `made`; the first
+/// where none is.
+fn row_of<T: Copy>(rows: &[(&str, T)], made: &str) -> T {
+    let words = |word: &str| made.split(['.', '_']).any(|w| w == word);
+    rows.iter().find(|r| words(r.0)).unwrap_or(&rows[0]).1
+}
+
+/// What is made at the bench's middle, there from tick `from`: it lights up,
+/// and drops out of the scene by the end.
+fn done(set: &mut Set<'_>, from: i32, y: i32) {
+    if set.t >= from {
+        let hop = set.arc(from, from + 12, 4);
+        let gone = set.fall(set.long - 13, set.long - 1, 0, 40);
+        let shine = u8::try_from(200 - (set.t - from).min(40) * 5).unwrap_or(0);
+        set.add(What::Glow(56, shine), 0, y);
+        set.icon(set.work.makes, 0, y - hop + gone);
+        set.splash([Ink::HeatTip, Ink::Vellum], from, (0, y));
     }
-    let pull = [0, 1, 2, 1][at(set.t / 9, 4)];
-    // One from each side, on the strands' ends.
-    set.prop("hand.grip", 14 + pull, -9).flip = true;
-    set.prop("hand.grip", -14 - pull, -9);
+}
+
+/// A spindle turns on its thread and sinks as the thread is drawn out of the
+/// fiber over it; then the thread is wound on, and there is more round it each
+/// time. No hands: at this size they would hide it.
+pub fn spin(set: &mut Set<'_>) {
+    // check-text: not player text, words of icons' ids and pictures' names
+    const THREADS: [(&str, (&str, [&str; 9])); 4] = [
+        (
+            "nettle",
+            (
+                "thread.nettle",
+                [
+                    "cop.nettle.0.0",
+                    "cop.nettle.0.1",
+                    "cop.nettle.0.2",
+                    "cop.nettle.1.0",
+                    "cop.nettle.1.1",
+                    "cop.nettle.1.2",
+                    "cop.nettle.2.0",
+                    "cop.nettle.2.1",
+                    "cop.nettle.2.2",
+                ],
+            ),
+        ),
+        (
+            "linen",
+            (
+                "thread.linen",
+                [
+                    "cop.linen.0.0",
+                    "cop.linen.0.1",
+                    "cop.linen.0.2",
+                    "cop.linen.1.0",
+                    "cop.linen.1.1",
+                    "cop.linen.1.2",
+                    "cop.linen.2.0",
+                    "cop.linen.2.1",
+                    "cop.linen.2.2",
+                ],
+            ),
+        ),
+        (
+            "wool",
+            (
+                "thread.wool",
+                [
+                    "cop.wool.0.0",
+                    "cop.wool.0.1",
+                    "cop.wool.0.2",
+                    "cop.wool.1.0",
+                    "cop.wool.1.1",
+                    "cop.wool.1.2",
+                    "cop.wool.2.0",
+                    "cop.wool.2.1",
+                    "cop.wool.2.2",
+                ],
+            ),
+        ),
+        (
+            "silk",
+            (
+                "thread.silk",
+                [
+                    "cop.silk.0.0",
+                    "cop.silk.0.1",
+                    "cop.silk.0.2",
+                    "cop.silk.1.0",
+                    "cop.silk.1.1",
+                    "cop.silk.1.2",
+                    "cop.silk.2.0",
+                    "cop.silk.2.1",
+                    "cop.silk.2.2",
+                ],
+            ),
+        ),
+    ];
+    const DRAWS: i32 = 3;
+    const FROM: i32 = 14;
+    const LONG: i32 = 25;
+    const DOWN: i32 = 19;
+    let draw = ((set.t - FROM) / LONG).clamp(0, DRAWS - 1);
+    let from = FROM + draw * LONG;
+    let used = FROM + DRAWS * LONG;
+    let hook = -5 + set.go(from, from + DOWN, 0, 8) - set.go(from + DOWN, from + LONG, 0, 8);
+    let turn = set.t / 2;
+    // A spinning wheel isn't drawn at work yet: its thread is spun on this too.
+    // check-text: not player text, words of the tools' icon ids
+    let own = set.work.tool.filter(|tool| tool.contains("spindle"));
+    let spindle = own.unwrap_or("item.spindle");
+    set.add(What::Tool(spindle, "", turn % 6), 0, hook);
+    let (thread, cops) = row_of(&THREADS, set.work.makes);
+    let wound = draw - 1 + i32::from(set.t >= from + DOWN + 3);
+    if wound >= 0 && set.t < used {
+        set.prop(cops[at(wound * 3 + turn % 3, 9)], 0, hook);
+    }
+    if set.t < used {
+        // The fiber comes with the end of the thread, which is hooked on.
+        let y = -16 - set.go(0, 12, 24, 0);
+        if y + 6 < hook {
+            set.prop(thread, 0, y + 6).shown[3] = hook + 1;
+        }
+        set.icon(set.taken(set.turn), 0, y);
+    }
+    done(set, used, 5);
+}
+
+/// A cord's pictures: where its strands come out, the strands, and the cord as
+/// it turns.
+type Cord = ([&'static str; 2], [&'static str; 3]);
+
+/// Strands come out of what they are of and part, and a stick turned at their
+/// foot winds them round each other, from the foot up.
+pub fn twist(set: &mut Set<'_>) {
+    // check-text: not player text, words of icons' ids and pictures' names
+    const CORDS: [(&str, Cord); 4] = [
+        (
+            "string",
+            (
+                ["loop.string", "strands.string"],
+                ["twisted.string.0", "twisted.string.1", "twisted.string.2"],
+            ),
+        ),
+        (
+            "cord",
+            (
+                ["loop.cord", "strands.cord"],
+                ["twisted.cord.0", "twisted.cord.1", "twisted.cord.2"],
+            ),
+        ),
+        (
+            "rope",
+            (
+                ["loop.rope", "strands.rope"],
+                ["twisted.rope.0", "twisted.rope.1", "twisted.rope.2"],
+            ),
+        ),
+        (
+            "bowstring",
+            (
+                ["loop.bowstring", "strands.bowstring"],
+                [
+                    "twisted.bowstring.0",
+                    "twisted.bowstring.1",
+                    "twisted.bowstring.2",
+                ],
+            ),
+        ),
+    ];
+    const TURNS: [&str; 4] = ["turner.0", "turner.1", "turner.2", "turner.3"];
+    const FOOT: i32 = 18;
+    const WOUND: i32 = 88;
+    let ([top, strands], twisted) = row_of(&CORDS, set.work.makes);
+    let turning = set.in_(18, WOUND);
+    let turn = if turning { set.t / 4 } else { 0 };
+    if set.t < WOUND {
+        let y = -16 - set.go(0, 12, 24, 0);
+        // Where they meet.
+        let meet = FOOT - 3 - set.go(18, WOUND - 4, 0, 15) - set.go(0, 12, 24, 0);
+        if set.t >= 12 {
+            set.prop(twisted[at(turn, 3)], 0, meet).shown[3] = FOOT;
+        }
+        set.prop(top, 0, y + 4);
+        set.prop(strands, 0, meet + 1).shown[1] = y + 8;
+        set.icon(set.taken(set.turn), 0, y);
+    }
+    set.prop(TURNS[at(turn, 4)], 0, FOOT);
+    done(set, WOUND, 3);
 }
 
 /// Something drops in a mortar, and a pestle grinds it, round and round.

@@ -189,8 +189,11 @@ pub struct NextView {
     pub icon: IconRef,
     /// What it gives.
     pub gives: String,
-    /// How much of it is built, in words.
+    /// How much of it is built, in words, and when the rest is.
     pub words: String,
+    /// The first of the two.
+    #[serde(skip)]
+    pub pieces: String,
     /// The same, for its bar.
     pub built: (u32, u32),
     /// What the rest of it takes.
@@ -806,9 +809,10 @@ fn next_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Next
     let chance = u64::from(plan.chance.0).max(1);
     let time = u64::from(left) * u64::from(plan.steps);
     let time = time * u64::from(rules::Chance::ONE.0) / chance;
+    let of = ctx.text_with("home.pieces", &words);
+    let how_far = ctx.text_with("home.pieces_of", &[("part", &part), ("built", &of)]);
     let time = [
-        ("part", &part as _),
-        ("built", &ctx.text_with("home.pieces", &words) as _),
+        ("pieces", &how_far as _),
         ("time", &fmt.duration_steps(time) as _),
     ];
     let quality = if plan.ql.1 > Ql::ZERO && !plan.takes.is_empty() {
@@ -832,6 +836,7 @@ fn next_view(sim: &Sim, p: ProjectId, text: &Text<'_>, fmt: &Fmt) -> Option<Next
         icon: icon_of(content, project),
         gives: gives(def, plan.ql.1.max(Ql(20 * Ql::SCALE)), text, fmt).join(" · "),
         words: ctx.text_with("home.pieces_left", &time),
+        pieces: how_far,
         built: (done, pieces),
         needs: needs(sim, (project, action), text, fmt),
         quality,

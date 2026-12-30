@@ -47,7 +47,7 @@ use crate::event::{Event, Sink, StopReason};
 use crate::gear;
 pub use crate::gear::{shield, weapon};
 use crate::hunt;
-use crate::ids::{AreaId, CreatureId, ItemId, PrefixId, SkillId};
+use crate::ids::{AreaId, CharId, CreatureId, ItemId, PrefixId, SkillId};
 use crate::improve;
 use crate::loot;
 use crate::medicine::{self, Moment};
@@ -100,10 +100,10 @@ pub enum FightCmd {
 }
 
 /// How the character fights: what each style gives, trains and asks for is
-/// the tuning's (`CombatTuning::normal`, `CombatTuning::styles`).
+/// the tuning's (`CombatTuning::styles`). It has no level of its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FightMode {
-    /// Balanced: trains Normal fighting.
+    /// Balanced.
     #[default]
     Normal,
     /// Hits harder, is hit more.
@@ -304,14 +304,11 @@ pub enum CombatEvent {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawCombat {
-    /// The parent of every fight mode, trained by every swing.
+    /// Fighting, trained by every swing.
     #[serde(default)]
     pub fighting: Option<String>,
-    /// Normal mode's skill, trained by its swings.
-    #[serde(default)]
-    pub normal: Option<String>,
-    /// What Fighting's level is divided by in a swing's check and in the
-    /// character's defense (10 if not written).
+    /// What Fighting's level is divided by in a swing's check (10 if not
+    /// written).
     #[serde(default)]
     pub fighting_divisor: Option<u32>,
     /// The character's defense before Fighting and characteristics.
@@ -348,19 +345,18 @@ pub struct RawCombat {
     /// What full protein adds to that.
     #[serde(default)]
     pub food_heal: Option<Dec<Mult>>,
-    /// The share of the fighting style's skill added to the character's
-    /// defense (none if not written).
+    /// The share of Fighting added to the character's defense (a tenth if
+    /// not written).
     #[serde(default)]
-    pub mode_defense: Option<Dec<Mult>>,
-    /// The share of Fighting a weapon's and a style's skill count as at
-    /// least, so a new one is no useless one (none if not written).
+    pub fighting_defense: Option<Dec<Mult>>,
+    /// The share of Fighting a weapon's skill counts as at least, so a new
+    /// one is no useless one (none if not written).
     #[serde(default)]
     pub floor: Option<Dec<Mult>>,
-    /// What a swing teaches Fighting itself per ten seconds, beside its
-    /// share of its styles' (none if not written).
+    /// What a swing teaches Fighting per ten seconds (nothing if not written).
     #[serde(default)]
     pub fighting_gain: Option<Dec<Pts>>,
-    /// The other ways to fight.
+    /// The ways to fight.
     #[serde(default)]
     pub styles: Vec<RawStyle>,
     /// How long a dead character is out.
@@ -395,29 +391,30 @@ pub struct SetDef {
     pub mods: Vec<Modifier>,
 }
 
-/// A way to fight but the first, as content writes it.
+/// A way to fight, as content writes it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RawStyle {
     /// Which.
     pub mode: FightMode,
-    /// The skill its swings train.
-    pub skill: String,
     /// The level of Fighting it opens at.
     pub from: Dec<Pts>,
+    /// The characteristics its swings train, with their shares of a gain of
+    /// `base_gain`, beside those of Fighting and of the weapon's skill.
+    pub chars: Vec<(String, Dec<Mult>)>,
     /// What it changes: `Accuracy`, `Damage`, `Defense`.
     pub mods: Vec<RawModifier>,
 }
 
-/// A way to fight but the first.
+/// A way to fight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Style {
     /// Which.
     pub mode: FightMode,
-    /// The skill its swings train.
-    pub skill: SkillId,
     /// The level of Fighting it opens at.
     pub from: Pts,
+    /// The characteristics its swings train, with their shares.
+    pub chars: Vec<(CharId, Mult)>,
     /// What it changes.
     pub mods: Vec<Modifier>,
 }
@@ -425,11 +422,9 @@ pub struct Style {
 /// The combat tuning, built: swings, wounds, fleeing, death and drops.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CombatTuning {
-    /// The parent of every fight mode (`None`: nothing trains it).
+    /// Fighting (`None`: nothing trains it).
     pub fighting: Option<SkillId>,
-    /// Normal mode's skill.
-    pub normal: Option<SkillId>,
-    /// What Fighting's level is divided by in checks and defense.
+    /// What Fighting's level is divided by in a swing's check.
     pub fighting_divisor: u32,
     /// The character's defense before Fighting and characteristics.
     pub defense: Pts,
@@ -455,13 +450,13 @@ pub struct CombatTuning {
     pub rest_heal: Mult,
     /// What full protein adds to that.
     pub food_heal: Mult,
-    /// The share of the fighting style's skill added to its defense.
-    pub mode_defense: Mult,
-    /// The share of Fighting a weapon's and a style's skill count as at least.
+    /// The share of Fighting added to the character's defense.
+    pub fighting_defense: Mult,
+    /// The share of Fighting a weapon's skill counts as at least.
     pub floor: Mult,
-    /// What a swing teaches Fighting itself per ten seconds.
+    /// What a swing teaches Fighting per ten seconds.
     pub fighting_gain: Pts,
-    /// The ways to fight but the first.
+    /// The ways to fight.
     pub styles: Vec<Style>,
     /// How long a dead character is out, in steps (at least 1).
     pub death: u32,
@@ -490,16 +485,11 @@ impl CombatTuning {
     /// Death's length when content doesn't say: a minute (§8).
     pub const DEATH: u32 = 60 * 60;
 
-    /// What `mode` is, for the ways to fight but the first.
+    /// What `mode` is (`None`: content has only the first, which changes
+    /// nothing).
     #[must_use]
     pub fn style(&self, mode: FightMode) -> Option<&Style> {
         self.styles.iter().find(|s| s.mode == mode)
-    }
-
-    /// The skill the swings of `mode` train.
-    #[must_use]
-    pub fn mode_skill(&self, mode: FightMode) -> Option<SkillId> {
-        self.style(mode).map(|s| s.skill).or(self.normal)
     }
 }
 
@@ -509,7 +499,6 @@ impl Default for CombatTuning {
     fn default() -> CombatTuning {
         CombatTuning {
             fighting: None,
-            normal: None,
             fighting_divisor: Self::FIGHTING_DIVISOR,
             defense: Pts::points(10),
             base_gain: Pts(30_000),
@@ -522,7 +511,7 @@ impl Default for CombatTuning {
             return_at: Self::RETURN_AT,
             rest_heal: Mult(20_000),
             food_heal: Mult(30_000),
-            mode_defense: Mult::ZERO,
+            fighting_defense: Mult(1_000),
             floor: Mult::ZERO,
             fighting_gain: Pts::ZERO,
             styles: Vec::new(),
@@ -540,9 +529,7 @@ impl Default for CombatTuning {
 /// under and a crit multiplier below 1 are problems.
 pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning {
     let d = CombatTuning::default();
-    let skill = |cx: &mut Cx, s: &Option<String>| s.as_ref().map(|s| cx.skill(at, s));
-    let fighting = skill(cx, &raw.fighting);
-    let normal = skill(cx, &raw.normal);
+    let fighting = raw.fighting.as_ref().map(|s| cx.skill(at, s));
     let flee_at = Cx::or(raw.flee_at.as_ref(), d.flee_at);
     if flee_at == Ql::ZERO || flee_at > Ql::MAX {
         cx.error(at, None, "combat `flee_at` must be above 0 and at most 100");
@@ -553,8 +540,10 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
     }
     let styles = raw.styles.iter().map(|s| Style {
         mode: s.mode,
-        skill: cx.skill(at, &s.skill),
         from: s.from.0,
+        chars: (s.chars.iter())
+            .map(|(c, share)| (cx.char(at, c), share.0))
+            .collect(),
         mods: cx.mods(at, &s.mods),
     });
     let styles = styles.collect();
@@ -571,7 +560,6 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
     CombatTuning {
         sets,
         fighting,
-        normal,
         fighting_divisor: raw.fighting_divisor.unwrap_or(d.fighting_divisor),
         defense: Cx::or(raw.defense.as_ref(), d.defense),
         base_gain: Cx::or(raw.base_gain.as_ref(), d.base_gain),
@@ -584,7 +572,7 @@ pub fn resolve_tuning(raw: &RawCombat, at: &Origin, cx: &mut Cx) -> CombatTuning
         return_at,
         rest_heal: Cx::or(raw.rest_heal.as_ref(), d.rest_heal),
         food_heal: Cx::or(raw.food_heal.as_ref(), d.food_heal),
-        mode_defense: Cx::or(raw.mode_defense.as_ref(), d.mode_defense),
+        fighting_defense: Cx::or(raw.fighting_defense.as_ref(), d.fighting_defense),
         floor: Cx::or(raw.floor.as_ref(), d.floor),
         fighting_gain: Cx::or(raw.fighting_gain.as_ref(), d.fighting_gain),
         styles,

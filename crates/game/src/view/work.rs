@@ -82,6 +82,8 @@ pub enum Motion {
     Chisel,
     /// A needle sews.
     Sew,
+    /// A spindle turns on the thread it spins.
+    Spin,
     /// Strands wind round each other.
     Twist,
     /// Something is ground in a mortar.
@@ -183,7 +185,8 @@ impl Motion {
             // A rib is soaked in steam, a hide lies in bark water.
             ("boatbuilding", _) if has("bend") => Motion::Dip,
             ("pits", _) if has("tan") => Motion::Dip,
-            ("boatbuilding", "sew_sail") => Motion::Sew,
+            // A net is knotted with a needle.
+            ("boatbuilding", "sew_sail") | ("cloth", "knot_net_bag") => Motion::Sew,
             ("beverages", "make_malt") => Motion::Roast,
             ("mill", "make_quern") => Motion::Chisel,
             ("masonry" | "shape", _) if has("mix") => Motion::Mix,
@@ -227,8 +230,9 @@ impl Motion {
             (_, "quern") => Motion::Mill,
             (_, "needle") => Motion::Sew,
             (_, "loom") => Motion::Weave,
+            (_, "spindle") => Motion::Spin,
             // String, cord and rope are twisted by hand.
-            (_, "spindle") | ("cloth", "") => Motion::Twist,
+            ("cloth", "") => Motion::Twist,
             (_, "mortar") => Motion::Stir,
             ("substances", _) => Motion::Rub,
             ("healing", _) => Motion::Treat,
@@ -347,7 +351,7 @@ mod tests {
         ("cloth", "", false, Motion::Twist, Motion::Twist),
         ("cloth", "loom", false, Motion::Weave, Motion::Weave),
         ("cloth", "needle", false, Motion::Sew, Motion::Sew),
-        ("cloth", "spindle", false, Motion::Twist, Motion::Twist),
+        ("cloth", "spindle", false, Motion::Spin, Motion::Spin),
         (
             "corpses",
             "carving_knife",
@@ -471,6 +475,7 @@ mod tests {
         ("follow_pigs", Motion::Grub),
         ("gather_", Motion::Pluck),
         ("groom_", Motion::Groom),
+        ("knot_net_bag", Motion::Sew),
         ("look_over_hens", Motion::Feed),
         ("make_batter", Motion::Mix),
         ("make_bread_and_lard", Motion::Chop),

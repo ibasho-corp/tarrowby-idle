@@ -533,7 +533,7 @@ fn names() -> &'static [PaintedId] {
 }
 
 /// The pixels of `image`, from the game's files.
-fn decoded(bundle: &Bundle, image: ImageId) -> Option<Image> {
+pub(super) fn decoded(bundle: &Bundle, image: ImageId) -> Option<Image> {
     let bytes = bundle.bytes(image.path())?;
     Formats::standard()
         .decode(&AssetPath::new(image.path()), &bytes, &DecodeCx::new())

@@ -108,17 +108,14 @@ pub fn and_parents(content: &Content, skills: impl Iterator<Item = SkillId>) -> 
 /// shield, a fight; and the parents of those.
 #[must_use]
 pub fn can_rise(content: &Content) -> BTreeSet<SkillId> {
-    let fight = &content.tuning.combat;
     let items = || content.items.iter().map(|(_, def)| def);
     let tools = items().filter_map(|def| def.tool.as_ref()?.skill);
     let weapons = items().filter_map(ItemDef::fights_with);
     let works = content.actions.iter().map(|(_, def)| def);
     // Enchanting has no work yet.
     let works = works.filter(|def| def.kind != ActionKind::Enchant);
-    let fights = [fight.fighting, fight.normal].into_iter().flatten();
-    let styles = fight.styles.iter().map(|style| style.skill);
     let own = works.map(|def| def.skill).chain(tools).chain(weapons);
-    and_parents(content, own.chain(fights).chain(styles))
+    and_parents(content, own.chain(content.tuning.combat.fighting))
 }
 
 /// Fills the shop that teaches with its offers, one of each skill that can

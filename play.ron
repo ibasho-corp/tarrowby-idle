@@ -122,11 +122,22 @@
             name: "a rare log is used on the workbench",
             steps: [
                 act("Confirm"), debug("cheat_rares"), wait(0.2),
-                debug("click_sidebar_carpentry__recipe_0__find_10__button_0"), wait(0.3),
+                debug("click_sidebar_carpentry__recipe_0__find_10__button_61"), wait(0.3),
             ],
             expect: [
                 Is("/scene/data/page/Workbench/detail/active", "true"),
                 Is("/scene/data/page/Workbench/detail/rare/trays/0/chosen", "true"),
+            ],
+        ),
+        (
+            name: "make 1 makes one thing and the work before goes on",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), debug("click_card_0"), wait(0.2),
+                debug("click_sidebar_carpentry__recipe_0__button_61"), wait(0.3),
+            ],
+            expect: [
+                Is("/scene/data/page/Workbench/detail/one_runs", "true"),
+                Is("/scene/data/page/Workbench/detail/after", "Makes 1, then back to Birch tree"),
             ],
         ),
         // Ticket 0406: the bank shows the new world's log stack and tools,

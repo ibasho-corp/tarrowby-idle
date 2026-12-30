@@ -352,9 +352,55 @@ pub(crate) fn stoke(sim: &mut Sim, def: &ActionDef, sink: &mut dyn Sink) {
     }
 }
 
+/// The fire of `n` attempts of `def` begun now, `steps` long each, played ahead: how
+/// many of them have one as it is now, and what burns after them. What they
+/// burn is taken. With no fire, all of them have none.
+pub(crate) fn ahead(
+    sim: &mut Sim,
+    def: &ActionDef,
+    (steps, n): (u32, u64),
+) -> (u64, Option<(ProjectId, Burning)>) {
+    let content = std::sync::Arc::clone(&sim.content);
+    let Some(station) = at(&content, &sim.world, def) else {
+        return (n, None);
+    };
+    let fire = sim.world.projects.fires.get(&station).copied();
+    let Some((fire, burning)) = fire.and_then(|f| Some((f, f.burning?))) else {
+        return (n, None);
+    };
+    let last = |burns: u32| u64::from(burns.div_ceil(steps.max(1)).max(1));
+    let first = last(burning.left.remaining());
+    if n <= first {
+        return (n, None);
+    }
+    let next = fire.feed.and_then(|item| {
+        let key = projects::plainest(&sim.world.bank, item)?;
+        let stack = sim.world.bank.stacks.get(&key)?;
+        let burns = lasts(&content, &sim.world, item, stack.peek(1, Pick::Worst)?)?;
+        let held = stack.count.min(spare(sim, def, item));
+        (held > 0).then_some((key, burns, held))
+    });
+    let Some((key, burns, held)) = next else {
+        return (first, None);
+    };
+    let each = last(burns);
+    let units = (n - first).div_ceil(each).min(held);
+    sim.world.bank.take_as(key, units, Pick::Worst);
+    let n = n.min(first + units * each);
+    let into = (n - first - (units - 1) * each).saturating_mul(steps.into());
+    let mut left = Countdown::new(burns);
+    left.advance(u32::try_from(into).unwrap_or(u32::MAX).min(burns));
+    (n, Some((station, Burning { left, ..burning })))
+}
+
 /// Whether an attempt of `def` has what it takes with one `item` fewer: what
 /// the work needs is never burnt under it.
 fn to_spare(sim: &Sim, def: &ActionDef, item: ItemId) -> bool {
+    spare(sim, def, item) > 0
+}
+
+/// How many plain `item` there are over what an attempt of `def` needs.
+fn spare(sim: &Sim, def: &ActionDef, item: ItemId) -> u64 {
     let content = &sim.content;
     let action = content.actions.names.get(&def.id);
     let by = action.map_or(Taker::Any, Taker::Action);
@@ -367,7 +413,7 @@ fn to_spare(sim: &Sim, def: &ActionDef, item: ItemId) -> bool {
     let need: u64 = own.sum();
     let held = sim.world.bank.stacks.iter();
     let held = held.filter(|(k, s)| k.item == item && k.rarity == Rarity::Common && !s.locked);
-    need == 0 || held.map(|(_, s)| s.count).sum::<u64>() > need
+    held.map(|(_, s)| s.count).sum::<u64>().saturating_sub(need)
 }
 
 /// `n` steps pass: the fire the character works at burns down. What it burnt

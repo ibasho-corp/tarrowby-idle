@@ -480,7 +480,11 @@ fn every_place_that_shows_a_tool_says_what_its_metal_gives() {
         ui.room_mut().picked = Some(what);
         let view = bank::build(&sim, &ui, &text, &fmt, &layout);
         let facts = view.detail.unwrap().facts;
-        assert!(facts.iter().any(|f| f.value == line), "{at}: {facts:?}");
+        // A free one says what it is of in the same line.
+        let named = format!(": {line}");
+        let free = gear::rough(content, item);
+        let says = |f: &bank::Fact| f.value == line || free && f.value.ends_with(&named);
+        assert!(facts.iter().any(says), "{at}: {facts:?}");
 
         let kind = def.tool.as_ref().unwrap().kind;
         let name = content.tool_kinds.name(kind);

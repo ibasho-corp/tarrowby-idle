@@ -13,6 +13,8 @@
 //!
 //! `counts` is how much quality it is worth when the game picks a tool
 //! ([`tool_rank`]), at work it does something for ([`helps`]). A material with no `tool:` (iron, rock, wood) gives nothing.
+//! The rough stone and wood of the free tools (`rough`) make work slower, and any other
+//! tool is taken before them.
 //! A sword is no tool, and gets nothing from here.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -35,6 +37,15 @@ pub fn metal(content: &Content, item: ItemId) -> Option<&ToolGives> {
     let def = content.items.get(item);
     def.tool.as_ref()?;
     content.materials.get(def.material?).tool.as_ref()
+}
+
+/// Whether `item` is of the rough stone or wood the free tools are of, a weapon or a
+/// shield too (ticket 0709).
+#[must_use]
+pub fn rough(content: &Content, item: ItemId) -> bool {
+    let material = content.items.get(item).material;
+    let gives = material.and_then(|m| content.materials.get(m).tool.as_ref());
+    gives.is_some_and(|gives| gives.rough)
 }
 
 /// The bonuses of the metal of the tool `hand` in `bank`, each counted once.

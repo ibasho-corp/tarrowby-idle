@@ -46,6 +46,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::draughts::{self, Sure};
 use super::in_use::{self, UseView};
+use super::need::{self, Want};
 use super::search::{CLEAR_SEARCH, SearchBox};
 use super::{gear_facts, tool_pick};
 use crate::fmt::Fmt;
@@ -103,6 +104,8 @@ pub enum Do {
     AutoEat,
     /// Shows it on the Upgrade tab, for what a trade upgrades.
     Upgrade,
+    /// Shows the recipe of a better one, for a free tool, which gets no better.
+    Better,
     /// Puts it on, or in hand, for what is worn and is no tool.
     Wear,
     /// Shows the recipes it goes in, for a rare thing.
@@ -130,7 +133,10 @@ impl Do {
                 all.push(Do::AutoEat);
             }
         }
-        if improve::action_for(content, h.item).is_some() {
+        if super::rough::better(sim, h.item).is_some() {
+            // It gets no better: what does is made.
+            all.push(Do::Better);
+        } else if improve::action_for(content, h.item).is_some() {
             all.push(Do::Upgrade);
         }
         let def = sim.content.items.get(h.item);
@@ -227,6 +233,9 @@ pub struct SlotView {
     /// What "Use for all work" does, for a tool another is used in place of.
     #[serde(skip)]
     pub pick: Option<Intent>,
+    /// Where "Better one" goes, for a free tool.
+    #[serde(skip)]
+    pub better: Option<Intent>,
     /// What its buttons and its menu's rows do, in order.
     pub does: Vec<Do>,
 }
@@ -762,6 +771,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Lock if locked => "bank.unlock",
         Do::Lock => "bank.lock",
         Do::Upgrade => "bank.upgrade",
+        Do::Better => "bank.better",
         Do::Wear => "bank.wear",
         Do::Use => "find.use",
         Do::Drink => "bank.drink",
@@ -802,7 +812,7 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
                 on: slot.auto_eat == Some(false),
             }));
         }
-        Do::Upgrade | Do::Use | Do::Pick => return None,
+        Do::Upgrade | Do::Better | Do::Use | Do::Pick => return None,
         Do::Drink => {
             let Holding::Stack(key) = holding else {
                 return None;
@@ -1018,6 +1028,7 @@ fn full_slot(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> S
         sure: draughts::sure(sim, (h.item, h.holding), text, fmt),
         pick: tool_pick::other(sim, h.holding)
             .map(|(kind, item)| tool_pick::for_all(sim, kind, item)),
+        better: super::rough::better(sim, h.item).and_then(|made| need::way(sim, Want::Item(made))),
         does: Do::of(sim, h),
         ..slot_view(sim, ui, h, fmt)
     }
@@ -1033,6 +1044,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         item: def.id.clone(),
         item_id: h.item,
         pick: None,
+        better: None,
         icon: IconRef::new(def.icon.clone()),
         count: match h.holding {
             Holding::Stack(_) => fmt.count(i64::try_from(h.count).unwrap_or(i64::MAX)),
@@ -1209,7 +1221,7 @@ fn buttons(
                 Do::SellOne => can_sell && !worthless_alone(sim, h),
                 Do::SellAll | Do::Use => can_sell,
                 Do::SellBelow => lower,
-                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade | Do::Pick => true,
+                Do::Lock | Do::Eat | Do::AutoEat | Do::Upgrade | Do::Better | Do::Pick => true,
                 Do::Drink | Do::Raise => !h.locked,
                 // Work clothes put themselves on.
                 Do::Wear if wardrobe::is_for_work(&sim.content, h.item) => false,
@@ -1218,7 +1230,10 @@ fn buttons(
                 }
             },
             // No sale is the one to press: it can't be undone.
-            lit: matches!(what, Do::Eat | Do::Upgrade | Do::Use | Do::Drink),
+            lit: matches!(
+                what,
+                Do::Eat | Do::Upgrade | Do::Better | Do::Use | Do::Drink
+            ),
         })
         .collect()
 }
@@ -1315,11 +1330,27 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
             }
         }
     }
-    if let Some(material) = def.material {
+    let rough = rules::gear::rough(content, h.item);
+    if rough {
+        // Of what it is and what that does, in one line, and that it stays so.
+        let line = gear_facts::metal_named(content, h.item, Work::All, text, fmt);
+        out.extend(line.map(|line| Fact::new(String::new(), line)));
+        let best = match h.holding {
+            Holding::Instance(id) => sim.world.bank.instances.get(&id).map(|i| i.best),
+            Holding::Stack(_) => None,
+        };
+        let words = [("ql", &fmt.ql(best.unwrap_or(h.ql).0) as _)];
+        let most = text.ctx().text_with("bank.no_better", &words);
+        out.push(Fact::new(String::new(), most));
+    }
+    let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
+    if let Some(material) = def.material.filter(|_| !rough) {
         let id = &content.materials.get(material).id;
         say("bank.fact.material", text.get(&format!("material.{id}")));
     }
-    if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt) {
+    if let Some(line) = gear_facts::metal_line(content, h.item, Work::All, text, fmt)
+        && !rough
+    {
         // Two of them fill the row, and say what they are without its label.
         let two = line.contains(text.get("combat.drop_sep").as_str());
         if two {
@@ -1346,7 +1377,7 @@ fn facts(sim: &Sim, h: &Held, text: &Text<'_>, fmt: &Fmt) -> Vec<Fact> {
     let best = (best, h.rarity);
     out.extend(super::goods::facts(content, def, h.ql, best, text, fmt));
     let mut say = |key: &str, value: String| out.push(Fact::new(text.get(key), value));
-    if let Some((_, by)) = &def.improve {
+    if let Some((_, by)) = def.improve.as_ref().filter(|_| !rough) {
         say("bank.fact.improve", skill(*by));
     }
     if let Some(food) = &def.food {
@@ -1423,6 +1454,9 @@ fn act(view: &BankView, slot: &SlotView, what: Do) -> Vec<Intent> {
     }
     if what == Do::Use {
         return vec![Intent::Modal(ModalOpen::Uses(slot.holding))];
+    }
+    if what == Do::Better {
+        return slot.better.clone().into_iter().collect();
     }
     if what == Do::Pick {
         return slot.pick.clone().into_iter().collect();

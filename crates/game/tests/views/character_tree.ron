@@ -36,22 +36,6 @@
             page: None,
         ),
         (
-            id: "normal_fighting",
-            name: "Normal fighting",
-            icon: (
-                id: "skill_normal_fighting",
-                ink: None,
-            ),
-            level: (
-                whole: 1,
-                micro: 0,
-            ),
-            whole: "1",
-            decimals: ".000000",
-            depth: 1,
-            page: None,
-        ),
-        (
             id: "hatchet",
             name: "Hatchet",
             icon: (
@@ -100,8 +84,25 @@
             page: Some("Woodland"),
         ),
     ]),
-    next: [],
-    next_title: "Not started yet: 0",
+    next: [
+        (
+            id: "normal_fighting",
+            name: "Normal fighting",
+            icon: (
+                id: "skill_normal_fighting",
+                ink: None,
+            ),
+            level: (
+                whole: 1,
+                micro: 0,
+            ),
+            whole: "1",
+            decimals: ".000000",
+            depth: 0,
+            page: None,
+        ),
+    ],
+    next_title: "Not started yet: 1",
     detail: Some((
         skill: (
             id: "fighting",

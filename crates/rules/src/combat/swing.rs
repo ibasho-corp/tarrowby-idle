@@ -8,8 +8,7 @@
 //!   defense = the foe's creature's defense, with its prefix's Defense modifiers
 //! foe's swing
 //!   eff     = its creature's attack, with its prefix's Accuracy modifiers
-//!   defense = tuning defense + Fighting / fighting_divisor
-//!           + trained(the style's skill) x mode_defense, with the
+//!   defense = tuning defense + Fighting x fighting_defense, with the
 //!             characteristics' Defense modifiers (Finesse)
 //! trained   = the skill, at least Fighting x floor: a new weapon is no
 //!             useless one
@@ -29,9 +28,9 @@
 //!
 //! A swing draws exactly [`SWING_DRAWS`] from `rng.combat`, used or not:
 //! `d[0]` hit, `d[1]` damage, `d[2]` crit, `d[3]` block. The character's
-//! swing trains the weapon's skill, the fighting style's and Fighting (and
-//! the first two's parents) by the actions' gain formula,
-//! a miss as a failed attempt; the style's `mods` are in every fold; a block trains the shield's skill (and its
+//! swing trains the weapon's skill (and its parent) and Fighting by the
+//! actions' gain formula, a miss as a failed attempt, and the characteristics
+//! of the fighting style, whose `mods` are in every fold; a block trains the shield's skill (and its
 //! group). Each skill learns by its own level from the level the foe is a match
 //! for (`CreatureDef::lesson`): one far below it teaches it next to nothing. [`Swing`] is what the combat page shows:
 //! the numbers the rules roll.
@@ -239,7 +238,7 @@ fn divided(world: &World, s: Option<SkillId>, by: u32) -> u32 {
     s.map_or(0, |s| world.skill(s).0.checked_div(by).unwrap_or(0))
 }
 
-/// The character's points in `skill`, a weapon's or a style's: at least the
+/// The character's points in `skill`, a weapon's: at least the
 /// tuning's `floor` of its Fighting.
 fn trained(content: &Content, world: &World, skill: SkillId) -> Pts {
     let tuning = &content.tuning.combat;
@@ -357,16 +356,13 @@ pub fn foe(content: &Content, world: &World, foe: &Foe) -> Swing {
         i64::from(creature.attack.0),
     );
     let eff = Pts(u32::try_from(eff).unwrap_or(u32::MAX));
-    let fighting = divided(world, tuning.fighting, tuning.fighting_divisor);
-    let style = tuning.mode_skill(world.hunt.style);
-    let style = style.map_or(Pts::ZERO, |s| trained(content, world, s));
-    let style = tuning.mode_defense.apply(u64::from(style.0));
-    let stands = tuning.defense.0.saturating_add(fighting);
+    let fighting = tuning.fighting.map_or(Pts::ZERO, |s| world.skill(s));
+    let fighting = tuning.fighting_defense.apply(u64::from(fighting.0));
     let lasting: Vec<_> = mods::lasting(content, world).collect();
     let defense = fold(
         fighting_mods(content, world, lasting.iter().copied()),
         |t| matches!(t, Target::Defense),
-        i64::from(stands).saturating_add_unsigned(style),
+        i64::from(tuning.defense.0).saturating_add_unsigned(fighting),
     );
     let defense = Pts(u32::try_from(defense).unwrap_or(u32::MAX));
     let damage = fold(
@@ -456,10 +452,10 @@ pub(crate) fn by_character(
     Some(dead)
 }
 
-/// The gains of one of the character's swings: the weapon's skill, the
-/// style's and Fighting's own, each by the actions' formula at the swing's
-/// `chance` and length (the first two's parents take their shares in `award`),
-/// as much as the creature swung at teaches.
+/// The gains of one of the character's swings: the weapon's skill, Fighting
+/// and the style's characteristics, each by the actions' formula at the swing's
+/// `chance` and length (a weapon's parent takes its share in `award`), as much
+/// as the creature swung at teaches.
 pub(crate) fn train(
     content: &Content,
     world: &mut World,
@@ -471,7 +467,19 @@ pub(crate) fn train(
     let lesson = content.creatures.get(taught.1).lesson();
     // The same for each skill, and the dearest part of a blow.
     let fed = body::gain_mults(content, world);
-    for (skill, base_gain) in trains(content, world, taught) {
+    let tuning = &content.tuning.combat;
+    if let (Some(fighting), Some(style)) = (tuning.fighting, tuning.style(world.hunt.style)) {
+        let basis = Basis {
+            lesson,
+            base_gain: tuning.base_gain,
+            steps,
+            skill: world.skill(fighting),
+            fail_gain: content.skills.get(fighting).fail_gain,
+        };
+        let by = gain::per_attempt(&content.tuning.core, &basis, chance, hit, &fed);
+        gain::raise_chars(content, world, &style.chars, by, sink);
+    }
+    for (skill, base_gain) in trains(content, taught) {
         let basis = Basis {
             lesson,
             base_gain,
@@ -508,19 +516,15 @@ pub fn teaches(content: &Content, world: &World, creature: CreatureId) -> (Mult,
 /// the gain of each per ten seconds of it.
 pub(crate) fn trains(
     content: &Content,
-    world: &World,
     (weapon_skill, creature): (SkillId, CreatureId),
 ) -> impl Iterator<Item = (SkillId, Pts)> + use<> {
     let tuning = &content.tuning.combat;
-    let style = tuning.mode_skill(world.hunt.style);
-    let gain = tuning.base_gain;
-    let trains = std::iter::once(weapon_skill).chain(style);
     let teaches = content.creatures.get(creature).teaches;
     let own = teaches.apply(u64::from(tuning.fighting_gain.0));
     let own = Pts(u32::try_from(own).unwrap_or(u32::MAX));
     let fighting = tuning.fighting.map(|skill| (skill, own));
     let fighting = fighting.filter(|&(_, gain)| gain > Pts::ZERO);
-    trains.map(move |skill| (skill, gain)).chain(fighting)
+    std::iter::once((weapon_skill, tuning.base_gain)).chain(fighting)
 }
 
 /// Raises `skill` by an attempt on `basis` at `chance`, a success or not, times

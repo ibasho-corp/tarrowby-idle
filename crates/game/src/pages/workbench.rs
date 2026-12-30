@@ -24,7 +24,7 @@ use rules::projects::{self, ProjectCmd};
 use rules::rarity::{Picked, RareCmd};
 use rules::refusal::Refusal;
 use rules::settings::SettingCmd;
-use rules::state::{Pick, Until};
+use rules::state::{Activity, Pick, Until};
 use rules::units::{Chance, Ql};
 use rules::work::plan::Plan;
 use rules::work::{pay, quality};
@@ -35,6 +35,7 @@ use shuyi::ui::input::PointerInput;
 use super::allow;
 use super::bench_list::{self, BenchMenu, BenchUi, LONG, Order};
 use super::cards::item_of;
+use super::ends::EndsView;
 use super::homestead;
 use super::need::{self, NeedView, Want};
 use super::picks::{self, PickView};
@@ -246,8 +247,17 @@ pub struct RecipeDetail {
     /// How far the player's skill is toward the level it needs, when that
     /// is why.
     pub toward: Option<(u32, u32)>,
-    /// Start, or Stop while it runs.
+    /// Start, which makes one after another, or Stop while it does.
     pub button: ButtonView,
+    /// Makes one, then goes back to the work before; Stop while it does. None for
+    /// what is loaded or built, which has a way of its own.
+    pub one: Option<ButtonView>,
+    /// Whether the one is being made.
+    pub one_runs: bool,
+    /// When it stops by itself, and why.
+    pub ends: Option<EndsView>,
+    /// What comes after the one being made.
+    pub after: Option<String>,
     /// The running attempt: steps done of its length.
     pub progress: Option<(u32, u32)>,
     /// Whether it is the action running.
@@ -943,18 +953,13 @@ fn detail(
         Some(project) => built_words(sim, project, plan, text, fmt),
         None => makes,
     };
-    let button = match &load {
-        Some(load) => load.all.clone(),
-        None => ButtonView {
-            label: text.get(match active {
-                true => "pages.stop",
-                false if rare.is_empty() => "pages.start",
-                false => "rare.make_one",
-            }),
-            enabled: active || locked.is_none(),
-            lit: true,
-        },
-    };
+    let (button, one, one_runs) = buttons(
+        sim,
+        def,
+        (active, locked.is_none(), rare),
+        load.as_ref(),
+        text,
+    );
     RecipeDetail {
         id: id.0,
         action: def.id.clone(),
@@ -986,12 +991,61 @@ fn detail(
         uses: uses(sim, def, text),
         pick: None,
         button,
+        one,
+        after: one_runs.then(|| after(sim, text)),
+        one_runs,
+        ends: None,
         load,
         builds: def.project.is_some(),
         locked,
         progress: run.map(|(_, p)| p),
         rare: rares::strap(sim, id, (plan, rare, turned), text, fmt),
         active,
+    }
+}
+
+/// The buttons of `def`: Start, or Stop, and Make 1 where it makes something; and
+/// whether that is what runs. `active` and `open` say whether it is under way and can
+/// begin, with the units `rare`.
+fn buttons(
+    sim: &Sim,
+    def: &ActionDef,
+    (active, open, rare): (bool, bool, &Picked),
+    load: Option<&LoadView>,
+    text: &Text<'_>,
+) -> (ButtonView, Option<ButtonView>, bool) {
+    if let Some(load) = load {
+        return (load.all.clone(), None, false);
+    }
+    let one = def.project.is_none();
+    let work = &sim.world.activity;
+    let due = matches!(work, Activity::Working(w) if w.until == Until::Due);
+    let one_runs = one && active && due;
+    let label = |runs, key| text.get(if runs { "pages.stop" } else { key });
+    let button = ButtonView {
+        label: label(active && !one_runs, "pages.start"),
+        // Rare units go in one at a time.
+        enabled: active && !one_runs || open && rare.is_empty(),
+        lit: rare.is_empty(),
+    };
+    let one = one.then(|| ButtonView {
+        label: label(one_runs, "pages.make_one"),
+        // While it makes one after another there is nothing to go back to but that.
+        enabled: one_runs || !active && open,
+        lit: !rare.is_empty(),
+    });
+    (button, one, one_runs)
+}
+
+/// What comes after the one being made: the work it took the place of, or nothing.
+fn after(sim: &Sim, text: &Text<'_>) -> String {
+    match sim.world.waiting().next() {
+        Some(Activity::Working(work)) => {
+            let what = action_name(sim.content.actions.get(work.action), text);
+            text.ctx().text_with("pages.one_back", &[("what", &what)])
+        }
+        Some(Activity::Fighting(_)) => text.get("pages.one_fight"),
+        _ => text.get("pages.one_stops"),
     }
 }
 
@@ -1073,13 +1127,8 @@ pub fn press(view: &WorkbenchView) -> Vec<Intent> {
         let units = u32::from(load.single);
         return put_in(detail, load.all.enabled, units);
     }
-    if detail.active {
+    if detail.active && !detail.one_runs {
         vec![Intent::Run(Command::Stop)]
-    } else if detail.button.enabled
-        && let Some(rare) = detail.rare.as_ref().filter(|r| !r.picked.is_empty())
-    {
-        let (action, with) = (ActionId(detail.id), rare.picked.clone());
-        vec![Intent::Run(Command::Rare(RareCmd::Use { action, with }))]
     } else if detail.button.enabled {
         vec![Intent::Run(Command::Start {
             action: ActionId(detail.id),
@@ -1093,6 +1142,30 @@ pub fn press(view: &WorkbenchView) -> Vec<Intent> {
     } else {
         Vec::new()
     }
+}
+
+/// What a click on Make 1 asks: one of the recipe, with the rare units chosen, or that
+/// it stops.
+pub fn press_one(view: &WorkbenchView) -> Vec<Intent> {
+    let detail = view.detail.as_ref();
+    let Some(detail) = detail.filter(|d| d.one.as_ref().is_some_and(|one| one.enabled)) else {
+        return Vec::new();
+    };
+    let action = ActionId(detail.id);
+    let rare = detail.rare.as_ref().filter(|r| !r.picked.is_empty());
+    let asked = match rare {
+        _ if detail.one_runs => Command::Stop,
+        Some(rare) => Command::Rare(RareCmd::Use {
+            action,
+            with: rare.picked.clone(),
+        }),
+        None => Command::Start {
+            action,
+            target: None,
+            until: Until::Due,
+        },
+    };
+    vec![Intent::Run(asked)]
 }
 
 /// Loads `units` (0: the most) of the recipe `detail` shows, if it can be.
@@ -1143,6 +1216,8 @@ pub mod item {
     pub const BUTCHER: u32 = 58;
     /// The menu of metals.
     pub const METAL: u32 = 60;
+    /// One of the recipe, then back to the work before.
+    pub const MAKE_ONE: u32 = 61;
 }
 
 /// Does what row `n` of the open `menu` says.
@@ -1202,7 +1277,11 @@ fn filter(filters: &FiltersView, ui: &mut UiState, pointer: &PointerInput) -> bo
 pub fn off(view: &WorkbenchView, item: u32) -> bool {
     let detail = view.detail.as_ref();
     match item {
-        0 => detail.is_some_and(|d| !d.active && !d.button.enabled),
+        0 => detail.is_some_and(|d| !d.button.enabled),
+        item::MAKE_ONE => {
+            let one = detail.and_then(|d| d.one.as_ref());
+            one.is_some_and(|one| !one.enabled)
+        }
         item::LOAD_ONE => {
             let one = detail.and_then(|d| d.load.as_ref()?.one.as_ref());
             one.is_some_and(|one| !one.enabled)
@@ -1274,6 +1353,10 @@ pub fn input(view: &WorkbenchView, ui: &mut UiState, pointer: &PointerInput) -> 
     match item_of(pointer.clicked, widget::BUTTON) {
         Some(0) => {
             intents.extend(press(view));
+            ui.bench.rare = None;
+        }
+        Some(n) if u32::try_from(n) == Ok(item::MAKE_ONE) => {
+            intents.extend(press_one(view));
             ui.bench.rare = None;
         }
         // Its tab is the last.

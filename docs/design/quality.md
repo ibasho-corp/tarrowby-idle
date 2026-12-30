@@ -157,6 +157,18 @@ both are told of as used.
   click, and one click on "Best one" gives it back. The bank's **Use for all work** does what it says; where
   that would clear a skill's own pick it opens the window first.
 
+### The free tools
+
+Ticket 0709. Nick, 2026-12-25: they are named as stone and have a drawback, so that players want
+to upgrade to iron. The Trader's free tools are of rough stone or rough wood, and that is
+an effect of the material like a metal's ([`smithing.md`](smithing.md) §2), written once:
+
+- **Work is 10% slower** with one. The free sword swings 10% slower, the free shield blocks 10%
+  less often. [tune]
+- They stay at QL 5 at most, wear and get back to that like any other, and never break.
+- The game takes any other tool, weapon or shield first, whatever the qualities, unless the
+  player picked the free one.
+
 ### Bowls, jars, jugs and crucibles
 
 Tickets 0690, 0691, 0700 and 0710. **Work turns out better with the right ware, and is done as well without one.**
@@ -187,7 +199,7 @@ Ticket 0220 has the rules, 0221 the page (`ui.md` §3). **Upgrade** is a tab
 on Smithing and Carpentry, from skill 5. It works on the tools, weapons,
 shields, armour and jewelry those trades make, each by the skill
 that makes it, not on loose heads or crates. A worn thing gets back
-to its best there first, at any skill (§6); basic tools and stone ones do only
+to its best there first, at any skill (§6); the free tools and stone ones do only
 that.
 
 Work goes in **passes** over one thing. A pass is five steps, always in the
@@ -282,7 +294,7 @@ Ticket 0231.
   the night at 46.5. It is the same live and away, and at any QL (a test holds
   every kind of work to a tenth at most).
 - **Nothing breaks**, vanishes or becomes useless, and no work or fight stops
-  for wear. Basic tools too.
+  for wear. The free tools too.
 - **Getting back**: below its best, an attempt takes **1 lump, plank or
   stone**, by what the thing is made of, the plainest held, and **6 seconds**,
   and brings back up to **5 QL**. It never fails and asks for no skill. It
@@ -306,7 +318,7 @@ his words above):
    never goes past the best. With no material the work goes on, and a notice
    says so once.
 3. The numbers above.
-4. Stone and basic tools are seen to on Smithing's tab, basic wooden ones on
+4. Stone tools are seen to on Smithing's tab, the free wooden ones on
    Carpentry's, until masonry has a page.
 
 ### Work clothes
