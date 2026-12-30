@@ -193,6 +193,18 @@ pub struct Gift {
     pub milli: u64,
 }
 
+/// What an item is measured against every other by ([`Index::tie`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct Kin {
+    /// What it shares with the same thing of other materials ([`family`]): the first
+    /// item of those.
+    family: ItemId,
+    /// The work that is there to make or get it.
+    made: Option<ActionId>,
+    /// What it shares with all that is made or got on the same tab: the first item of it.
+    tab: Option<ItemId>,
+}
+
 /// Everything the Almanac knows of the content.
 #[derive(Clone, Debug, Default)]
 pub struct Index {
@@ -214,14 +226,16 @@ pub struct Index {
     pub tools: BTreeMap<ToolKind, Vec<ItemId>>,
     /// What opens by a skill, each at its level, the lowest first.
     pub opens: BTreeMap<SkillId, Vec<(Pts, Entry)>>,
+    /// The kinds of tool a skill's own work takes, those of the lowest work first.
+    pub works_with: BTreeMap<SkillId, Vec<Entry>>,
     /// The work that a thing or a station opens by being had.
     pub asked: BTreeMap<Entry, Vec<ActionId>>,
     /// What raises a skill by being used: kinds of tool, weapons and shields.
     pub trains: BTreeMap<SkillId, Vec<Entry>>,
     /// The work that wins each kind of animal.
     pub tames: BTreeMap<SpeciesId, Vec<ActionId>>,
-    /// What each item shares with the same thing of other materials ([`family`]).
-    families: BTreeMap<ItemId, String>,
+    /// Each item's [`Kin`], by its number.
+    kin: Vec<Kin>,
 }
 
 /// One, in thousandths ([`Gift::milli`]).
@@ -237,11 +251,20 @@ impl Index {
         index.gifts(content);
         index.dishes = dishes(content);
         index.skills(content);
+        let mut families: BTreeMap<String, ItemId> = BTreeMap::new();
+        let mut tabs: BTreeMap<(SkillId, Option<&str>), ItemId> = BTreeMap::new();
         for (id, def) in content.items.iter() {
             if let Some(tool) = &def.tool {
                 index.tools.entry(tool.kind).or_default().push(id);
             }
-            index.families.insert(id, family(content, id));
+            // The items come by their number.
+            let made = index.first_work(content, id);
+            let work = made.map(|a| content.actions.get(a));
+            index.kin.push(Kin {
+                family: *families.entry(family(content, id)).or_insert(id),
+                made,
+                tab: work.map(|w| *tabs.entry((w.skill, w.tab.as_deref())).or_insert(id)),
+            });
         }
         index.entries = index.every(content);
         index
@@ -300,6 +323,20 @@ impl Index {
         }
         for own in opens.values_mut() {
             own.sort();
+        }
+        for (skill, own) in &opens {
+            let mut tools: Vec<Entry> = Vec::new();
+            for (_, what) in own {
+                if !matches!(what, Entry::Recipe(a) if content.actions.get(*a).skill == *skill) {
+                    continue;
+                }
+                for need in self.needs.get(what).into_iter().flatten() {
+                    if matches!(need.at, Entry::Tool(_)) && !tools.contains(&need.at) {
+                        tools.push(need.at);
+                    }
+                }
+            }
+            self.works_with.insert(*skill, tools);
         }
         self.opens = opens;
         for (id, def) in content.items.iter() {
@@ -556,10 +593,18 @@ impl Index {
         let own = self.made_by(content, item);
         let level = |def: Option<&ActionDef>| def.map_or(0, |def| i64::from(needs_level(def).0));
         let near = |other| (level(self.made_by(content, other)) - level(own)).abs();
+        // Most are of another tab, and only a piece of armor goes with one of those.
+        let kin = self.kin_of(item);
+        let worn = |def: &ItemDef| def.equip.as_ref().is_some_and(|e| e.armour.is_some());
+        let set = worn(content.items.get(item));
+        let close = |other, def| {
+            let of = self.kin_of(other);
+            of.family == kin.family || (of.tab.is_some() && of.tab == kin.tab) || (set && worn(def))
+        };
         let mut out: Vec<(Tie, i64, ItemId)> = content
             .items
             .iter()
-            .filter(|(other, _)| *other != item)
+            .filter(|&(other, def)| other != item && close(other, def))
             .filter_map(|(other, _)| Some((self.tie(content, item, other)?, near(other), other)))
             .collect();
         out.sort_unstable();
@@ -569,13 +614,13 @@ impl Index {
     /// Why `other` is named on the page of `item`, if it is.
     pub fn tie(&self, content: &Content, item: ItemId, other: ItemId) -> Option<Tie> {
         let [a, b] = [item, other].map(|i| content.items.get(i));
-        let armour = |def: &'_ ItemDef| Some(def.equip.as_ref()?.armour.as_ref()?.set.clone());
-        let (a_set, b_set) = (armour(a), armour(b));
+        let [a_set, b_set] =
+            [a, b].map(|def| Some(def.equip.as_ref()?.armour.as_ref()?.set.as_ref()));
         let same_material = a.material == b.material;
         if a_set == b_set && matches!(a_set, Some(Some(_))) && same_material {
             return Some(Tie::Set);
         }
-        if self.families.get(&item) == self.families.get(&other) {
+        if self.kin_of(item).family == self.kin_of(other).family {
             return Some(Tie::Family);
         }
         let [a_by, b_by] = [item, other].map(|i| self.made_by(content, i));
@@ -607,14 +652,27 @@ impl Index {
         gathered.then_some(Tie::Gathered)
     }
 
+    /// The [`Kin`] of `item`.
+    fn kin_of(&self, item: ItemId) -> Kin {
+        self.kin[usize::from(item.0)]
+    }
+
     /// The work that is there to make or get `item`.
     fn made_by<'a>(&self, content: &'a Content, item: ItemId) -> Option<&'a ActionDef> {
+        Some(content.actions.get(self.kin_of(item).made?))
+    }
+
+    /// The same, looked for.
+    fn first_work(&self, content: &Content, item: ItemId) -> Option<ActionId> {
         let from = self.from.get(&item).into_iter().flatten();
         let mut makes = from.filter_map(|gift| match gift.at {
-            Entry::Recipe(a) => Some(content.actions.get(a)),
+            Entry::Recipe(a) => Some(a),
             _ => None,
         });
-        makes.find(|def| def.outputs.first().is_some_and(|o| o.item == item))
+        makes.find(|a| {
+            let first = content.actions.get(*a).outputs.first();
+            first.is_some_and(|o| o.item == item)
+        })
     }
 
     /// The most of [`Index::related`] a page names.

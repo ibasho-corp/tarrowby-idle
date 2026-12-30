@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use game::Data;
 use game::fmt::Fmt;
@@ -26,21 +25,10 @@ use serde_json::Value;
 use shuyi::core::TurnRules;
 use shuyi::prelude::Ctx;
 
-fn game() -> Ctx<Data> {
-    game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"))
-}
+#[path = "almanac/worlds.rs"]
+mod worlds;
 
-fn fresh(content: &Arc<Content>) -> Sim {
-    Sim::new(content.clone(), 1)
-}
-
-/// The same world with every dish written down.
-fn learned(content: &Arc<Content>) -> Sim {
-    let mut sim = fresh(content);
-    let all = content.kitchen.hidden.iter().copied();
-    sim.world.kitchen.learned.extend(all);
-    sim
-}
+use worlds::{fresh, game, learned};
 
 /// Every row of `page`.
 fn rows(page: &Page) -> Vec<&Row> {
@@ -633,43 +621,6 @@ fn related_items_go_together() {
     assert_eq!(tie("dragonscale_jacket", "mail_shirt_sky_steel"), None);
     assert_eq!(tie("hatchet_steel", "hatchet_bronze"), Some(Tie::Family));
     assert_eq!(tie("bandage", "nettle_mitts"), None);
-}
-
-/// How long `run` takes: the least of several runs, more of them while it is
-/// over `most`, for what else the machine does is no fault of it.
-fn quickest(most: Duration, mut run: impl FnMut()) -> Duration {
-    let mut least = Duration::MAX;
-    for n in 0..60 {
-        let start = Instant::now();
-        run();
-        least = least.min(start.elapsed());
-        if n >= 3 && least < most {
-            break;
-        }
-    }
-    least
-}
-
-#[test]
-fn it_is_quick() {
-    let ctx = game();
-    let content = &ctx.game.own;
-    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
-    let (start, page) = (Duration::from_millis(10), Duration::from_millis(1));
-    let index = quickest(start, || drop(Almanac::of(content)));
-    let almanac = Almanac::of(content);
-    let sim = learned(content);
-    let mut slow = (Duration::ZERO, String::new());
-    for entry in almanac.entries() {
-        let mut name = String::new();
-        let time = quickest(page, || {
-            let own = almanac.page(&sim, entry, &text, &fmt);
-            name = own.map_or_default(|p| p.name);
-        });
-        slow = slow.max((time, name));
-    }
-    assert!(index < start, "{index:?}");
-    assert!(slow.0 < page, "{slow:?}");
 }
 
 /// A skill's own page has only its own work, and says of what waits the level
