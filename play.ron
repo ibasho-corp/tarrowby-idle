@@ -183,8 +183,26 @@
                 Is("/scene/data/header/coins", "50c"),
             ],
         ),
+        // Ticket 0738: the trays say the names, and the button beside Select turns them into
+        // the qualities.
+        (
+            name: "the bank shows the names of what is in it",
+            steps: [act("Confirm"), debug("click_sidebar_bank__tab_2"), wait(0.2)],
+            expect: [
+                Is("/scene/data/page/Bank/show/label", "Show: Name"),
+                Is("/scene/data/page/Bank/says", "Name"),
+            ],
+        ),
+        (
+            name: "a click shows the qualities in place of the names",
+            steps: [act("Confirm"), debug("click_sidebar_bank__tab_2__button_62"), wait(0.2)],
+            expect: [
+                Is("/scene/data/page/Bank/show/label", "Show: Quality"),
+                Is("/scene/data/page/Bank/says", "Quality"),
+            ],
+        ),
         // Ticket 0735: what is only for selling is shown alone, chosen and sold after one
-        // question, in bundles where it must; too few for one stay, and so does the filter.
+        // question; what sells only in bundles stays, and so does the filter.
         (
             name: "what is only for selling is sold in one go",
             steps: [
@@ -195,8 +213,22 @@
             expect: [
                 Is("/scene/data/page/Bank/select/filters/0/shows/lit", "true"),
                 Is("/scene/data/page/Bank/select/does/0/enabled", "false"),
+                Is("/scene/data/page/Bank/select/does/1/enabled", "true"),
+                Has("/scene/data/page/Bank/select/why"),
+            ],
+        ),
+        // Ticket 0735: those are bundled first; the bundles are chosen, and Sell takes them.
+        (
+            name: "what sells only in bundles is bundled, then sold",
+            steps: [
+                act("Confirm"), debug("cheat_hoard"), wait(0.1),
+                debug("click_sidebar_bank__button_70__button_74__modal_1__button_71"), wait(0.2),
+                debug("click_button_81__modal_0"), wait(0.5),
+                debug("click_button_82__modal_0"), wait(0.5),
+            ],
+            expect: [
+                Is("/scene/data/page/Bank/select/does/0/enabled", "true"),
                 Is("/scene/data/page/Bank/select/does/1/enabled", "false"),
-                Is("/scene/data/page/Bank/select/left/0/value", "11"),
             ],
         ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
@@ -419,6 +451,30 @@
                 Is("/scene/data/page/Workbench/detail/auto_sell/button/lit", "true"),
                 Is("/scene/data/modal/body/AutoSell/rows/0/value", "40.00"),
                 Is("/scene/data/modal/body/AutoSell/rows/2/buttons/0/enabled", "true"),
+            ],
+        ),
+        // Ticket 0739: the number of a window can be typed, and is no more than there is.
+        (
+            name: "how many bundles to make is typed",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_bank__tab_1__slot_0__button_1__modal_40__type_3"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/modal/body/Quantity/count", "3"),
+                Is("/scene/data/modal/body/Quantity/number/typing", "true"),
+                Is("/scene/data/modal/buttons/5/enabled", "true"),
+            ],
+        ),
+        (
+            name: "a number typed is no more than there is",
+            steps: [
+                act("Confirm"), debug("cheat_kit_slice"), wait(0.1),
+                debug("click_sidebar_bank__tab_1__slot_0__button_1__modal_40__type_9999"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/modal/body/Quantity/number/words", "5"),
+                Is("/scene/data/modal/body/Quantity/max", "5"),
             ],
         ),
         (
@@ -748,6 +804,16 @@
                 Is("/scene/data/page/Almanac/trail/2", "Stone planter"),
                 Is("/scene/data/page/Almanac/trail/3", "Stone block"),
                 Is("/scene/data/page/Almanac/leaf/Page/name", "Stone block"),
+            ],
+        ),
+        (
+            name: "the Almanac says what each metal gives a weapon",
+            steps: [act("Confirm"), debug("click_sidebar_almanac__type_bludgeon__almanac_sky_steel_bludgeon"), wait(0.3)],
+            expect: [
+                Is("/scene/data/page/Almanac/leaf/Page/name", "Sky steel bludgeon"),
+                Is("/scene/data/page/Almanac/leaf/Page/sections/0/title", "By Material"),
+                Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/0/name", "Sky steel bludgeon"),
+                Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/1/note", "No bonus"),
             ],
         ),
         (

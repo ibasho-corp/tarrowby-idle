@@ -541,3 +541,76 @@ fn bundles_are_sorted_found_and_counted_in_the_total() {
     click(&mut h, Do::SellAll);
     assert_eq!(bank(&h).worth, total - pays);
 }
+
+/// The number of the question that is open: what its field shows, and what is counted.
+fn typed(h: &H) -> (String, u32) {
+    let view = question(h).0;
+    (view.number.words, view.count)
+}
+
+/// The number in the question is a field (ticket 0739): what is typed takes the place of
+/// what was there, stays within none and all, and nothing is made by it.
+#[test]
+fn how_many_bundles_can_be_typed() {
+    let mut h = on(&PageRef::Bank);
+    let common = |id| (id, Rarity::Common);
+    let item = some(&h, false, |c, id| cheap(c, common(id), MIDDLING));
+    let size = size(&h, common(item), MIDDLING);
+    let key = stock(&mut h, common(item), 91 * size + 1, MIDDLING);
+    open(&mut h, key, false);
+    click(&mut h, Do::Bundle);
+    let shown = |words: &str, count| (words.to_owned(), count);
+    assert_eq!(typed(&h), shown("91", 91));
+    // Not before a click on it.
+    h.type_text("5");
+    assert_eq!(typed(&h), shown("91", 91));
+    let field = hit::NUMBER as usize;
+    press(&mut h, widget::MODAL, field);
+    let number = question(&h).0.number;
+    assert!(number.typing && number.all);
+    assert_eq!(shell(&h).view().hint, h.ctx().text("hint.amount"));
+    h.type_text("3");
+    assert_eq!(typed(&h), shown("3", 3), "all of the old one goes");
+    assert_eq!(numbers(&h)[1], 3 * size, "the numbers follow");
+    h.type_text("7-x e");
+    assert_eq!(typed(&h), shown("37", 37), "digits alone");
+    inside(&h);
+    h.type_text("99999999999999999999");
+    assert_eq!(typed(&h), shown("91", 91), "no more than there are");
+    // Empty is none, and none can't be made.
+    h.keys("Backspace Backspace Backspace");
+    assert_eq!(typed(&h), shown("", 0));
+    assert!(!question(&h).1[QUANTITY_OK]);
+    h.type_text("0");
+    assert_eq!(typed(&h), shown("0", 0));
+    assert!(!question(&h).1[QUANTITY_OK]);
+    // Enter ends it: the window stays, and nothing is made.
+    h.type_text("12");
+    h.keys("Enter");
+    assert_eq!(typed(&h), shown("12", 12));
+    assert!(!question(&h).0.number.typing);
+    h.keys("Enter");
+    h.type_text("4");
+    assert_eq!(typed(&h), shown("12", 12));
+    assert_eq!(held(&h, key), (0, 91 * size + 1));
+    // The buttons go on from there, also in the middle of typing.
+    press(&mut h, widget::MODAL, MORE_1);
+    assert_eq!(typed(&h), shown("13", 13));
+    press(&mut h, widget::MODAL, field);
+    h.type_text("0");
+    press(&mut h, widget::MODAL, MORE_1);
+    assert_eq!(typed(&h), shown("1", 1));
+    press(&mut h, widget::MODAL, field);
+    h.type_text("20");
+    // Escape takes it back, and closes nothing.
+    h.keys("Escape");
+    assert_eq!(typed(&h), shown("1", 1));
+    // A click beside it ends it too; then Make makes that many.
+    press(&mut h, widget::MODAL, field);
+    h.type_text("20");
+    click_hit(&mut h, widget::MODAL, hit::BOX);
+    assert!(!question(&h).0.number.typing);
+    assert_eq!(held(&h, key).0, 0);
+    press(&mut h, widget::MODAL, QUANTITY_OK);
+    assert_eq!(held(&h, key), (20, 71 * size + 1));
+}

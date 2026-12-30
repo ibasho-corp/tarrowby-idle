@@ -26,11 +26,12 @@ use super::bank::Fact;
 use super::need::{self, NeedView};
 use crate::fmt::Fmt;
 use crate::pages::almanac::{Entry, links};
+use crate::shell::amount::{self, Of};
 use crate::shell::intent::Intent;
 use crate::shell::state::UiState;
 use crate::skin::{ql_band, widget};
 use crate::text::Text;
-use crate::view::{ButtonView, IconRef};
+use crate::view::{ButtonView, IconRef, NumberView};
 
 /// The picker's count buttons, then Buy and Cancel.
 pub const COUNTS: [u32; 3] = [1, 10, 100];
@@ -129,6 +130,8 @@ pub struct QuantityPick {
     pub count: u32,
     /// The most that can be bought now.
     pub max: u32,
+    /// How many come home for that count, which can be typed.
+    pub number: NumberView,
     /// The whole price, what is in the purse, and what stays in it.
     pub facts: Vec<Fact>,
     /// Its close mark.
@@ -437,6 +440,14 @@ fn picker(
         },
         count,
         max,
+        number: amount::shown(
+            ui,
+            Of::Shop,
+            NumberView {
+                pack: offer.pack,
+                ..NumberView::new(units(count), units(max))
+            },
+        ),
         facts: vec![
             Fact::price(
                 ctx.text_with("shop.total", &[("count", &units(count))]),

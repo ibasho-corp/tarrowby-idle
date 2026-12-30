@@ -28,6 +28,7 @@ use rules::{Holding, Refusal, Sim};
 use shuyi::ui::input::PointerInput;
 
 use crate::fmt::{Fmt, QL_SCALE};
+use crate::pages::bank::Fact;
 use crate::pages::bundles::Deal;
 use crate::pages::in_use;
 use crate::pages::need::{self, NeedView, Want};
@@ -40,8 +41,9 @@ use crate::view::overlay::{
     QuantityView, UseRow, UsesView,
 };
 use crate::view::scroll::ScrollView;
-use crate::view::{ButtonView, IconRef};
+use crate::view::{ButtonView, IconRef, NumberView};
 
+use super::amount::{self, Of};
 use super::finds;
 use super::intent::{Intent, ModalOpen, PageRef};
 use super::layout::Region;
@@ -93,6 +95,8 @@ pub mod hit {
     pub const OUTSIDE: u32 = u32::MAX - 1;
     /// Its close mark.
     pub const CLOSE: u32 = u32::MAX - 2;
+    /// The number that can be typed; the shop's picker has it too.
+    pub const NUMBER: u32 = 40;
     /// The buttons on top of its list, or in its lines, from here on.
     pub const SCOPE: u32 = 50;
     /// Its list's rows, from here on.
@@ -129,7 +133,7 @@ impl QuantityFor {
 pub struct QuantityOpen {
     /// What it is for, in words.
     pub title: String,
-    /// The count picked, `1..=max`.
+    /// The count picked, `0..=max`: the buttons keep it over 0.
     pub count: u32,
     /// The most it can be.
     pub max: u32,
@@ -142,7 +146,9 @@ pub struct QuantityOpen {
 pub struct ConfirmOpen {
     /// Its title.
     pub title: String,
-    /// The question.
+    /// What it comes to, a line for each number.
+    pub facts: Vec<Fact>,
+    /// The question, or what else there is to know.
     pub question: String,
     /// What it is worth, in copper coins, if it is about a sale.
     pub copper: Option<u64>,
@@ -180,6 +186,17 @@ pub fn shown(
         return Some(catching_up_view(done, total, text, fmt));
     }
     let mut view = build(ui.modal.as_ref()?, sim, text, fmt);
+    let typed = |of, number: &mut NumberView| {
+        *number = amount::shown(ui, of, std::mem::take(number));
+    };
+    match &mut view.body {
+        ModalBody::Quantity(quantity) => typed(Of::Window, &mut quantity.number),
+        ModalBody::AutoSell(sells) => {
+            let numbers = sells.rows.iter_mut().filter_map(|row| row.number.as_mut());
+            numbers.for_each(|number| typed(Of::AutoSell, number));
+        }
+        _ => {}
+    }
     if let ModalBody::Away(away) = &mut view.body {
         add_opened(away, ui.news.away_rows(text), text);
         // Work that went on the whole time says when it stops.
@@ -274,6 +291,7 @@ fn note(title: String, words: String, close: Option<String>, press: ButtonView) 
         buttons: vec![lit(press)],
         scroll: ScrollView::default(),
         body: ModalBody::Confirm(ConfirmView {
+            facts: Vec::new(),
             question: words,
             copper: None,
         }),
@@ -313,7 +331,7 @@ fn quantity(
         buttons[i].enabled = stepped(count, max, *step) != count;
     }
     buttons[QUANTITY_MAX].enabled = count != max;
-    buttons[QUANTITY_OK].enabled = max > 0;
+    buttons[QUANTITY_OK].enabled = count > 0;
     buttons[QUANTITY_OK].lit = true;
     ModalView {
         title: open.title.clone(),
@@ -323,7 +341,7 @@ fn quantity(
         body: ModalBody::Quantity(QuantityView {
             count,
             max,
-            count_text: fmt.count(i64::from(count)),
+            number: NumberView::new(count, max),
             facts,
         }),
     }
@@ -435,6 +453,7 @@ fn confirm(open: &ConfirmOpen, close: Option<String>) -> ModalView {
         ],
         scroll: ScrollView::default(),
         body: ModalBody::Confirm(ConfirmView {
+            facts: open.facts.clone(),
             question: open.question.clone(),
             copper: open.copper,
         }),
@@ -478,10 +497,12 @@ fn uses_view(sim: &Sim, holding: Holding, text: &Text<'_>, fmt: &Fmt) -> UsesVie
     }
 }
 
-/// `count` moved by `step`, kept in `1..=max`.
+/// `count` moved by `step`, kept in `1..=max`; from 0, which only typing gives, it goes up
+/// alone.
 fn stepped(count: u32, max: u32, step: i64) -> u32 {
     let moved = i64::from(count).saturating_add(step);
-    u32::try_from(moved.clamp(1, i64::from(max.max(1)))).unwrap_or(1)
+    let (least, most) = (count.min(1), max.max(1));
+    u32::try_from(moved.clamp(least.into(), most.into())).unwrap_or(1)
 }
 
 /// Whether the report of an away run that closed is shown whole: a short

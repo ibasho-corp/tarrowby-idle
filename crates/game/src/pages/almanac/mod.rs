@@ -26,6 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Need as ToolNeed, Req};
+use rules::content::kinds::creature::DmgKind;
+use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{ActionId, AreaId, ItemId, ShopId, SkillId};
 use rules::refusal::Refusal;
@@ -35,7 +37,7 @@ use serde::Serialize;
 use shuyi::prelude::GameData as _;
 
 use super::bank::Fact;
-use super::{action_icon, action_name, homestead, item_name, refusal_text, tool_name};
+use super::{action_icon, action_name, gear_facts, homestead, item_name, refusal_text, tool_name};
 use crate::fmt::Fmt;
 use crate::text::Text;
 use crate::view::IconRef;
@@ -793,12 +795,17 @@ impl Writer<'_> {
         let kinds = kinds.filter(|kind| index.into.contains_key(kind));
         let kinds = kinds.map(|kind| (kind, String::new(), String::new()));
         let systems = self.systems(item, from, &used_by);
+        let alike = self.by_material(item);
+        let there: BTreeSet<Entry> = alike.rows.iter().map(|row| row.leads).collect();
         let related = index.related(content, item).into_iter().map(Entry::Item);
+        let related = related.filter(|e| !there.contains(e));
         // Dishes to discover aren't counted here: nothing asks for them.
         let related = related.filter(|e| !self.of.secret(self.sim, *e));
         // cut: they are the nearest, not all there are.
         let related = related.take(Index::most_related());
         page.sections = vec![
+            alike,
+            self.material_gives(item),
             into,
             uses,
             self.asked(own),
@@ -811,6 +818,70 @@ impl Writer<'_> {
                 related.map(|e| (e, String::new(), String::new())),
             ),
         ];
+    }
+
+    /// What each material gives the thing `item` is, its own among them; nothing where
+    /// they are all the same.
+    fn by_material(&self, item: ItemId) -> Section {
+        let content = &self.sim.content;
+        let alike = self.of.index.alike(content, item);
+        let plain = plain_of(content, &alike);
+        let line = |of| gear_facts::material_line(content, (of, plain), self.text, self.fmt);
+        let lines = alike.iter().filter_map(|of| Some((*of, line(*of)?)));
+        let mut lines: Vec<(ItemId, String)> = lines.collect();
+        if lines.iter().all(|(_, line)| *line == lines[0].1) {
+            lines.clear();
+        }
+        let lines = lines.into_iter();
+        let lines = lines.map(|(of, line)| (Entry::Item(of), String::new(), line));
+        self.section("almanac.by_material", lines)
+    }
+
+    /// On the page of a lump: what its metal gives tools, blades, hammers and armor.
+    /// Each leads to the first thing of the kind.
+    // check-text: not a data name, text keys
+    fn material_gives(&self, item: ItemId) -> Section {
+        let mut out = self.section("almanac.metal_gives", []);
+        let content = &self.sim.content;
+        let def = content.items.get(item);
+        let lump = def.tags.iter().any(|tag| content.tags.name(*tag) == "lump");
+        let Some(metal) = def.material.filter(|_| lump) else {
+            return out;
+        };
+        let index = &self.of.index;
+        let kind = |def: &ItemDef| {
+            let equip = def.equip.as_ref();
+            let weapon = equip.and_then(|e| e.weapon.as_ref());
+            match (&def.tool, weapon) {
+                (Some(_), _) => Some("almanac.tools"),
+                (_, Some(weapon)) if weapon.kind == DmgKind::Crush => Some("almanac.hammers"),
+                (_, Some(_)) => Some("almanac.blades"),
+                _ => equip?.armour.as_ref().map(|_| "almanac.armor"),
+            }
+        };
+        let of_it = content.items.iter().filter(|(of, def)| {
+            let there = index.from.contains_key(of);
+            there && def.material == Some(metal)
+        });
+        let of_it: Vec<(ItemId, &str)> = of_it.filter_map(|(of, d)| Some((of, kind(d)?))).collect();
+        for key in [
+            "almanac.tools",
+            "almanac.blades",
+            "almanac.hammers",
+            "almanac.armor",
+        ] {
+            let Some((of, _)) = of_it.iter().find(|(_, own)| *own == key) else {
+                continue;
+            };
+            let plain = plain_of(content, &index.alike(content, *of));
+            let line = gear_facts::material_line(content, (*of, plain), self.text, self.fmt);
+            if let Some(note) = line {
+                let row = self.row(Entry::Item(*of));
+                let name = self.text.get(key);
+                out.rows.push(Row { name, note, ..row });
+            }
+        }
+        out
     }
 
     /// What `item` waits for in `shop`.
@@ -967,6 +1038,18 @@ impl Writer<'_> {
             locked: own.locked,
         }
     }
+}
+
+/// Of `alike`, the same thing of several materials, the one of iron, which the others are
+/// measured by.
+// check-text: not a data name, an id
+fn plain_of(content: &Content, alike: &[ItemId]) -> Option<ItemId> {
+    let iron = content.materials.names.get("iron");
+    let of = |item: &&ItemId| content.items.get(**item).material;
+    alike
+        .iter()
+        .find(|item| of(item).is_some() && of(item) == iron)
+        .copied()
 }
 
 /// How many of `item` the player has: in the bank or the pantry, single

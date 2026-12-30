@@ -19,6 +19,7 @@
 //! read [`Shell::view`], never its cells.
 
 pub mod again;
+pub mod amount;
 pub mod asks;
 #[cfg(feature = "tools")]
 pub mod cheats;
@@ -384,6 +385,7 @@ impl Shell {
                     let ask = ConfirmOpen {
                         title: ctx.text("import.title").to_owned(),
                         question: ctx.text_with("import.ask", &[("time", &time), ("now", &now)]),
+                        facts: Vec::new(),
                         copper: None,
                         yes: ctx.text("import.yes").to_owned(),
                         no: ctx.text("import.no").to_owned(),
@@ -552,7 +554,7 @@ impl Shell {
         ui.held = HoverRef::held(pointer);
         // Read off the view before the click changes what it is of.
         let dead = pointer.clicked.is_some_and(|on| off::is(view, on));
-        let mut intents = Vec::new();
+        let mut intents = Vec::from_iter(amount::pointer(view, ui, pointer));
         if barred {
             if pointer.pressed {
                 // As a press anywhere on the page does.
@@ -653,8 +655,15 @@ impl Shell {
 
     /// Does `command` and says what came of it.
     fn order(&mut self, ctx: &mut Ctx<Data>, command: &Command) {
+        let packs = matches!(command, Command::Bank(BankCmd::BundleMany(_)));
+        let had = packs.then(|| bank_select::bundles_of(&self.session.sim));
         match self.session.apply(command) {
-            Ok(events) => self.done(ctx, command, &events),
+            Ok(events) => {
+                if let (Some(had), Some(own)) = (had, &mut self.ui.room_mut().choosing) {
+                    own.take_new(&self.session.sim, &had);
+                }
+                self.done(ctx, command, &events);
+            }
             Err(refusal) => self.refused(ctx, &refusal),
         }
     }
@@ -726,8 +735,7 @@ impl Shell {
                 Intent::AskMany(chosen, sells) => {
                     let sim = &self.session.sim;
                     let text = Text::over(ctx, &sim.content.text);
-                    let own = self.ui.room().choosing.as_ref();
-                    if let Some(ask) = bank_select::ask((sim, own), chosen, sells, &text) {
+                    if let Some(ask) = bank_select::ask(sim, chosen, sells, &text) {
                         self.ui.open(ModalOpen::Confirm(Box::new(ask)));
                     }
                 }
@@ -1224,6 +1232,9 @@ impl Shell {
             return Vec::new();
         };
         if let Some(words) = click.typed() {
+            if amount::script(&self.view, &mut self.ui, words) {
+                return Vec::new();
+            }
             words.clone_into(&mut self.search().query);
             book::searched(&mut self.ui);
             return Vec::new();
@@ -1359,8 +1370,10 @@ impl Screen<Data> for Shell {
         self.rebuild(ctx);
         // What the player does can change anything the view tells of: only
         // then is it built again below.
-        let mut acted = self.search().typing.is_some() || acts(input);
-        if self.search().type_into(input, ctx) {
+        let types = self.ui.amount.is_some();
+        let mut acted = types || self.search().typing.is_some() || acts(input);
+        let set = amount::type_into(&self.view, &mut self.ui, input, ctx);
+        if !types && self.search().type_into(input, ctx) {
             book::searched(&mut self.ui);
         }
         let layout = Self::layout(ctx, Head::of(&self.view.page));
@@ -1372,10 +1385,6 @@ impl Screen<Data> for Shell {
         let pointer = self.gate.pass(input.pointer(), input.ticks());
         let over = pointer.and_then(|p| p.over);
         pointing::cursor(ctx, over, |on| off::does(&self.view, on));
-        #[cfg_attr(
-            not(feature = "tools"),
-            expect(unused_mut, reason = "the click script's")
-        )]
         let mut intents = if let Some(pointer) = &pointer {
             self.input(pointer, other, &layout)
         } else {
@@ -1388,6 +1397,7 @@ impl Screen<Data> for Shell {
             acted |= !self.script.is_empty();
             intents.extend(self.scripted(&layout));
         }
+        intents.extend(set);
         acted |= !(intents.is_empty() && self.rest.is_empty());
         let transition = self.run(ctx, intents);
         let prefs = Prefs::of(&self.ui);
@@ -1424,6 +1434,7 @@ impl Screen<Data> for Shell {
                 let ask = ConfirmOpen {
                     title: ctx.text("leave.title").to_owned(),
                     question: ctx.text("leave.ask").to_owned(),
+                    facts: Vec::new(),
                     copper: None,
                     yes: ctx.text("leave.yes").to_owned(),
                     no: ctx.text("leave.no").to_owned(),

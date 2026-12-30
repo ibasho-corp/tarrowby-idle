@@ -8,7 +8,8 @@
 //! ([`UiState::room`]).
 //!
 //! A slot is 10 × 5 cells: a tray whose rim is the item's rarity, with its
-//! icon, its count and its quality. Past what is
+//! icon, its count and its name, or its quality in place of the name, as the
+//! player likes ([`SHOW`]). Past what is
 //! held come the free slots, then the ones still to buy, boarded over.
 //! The engine has no slot grid yet (engine 2354, proposal P10), so the
 //! grid is the game's own; the shell scrolls it by its rows
@@ -79,9 +80,11 @@ pub const SLOT_H: i32 = 5;
 pub const SHEET_W: i32 = 332;
 
 /// How wide the search is, beside five tabs.
-const SEARCH: i32 = 148;
+const SEARCH: i32 = 128;
 /// How wide the button beside it is, which begins to select.
-const SELECT_W: i32 = 76;
+const SELECT_W: i32 = 64;
+/// How wide the one before that is, which says what the trays show.
+const SHOW_W: i32 = 110;
 /// Where on the drawer's foot the order's button is, and how wide it and the way
 /// round are.
 const SORT_X: i32 = 168;
@@ -102,6 +105,43 @@ const fn tabs(pantry: bool) -> &'static [&'static str] {
 /// The `BUTTON` hit of the search box; the detail pane's buttons are
 /// `1 + ` their place ([`Do`]).
 pub const SEARCH_BOX: u32 = 0;
+/// That of the button that turns the names on the trays into qualities and back.
+pub const SHOW: u32 = 62;
+
+/// What a tray says at its foot, beside its count, its rarity and its marks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub enum Says {
+    /// The name of what is in it.
+    #[default]
+    Name,
+    /// Its quality.
+    Quality,
+}
+
+impl Says {
+    /// What a click turns it into.
+    fn other(self) -> Says {
+        match self {
+            Says::Name => Says::Quality,
+            Says::Quality => Says::Name,
+        }
+    }
+
+    /// The button that says it, lit when it isn't what a new game has.
+    fn button(self, text: &Text<'_>) -> ButtonView {
+        // check-text: not player text, text keys
+        let (key, lit) = match self {
+            Says::Name => ("bank.show.name", false),
+            Says::Quality => ("bank.show.quality", true),
+        };
+        ButtonView {
+            label: text.get(key),
+            enabled: true,
+            lit,
+        }
+    }
+}
 
 /// What a detail button or a menu row does, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -284,6 +324,8 @@ pub struct SlotView {
     pub copies: Option<StackKey>,
     /// The item's id.
     pub item: String,
+    /// Its name.
+    pub name: String,
     /// The item, for commands.
     pub item_id: ItemId,
     /// Its icon.
@@ -535,6 +577,10 @@ pub struct BankView {
     pub search_clear: Option<String>,
     /// What the slots are ordered by.
     pub sort: SortView,
+    /// What the trays show (`Show: Name`), lit when it is the quality: a click turns it.
+    pub show: ButtonView,
+    /// The same, for the painter.
+    pub says: Says,
     /// The tabs.
     pub tabs: Vec<BankTab>,
     /// The tab shown.
@@ -650,6 +696,8 @@ pub struct BankLayout {
     pub foot: PxRect,
     /// Between them what the slots are ordered by, and which way round.
     pub sort: [PxRect; 2],
+    /// The button that says what the trays show.
+    pub show: PxRect,
     /// The button that begins to select, or ends it.
     pub select: PxRect,
     /// The grid, in the drawer.
@@ -679,15 +727,18 @@ impl BankLayout {
         let line = Rect::new(x + S3, foot - 36, (w - 2 * S3).max(0), 24);
         let by = Rect::new(line.x + SORT_X, line.y - 1, SORT_W.0, 26);
         let way = Rect::new(by.x + by.w + S1, by.y, SORT_W.1, by.h);
+        let select = Rect::new(x + w - search_w - S2 - SELECT_W, top, SELECT_W, TAB);
+        let show = Rect::new(select.x - S2 - SHOW_W, top, SHOW_W, TAB);
         let grid = Rect::new(left, first, (right - left).max(0), (last - first).max(0));
         BankLayout {
             page: p,
-            tabs: Rect::new(x, top, w - search_w - SELECT_W - S2, TAB),
+            tabs: Rect::new(x, top, show.x - S2 - x, TAB),
             search: Rect::new(x + w - search_w, top, search_w, TAB),
             drawer,
             foot: line,
             sort: [by, way],
-            select: Rect::new(x + w - search_w - S2 - SELECT_W, top, SELECT_W, TAB),
+            show,
+            select,
             grid: Region::new(grid, page.cell),
             sheet,
         }
@@ -1439,7 +1490,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let whole_slot = |h: &Held| {
         let mut slot = if choosing.is_some() {
             // Its sheet and its menu are put away.
-            slot_view(sim, ui, h, fmt)
+            slot_view(sim, ui, h, text, fmt)
         } else {
             full_slot((sim, &own), ui, h, text, fmt)
         };
@@ -1468,25 +1519,25 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     );
     let parts = parts.as_deref().unwrap_or_default();
     let some = (all.as_slice(), parts, &kept[..]);
-    let select =
-        choosing.map(|own| SelectView::build((sim, &in_use), own, some, (in_tab, pantry), text));
+    let of = (sim, ui, &in_use);
+    let select = choosing.map(|own| SelectView::build(of, own, some, (in_tab, pantry), text));
     let (detail, menu) = detail_and_menu((sim, &own, &in_use), ui, all, &kept, text, fmt);
     let ctx = text.ctx();
     let used = (!pantry).then(|| (sim.world.bank.used(content), sim.world.bank.room(content)));
     // The free slots come after all that lies there.
     let free = u16::try_from(all.len()).unwrap_or(u16::MAX);
     let shut = free.saturating_add(sim.world.bank.free(content));
-    let searching = bank_ui.search.typing.is_some();
     let hint = ["bank.search_hint", "pantry.search_hint"][usize::from(pantry)];
     let search = bank_ui.search.words(|| text.get(hint));
     let filters = choosing.is_some_and(Choosing::filters);
-    let nothing = pantry && all.is_empty();
-    let empty = empty_key(nothing, query.is_empty(), filters);
+    let empty = empty_key(pantry && all.is_empty(), query.is_empty(), filters);
     BankView {
         search,
-        searching,
+        searching: bank_ui.search.typing.is_some(),
         search_clear: bank_ui.search.mark(|| text.get("modal.close")),
         sort: SortView::build(bank_ui.sort, bank_ui.sorting, text),
+        show: ui.says.button(text),
+        says: ui.says,
         tabs: tab_views(&tabs, pantry, text),
         tab,
         slots,
@@ -1661,7 +1712,7 @@ fn full_slot(
         },
         // As its sheet's buttons, which are the band's too.
         does: Do::of((sim, own), &shown),
-        ..slot_view(sim, ui, h, fmt)
+        ..slot_view(sim, ui, h, text, fmt)
     }
 }
 
@@ -1679,7 +1730,7 @@ fn packed_count(sim: &Sim, key: StackKey, fmt: &Fmt) -> String {
 }
 
 /// The slot of `h`.
-fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
+fn slot_view(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> SlotView {
     let content = &sim.content;
     let bank_ui = ui.room();
     let def = content.items.get(h.item);
@@ -1687,6 +1738,7 @@ fn slot_view(sim: &Sim, ui: &UiState, h: &Held, fmt: &Fmt) -> SlotView {
         holding: h.holding,
         copies: h.copies,
         item: def.id.clone(),
+        name: super::item_name(content, h.item, text),
         item_id: h.item,
         pick: None,
         better: None,
@@ -2302,6 +2354,7 @@ fn act(view: &BankView, ui: &mut UiState, slot: &SlotView, what: Do) -> Vec<Inte
         return vec![Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: view.ask.eat.clone(),
             question: question.clone(),
+            facts: Vec::new(),
             copper: None,
             yes: view.ask.eat_yes.clone(),
             no: view.ask.eat_no.clone(),
@@ -2320,6 +2373,7 @@ fn act(view: &BankView, ui: &mut UiState, slot: &SlotView, what: Do) -> Vec<Inte
         Some(ask) => Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: ask.titles[usize::from(what == Do::SellAll)].clone(),
             question: ask.question.clone(),
+            facts: Vec::new(),
             copper: Some(ask.copper[usize::from(what == Do::SellAll)]),
             yes: view.ask.yes.clone(),
             no: view.ask.no.clone(),
@@ -2410,6 +2464,7 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
         .map(|h| h.item)
     {
         Some(SEARCH_BOX | CLEAR_SEARCH) | None => {}
+        Some(SHOW) => ui.says = ui.says.other(),
         Some(bank_sort::SORT) => ui.room_mut().sorting = true,
         Some(bank_sort::WAY) => {
             let Sort { by, back } = ui.room().sort;
@@ -2495,12 +2550,16 @@ mod tests {
         let l = BankLayout::of(&page);
         let p = page.px();
         let [by, way] = l.sort;
-        for part in [l.tabs, l.search, l.drawer, l.foot, l.sheet, by, way] {
+        for part in [
+            l.tabs, l.show, l.select, l.search, l.drawer, l.foot, l.sheet, by, way,
+        ] {
             assert!(part.x >= p.x && part.x + part.w <= p.x + p.w, "{part:?}");
             assert!(part.y >= p.y && part.y + part.h <= p.y + p.h, "{part:?}");
         }
         assert!(l.drawer.x + l.drawer.w < l.sheet.x);
-        assert!(l.tabs.x + l.tabs.w <= l.search.x);
+        for row in [l.tabs, l.show, l.select, l.search].windows(2) {
+            assert!(row[0].x + row[0].w < row[1].x, "{row:?}");
+        }
         assert_eq!((l.cols(), l.rows()), (8, 6));
         // The last slot is in the drawer, over its foot.
         let last = l.slot(47).px();

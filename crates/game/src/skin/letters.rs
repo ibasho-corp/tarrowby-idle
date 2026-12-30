@@ -1,5 +1,5 @@
 //! The letters the game is set in ([`Face`]): two open families baked to
-//! hard-edged pixels at seven sizes (`files/fonts/`, from `files-src/` by
+//! hard-edged pixels at eight sizes (`files/fonts/`, from `files-src/` by
 //! `cargo shuyi text-font`; `docs/design/look.md`, *Letters*). A look
 //! with none (a test's) prints in the console's cells instead.
 
@@ -30,11 +30,13 @@ pub enum Face {
     Body,
     /// 15: labels, hints.
     Note,
+    /// 13: the names on the bank's trays.
+    Small,
 }
 
 impl Face {
     /// Every face, largest first.
-    pub const ALL: [Face; 7] = [
+    pub const ALL: [Face; 8] = [
         Face::Title,
         Face::Display,
         Face::Head,
@@ -42,6 +44,7 @@ impl Face {
         Face::Action,
         Face::Body,
         Face::Note,
+        Face::Small,
     ];
 
     /// Its font's id in the game's files.
@@ -55,6 +58,7 @@ impl Face {
             Face::Action => "fonts/display_18",
             Face::Body => "fonts/body_17",
             Face::Note => "fonts/body_15",
+            Face::Small => "fonts/body_13",
         }
     }
 }

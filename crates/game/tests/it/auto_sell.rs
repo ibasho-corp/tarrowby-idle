@@ -261,3 +261,34 @@ fn the_report_of_a_time_away_says_what_was_sold() {
     assert!(sold[0].spent && earned > 0 && sold[0].raw.0 > 1, "{sold:?}");
     assert_eq!(sold[0].value, "Sold for");
 }
+
+/// The quality is a field too (ticket 0739), and is set once the player is done typing.
+#[test]
+fn the_quality_can_be_typed() {
+    let (mut h, action) = at_the_sheet("smith_nails");
+    open(&mut h);
+    press(&mut h, hit::NUMBER, 1);
+    h.type_text("45");
+    let number = there(rows(&h)[0].number.clone(), "number");
+    assert_eq!((number.words.as_str(), number.typing), ("45", true));
+    assert_eq!(rule(&mut h, action), None, "not at each digit");
+    h.keys("Enter");
+    let below = |h: &mut H| rule(h, action).and_then(|rule| rule.below);
+    assert_eq!(below(&mut h), Some(Ql(45 * Ql::SCALE)));
+    assert_eq!(rows(&h)[0].value, "45.00");
+    // A button ends it and goes on from there; 100 is the most.
+    press(&mut h, hit::NUMBER, 1);
+    h.type_text("60");
+    press(&mut h, MORE_5, 1);
+    assert_eq!(rows(&h)[0].value, "65.00");
+    press(&mut h, hit::NUMBER, 1);
+    h.type_text("250");
+    press(&mut h, hit::BOX, 1);
+    assert_eq!(rows(&h)[0].value, "100.00");
+    // None is Off.
+    press(&mut h, hit::NUMBER, 1);
+    h.type_text("0");
+    h.keys("Enter");
+    assert_eq!(rows(&h)[0].value, "Off");
+    assert_eq!(below(&mut h), None);
+}

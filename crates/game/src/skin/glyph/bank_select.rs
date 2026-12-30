@@ -5,9 +5,9 @@
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 
-use super::bank::{facts, press};
+use super::bank::{facts, number, press};
 use super::workbench::strap;
-use crate::pages::bank_select::{ALL, CLEAR, SELL, STEP, SelectView};
+use crate::pages::bank_select::{ALL, CLEAR, NUMBER, SELL, STEP, SelectView};
 use crate::skin::space::{BUTTON, LINE, PAD, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, widget};
 use crate::view::ButtonView;
@@ -61,8 +61,11 @@ fn steps(kit: &mut Kit<'_>, view: &SelectView, r: PxRect) {
     let (less, more) = view.steps.split_at(half);
     row(kit, less, Rect::new(r.x, r.y, side, r.h), STEP);
     let of = Rect::new(r.x + side, r.y, r.w - 2 * side, r.h);
-    let at = kit.middle(Face::Body, of);
-    kit.text_center(Face::Body, &view.mark, of, at, Ink::Script);
+    if let Some(mark) = &view.mark {
+        let r = Rect::new(of.x + S1, of.y, of.w - 2 * S1, of.h);
+        let look = (Face::Body, Ink::Parchment);
+        number(kit, (mark, None), look, r, (widget::BUTTON, NUMBER));
+    }
     let next = STEP + u32::try_from(half).unwrap_or(0);
     let end = Rect::new(r.x + r.w - side, r.y, side, r.h);
     row(kit, more, end, next);
@@ -112,10 +115,20 @@ pub fn paint(kit: &mut Kit<'_>, view: &SelectView, r: PxRect) {
     kit.fill(line(y, 2), Ink::ScriptRule);
     y += S2;
     let does = r.y + r.h - S3 - BUTTON;
+    // Why nothing can be sold, right over the button.
+    let why = view.why.iter();
+    let why: Vec<_> = why.flat_map(|why| kit.lines(Face::Note, why, w)).collect();
+    let tall = kit.line_height(Face::Note);
+    let mut over = does - S2 - tall * i32::try_from(why.len()).unwrap_or(0);
+    let end = over;
+    for words in &why {
+        kit.text(Face::Note, words, x, over, Ink::ScriptCoin);
+        over += tall;
+    }
     // What is chosen, and what of it stays.
     let named = if view.left.is_empty() { 0 } else { LINE + S1 };
     let rows = i32::try_from(view.facts.len() + view.left.len()).unwrap_or(1);
-    let step = ((does - S2 - named - y) / rows.max(1)).min(LINE);
+    let step = ((end - S1 - named - y) / rows.max(1)).min(LINE);
     let foot = |y: i32, n: usize| y + step * i32::try_from(n).unwrap_or(0);
     y = facts(kit, &view.facts, r, y, foot(y, view.facts.len()));
     if !view.left.is_empty() {

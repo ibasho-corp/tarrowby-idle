@@ -9,12 +9,14 @@
 use std::path::Path;
 
 use game::fmt::Fmt;
+use game::shell::Shell;
 use game::shell::layout::{Region, Size};
 use game::skin::glyph::{GLYPHS_FILE, GlyphSkin};
-use game::skin::{FrameKind, Ink, Look, Skin, ql_band};
+use game::skin::{FrameKind, Ink, Look, Skin, ql_band, widget};
+use game::view::PageView;
 use shuyi::assets::palette::PaletteDef;
 use shuyi::prelude::{Cell, EngineColor, GlyphBuffer, Rect};
-use shuyi::ui::frame::Palette;
+use shuyi::ui::frame::{Palette, PxRect, TextRun};
 
 /// The public palette.
 fn palette() -> Palette {
@@ -136,32 +138,90 @@ fn the_sample_panel_looks_as_kept() {
     );
 }
 
+/// The tray whose name `run` is a line of, if that is wider than the tray and so slides:
+/// where the tray is, and the whole name.
+fn tray_of(h: &crate::H, run: &TextRun) -> Option<(PxRect, String)> {
+    let PageView::Bank(bank) = &h.screen::<Shell>()?.view().page else {
+        return None;
+    };
+    let mut hits = h.game().buffer().hits().iter();
+    hits.find_map(|hit| {
+        let slot = bank.slot(u16::try_from(hit.item).ok()?);
+        let slot = slot.filter(|_| hit.widget == widget::SLOT)?;
+        let (r, tray) = (run.rect, hit.rect);
+        // What slides fills its line from side to side at any moment.
+        let fills = r.x <= tray.x + 3 && r.x + r.w >= tray.x + tray.w - 3;
+        let inside = tray.y <= r.y && r.y + r.h <= tray.y + tray.h;
+        (fills && inside && slot.name.ends_with(&run.text)).then(|| (tray, slot.name.clone()))
+    })
+}
+
+/// Fails unless each of the `cut` runs is the name on a tray that slides to its end and
+/// back (ticket 0738), so that all of it is seen in time, and the hint of that tray says
+/// the whole name.
+fn assert_all_slide(h: &mut crate::H, cut: &[TextRun], place: &str) {
+    let trays: Vec<_> = cut
+        .iter()
+        .map(|run| tray_of(h, run).unwrap_or_else(|| panic!("{place}: {:?} is cut", run.text)))
+        .collect();
+    let mut seen = vec![[false; 2]; cut.len()];
+    // Its rest at either end is longer than one of these steps, and a turn of the longest
+    // name shorter than all.
+    for _ in 0..150 {
+        let texts = h.game().buffer().texts();
+        for ((run, (tray, _)), [start, end]) in cut.iter().zip(&trays).zip(&mut seen) {
+            let own = |now: &&TextRun| {
+                let r = now.rect;
+                now.text == run.text && r.y == run.rect.y && r.intersect(tray).is_some()
+            };
+            for now in texts.iter().filter(own) {
+                *start |= now.rect.x >= tray.x;
+                *end |= now.rect.x + now.rect.w <= tray.x + tray.w;
+            }
+        }
+        h.steps(10);
+    }
+    for ((run, (tray, name)), seen) in cut.iter().zip(&trays).zip(seen) {
+        assert_eq!(seen, [true; 2], "{place}: {:?} doesn't slide", run.text);
+        h.point(tray.x + tray.w / 2, tray.y + tray.h / 2);
+        let hint = h.screen::<Shell>().map(|s| s.view().hint.clone());
+        let hint = hint.unwrap_or_default();
+        assert!(hint.starts_with(name.as_str()), "{place}: {name}: {hint}");
+    }
+    h.leave_pointer();
+}
+
 /// Every page and its words fit: no run of letters in the shell is cut or
-/// past the frame, on every page of the sidebar.
+/// past the frame, on every page of the sidebar. Only a long name on a tray may be cut, and
+/// only as [`assert_all_slide`] says.
 #[test]
 fn no_word_of_the_shell_is_cut_on_any_page() {
     let mut h = crate::in_the_world();
     let rows = |h: &crate::H| {
-        let shell = h.screen::<game::shell::Shell>();
+        let shell = h.screen::<Shell>();
         shell.map_or(0, |s| s.view().sidebar.rows.len())
     };
     for row in 0..rows(&h) {
         let item = u32::try_from(row).unwrap_or_else(|e| panic!("{e}"));
         // A group's row folds: only the pages are opened.
-        let shell = h.screen::<game::shell::Shell>();
+        let shell = h.screen::<Shell>();
         let kind = shell.map(|s| s.view().sidebar.rows[row].kind);
         if kind == Some(game::view::sidebar::RowKind::Group) {
             continue;
         }
-        crate::click_hit(&mut h, game::skin::widget::SIDEBAR, item);
+        crate::click_hit(&mut h, widget::SIDEBAR, item);
         h.leave_pointer();
         let buf = h.game().buffer();
         let frame = buf.pixel_bounds();
         assert!(!buf.texts().is_empty(), "row {row}");
         for run in buf.texts() {
-            assert!(!run.cut, "row {row}: {:?} is cut", run.text);
             let right = run.rect.x + run.rect.w;
             assert!(right <= frame.w, "row {row}: {:?}", run.text);
+        }
+        let cut = buf.texts().iter().filter(|run| run.cut);
+        let cut: Vec<TextRun> = cut.cloned().collect();
+        if !cut.is_empty() {
+            assert_all_slide(&mut h, &cut, &format!("row {row}"));
         }
     }
 }

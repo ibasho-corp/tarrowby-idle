@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use game::pages::bank::{SlotMark, SlotView};
 use game::pages::bank_select::{
-    ALL, BUNDLE, CLEAR, FROM, QUALITY, RARITY, SELECT, SELL, STEP, SelectView, USE,
+    ALL, BUNDLE, CLEAR, FROM, NUMBER, QUALITY, RARITY, SELECT, SELL, STEP, SelectView, USE,
 };
 use game::session::Session;
 use game::session::saves;
@@ -12,6 +12,7 @@ use game::session::system::Mail;
 use game::shell::Shell;
 use game::shell::intent::PageRef;
 use game::skin::widget;
+use game::view::overlay::{ConfirmView, ModalBody};
 use rules::bank_cmd::BankCmd;
 use rules::state::{Instance, Rarity, StackKey};
 use rules::{Command, Holding, ItemId, Ql, Sim};
@@ -113,6 +114,19 @@ fn tick(h: &mut H, holding: Holding) {
     h.steps(2);
 }
 
+/// The question that is open.
+fn asked(h: &H) -> ConfirmView {
+    match shell(h).view().modal.as_ref().map(|modal| &modal.body) {
+        Some(ModalBody::Confirm(ask)) => ask.clone(),
+        other => panic!("no question: {other:?}"),
+    }
+}
+
+/// What its lines say.
+fn labels(ask: &ConfirmView) -> Vec<&str> {
+    ask.facts.iter().map(|fact| fact.label.as_str()).collect()
+}
+
 fn units(h: &H) -> u64 {
     select(h).chosen.iter().map(|one| one.count).sum()
 }
@@ -174,58 +188,110 @@ fn poor_copies_of_a_tray_are_picked_in_two_clicks_and_sold_after_one_question() 
 }
 
 #[test]
-fn what_sells_only_in_bundles_is_turned_into_them() {
+fn what_sells_only_in_bundles_is_left_by_a_sale_and_turned_into_them() {
     let (mut h, _, stuff) = selecting();
     tick(&mut h, Holding::Stack(stuff));
     let does = select(&h).does;
-    assert!(does[0].enabled && does[1].enabled);
+    assert!(!does[0].enabled && does[1].enabled);
+    assert!(!select(&h).left.is_empty(), "it says how many");
+    let why = h.ctx().text("bank.select.why_loose").to_owned();
+    assert_eq!(select(&h).why, Some(why));
+    press(&mut h, SELL);
+    assert!(shell(&h).view().modal.is_none(), "nothing to ask");
     press(&mut h, BUNDLE);
     click_hit(&mut h, widget::MODAL, 0);
     h.steps(3);
-    assert!(sim(&h).world.bank.bundled(stuff).0 > 0);
-}
-
-/// Heaps of poor things that are only for selling go in one sale, for the sum on the
-/// sheet and in the question; what is too little for a bundle stays, as both say.
-#[test]
-fn heaps_that_sell_only_in_bundles_are_sold_in_one_go() {
-    let mut h = hoard();
-    let content = sim(&h).content.clone();
-    let cheap = |item| rules::trade::cheap(&content, (item, Rarity::Common), ql(20));
-    let of = content.only_sold.iter().copied();
-    let stacks = of.filter(|&item| content.items.get(item).stack && cheap(item));
-    let heaps: Vec<StackKey> = stacks.map(StackKey::common).take(4).collect();
-    assert_eq!(heaps.len(), 4);
-    let bank = &mut sim_mut(&mut h).world.bank;
-    bank.stacks.clear();
-    bank.instances.clear();
-    for key in &heaps {
-        bank.put(key.item, Rarity::Common, 1_003, ql(20));
-    }
-    h.steps(2);
-    show(&mut h, USE, 1);
-    press(&mut h, ALL);
-    let sheet = select(&h);
-    let sells = sheet.facts.iter().find_map(|fact| fact.coins);
+    let (bundles, packed) = sim(&h).world.bank.bundled(stuff);
+    assert!(bundles > 0);
+    // They are chosen: Sell is the next click.
+    let next = select(&h);
+    assert!(next.does[0].enabled && next.why.is_none(), "{next:?}");
     let had = coins(&h);
     press(&mut h, SELL);
-    let modal = shell(&h).view().modal.clone();
-    let modal = format!("{:?}", modal.unwrap_or_else(|| panic!("no question")));
-    let mut stays = 0;
-    for key in &heaps {
-        let offer = rules::bundle::offer(sim(&h), Holding::Stack(*key)).unwrap();
-        stays += offer.loose % offer.size;
-    }
-    let left = format!("not sold: {stays}.");
-    assert!(stays == 0 || modal.contains(&left), "{modal}: {stays}");
-    assert!(modal.contains(&format!("copper: {sells:?}")), "{modal}");
     click_hit(&mut h, widget::MODAL, 0);
-    h.steps(20);
-    assert_eq!(Some(coins(&h) - had), sells);
+    h.steps(3);
     assert!(coins(&h) > had);
     let bank = &sim(&h).world.bank;
-    assert_eq!(heaps.iter().map(|&k| bank.count(k)).sum::<u64>(), stays);
-    assert!(bank.bundles.is_empty(), "none is left lying");
+    assert_eq!(
+        (bank.bundled(stuff).0, bank.count(stuff)),
+        (0, 5_000 - packed)
+    );
+}
+
+/// A sale of both kinds takes what sells one by one, and its question says how many wait for
+/// bundles.
+#[test]
+fn the_question_says_how_many_need_bundling_first() {
+    let (mut h, tool, stuff) = selecting();
+    tick(&mut h, Holding::Stack(tool));
+    tick(&mut h, Holding::Stack(stuff));
+    let sheet = select(&h);
+    assert!(sheet.does[0].enabled && sheet.why.is_none());
+    let tools = sim(&h).world.bank.instances.of_with(tool.item);
+    let had = tools.map(|(.., n)| n).sum::<u64>();
+    let offer = rules::bundle::offer(sim(&h), Holding::Stack(stuff)).unwrap();
+    let fills = offer.most() * offer.size;
+    let count = game::fmt::Fmt::of(h.ctx()).count(i64::try_from(fills).unwrap());
+    let words = h.ctx().text("bank.select.ask_loose").to_owned();
+    press(&mut h, SELL);
+    let ask = asked(&h);
+    assert!(ask.question.contains(&words), "{ask:?}: {words}");
+    assert_eq!(
+        labels(&ask),
+        ["Items", "Sells For", "Only in Bundles"],
+        "nothing is rare: no line for it"
+    );
+    assert_eq!(ask.facts[1].coins, sheet.facts.iter().find_map(|f| f.coins));
+    assert_eq!(ask.facts[2].value, count);
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(3);
+    let bank = &sim(&h).world.bank;
+    assert_eq!((bank.count(stuff), bank.bundles.len()), (5_000, 0));
+    let tools = bank.instances.of_with(tool.item);
+    let there = tools.map(|(.., n)| n).sum::<u64>();
+    assert!(there < had, "those not in use went");
+    assert_eq!(ask.facts[0].value, (had - there).to_string());
+}
+
+/// The question before bundles are made has the same lines, and one for what is rare.
+#[test]
+fn the_question_before_bundles_says_what_they_come_to() {
+    let (mut h, ..) = selecting();
+    // Cheap enough that even the rare ones go in bundles.
+    let content = sim(&h).content.clone();
+    let cheap = |id| rules::trade::cheap(&content, (id, Rarity::Rare), ql(20));
+    let mut all = content.items.iter();
+    let item = all.find(|(id, def)| def.stack && !content.in_pantry(*id) && cheap(*id));
+    let item = item.unwrap_or_else(|| panic!("no such item")).0;
+    let bank = &mut sim_mut(&mut h).world.bank;
+    bank.stacks.clear();
+    let [stuff, rare] =
+        [Rarity::Common, Rarity::Rare].map(|rarity| bank.put(item, rarity, 5_000, ql(20)));
+    h.steps(2);
+    for key in [stuff, rare] {
+        tick(&mut h, Holding::Stack(key));
+    }
+    press(&mut h, BUNDLE);
+    let ask = asked(&h);
+    let said = labels(&ask);
+    assert_eq!(said[..4], ["Bundles", "Items", "Rare", "Bundles Sell For"]);
+    let had = coins(&h);
+    click_hit(&mut h, widget::MODAL, 0);
+    h.steps(3);
+    let bank = &sim(&h).world.bank;
+    let (common, fine) = (bank.bundled(stuff), bank.bundled(rare));
+    let fmt = game::fmt::Fmt::of(h.ctx());
+    let many = |n: u64| fmt.count(i64::try_from(n).unwrap());
+    assert_eq!(ask.facts[0].value, many(common.0 + fine.0));
+    assert_eq!(ask.facts[1].value, many(common.1 + fine.1));
+    assert_eq!(ask.facts[2].value, many(fine.1));
+    let stay = 10_000 - common.1 - fine.1;
+    let last = ask
+        .facts
+        .get(4)
+        .map(|f| (f.label.as_str(), f.value.clone()));
+    assert_eq!(last, (stay > 0).then(|| ("Not Bundled", many(stay))));
+    assert_eq!(coins(&h), had, "bundles are not sold yet");
 }
 
 #[test]
@@ -473,27 +539,17 @@ fn what_is_only_for_selling_is_sold_in_one_go_and_nothing_else_is() {
         "all but the locked"
     );
     let had = counts(&h);
-    let whole = |item| {
-        let offer = rules::bundle::offer(sim(&h), Holding::Stack(StackKey::common(item)));
-        offer.map_or(0, |offer| offer.most() * offer.size)
-    };
-    let whole: Vec<u64> = had.iter().map(|&(item, _)| whole(item)).collect();
     press(&mut h, SELL);
     click_hit(&mut h, widget::MODAL, 0);
     h.steps(20);
     let cheap = |item| rules::trade::cheap(&content, (item, Rarity::Common), ql(20));
     let mut sold = 0;
-    for (((item, had), (_, has)), whole) in had.into_iter().zip(counts(&h)).zip(whole) {
-        let goes = content.only_sold.contains(&item) && item != locked;
+    for ((item, had), (_, has)) in had.into_iter().zip(counts(&h)) {
+        // What sells only in bundles stays.
+        let goes = content.only_sold.contains(&item) && item != locked && !cheap(item);
         let name = &content.items.get(item).id;
-        // Of what sells only in bundles the rest stays.
-        let left = match (goes, cheap(item)) {
-            (false, _) => had,
-            (true, true) => had - whole,
-            (true, false) => 0,
-        };
-        assert_eq!(has, left, "{name}");
-        sold += u32::from(left < had);
+        assert_eq!(has, if goes { 0 } else { had }, "{name}");
+        sold += u32::from(goes);
     }
     assert!(sold > 0);
     // What is useful is all the rest, and the choice stays when the filter goes.
@@ -702,7 +758,7 @@ fn the_choices_sheet_has_room_for_all_it_says() {
     assert_eq!((full.filters.len(), full.steps.len()), (4, 4));
     assert_eq!(
         (full.facts.len(), full.left.len()),
-        (4, 5),
+        (5, 6),
         "{:?}",
         full.left
     );
@@ -712,4 +768,31 @@ fn the_choices_sheet_has_room_for_all_it_says() {
         crate::fits::check(&mut h, "a filter's menu");
         press(&mut h, CLEAR);
     }
+}
+
+/// The quality that the slots are cut at can be typed (ticket 0739).
+#[test]
+fn the_mark_can_be_typed() {
+    let (mut h, tool, _) = selecting();
+    show(&mut h, QUALITY, 1);
+    let mark = |h: &H| select(h).mark.map(|mark| (mark.words, mark.now));
+    let is = |words: &str, now| Some((words.to_owned(), now));
+    assert_eq!(mark(&h), is("30", 30));
+    press(&mut h, NUMBER);
+    h.type_text("60");
+    assert_eq!(mark(&h), is("60", 60));
+    assert_eq!(shell(&h).view().hint, h.ctx().text("hint.amount"));
+    press(&mut h, ALL);
+    assert_eq!(select(&h).mark.map(|mark| mark.typing), Some(false));
+    assert!(items(&h).contains(&tool.item));
+    press(&mut h, STEP + 1);
+    assert_eq!(mark(&h), is("59", 59));
+    press(&mut h, NUMBER);
+    h.type_text("300");
+    assert_eq!(mark(&h), is("100", 100));
+    h.keys("Backspace Backspace Backspace Enter");
+    assert_eq!(mark(&h), is("0", 0));
+    assert!(items(&h).is_empty(), "nothing is below it");
+    press(&mut h, STEP + 2);
+    assert_eq!(mark(&h), is("1", 1));
 }

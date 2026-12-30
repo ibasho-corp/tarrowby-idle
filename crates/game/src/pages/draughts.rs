@@ -39,6 +39,7 @@ impl Sure {
         Intent::Modal(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: self.title,
             question: self.question,
+            facts: Vec::new(),
             copper: None,
             yes: self.yes,
             no: self.no,

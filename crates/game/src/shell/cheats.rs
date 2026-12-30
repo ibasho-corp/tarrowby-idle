@@ -64,7 +64,7 @@ pub const SKILL_50: &str = "cheat_skill_50";
 /// item's number: `click_card_0`, `click_sidebar_bank__slot_0`. A sidebar row is named by
 /// its page's id, a skill page's tab by its own (`tab_improve`), the header's button is `header_1`, and `right_` before
 /// the widget is a right-click (`click_right_slot_0`). `type_onion` types
-/// into the search box of the page shown.
+/// into the search box of the page shown, or into the number that is open.
 // check-text: not player text, a debug channel's id
 pub const CLICK: &str = "click_";
 
@@ -1653,6 +1653,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, text: &Text<'_>, id: &str) {
         Some("confirm") => ui.open(ModalOpen::Confirm(Box::new(ConfirmOpen {
             title: text.get("title.new_game"),
             question: text.get("title.replace"),
+            facts: Vec::new(),
             copper: None,
             yes: text.get("title.replace_yes"),
             no: text.get("title.replace_no"),

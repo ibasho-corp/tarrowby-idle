@@ -130,6 +130,7 @@ The whole list of bank tools (meeting what Melvor Idle 2 added):
   search and the tabs, and is kept when the game is closed. A slot keeps its place while work
   changes what is in it, and a new thing goes where it belongs. All is sorted anew when the
   page is opened or an order picked. There is no order by newest: a stack doesn't know when it came.
+- **Show** (ticket 0738): each slot says its name or its quality (`ui.md`).
 - **Search**, **tag tabs**
   (named by the player, with an icon), **placeholders** (an empty slot
   keeps its place).
@@ -214,16 +215,20 @@ Ticket 0735. In the bank and in the pantry.
 - A filter never unticks anything. The quality looks
   inside a tray: it shows, and a tick means, only the copies of that quality. A tray keeps the last qualities
   ticked of it. Bundles and a thing by itself go whole, by the quality they show.
-- The sheet says how many stacks and items are ticked, what **Sell** brings for them, how many bundles **Turn into
-  Bundles** makes, and what is left out: locked, in use, never sold, too few for a bundle, worth nothing.
+- The sheet says how many stacks and items are ticked, what they sell for, how many bundles they make and what those
+  sell for, and what is left out: locked, in use, never sold, only in bundles, too few for a bundle, worth nothing.
 - What is locked or in use can't be ticked, and is let go of when it becomes so. It isn't ticked again by itself.
-- **Sell** and **Turn into Bundles** ask once, with the count and the sum, and say when the work that runs would
-  stop. The rules of a sale and of bundles are those above: each thing is sold and bundled with its own kind.
-- **Sell** also sells what brings less than 1c apiece, in as many whole bundles as it makes: of the same size and for
-  the same coins as Turn into Bundles and then a sale of those bundles. The rest that doesn't fill a bundle stays loose.
-  Bundles that aren't ticked stay.
-- What is worth nothing, as a crude tool, stays: a choice never sells
-  anything for 0. With nothing else ticked, **Sell** is dark. A thing's own Sell still lets it go for nothing.
+- **Sell** and **Turn into Bundles** ask once, in a few lines with the label at the left and the number at the right:
+  the items (and the bundles they make), how many are rare, what they sell for, and what stays because it isn't
+  bundled. The question says when the work that runs would stop. The sheet beside it tells what else is left out.
+  The rules of a sale and of bundles are those above: each thing is sold and bundled with its own kind.
+- **Sell** never makes bundles. What brings less than 1c apiece goes through **Turn into Bundles** first, so that a
+  player knows that a mass of it is sold. The question before a sale says how many are left out for that. With nothing
+  ticked that can be sold, **Sell** is dark and the sheet says why.
+- The bundles that Turn into Bundles makes are ticked, with those of the same thing that were there: Sell is the next
+  click.
+- What is worth nothing, as a crude tool, stays: a choice never sells anything for 0. A thing's own Sell still lets it
+  go for nothing.
 - A large sale takes a few frames. It is finished before the player leaves the page or the game, or opens another save.
 - What is ticked isn't saved, and goes when the player leaves the page.
 - Sorted by quality, a tray lies by its best copy with the best first, and by its worst with the worst first.

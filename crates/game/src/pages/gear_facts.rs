@@ -198,7 +198,9 @@ pub fn metal_named(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<String> {
-    let tool = match content.items.get(item).tool {
+    let def = content.items.get(item);
+    content.materials.get(def.material?).tool.as_ref()?;
+    let tool = match def.tool {
         Some(_) => item,
         None => tool_of(content, item)?,
     };
@@ -213,11 +215,55 @@ pub fn metal_named(
     Some(text.ctx().text_with("gear.metal.named", &words))
 }
 
+/// What the material of `item` gives, in a line: a tool's (or a tool part's) as
+/// [`metal_line`], a weapon's and a piece of armor's by how much more it does than
+/// `plain`, the same thing of iron. None for what no material changes.
+// check-text: not a data name, text keys
+pub fn material_line(
+    content: &Content,
+    (item, plain): (ItemId, Option<ItemId>),
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let none = || text.get("gear.metal.none");
+    let def = content.items.get(item);
+    let tool = match (&def.tool, &def.equip) {
+        (Some(_), _) => Some(item),
+        (None, Some(_)) => None,
+        (None, None) => tool_of(content, item),
+    };
+    if let Some(tool) = tool {
+        let line = metal_line(content, tool, Work::All, text, fmt);
+        return Some(line.unwrap_or_else(none));
+    }
+    let strength = |of: ItemId| {
+        let equip = content.items.get(of).equip.as_ref()?;
+        if let Some(weapon) = &equip.weapon {
+            let keys = ["gear.metal.less_damage", "gear.metal.more_damage"];
+            return Some((u64::from(weapon.damage.1.0), keys));
+        }
+        let all = equip.armour.as_ref()?.reduce.values();
+        let keys = ["gear.metal.less_armor", "gear.metal.more_armor"];
+        Some((all.map(|by| u64::from(by.0)).sum(), keys))
+    };
+    let ((own, [less, more]), (iron, _)) = (strength(item)?, strength(plain?)?);
+    // To a whole percent.
+    let share = own.saturating_mul(100).saturating_add(iron / 2);
+    let share = share.checked_div(iron)?;
+    let by = share.abs_diff(100);
+    let key = match share {
+        100 => return Some(none()),
+        ..100 => less,
+        _ => more,
+    };
+    let by = format!("{by}%");
+    Some(text.ctx().text_with(key, &[("by", &by as _)]))
+}
+
 /// The tool of the same material that `part`, a single thing, goes into.
 pub fn tool_of(content: &Content, part: ItemId) -> Option<ItemId> {
     let def = content.items.get(part);
-    let of = content.materials.get(def.material?);
-    if of.tool.is_none() || def.stack {
+    if def.material.is_none() || def.stack {
         return None;
     }
     let mut all = content.actions.iter().map(|(_, action)| action);

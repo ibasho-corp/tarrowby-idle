@@ -119,9 +119,8 @@ pub enum BankCmd {
     },
     /// Opens one treasure casket (`crate::caskets`).
     Open(CasketId),
-    /// Sells all that was chosen, bundles too, and what sells only in bundles in as many as
-    /// it makes: never what is locked or in use by now, nor more of a thing than was chosen
-    /// of it ([`crate::choice`]).
+    /// Sells all that was chosen and sells by itself, bundles too: never what is locked
+    /// or in use by now, nor more of a thing than was chosen of it ([`crate::choice`]).
     SellMany(Vec<Chosen>),
     /// Turns all that was chosen and sells only in bundles into as many as it makes, each
     /// thing into its own, as `SellMany` takes them.

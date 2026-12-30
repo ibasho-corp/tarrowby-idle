@@ -611,6 +611,24 @@ impl Index {
         out.into_iter().map(|(.., other)| other).collect()
     }
 
+    /// `item` first, then the same thing of other materials, by the level each opens at;
+    /// what nothing gives any more is left out.
+    pub fn alike(&self, content: &Content, item: ItemId) -> Vec<ItemId> {
+        let made_of = |item: ItemId| content.items.get(item).material.is_some();
+        if !made_of(item) {
+            return Vec::new();
+        }
+        let own = self.kin_of(item).family;
+        let all = content.items.iter().map(|(other, _)| other);
+        let all = all.filter(|other| self.kin_of(*other).family == own && made_of(*other));
+        let mut all: Vec<ItemId> = all
+            .filter(|other| *other == item || self.from.contains_key(other))
+            .collect();
+        let level = |of| self.made_by(content, of).map(needs_level);
+        all.sort_by_key(|other| (*other != item, level(*other), *other));
+        all
+    }
+
     /// Why `other` is named on the page of `item`, if it is.
     pub fn tie(&self, content: &Content, item: ItemId, other: ItemId) -> Option<Tie> {
         let [a, b] = [item, other].map(|i| content.items.get(i));

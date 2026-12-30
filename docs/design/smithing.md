@@ -62,6 +62,7 @@ metals, and each is good at something:
   data says it once; a tool's own row says nothing of it. A sword is no tool and gets nothing.
 - **Counts as** is the quality the metal is worth when the game picks a tool by itself
   ([`quality.md`](quality.md) §4), at work the metal does something for. The player may pick another.
+- **The Almanac says it too**, with what metals give weapons and armor ([`ui.md`](ui.md), *Almanac*).
 - **It is said in one line** wherever a tool is seen ("Steel: 5% faster"): the bank's sheet, the
   recipe, the Upgrade tab, the Tools page, the list to pick from and the hint at a page's head.
   At work a metal does nothing for, the hint says "No bonus for this work". The list speaks of all
