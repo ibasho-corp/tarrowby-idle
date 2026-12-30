@@ -145,7 +145,16 @@ fn the_bank_tells_of_one_band_and_sells_it_alone() {
     let Holding::Stack(key) = bank(&h).slots[at.unwrap()].holding else {
         panic!("no stack");
     };
-    let held = |h: &H| *shell(h).session().sim.world.bank.stack(key).unwrap();
+    let held = |h: &H| {
+        shell(h)
+            .session()
+            .sim
+            .world
+            .bank
+            .stack(key)
+            .unwrap()
+            .clone()
+    };
     let (before, coins) = (held(&h), shell(&h).session().sim.world.coins);
     // Sell all: of the band.
     click_hit(&mut h, widget::BUTTON, 2);

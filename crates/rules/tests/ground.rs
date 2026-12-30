@@ -456,7 +456,7 @@ fn a_load_takes_the_quality_picked_and_gives_each_band_back() {
     let station = project(&sim, "kiln");
     let clay = StackKey::common(item(&sim, "clay"));
     let bands = |sim: &Sim| {
-        let stack = sim.world.bank.stack(clay).copied().unwrap_or_default();
+        let stack = sim.world.bank.stack(clay).cloned().unwrap_or_default();
         [0, 2, 4].map(|b| stack.band(Band(b)).count)
     };
     let picks = [

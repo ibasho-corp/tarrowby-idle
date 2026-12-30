@@ -1,14 +1,14 @@
 //! The bank (`docs/architecture.md` §10.1): stacks by item, rarity and
 //! tier, and single things, which take no slot. Declared by ticket 0201; ticket 0204 fills it.
 //!
-//! A stack keeps its units by quality band ([`Band`]): of each, the count and
-//! the sum of its units' quality, so its average is exact. Putting in never
-//! rounds, and taking out of a band takes a proportional share of its sum
-//! with one floor, which leaves the rest with the remainder. Which bands a
-//! craft takes from is its [`Pick`]. Tools, gear and corpses are instances,
-//! one each.
+//! A stack keeps its units by fine band of quality ([`Fine`]; ticket 0725): of each,
+//! the count and the sum of its units' quality, so its average is exact. Putting in
+//! never rounds, and taking out of one takes a proportional share of its sum
+//! with one floor, which leaves the rest with the remainder. Which units a
+//! craft takes is its [`Pick`]: the best or the worst first, or one of the six bands
+//! ([`Band`]) that the player sees. Tools, gear and corpses are instances, one each.
 //!
-//! A stack of something that helps at home knows the best unit of each band
+//! A stack of something that helps at home knows its best unit
 //! besides (ticket 0702), so that a poorer one more never lowers what the best
 //! gives. That unit goes at its own quality, the others at the average of the rest.
 //!
@@ -19,16 +19,18 @@
 //! take no slot ([`Content::in_pantry`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::allow::Rule;
 use crate::content::Content;
 use crate::ids::{EnchantId, ItemId};
-use crate::units::{BANDS, Band, Power, Ql};
+use crate::units::{Band, Fine, Power, Ql};
 
 use super::activity::is_zero;
 use super::bundles::Pile;
+use super::is_default;
 use super::singles::Singles;
 
 /// Every stack and instance the character owns.
@@ -121,6 +123,12 @@ impl Lot {
         }
     }
 
+    /// Whether its average, floored, is below `ql`: [`ql`](Self::ql) without a division.
+    #[must_use]
+    fn below(&self, ql: Ql) -> bool {
+        self.ql_sum < self.count.saturating_mul(ql.0.into())
+    }
+
     /// The average quality, floored; `Ql(0)` when there are none.
     #[must_use]
     pub fn ql(&self) -> Ql {
@@ -180,26 +188,92 @@ impl Pick {
     }
 }
 
-/// Units of one item, rarity and tier, kept by quality band in one slot. Its
-/// numbers change only through its functions, which keep `count` and `ql_sum`
-/// the sums of the bands'.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// How units are taken from a stack: those of a span of quality, in an order. Every
+/// [`Pick`] is one, and so is each fine band ([`Fine`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Way {
+    /// The best first, else the worst first.
+    pub best_first: bool,
+    /// Units below this stay.
+    pub from: Ql,
+    /// Units at or above this stay.
+    pub to: Ql,
+}
+
+impl Way {
+    /// The worst first of all there are.
+    const WORST: Way = Way {
+        best_first: false,
+        from: Ql::ZERO,
+        to: Ql(u32::MAX),
+    };
+
+    /// Whether units of quality `ql` may go.
+    #[must_use]
+    pub fn holds(self, ql: Ql) -> bool {
+        self.from <= ql && ql < self.to
+    }
+
+    /// The same, but units below `ql` stay as well.
+    #[must_use]
+    pub fn at_least(self, ql: Ql) -> Way {
+        Way {
+            from: self.from.max(ql),
+            ..self
+        }
+    }
+}
+
+impl From<Pick> for Way {
+    fn from(pick: Pick) -> Way {
+        match pick {
+            Pick::Best => Way {
+                best_first: true,
+                ..Way::WORST
+            },
+            Pick::Worst => Way::WORST,
+            Pick::Only(band) => Way {
+                from: Band::FROM[band.index()],
+                to: *Band::FROM.get(band.index() + 1).unwrap_or(&Way::WORST.to),
+                ..Way::WORST
+            },
+        }
+    }
+}
+
+impl From<Fine> for Way {
+    fn from(fine: Fine) -> Way {
+        Way {
+            from: Ql(fine.0.saturating_mul(Fine::STEP)),
+            to: Ql(fine.0.saturating_add(1).saturating_mul(Fine::STEP)),
+            ..Way::WORST
+        }
+    }
+}
+
+/// Units of one item, rarity and tier, kept by quality in one slot: a lot for each
+/// fine band ([`Fine`]) that has any, the worst first. Its numbers change only through
+/// its functions, which keep `count` and `ql_sum` the sums of the lots'.
+///
+/// A clone shares the lots until one of the two changes: a look ahead copies the
+/// whole bank.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "StackRepr", into = "StackRepr")]
 pub struct Stack {
-    /// How many units, of every band.
+    /// How many units, of every quality.
     pub count: u64,
     /// The sum of every unit's raw quality: `Σ ql.0 × count`.
     pub ql_sum: u64,
     /// Kept (and its slot held) when empty, and never sold.
     pub locked: bool,
-    /// The units of each band.
-    bands: [Lot; BANDS],
-    /// The best unit of each band, one of its units, where it is known to be
-    /// better than their average; 0 where not.
-    tops: [Ql; BANDS],
+    /// The units of each fine band that has any, by their average, rising.
+    lots: Arc<Vec<Lot>>,
+    /// The best unit, one of the last lot's, where it is known to be better than
+    /// their average; 0 where not.
+    top: Ql,
 }
 
-/// A [`Stack`] as it is written: its bands only when they say more than its
+/// A [`Stack`] as it is written: its lots only when they say more than its
 /// average does.
 #[derive(Serialize, Deserialize)]
 struct StackRepr {
@@ -207,26 +281,31 @@ struct StackRepr {
     ql_sum: u64,
     locked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    bands: Vec<(u8, u64, u64)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    tops: Vec<(u8, u32)>,
+    lots: Vec<Lot>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    top: Ql,
 }
 
 impl From<Stack> for StackRepr {
     fn from(s: Stack) -> StackRepr {
+        let more = s.lots.len() > 1;
         StackRepr {
             count: s.count,
             ql_sum: s.ql_sum,
             locked: s.locked,
-            bands: s.rows(),
-            tops: s.tops(),
+            lots: if more { s.lots.to_vec() } else { Vec::new() },
+            top: s.top,
         }
     }
 }
 
 impl From<StackRepr> for Stack {
     fn from(s: StackRepr) -> Stack {
-        let mut stack = Stack::of_rows(s.count, s.ql_sum, &s.bands).with_tops(&s.tops);
+        let whole = Lot {
+            count: s.count,
+            ql_sum: s.ql_sum,
+        };
+        let mut stack = Stack::of_lots(whole, &s.lots, s.top);
         stack.locked = s.locked;
         stack
     }
@@ -236,83 +315,159 @@ impl Stack {
     /// The average quality of all of it, floored; `Ql(0)` when empty.
     #[must_use]
     pub fn ql(&self) -> Ql {
+        self.all().ql()
+    }
+
+    /// All of its units.
+    #[must_use]
+    pub fn all(&self) -> Lot {
         let (count, ql_sum) = (self.count, self.ql_sum);
-        Lot { count, ql_sum }.ql()
+        Lot { count, ql_sum }
+    }
+
+    /// Its units by fine band, those that have any, the worst first.
+    #[must_use]
+    pub fn lots(&self) -> &[Lot] {
+        &self.lots
+    }
+
+    /// The lots `way` may take, in the order it does.
+    pub fn lots_of(&self, way: impl Into<Way>) -> impl Iterator<Item = &Lot> + '_ {
+        let way = way.into();
+        let mut lots = self.lots[self.span(way)].iter();
+        std::iter::from_fn(move || {
+            if way.best_first {
+                lots.next_back()
+            } else {
+                lots.next()
+            }
+        })
+    }
+
+    /// The lots whose units `way` may take.
+    fn span(&self, way: Way) -> std::ops::Range<usize> {
+        let below = |ql: Ql| self.lots.partition_point(|lot| lot.below(ql));
+        if way.from == Ql::ZERO && way.to > Ql::MAX {
+            return 0..self.lots.len();
+        }
+        let from = below(way.from);
+        from..below(way.to).max(from)
     }
 
     /// The units of `band`.
     #[must_use]
     pub fn band(&self, band: Band) -> Lot {
-        self.bands[band.index()]
+        let mut all = Lot::default();
+        for lot in &self.lots[self.span(Pick::Only(band).into())] {
+            all.put(*lot);
+        }
+        all
     }
 
     /// The bands that have units, the worst first.
     pub fn bands(&self) -> impl Iterator<Item = (Band, Lot)> + '_ {
-        let all = Band::ALL.into_iter().zip(self.bands);
+        let mut left = &self.lots[..];
+        let all = Band::ALL.into_iter().map(move |band| {
+            let next = Band::FROM.get(band.index() + 1);
+            let here = left
+                .iter()
+                .take_while(|lot| next.is_none_or(|to| lot.below(*to)));
+            let (mut units, mut n) = (Lot::default(), 0);
+            for lot in here {
+                units.put(*lot);
+                n += 1;
+            }
+            left = &left[n..];
+            (band, units)
+        });
         all.filter(|(_, units)| units.count > 0)
     }
 
-    /// How many units `pick` may take.
+    /// How many units `way` may take.
     #[must_use]
-    pub fn count_of(&self, pick: Pick) -> u64 {
-        match pick {
-            Pick::Best | Pick::Worst => self.count,
-            Pick::Only(band) => self.band(band).count,
+    pub fn count_of(&self, way: impl Into<Way>) -> u64 {
+        let span = self.span(way.into());
+        if span.len() == self.lots.len() {
+            return self.count;
         }
+        self.lots[span].iter().map(|lot| lot.count).sum()
     }
 
     /// Puts in `n` units of quality `ql`.
     pub fn put(&mut self, n: u64, ql: Ql) {
-        self.put_lot(Lot {
-            count: n,
-            ql_sum: n.saturating_mul(u64::from(ql.0)),
-        });
+        self.put_lot(Lot::of(n, ql));
     }
 
-    /// Puts in the `units`, in the band of their average.
+    /// Puts in the `units`, in the fine band of their average.
     pub fn put_lot(&mut self, units: Lot) {
-        let i = units.ql().band().index();
-        self.bands[i].put(units);
+        if units.count == 0 {
+            return;
+        }
+        let fine = units.ql().fine();
+        let lots = Arc::make_mut(&mut self.lots);
+        // Most often it is the last put in once more, or near the best.
+        match lots.binary_search_by_key(&fine, |lot| lot.ql().fine()) {
+            Ok(at) => lots[at].put(units),
+            Err(at) => lots.insert(at, units),
+        }
         self.count = self.count.saturating_add(units.count);
         self.ql_sum = self.ql_sum.saturating_add(units.ql_sum);
-        if self.tops[i] > Ql::ZERO {
-            self.note(i, self.tops[i].max(units.ql()));
+        if self.top > Ql::ZERO {
+            self.note(self.top.max(units.ql()));
         }
     }
 
-    /// [`put_lot`](Self::put_lot) in a stack that knows its best units: `best`
+    /// [`put_lot`](Self::put_lot) in a stack that knows its best unit: `best`
     /// is the best of these.
-    pub(super) fn put_known(&mut self, units: Lot, best: Ql) {
-        let band = units.ql().band();
-        let best = best.max(self.best_of(band));
+    pub(super) fn put_known(&mut self, mut units: Lot, best: Ql) {
+        if units.count == 0 {
+            return;
+        }
+        let most = self.best().max(best);
+        if best.fine() > units.ql().fine() {
+            // It is no unit of the others' fine band: it goes to its own.
+            let one = Lot::of(1, best);
+            units.count -= 1;
+            units.ql_sum = units.ql_sum.saturating_sub(one.ql_sum);
+            self.put_lot(one);
+        }
         self.put_lot(units);
-        self.note(band.index(), best);
+        self.note(most);
     }
 
-    /// The best unit known of `band`: the average of its units where none is
-    /// known to be better, as in a save from before ticket 0702.
+    /// The best unit known: the average of the best fine band where none is known to
+    /// be better.
+    #[must_use]
+    pub fn best(&self) -> Ql {
+        self.lots
+            .last()
+            .map_or(Ql::ZERO, |lot| lot.ql().max(self.top))
+    }
+
+    /// The best unit known of `band`.
     #[must_use]
     pub fn best_of(&self, band: Band) -> Ql {
-        self.tops[band.index()].max(self.band(band).ql())
+        let span = self.span(Pick::Only(band).into());
+        if span.end == self.lots.len() && !span.is_empty() {
+            return self.best();
+        }
+        self.lots[span].last().map_or(Ql::ZERO, Lot::ql)
     }
 
-    /// Notes that the best unit of the band at `i` is of quality `best`.
-    fn note(&mut self, i: usize, best: Ql) {
-        let better = best > self.bands[i].ql();
-        self.tops[i] = if better { best } else { Ql::ZERO };
+    /// Notes that the best unit, one of the last lot's, is of quality `best`.
+    fn note(&mut self, best: Ql) {
+        let better = self.lots.last().is_some_and(|lot| best > lot.ql());
+        self.top = if better { best } else { Ql::ZERO };
     }
 
-    /// The units of the band at `i` but for the best one known, and that one;
-    /// all of them and none where it isn't known.
-    fn parts(&self, i: usize) -> [Lot; 2] {
-        let (all, top) = (self.bands[i], self.tops[i]);
-        if top == Ql::ZERO {
+    /// The units of the lot at `at` but for the best one known, and that one; all of
+    /// them and none where it isn't known.
+    fn parts(&self, at: usize) -> [Lot; 2] {
+        let all = self.lots[at];
+        if self.top == Ql::ZERO || at + 1 < self.lots.len() {
             return [all, Lot::default()];
         }
-        let top = Lot {
-            count: 1,
-            ql_sum: u64::from(top.0),
-        };
+        let top = Lot::of(1, self.top);
         let rest = Lot {
             count: all.count.saturating_sub(1),
             ql_sum: all.ql_sum.saturating_sub(top.ql_sum),
@@ -320,13 +475,27 @@ impl Stack {
         [rest, top]
     }
 
-    /// Puts in all of `other`, each unit in its band; locked if either was. The
-    /// bank's own stacks join by [`Bank::join`], which keeps the best units known.
+    /// Puts in all of `other`, each unit in its fine band; locked if either was. The
+    /// bank's own stacks join by [`Bank::join`], which keeps the best unit known.
     pub fn join(&mut self, other: &Stack) {
-        for (_, units) in other.bands() {
-            self.put_lot(units);
+        if self.lots.is_empty() {
+            let locked = self.locked;
+            *self = other.clone();
+            self.locked |= locked;
+            self.top = Ql::ZERO;
+            return;
+        }
+        for units in other.lots.iter() {
+            self.put_lot(*units);
         }
         self.locked |= other.locked;
+    }
+
+    /// [`join`](Self::join), and the best unit of both is known.
+    pub(super) fn join_known(&mut self, other: &Stack) {
+        let best = self.best().max(other.best());
+        self.join(other);
+        self.note(best);
     }
 
     /// Takes out `n` units (at most all of them), the best first, and says
@@ -335,60 +504,122 @@ impl Stack {
         self.take_as(n, Pick::Best).ql()
     }
 
-    /// Takes out `n` units (at most what `pick` may take) and says what they
+    /// Takes out `n` units (at most what `way` may take) and says what they
     /// were.
-    pub fn take_as(&mut self, n: u64, pick: Pick) -> Lot {
+    pub fn take_as(&mut self, n: u64, way: impl Into<Way>) -> Lot {
         let mut out = Lot::default();
-        for lot in self.take_lots(n, pick) {
+        for lot in self.take_lots(n, way) {
             out.put(lot);
         }
         out
     }
 
-    /// [`take_as`](Self::take_as), each band's by itself, in the order they
-    /// are taken. The best unit known of a band is a lot of its own: the first
-    /// of its band to go with the best first, else the last.
-    pub fn take_lots(&mut self, n: u64, pick: Pick) -> Vec<Lot> {
-        self.take_lots_of(n, pick, |_| true)
+    /// [`take_as`](Self::take_as), each fine band's by itself, in the order they
+    /// are taken. The best unit known is a lot of its own: the first to go with the
+    /// best first, else the last.
+    pub fn take_lots(&mut self, n: u64, way: impl Into<Way>) -> Vec<Lot> {
+        self.take_lots_of(n, way, |_| true)
     }
 
     /// [`take_lots`](Self::take_lots) of only the units whose quality `may` go, by
-    /// the average of their band; the best one known of a band by its own.
-    pub fn take_lots_of(&mut self, n: u64, pick: Pick, may: impl Fn(Ql) -> bool) -> Vec<Lot> {
-        let mut left = n;
-        let mut lots = Vec::new();
-        for band in pick.bands() {
-            let i = band.index();
-            let [mut rest, mut top] = self.parts(i);
-            let mut take = |from: &mut Lot| {
-                if from.count == 0 || !may(from.ql()) {
-                    return;
-                }
-                let lot = from.take(left);
-                if lot.count > 0 {
-                    left -= lot.count;
-                    self.count -= lot.count;
-                    self.ql_sum -= lot.ql_sum;
-                    lots.push(lot);
-                }
-            };
-            if pick == Pick::Best {
-                take(&mut top);
-                take(&mut rest);
-            } else {
-                take(&mut rest);
-                take(&mut top);
+    /// the average of their fine band; the best one known by its own.
+    pub fn take_lots_of(
+        &mut self,
+        n: u64,
+        way: impl Into<Way>,
+        may: impl Fn(Ql) -> bool,
+    ) -> Vec<Lot> {
+        let way = way.into();
+        let mut gone: Vec<(usize, Lot)> = Vec::new();
+        let mut best = self.best();
+        self.walk(n, way, may, |at, top, lot| {
+            gone.push((at, lot));
+            if top {
+                best = Ql::ZERO;
             }
-            let best = top.ql();
-            rest.put(top);
-            self.bands[i] = rest;
-            self.note(i, best);
+        });
+        if gone.is_empty() {
+            return Vec::new();
         }
+        let ends = [gone[0].0, gone[gone.len() - 1].0];
+        let (first, last) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+        let lots = Arc::make_mut(&mut self.lots);
+        for (at, lot) in &gone {
+            let own = &mut lots[*at];
+            own.count -= lot.count;
+            own.ql_sum -= lot.ql_sum;
+            self.count -= lot.count;
+            self.ql_sum -= lot.ql_sum;
+        }
+        let whole = last + 1 == lots.len();
+        // What is left between the two ends moves together once.
+        let mut at = first;
+        for i in first..=last {
+            if lots[i].count > 0 {
+                lots[at] = lots[i];
+                at += 1;
+            }
+        }
+        lots.drain(at..=last);
+        // The average of what is left of a lot of mixed units can reach the next.
+        let near = first.saturating_sub(1)..(at + 1).min(lots.len());
+        if !lots[near].is_sorted_by(|a, b| a.ql().fine() < b.ql().fine()) {
+            for lot in std::mem::take(lots) {
+                match lots.binary_search_by_key(&lot.ql().fine(), |own| own.ql().fine()) {
+                    Ok(at) => lots[at].put(lot),
+                    Err(at) => lots.insert(at, lot),
+                }
+            }
+        }
+        if self.top > Ql::ZERO && whole {
+            self.note(best);
+        }
+        gone.into_iter().map(|(_, lot)| lot).collect()
+    }
+
+    /// What [`take_lots_of`](Self::take_lots_of) would take.
+    #[must_use]
+    pub fn first(&self, n: u64, way: impl Into<Way>, may: impl Fn(Ql) -> bool) -> Vec<Lot> {
+        let mut lots = Vec::new();
+        self.walk(n, way.into(), may, |_, _, lot| lots.push(lot));
         lots
     }
 
-    /// How many units are in bands whose average is below `ql`; the best one
-    /// known of a band counts by its own quality.
+    /// Goes over the `n` units `way` takes first of those that `may` go: says the
+    /// place of each lot, whether it is the best unit known, and what goes of it.
+    fn walk(
+        &self,
+        n: u64,
+        way: Way,
+        may: impl Fn(Ql) -> bool,
+        mut goes: impl FnMut(usize, bool, Lot),
+    ) {
+        let mut left = n;
+        let mut of = |at: usize| {
+            let [rest, top] = self.parts(at);
+            let mut both = [(false, rest), (true, top)];
+            if way.best_first {
+                both.reverse();
+            }
+            for (top, mut lot) in both {
+                if left > 0 && lot.count > 0 && may(lot.ql()) {
+                    let out = lot.take(left);
+                    left -= out.count;
+                    goes(at, top, out);
+                }
+            }
+            left > 0
+        };
+        let mut span = self.span(way);
+        if way.best_first {
+            span.rev().all(&mut of);
+        } else {
+            span.all(&mut of);
+        }
+    }
+
+    /// How many units are in fine bands whose average is below `ql`; the best one
+    /// known counts by its own quality.
     #[must_use]
     pub fn count_below(&self, ql: Ql) -> u64 {
         self.count_if(|own| own < ql)
@@ -401,92 +632,133 @@ impl Stack {
         self.count_where(Pick::Worst, may)
     }
 
-    /// [`count_if`](Self::count_if) of the bands `pick` may take from.
+    /// [`count_if`](Self::count_if) of what `way` may take.
     #[must_use]
-    pub fn count_where(&self, pick: Pick, may: impl Fn(Ql) -> bool) -> u64 {
-        let all = pick.bands().flat_map(|band| self.parts(band.index()));
-        let some = all.filter(|lot| lot.count > 0 && may(lot.ql()));
-        some.map(|lot| lot.count).sum()
+    pub fn count_where(&self, way: impl Into<Way>, may: impl Fn(Ql) -> bool) -> u64 {
+        let mut all = 0;
+        self.walk(u64::MAX, way.into(), may, |_, _, lot| all += lot.count);
+        all
     }
 
-    /// The average quality of the `n` units `pick` takes first; `None` when it
+    /// The average quality of the `n` units `way` takes first; `None` when it
     /// may not take as many.
     #[must_use]
-    pub fn peek(&self, n: u64, pick: Pick) -> Option<Ql> {
-        let mut copy = *self;
-        let taken = copy.take_as(n, pick);
-        (taken.count == n).then(|| taken.ql())
+    pub fn peek(&self, n: u64, way: impl Into<Way>) -> Option<Ql> {
+        let mut all = Lot::default();
+        self.walk(n, way.into(), |_| true, |_, _, lot| all.put(lot));
+        (all.count == n).then(|| all.ql())
     }
 
     /// [`peek`](Self::peek) for an input that asks for `min_ql`, and how the
     /// units are taken then: as `pick` says, but where the worst are too poor,
-    /// from the worst band that will do. None of a locked stack: work never
+    /// from the worst that will do. None of a locked stack: work never
     /// uses up what is.
     #[must_use]
-    pub fn offers(&self, (n, min_ql): (u64, Option<Ql>), pick: Pick) -> Option<(Ql, Pick)> {
+    pub fn offers(&self, (n, min_ql): (u64, Option<Ql>), pick: Pick) -> Option<(Ql, Way)> {
         if self.locked {
             return None;
         }
         let min = min_ql.unwrap_or(Ql::ZERO);
-        let as_said = std::iter::once(pick);
-        let or = Band::ALL.map(Pick::Only).into_iter().chain([Pick::Best]);
-        let ways = as_said.chain(or.filter(|_| pick == Pick::Worst));
-        let mut good = ways.filter_map(|way| Some((self.peek(n, way)?, way)));
-        good.find(|(ql, _)| *ql >= min)
-    }
-
-    /// Its bands as they are saved: `(band, count, ql_sum)` of each that has
-    /// units, none when all are in the band of the average.
-    #[must_use]
-    pub fn rows(&self) -> Vec<(u8, u64, u64)> {
-        if self.band(self.ql().band()).count == self.count {
-            return Vec::new();
+        let will_do = |way: Way| {
+            let ql = self.peek(n, way).filter(|ql| *ql >= min)?;
+            Some((ql, way))
+        };
+        let way = Way::from(pick);
+        let as_said = will_do(way);
+        if as_said.is_some() || way.best_first || min_ql.is_none() {
+            return as_said;
         }
-        let rows = self.bands();
-        rows.map(|(band, u)| (band.0, u.count, u.ql_sum)).collect()
+        // The higher they start, the better they are: the lowest start that will do.
+        let span = self.span(way);
+        let starts = |at: usize| Way {
+            from: self.lots[at].ql(),
+            ..way
+        };
+        let (mut low, mut high) = (span.start, span.end);
+        while low < high {
+            let mid = low.midpoint(high);
+            let poor = self.peek(n, starts(mid)).is_some_and(|ql| ql < min);
+            if poor {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let good = (low < span.end).then(|| will_do(starts(low))).flatten();
+        let best = Way {
+            best_first: true,
+            ..way
+        };
+        good.or_else(|| will_do(best))
     }
 
-    /// The stack of `count` units and quality `ql_sum` whose [`rows`] were
-    /// `rows`: all in the band of their average when there are none, as every
-    /// stack is of a save from before the bands, or when they don't add up.
-    ///
-    /// [`rows`]: Stack::rows
+    /// The best unit it knows to be better than the last of its lots says.
     #[must_use]
-    pub fn of_rows(count: u64, ql_sum: u64, rows: &[(u8, u64, u64)]) -> Stack {
+    pub fn top(&self) -> Option<Ql> {
+        Some(self.top).filter(|top| *top > Ql::ZERO)
+    }
+
+    /// The stack of the units `whole` that is made of `lots`: all in the fine band of
+    /// their average when there are none, or when they don't add up. A `top` that
+    /// can't be among the best of them is left out.
+    #[must_use]
+    pub fn of_lots(whole: Lot, lots: &[Lot], top: Ql) -> Stack {
         let mut stack = Stack::default();
-        for &(_, count, ql_sum) in rows {
-            stack.put_lot(Lot { count, ql_sum });
+        for lot in lots {
+            stack.put_lot(*lot);
         }
-        if (stack.count, stack.ql_sum) != (count, ql_sum) {
+        if stack.all() != whole {
             stack = Stack::default();
-            stack.put_lot(Lot { count, ql_sum });
+            stack.put_lot(whole);
+        }
+        let Some(last) = stack.lots.last() else {
+            return stack;
+        };
+        let fine = last.ql().fine();
+        if last.count > 1 && top.fine() == fine && top > last.ql() {
+            let mut one = stack.clone();
+            one.note(top);
+            let [rest, _] = one.parts(one.lots.len() - 1);
+            if rest.ql().fine() == fine {
+                return one;
+            }
         }
         stack
     }
 
-    /// The best units it knows as they are saved: `(band, quality)`.
+    /// The stack of `count` units and quality `ql_sum` of a save from before the fine
+    /// bands: `rows` are its six bands, `(band, count, ql_sum)`, each now a lot at its
+    /// average, and `tops` the best unit known of one, now a lot of its own.
+    /// Nothing is lost or gained: all are in one lot when the rows don't add up.
     #[must_use]
-    pub fn tops(&self) -> Vec<(u8, u32)> {
-        let all = Band::ALL.into_iter().zip(self.tops);
-        let known = all.filter(|(_, ql)| *ql > Ql::ZERO);
-        known.map(|(band, ql)| (band.0, ql.0)).collect()
-    }
-
-    /// It with the best units that `rows` says ([`tops`](Self::tops)). One that
-    /// can't be among the units of its band is left out.
-    #[must_use]
-    pub fn with_tops(mut self, rows: &[(u8, u32)]) -> Stack {
-        for &(band, ql) in rows {
-            let (at, top) = (Band(band), Ql(ql).min(Ql::MAX));
-            let mut one = self;
-            one.note(at.index(), top);
-            let [rest, best] = one.parts(at.index());
-            let fits = top.band() == at && rest.count > 0 && rest.ql() <= top;
-            if fits && best.count > 0 && rest.ql().band() == at {
-                self = one;
+    pub fn of_bands(whole: Lot, rows: &[(u8, u64, u64)], tops: &[(u8, u32)]) -> Stack {
+        let one = [(whole.ql().band().0, whole.count, whole.ql_sum)];
+        let sum = |rows: &[(u8, u64, u64)]| {
+            let mut all = Lot::default();
+            for &(_, count, ql_sum) in rows {
+                all.put(Lot { count, ql_sum });
             }
+            all
+        };
+        let rows = if sum(rows) == whole { rows } else { &one };
+        let mut stack = Stack::default();
+        for &(band, count, ql_sum) in rows {
+            let mut rest = Lot { count, ql_sum };
+            let (own, at) = (rest.ql(), Band(band));
+            let known = tops.iter().find(|(of, _)| *of == band);
+            if let Some(&(_, top)) = known.filter(|(_, top)| *top > own.0 && count > 1) {
+                let less = Lot {
+                    count: count - 1,
+                    ql_sum: ql_sum.saturating_sub(top.into()),
+                };
+                if Ql(top).band() == at && less.ql().band() == at {
+                    stack.put(1, Ql(top));
+                    rest = less;
+                }
+            }
+            stack.put_lot(rest);
         }
-        self
+        stack
     }
 }
 
@@ -618,21 +890,21 @@ impl Bank {
     }
 
     /// The stacks of `item`, of every rarity and tier.
-    pub fn stacks_of(&self, item: ItemId) -> impl Iterator<Item = (StackKey, Stack)> + '_ {
+    pub fn stacks_of(&self, item: ItemId) -> impl Iterator<Item = (StackKey, &Stack)> + '_ {
         let last = StackKey {
             item,
             rarity: Rarity::Fantastic,
             tier: u8::MAX,
         };
         let stacks = self.stacks.range(StackKey::common(item)..=last);
-        stacks.map(|(key, stack)| (*key, *stack))
+        stacks.map(|(key, stack)| (*key, stack))
     }
 
     /// The stacks of all of `items`; of items in ascending order, by their keys.
     pub fn stacks_of_all<'a>(
         &'a self,
         items: impl IntoIterator<Item = &'a ItemId, IntoIter: 'a>,
-    ) -> impl Iterator<Item = (StackKey, Stack)> + 'a {
+    ) -> impl Iterator<Item = (StackKey, &'a Stack)> + 'a {
         let items = items.into_iter();
         items.flat_map(|&item| self.stacks_of(item))
     }
@@ -683,10 +955,7 @@ impl Bank {
             stack.join(other);
             return;
         }
-        for (band, units) in other.bands() {
-            stack.put_known(units, other.best_of(band));
-        }
-        stack.locked |= other.locked;
+        stack.join_known(other);
     }
 
     /// Takes `n` units from the stack of `key`, the best first, and says their
@@ -695,11 +964,11 @@ impl Bank {
         self.take_as(key, n, Pick::Best).ql()
     }
 
-    /// Takes `n` units from the stack of `key` (at most what `pick` may take)
+    /// Takes `n` units from the stack of `key` (at most what `way` may take)
     /// and says what they were; an emptied stack goes unless it is locked.
-    pub fn take_as(&mut self, key: StackKey, n: u64, pick: Pick) -> Lot {
+    pub fn take_as(&mut self, key: StackKey, n: u64, way: impl Into<Way>) -> Lot {
         let mut units = Lot::default();
-        for lot in self.take_lots_of(key, n, pick, |_| true) {
+        for lot in self.take_lots_of(key, n, way, |_| true) {
             units.put(lot);
         }
         units
@@ -711,13 +980,13 @@ impl Bank {
         &mut self,
         key: StackKey,
         n: u64,
-        pick: Pick,
+        way: impl Into<Way>,
         may: impl Fn(Ql) -> bool,
     ) -> Vec<Lot> {
         let Some(stack) = self.stacks.get_mut(&key) else {
             return Vec::new();
         };
-        let units = stack.take_lots_of(n, pick, may);
+        let units = stack.take_lots_of(n, way, may);
         if stack.count == 0 && !stack.locked {
             self.stacks.remove(&key);
         }
@@ -761,7 +1030,7 @@ impl Bank {
         item: ItemId,
         asks: (u64, Option<Ql>),
         pick: Pick,
-    ) -> Option<(StackKey, Pick)> {
+    ) -> Option<(StackKey, Way)> {
         choose(self.stacks_of(item), asks, pick)
     }
 
@@ -789,7 +1058,7 @@ impl Bank {
         asks: (u64, Option<Ql>),
         pinned: Option<StackKey>,
         pick: Pick,
-    ) -> Option<(StackKey, Pick)> {
+    ) -> Option<(StackKey, Way)> {
         if let Some(pin) = pinned
             && pin.is_plain()
             && rule.fits(pin.item)
@@ -798,7 +1067,7 @@ impl Bank {
             return Some((pin, way));
         }
         let held = self.stacks.iter().filter(|(key, _)| rule.may(key.item));
-        choose(held.map(|(key, stack)| (*key, *stack)), asks, pick)
+        choose(held.map(|(key, stack)| (*key, stack)), asks, pick)
     }
 
     /// The plain stack a gathering's input of `count` units by a tag takes from, of
@@ -822,11 +1091,11 @@ impl Bank {
             .map(|(key, _)| *key)
     }
 
-    /// The average quality of the `count` units of `key` that `pick` takes
+    /// The average quality of the `count` units of `key` that `way` takes
     /// first; 0 when it may not take as many.
     #[must_use]
-    pub fn peek(&self, key: StackKey, count: u64, pick: Pick) -> Ql {
-        let stack = self.stack(key).and_then(|s| s.peek(count, pick));
+    pub fn peek(&self, key: StackKey, count: u64, way: impl Into<Way>) -> Ql {
+        let stack = self.stack(key).and_then(|s| s.peek(count, way));
         stack.unwrap_or(Ql::ZERO)
     }
 }
@@ -834,12 +1103,12 @@ impl Bank {
 /// Of the plain stacks among `held`, in the order of their keys, that offer what an
 /// input `asks` for, the highest quality of those units (the lowest, with the worst
 /// first), then the lowest key (whose first part is the item).
-fn choose(
-    held: impl Iterator<Item = (StackKey, Stack)>,
+fn choose<'a>(
+    held: impl Iterator<Item = (StackKey, &'a Stack)>,
     asks: (u64, Option<Ql>),
     pick: Pick,
-) -> Option<(StackKey, Pick)> {
-    let mut found: Option<(StackKey, Pick, Ql)> = None;
+) -> Option<(StackKey, Way)> {
+    let mut found: Option<(StackKey, Way, Ql)> = None;
     for (key, stack) in held.filter(|(key, _)| key.is_plain()) {
         let Some((ql, way)) = stack.offers(asks, pick) else {
             continue;
@@ -847,8 +1116,8 @@ fn choose(
         // Keys come in ascending order: only a strictly better one
         // replaces the one found first.
         let better = |than: Ql| match pick {
-            Pick::Worst => ql < than,
-            _ => ql > than,
+            Pick::Best => ql > than,
+            Pick::Worst | Pick::Only(_) => ql < than,
         };
         if found.is_none_or(|(_, _, than)| better(than)) {
             found = Some((key, way, ql));
@@ -940,6 +1209,41 @@ mod tests {
         bank.take(a, 1);
         assert_eq!(bank.count(a), 0);
         assert_eq!(bank.used(&none), 1);
+    }
+
+    #[test]
+    fn the_worst_that_will_do_are_offered_together() {
+        let s = stack(&[(4, 200_000), (4, 300_000), (4, 400_000), (4, 500_000)]);
+        let offers = |n, min: u32, pick| {
+            let (ql, way) = s.offers((n, Some(Ql(min))), pick)?;
+            let mut left = s.clone();
+            assert_eq!(left.take_as(n, way).ql(), ql, "what is offered is taken");
+            Some(ql.0)
+        };
+        assert_eq!(offers(4, 100_000, Pick::Worst), Some(200_000));
+        // Not the 20s, though the best of all would do as well.
+        assert_eq!(offers(4, 250_000, Pick::Worst), Some(300_000));
+        // From the 30s on, 6 are 33.3 on average, from the 40s 43.3.
+        assert_eq!(offers(6, 330_000, Pick::Worst), Some(333_333));
+        assert_eq!(offers(6, 340_000, Pick::Worst), Some(433_333));
+        // From the 50s on there are 4: the best 8 are 45.
+        assert_eq!(offers(8, 450_000, Pick::Worst), Some(450_000));
+        assert_eq!(offers(8, 450_001, Pick::Worst), None);
+        assert_eq!(offers(4, 100_000, Pick::Best), Some(500_000));
+        // One group is taken as the worst are, and never another's.
+        let one = Pick::Only(Ql(400_000).band());
+        assert_eq!(offers(4, 350_000, one), Some(400_000));
+        assert_eq!(offers(4, 590_000, one), None);
+    }
+
+    #[test]
+    fn units_a_point_apart_are_told_apart() {
+        let point = Fine::STEP;
+        let mut s = stack(&[(1, 10 * point), (2, 11 * point - 1), (3, 11 * point)]);
+        assert_eq!(s.lots().len(), 2);
+        assert_eq!(s.take_lots(3, Pick::Best), [Lot::of(3, Ql(11 * point))]);
+        assert_eq!(s.lots().len(), 1);
+        assert_eq!((s.count, s.ql_sum), (3, u64::from(32 * point - 2)));
     }
 
     #[test]

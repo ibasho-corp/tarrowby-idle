@@ -6,9 +6,12 @@ use std::collections::BTreeMap;
 
 use rules::content::fixtures;
 use rules::save::dto::{
-    BankDto, CopiesDto, InstanceDto, PassDto, PileDto, SavePart, StackDto, WorldDto, qualities,
+    BankDto, CopiesDto, HeldDto, InstanceDto, PassDto, SavePart, StackDto, WorldDto, lots,
+    qualities,
 };
 use rules::save::{SAVE_VERSION, SaveFile};
+use rules::state::{Lot, Stack};
+use rules::units::Fine;
 use rules::{Ql, World};
 
 use super::Made;
@@ -44,20 +47,37 @@ fn five_hundred_copies(i: usize) -> CopiesDto {
     }
 }
 
-/// The `i`th stack of a maxed save, with units in every quality band.
+/// The `i`th stack of a maxed save, with units in every fine band from 1 up.
 fn maxed_stack(i: usize) -> StackDto {
+    let mut seed = u32::try_from(i).unwrap_or(0) + 1;
+    let mut stack = Stack::default();
+    let bands = Ql(Ql::SCALE).fine().0..Ql::MAX.fine().0;
+    let each = 600_000_000 / u64::from(bands.end - bands.start);
+    for band in bands {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let ql = band * Fine::STEP + (seed >> 8) % Fine::STEP;
+        stack.put_lot(Lot {
+            count: each,
+            ql_sum: u64::from(ql) * each + each / 3,
+        });
+    }
     StackDto {
         item: format!("item_{:03}_lump_of_seryll", i / 4),
         rarity: ["common", "rare", "supreme", "fantastic"][i % 4].to_owned(),
         tier: 1,
-        count: u64::MAX / 1_000_000,
-        ql_sum: u64::MAX,
         locked: true,
-        bands: (0..6)
-            .map(|band| (band, 99_999_999, 99_999_999_999))
-            .collect(),
-        tops: (0..6).map(|band| (band, 999_999)).collect(),
+        lots: lots(&stack),
+        ..StackDto::default()
     }
+}
+
+/// The first `n` of them, side by side.
+fn maxed_stacks(n: usize) -> HeldDto {
+    let mut held = HeldDto::default();
+    for i in 0..n {
+        held.push(&maxed_stack(i));
+    }
+    held
 }
 
 /// Every item found in every tier, many times.
@@ -89,7 +109,8 @@ pub fn save(made: Made) -> SaveFile {
             .map(|i| (format!("action_{i:03}_forge_large_maul_head"), u32::MAX))
             .collect(),
         bank: BankDto {
-            stacks: (0..500).map(maxed_stack).collect(),
+            held: maxed_stacks(500),
+            stacks: Vec::new(),
             copies: (0..200).map(five_hundred_copies).collect(),
             instances: (0..100)
                 .map(|i| InstanceDto {
@@ -115,14 +136,11 @@ pub fn save(made: Made) -> SaveFile {
                 .collect(),
             slots: u16::MAX,
             // Of two stacks in five.
-            bundles: (0..200)
-                .map(|i| PileDto {
-                    size: 1 << 20,
-                    units: Some(maxed_stack(i)),
-                    singles: Vec::new(),
-                    copies: Vec::new(),
-                })
-                .collect(),
+            bundled: HeldDto {
+                sizes: vec![1 << 20; 200],
+                ..maxed_stacks(200)
+            },
+            bundles: Vec::new(),
         },
         equipped: (0..16)
             .map(|i| (format!("slot_{i:02}_left_hand"), u32::MAX - i))

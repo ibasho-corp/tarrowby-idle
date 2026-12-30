@@ -830,7 +830,12 @@ impl Held {
     /// one, not of what sells only in bundles. Of bundles, `n` of those.
     fn sale(&self, sim: &Sim, n: u64) -> Sale {
         if let Some(key) = self.packed() {
-            return bundle::sale(sim, key, n);
+            let packed = alike::packed(sim, key);
+            return match n {
+                1 => packed.one,
+                n if n >= packed.bundles => packed.all,
+                n => bundle::sale(sim, key, n),
+            };
         }
         if let Some(sums) = self.sums(sim).filter(|_| n == 1 || n >= self.count) {
             return if n == 1 { sums.one } else { sums.all };
@@ -854,7 +859,7 @@ impl Held {
     /// What all of it is worth at `better` times the price, in bundles or not.
     fn worth(&self, sim: &Sim, better: Mult) -> Worth {
         if let Some(key) = self.packed() {
-            return Worth::of(bundle::sale(sim, key, u64::MAX).pays);
+            return Worth::of(alike::packed(sim, key).all.pays);
         }
         if let Some((alike, key)) = self.alike(sim).zip(self.copies) {
             return alike.worth(sim, (key, self.apart), better);
@@ -999,11 +1004,9 @@ fn held(sim: &Sim, pantry: bool, in_use: &InUse<'_>) -> Vec<Held> {
             locked: i.locked,
             bundles: None,
         }))
-        .chain(bank.bundles.iter().map(|(key, piles)| {
-            let mut all = Lot::default();
-            for lot in piles.iter().flat_map(|pile| pile.first(u64::MAX)) {
-                all.put(lot);
-            }
+        .chain(bank.bundles.keys().map(|key| {
+            let packed = alike::packed(sim, *key);
+            let all = packed.units;
             Held {
                 holding: Holding::Stack(*key),
                 copies: None,
@@ -1017,7 +1020,7 @@ fn held(sim: &Sim, pantry: bool, in_use: &InUse<'_>) -> Vec<Held> {
                 count: all.count,
                 // The lock is the stack's.
                 locked: bank.stack(*key).is_some_and(|s| s.locked),
-                bundles: Some(bank.bundled(*key).0),
+                bundles: Some(packed.bundles),
             }
         }))
         .filter(|h| sim.content.in_pantry(h.item) == pantry)
@@ -1727,8 +1730,8 @@ fn buttons(
         }
         Holding::Stack(key) => {
             let stack = sim.world.bank.stack(key);
-            let goes = |ql| ql < h.best && !trade::cheap(&sim.content, (o.item, o.rarity), ql);
-            stack.is_some_and(|s| s.count_if(goes) > 0)
+            let cheap = trade::cheap_ones(&sim.content, (o.item, o.rarity));
+            stack.is_some_and(|s| s.count_if(|ql| ql < h.best && !cheap(ql)) > 0)
         }
         Holding::Instance(_) => o.best < h.best && !o.only_bundles(sim),
     };

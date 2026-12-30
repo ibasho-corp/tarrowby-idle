@@ -33,6 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ron::Value;
+use ron::ser::PrettyConfig;
 use serde::{Deserialize, Serialize};
 use shuyi_core::hash::state_hash;
 use shuyi_core::made::Made;
@@ -109,11 +110,14 @@ impl SaveFile {
         }
     }
 
-    /// Compact RON.
+    /// Compact RON. A text of a million characters is written as it is, not one
+    /// character at a time as `ron::to_string` escapes it: five times as fast
+    /// (ADR-0021). One with a quote in it is a raw one, `r#"…"#`.
     #[must_use]
     pub fn to_text(&self) -> String {
+        let compact = PrettyConfig::new().new_line("").indentor("").separator("");
         // A save is plain data: RON writes every value of it.
-        ron::to_string(self).unwrap_or_default()
+        ron::ser::to_string_pretty(self, compact.escape_strings(false)).unwrap_or_default()
     }
 
     /// Reads `text`: its version first, a newer one refused, an older one

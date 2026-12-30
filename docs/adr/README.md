@@ -31,3 +31,4 @@ decision, write a new ADR that supersedes it and set the old one's status to
 | [0018](0018-worth-in-hundredths-paid-in-whole-copper.md) | A thing's worth is counted in hundredths, and paid in whole copper | Accepted |
 | [0019](0019-plain-copies-of-single-things-are-counted.md) | Plain copies of single things are counted | Accepted |
 | [0020](0020-a-stored-save-is-packed.md) | A stored save is packed: deflate, in base 85 | Accepted |
+| [0021](0021-a-stack-keeps-its-units-by-whole-quality.md) | A stack keeps its units by whole quality, and saves them in columns | Accepted |

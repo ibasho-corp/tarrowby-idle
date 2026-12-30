@@ -201,7 +201,7 @@ fn feeds(
         let left = held.filter_map(|(key, s)| {
             let own = takes.iter().filter(|t| t.from == Source::Stack(key));
             // Of one band only, the rest of the stack doesn't count.
-            let own = own.map(|t| (s.count_of(t.pick), u64::from(t.count)));
+            let own = own.map(|t| (s.count_of(t.way), u64::from(t.count)));
             let own = own.reduce(|a, b| (a.0.min(b.0), a.1 + b.1));
             let spare = own.map_or(s.count, |(held, asks)| held.saturating_sub(asks));
             (spare > 0).then_some((s.ql(), Fuel { key, spare }))

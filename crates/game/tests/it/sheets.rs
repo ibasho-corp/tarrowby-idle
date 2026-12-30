@@ -285,7 +285,7 @@ fn the_combat_page_follows_the_fight() {
             let takes: Vec<_> = takes
                 .map(|f| (f.label.as_str(), f.value.as_str()))
                 .collect();
-            assert_eq!(takes, [("Damage it takes", ""), ("Blunt hits", "-5%")]);
+            assert_eq!(takes, [("Resistance", ""), ("Blunt hits", "-5%")]);
             assert_eq!(
                 view.you.swing.as_ref().map(|s| s.done),
                 Some(rules_fight.swing.elapsed())

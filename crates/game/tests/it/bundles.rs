@@ -396,7 +396,7 @@ fn a_band_picked_is_bundled_alone() {
     assert_eq!(numbers(&h)[..3], [small, 3 * small, small + 1]);
     press(&mut h, widget::MODAL, QUANTITY_OK);
     assert_eq!(sim(&h).world.bank.bundled(key), (3, 3 * small));
-    let left = sim(&h).world.bank.stacks[&key];
+    let left = &sim(&h).world.bank.stacks[&key];
     let in_band = |ql: Ql| left.count_of(Pick::Only(ql.band()));
     assert_eq!((in_band(poor), in_band(better)), (3 * large, small + 1));
 }

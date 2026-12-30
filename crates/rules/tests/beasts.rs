@@ -280,7 +280,7 @@ fn an_older_save_keeps_its_wins_and_a_fight_under_way() {
         let boar = content.creatures.names.get("old_boar").unwrap();
         sim.world.hunt.beasts.insert(boar, Beast::default());
         let text = saved(&sim);
-        let now = r#"hunt:(beasts:{"old_boar":(beaten:0,wounds:0,left_at:0)}"#;
+        let now = r#"hunt:(beasts:{"old_boar":(beaten:0,wounds:0,left_at:0,),}"#;
         assert!(text.contains(now), "{text}");
         let text = text.replacen(now, hunt, 1);
         let Some(fight) = activity else { return text };

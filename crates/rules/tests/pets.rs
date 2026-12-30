@@ -371,7 +371,7 @@ fn a_pet_of_a_skill_that_is_no_more_stays() {
     let row = row.unwrap_or_else(|| panic!("{own}")).to_owned();
     let with = |ids: &[&str], shown: &str| {
         let rows = ids.iter().map(|id| row.replace("woodcutting", id));
-        let rows = rows.collect::<Vec<_>>().join(",");
+        let rows = rows.collect::<String>();
         let text = own.replace(&row, &rows);
         text.replace(
             "shown:Some(\"woodcutting\")",

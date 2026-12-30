@@ -109,6 +109,13 @@ fn the_facts_say_the_shares_of_the_data_and_follow_the_weapon() {
         ("Weakness: Stabs", "+15% damage", None),
     ];
     assert_eq!(plain(&told(&ctx, &sim, "snow_cat", false)), cat);
+    // In a column, a creature with one sort of them has the same word over them.
+    let short = [
+        ("Type", "Cuts", None),
+        ("Weakness", "", None),
+        ("Stabs", "+15%", None),
+    ];
+    assert_eq!(plain(&told(&ctx, &sim, "snow_cat", true)), short);
     // Another weapon in hand.
     hold(&mut sim, "sharpened_spear");
     let yours = ("Your Weapon: Stabs", "+15% damage", Some(true));

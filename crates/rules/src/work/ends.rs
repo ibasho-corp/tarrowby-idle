@@ -349,7 +349,7 @@ impl Ahead {
             }
             let held = match &take.from {
                 Source::Stack(key) if key.is_plain() => {
-                    bank.stack(*key).map_or(0, |s| s.count_of(take.pick))
+                    bank.stack(*key).map_or(0, |s| s.count_of(take.way))
                 }
                 // Rare units are taken by the one that works.
                 Source::Stack(_) => continue,
@@ -369,7 +369,7 @@ impl Ahead {
         let kept: Vec<InstanceId> = plan.tool.into_iter().chain(self.job.1).collect();
         let from = (&self.sim.world.bank, &kept[..]);
         let least = self.least(take.item);
-        let free = free_instances(&self.sim, from, take.item, least, take.pick);
+        let free = free_instances(&self.sim, from, take.item, least, take.way);
         free.into_iter().map(|(_, id, n)| (id, n)).collect()
     }
 
@@ -445,7 +445,7 @@ impl Ahead {
             self.owed.insert(take.item, used % ONE);
             match &take.from {
                 Source::Stack(key) if key.is_plain() => {
-                    self.sim.world.bank.take_as(*key, used / ONE, take.pick);
+                    self.sim.world.bank.take_as(*key, used / ONE, take.way);
                 }
                 Source::Stack(_) => {}
                 Source::Instances(_) => {

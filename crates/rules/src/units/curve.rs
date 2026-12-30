@@ -101,6 +101,14 @@ impl<X: Scaled, Y: Scaled> Curve<X, Y> {
         let ((x0, y0), (x1, y1)) = (self.points[i - 1], self.points[i]);
         let rise = i128::from(y1) - i128::from(y0);
         let run = i128::from(x1) - i128::from(x0);
+        // Nearly always all of it fits half the width, and is many times as fast.
+        let narrow = || {
+            let up = i64::try_from(rise).ok()?.checked_mul(x.checked_sub(x0)?)?;
+            y0.checked_add(up.div_euclid(i64::try_from(run).ok()?))
+        };
+        if let Some(y) = narrow() {
+            return y;
+        }
         let y = i128::from(y0) + (rise * (i128::from(x) - i128::from(x0))).div_euclid(run);
         // Between two points y lies between their two y values: it fits.
         i64::try_from(y).unwrap_or(0)
@@ -157,6 +165,20 @@ impl<'de, X: Scaled, Y: Scaled> Deserialize<'de> for Curve<X, Y> {
 mod tests {
     use super::*;
     use crate::units::{Chance, Mult, Pts};
+
+    #[test]
+    fn a_curve_as_wide_as_one_can_be_is_as_exact() {
+        let most = Curve::<Pts, Mult>::LIMIT;
+        for (a, b) in [((-most, most), (most, -most)), ((-7, 3), (most, -most))] {
+            let c = curve(&[a, b]);
+            for x in [a.0 + 1, 0, 5, most / 3, b.0 - 1] {
+                let wide = |n: i64| i128::from(n);
+                let rise = (wide(b.1) - wide(a.1)) * (wide(x) - wide(a.0));
+                let y = wide(a.1) + rise.div_euclid(wide(b.0) - wide(a.0));
+                assert_eq!(wide(c.at_raw(x)), y, "{a:?} {b:?} at {x}");
+            }
+        }
+    }
 
     fn curve(points: &[(i64, i64)]) -> Curve<Pts, Mult> {
         Curve::new(points.to_vec()).unwrap()

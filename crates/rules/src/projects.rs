@@ -49,9 +49,9 @@ use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart, TimerDto};
 use crate::sim::Sim;
-use crate::state::{Bank, Instance, Lot, Pick, Rarity, StackKey, World};
+use crate::state::{Bank, Instance, Lot, Pick, Rarity, Stack, StackKey, Way, World};
 use crate::time::Hooks;
-use crate::units::{Band, Mult, Pts, Ql, mul_div};
+use crate::units::{Fine, Mult, Pts, Ql, Worth, mul_div};
 use crate::work::gain::{self, Gains, Lesson};
 use crate::work::plan::{Pace, attempt, lacking_in};
 use crate::work::{quality, ware};
@@ -431,50 +431,65 @@ pub fn loads_again(content: &Content, world: &World, p: ProjectId) -> bool {
     said.unwrap_or_else(|| station(content, world, p).is_none_or(|s| s.again))
 }
 
-/// The bands of the plain, unlocked stacks `input` can take from, in the
+/// The fine bands of the plain, unlocked stacks `input` can take from, in the
 /// order it does, and how many each has: of a kind, the item worth least
-/// first, of those `taker` may use; then as `pick` says.
+/// first, of those `taker` may use; then as `pick` says. No more of them than
+/// hold the first `most` units: a full bank has a thousand stacks of many bands
+/// each, and a look ahead asks at every load.
 pub(crate) fn stacks(
     content: &Content,
     world: &World,
     (taker, input): (Taker, &Input),
     pick: Pick,
+    most: u64,
 ) -> Bands {
-    // Only what can go in is looked at: a full bank has a thousand stacks.
-    let of = match input {
-        Input::Item { item, .. } => std::slice::from_ref(item),
-        Input::Tag { tag, .. } => allow::fits(content, *tag),
-    };
-    let held = world.bank.stacks_of_all(of);
-    let held = held.filter(|(key, s)| key.rarity == Rarity::Common && !s.locked);
-    let held = held.flat_map(|(key, s)| {
-        let bands: Vec<_> = s.bands().collect();
-        bands.into_iter().map(move |(band, lot)| (key, band, lot))
-    });
-    let held = held.filter(|(_, band, _)| !matches!(pick, Pick::Only(only) if only != *band));
-    let held = held.map(|(key, _, lot)| (key, lot.count, lot.ql()));
-    let mut all: Vec<(StackKey, u64, Ql)> = match *input {
-        Input::Item { min_ql, .. } => held
-            .filter(|(_, _, ql)| min_ql.is_none_or(|m| *ql >= m))
-            .collect(),
-        Input::Tag { tag, min_ql, .. } => {
+    let (Input::Item { min_ql, .. } | Input::Tag { min_ql, .. }) = *input;
+    let way = Way::from(pick).at_least(min_ql.unwrap_or(Ql::ZERO));
+    let plain = |(key, s): &(StackKey, &Stack)| key.rarity == Rarity::Common && !s.locked;
+    let mut held: Vec<(Worth, StackKey, &Stack)> = match *input {
+        Input::Item { item, .. } => {
+            let held = world.bank.stacks_of(item).filter(plain);
+            held.map(|(key, s)| (Worth(0), key, s)).collect()
+        }
+        Input::Tag { tag, .. } => {
             let rule = allow::rule(content, world, taker, tag);
-            held.filter(|(key, _, ql)| rule.may(key.item) && min_ql.is_none_or(|m| *ql >= m))
-                .collect()
+            let held = world.bank.stacks_of_all(allow::fits(content, tag));
+            let held = held.filter(plain).filter(|(key, _)| rule.may(key.item));
+            let worth = |key: StackKey| content.items.get(key.item).value;
+            held.map(|(key, s)| (worth(key), key, s)).collect()
         }
     };
-    let by_ql = |ql: Ql| match pick {
-        Pick::Worst => ql.0,
-        _ => u32::MAX - ql.0,
+    held.sort_by_key(|(worth, ..)| *worth);
+    let by_ql = |ql: Ql| {
+        if way.best_first {
+            u32::MAX - ql.0
+        } else {
+            ql.0
+        }
     };
-    match input {
-        Input::Item { .. } => all.sort_by_key(|(key, _, ql)| (by_ql(*ql), *key)),
-        Input::Tag { .. } => {
-            all.sort_by_key(|(key, _, ql)| (content.items.get(key.item).value, by_ql(*ql), *key));
+    let (mut all, mut found) = (Bands::new(), 0);
+    for alike in held.chunk_by(|a, b| a.0 == b.0) {
+        let mut next: Vec<(StackKey, Lot)> = Vec::new();
+        for (_, key, stack) in alike {
+            // What is past the first `most` of one stack is past them of all.
+            let mut own = found;
+            let lots = stack.lots_of(way).take_while(|lot| {
+                let wanted = own < most;
+                own = own.saturating_add(lot.count);
+                wanted
+            });
+            next.extend(lots.map(|lot| (*key, *lot)));
+        }
+        next.sort_by_key(|(key, lot)| (by_ql(lot.ql()), *key));
+        for (key, lot) in next {
+            if found >= most {
+                return all;
+            }
+            found = found.saturating_add(lot.count);
+            all.push((key, lot.ql().fine(), lot.count));
         }
     }
-    let all = all.into_iter();
-    all.map(|(key, n, ql)| (key, ql.band(), n)).collect()
+    all
 }
 
 /// How many of `input` a unit takes.
@@ -498,27 +513,30 @@ pub(crate) fn lacking(
     }
 }
 
-/// Units of stacks by quality band, in the order they are taken.
-pub(crate) type Bands = Vec<(StackKey, Band, u64)>;
+/// Units of stacks by fine band, in the order they are taken.
+pub(crate) type Bands = Vec<(StackKey, Fine, u64)>;
 
 /// The inputs of a load, each with the bands it can take from.
 type Sources<'a> = Vec<(&'a Input, Bands)>;
 
 /// Each of `action`'s inputs, with the bands it can take from as the player
-/// picked.
-fn sources(sim: &Sim, action: ActionId) -> Sources<'_> {
+/// picked: as many as `units` units may want.
+fn sources(sim: &Sim, action: ActionId, units: u32) -> Sources<'_> {
     let content = &*sim.content;
     let pick = sim.world.settings.pick(action);
-    let inputs = content.actions.get(action).inputs.iter();
+    let inputs = &content.actions.get(action).inputs;
     let by = Taker::Action(action);
-    let of = |i| (i, stacks(content, &sim.world, (by, i), pick));
-    inputs.map(of).collect()
+    // Two inputs can want the same units: what the others take is over and above.
+    let one: u64 = inputs.iter().map(asks).sum();
+    let most = one.saturating_mul(units.into());
+    let of = |i| (i, stacks(content, &sim.world, (by, i), pick, most));
+    inputs.iter().map(of).collect()
 }
 
 /// What `units` units take, input by input, each band counted once however
 /// many inputs want it; or the first input there isn't enough for.
 fn share_out<'a>(sources: &[(&'a Input, Bands)], units: u32) -> Result<Bands, &'a Input> {
-    let mut used: BTreeMap<(StackKey, Band), u64> = BTreeMap::new();
+    let mut used: BTreeMap<(StackKey, Fine), u64> = BTreeMap::new();
     let mut out = Vec::new();
     for (input, stacks) in sources {
         let mut left = asks(input).saturating_mul(u64::from(units));
@@ -546,14 +564,19 @@ pub(crate) fn room_of(sim: &Sim, def: &ActionDef) -> u64 {
     room.map_or(1, |s| u64::from(s.room).max(1))
 }
 
+/// The units a room of `action`'s station holds; 0 where it has none.
+fn room_for(sim: &Sim, action: ActionId) -> u32 {
+    let at = sim.content.actions.get(action).station;
+    let at = at.and_then(|p| station(&sim.content, &sim.world, p));
+    at.map_or(0, |s| s.room)
+}
+
 /// The most units of `action` one load can have now: what the room holds, or
 /// what there is to load.
 #[must_use]
 pub fn most_units(sim: &Sim, action: ActionId) -> u32 {
-    let content = &*sim.content;
-    let def = content.actions.get(action);
-    let room = def.station.and_then(|p| station(content, &sim.world, p));
-    most_of(&sources(sim, action), room.map_or(0, |s| s.room))
+    let room = room_for(sim, action);
+    most_of(&sources(sim, action, room), room)
 }
 
 /// The most units of `sources`, up to `most`.
@@ -574,7 +597,9 @@ fn most_of(sources: &[(&Input, Bands)], mut most: u32) -> u32 {
 /// The bank's slots that the most units of `action` one load can have now leave free:
 /// those of the stacks they use up whole.
 pub(crate) fn freed_by_load(sim: &Sim, action: ActionId) -> u64 {
-    let bands = share_out(&sources(sim, action), most_units(sim, action)).unwrap_or_default();
+    let room = room_for(sim, action);
+    let sources = sources(sim, action, room);
+    let bands = share_out(&sources, most_of(&sources, room)).unwrap_or_default();
     let mut taken: BTreeMap<StackKey, u64> = BTreeMap::new();
     for (key, _, n) in bands {
         *taken.entry(key).or_default() += n;
@@ -588,11 +613,12 @@ pub(crate) fn freed_by_load(sim: &Sim, action: ActionId) -> u64 {
 /// Why `action` can't be loaded now, changing nothing; the room it would go
 /// in if it can.
 pub fn loadable(sim: &Sim, action: ActionId) -> Result<usize, Refusal> {
-    Ok(goes_in(sim, action)?.0)
+    Ok(goes_in(sim, action, 1)?.0)
 }
 
-/// The room `action` would go in now, and what of; or why it can't be loaded.
-fn goes_in(sim: &Sim, action: ActionId) -> Result<(usize, Sources<'_>), Refusal> {
+/// The room `action` would go in now, and what of, enough for `units` units if there
+/// is; or why it can't be loaded.
+fn goes_in(sim: &Sim, action: ActionId, units: u32) -> Result<(usize, Sources<'_>), Refusal> {
     let content = &*sim.content;
     if action.0 >= content.actions.len() {
         return Err(Refusal::Unknown);
@@ -611,7 +637,7 @@ fn goes_in(sim: &Sim, action: ActionId) -> Result<(usize, Sources<'_>), Refusal>
     let (room, _) = room.ok_or(Refusal::Rule(REFUSED_ROOMS_FULL))?;
     let pick = sim.world.settings.pick(action);
     let why = |input| lacking(content, &sim.world, (Taker::Action(action), input), pick);
-    let sources = sources(sim, action);
+    let sources = sources(sim, action, units.max(1));
     share_out(&sources, 1).map_err(why)?;
     Ok((room, sources))
 }
@@ -619,12 +645,15 @@ fn goes_in(sim: &Sim, action: ActionId) -> Result<(usize, Sources<'_>), Refusal>
 /// Puts `units` of `action` (0: the most) in a free room.
 fn load(sim: &mut Sim, action: ActionId, units: u32, sink: &mut dyn Sink) -> Result<(), Refusal> {
     let content = Arc::clone(&sim.content);
-    let (room, sources) = goes_in(sim, action)?;
+    if action.0 >= content.actions.len() {
+        return Err(Refusal::Unknown);
+    }
+    let holds = room_for(sim, action);
+    let (room, sources) = goes_in(sim, action, holds)?;
     let def = content.actions.get(action);
     let Some(station) = def.station else {
         return Err(Refusal::Unknown);
     };
-    let holds = self::station(&content, &sim.world, station).map_or(0, |s| s.room);
     let most = most_of(&sources, holds);
     let units = if units == 0 { most } else { units.min(most) };
     // `units` are no more than there are.
@@ -632,7 +661,7 @@ fn load(sim: &mut Sim, action: ActionId, units: u32, sink: &mut dyn Sink) -> Res
     let world = &mut sim.world;
     let mut taken: Vec<Units> = Vec::new();
     for (key, band, n) in shares {
-        let lot = world.bank.take_as(key, n, Pick::Only(band));
+        let lot = world.bank.take_as(key, n, band);
         sink.push(Event::Used { key, count: n });
         taken.push(Units {
             item: key.item,
@@ -741,10 +770,10 @@ fn finish(sim: &mut Sim, station: ProjectId, room: usize, sink: &mut dyn Sink) {
         for row in &def.outputs {
             let n = span(d[1], u64::from(row.count.0), u64::from(row.count.1));
             let stacks = content.items.get(row.item).stack;
-            // Each quality band by itself, as the bank keeps them; each quality of
+            // Each fine band by itself, as the bank keeps them; each quality of
             // what helps at home, whose stacks know their best unit.
             let known = sim.world.bank.best_known.contains(&row.item);
-            let alike = if known { ql } else { Ql(ql.band().0.into()) };
+            let alike = if known { ql } else { Ql(ql.fine().0) };
             let have = at.get(&(row.item, alike)).filter(|_| stacks);
             let have = have.and_then(|&n| out.get_mut(n));
             let sum = n.saturating_mul(u64::from(ql.0));
@@ -1194,5 +1223,56 @@ pub(crate) fn adopt(dto: &mut ProjectsDto, kind: &str, id: &str, text: &str) -> 
             })
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::fixtures;
+
+    /// A look at no more than a load takes sees the same as one at all there is.
+    #[test]
+    fn the_first_of_the_stacks_are_the_first_of_all() {
+        let content = fixtures::with_finds();
+        let mut world = World::new(7);
+        let mut seed = 7_u32;
+        for name in ["berry", "nut", "gem"] {
+            let (item, _) = content.items.find(name).expect("bait");
+            for _ in 0..60 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let ql = Ql((seed >> 8) % Ql::MAX.0);
+                world
+                    .bank
+                    .put(item, Rarity::Common, u64::from(seed >> 30), ql);
+            }
+        }
+        let (berry, _) = content.items.find("berry").expect("berries");
+        let tag = content.tags.get("bait").expect("the tag");
+        for min_ql in [None, Some(Ql(400_000))] {
+            let count = 1;
+            let some = Input::Tag { tag, count, min_ql };
+            let one = Input::Item {
+                item: berry,
+                count,
+                min_ql,
+            };
+            for input in [&some, &one] {
+                for pick in [Pick::Best, Pick::Worst, Pick::Only(Ql(500_000).band())] {
+                    let by = (Taker::Plot, input);
+                    let all = stacks(&content, &world, by, pick, u64::MAX);
+                    let held: u64 = all.iter().map(|(.., n)| n).sum();
+                    assert!(held > 5 && all.iter().all(|(.., n)| *n > 0));
+                    for most in 0..=held + 1 {
+                        let first = stacks(&content, &world, by, pick, most);
+                        assert_eq!(first[..], all[..first.len()], "{pick:?} {most}");
+                        let units: u64 = first.iter().map(|(.., n)| n).sum();
+                        let last = first.last().map_or(0, |(.., n)| *n);
+                        assert!(units >= most.min(held), "too few");
+                        assert!(most == 0 || units - last < most, "more than it takes");
+                    }
+                }
+            }
+        }
     }
 }

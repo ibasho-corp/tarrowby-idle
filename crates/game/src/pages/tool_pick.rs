@@ -71,6 +71,12 @@ pub fn held(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId, u
     all.map(|(item, id)| (item, id, count(item))).collect()
 }
 
+/// Whether a tool of `kind` is held.
+pub fn holds(sim: &Sim, kind: ToolKind) -> bool {
+    let items = sim.content.uses.tools.get(&kind).map_or(&[][..], |all| all);
+    !sim.world.bank.instances.of_items(items).is_empty()
+}
+
 /// [`held`] without how many there are: never copy by copy, as each slot of the bank asks
 /// in each frame.
 fn bests(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId)> {

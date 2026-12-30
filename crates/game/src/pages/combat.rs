@@ -19,6 +19,7 @@
 //! [`threat_view`] turns what a kill costs (`combat::cost`) into a word on
 //! each creature.
 
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
 use rules::combat::pace::Met;
@@ -1104,6 +1105,11 @@ pub fn kind_facts(
         let word = text.get(gear_facts::kind_key(kind));
         text.ctx().text_with(key, &[("kind", &word)])
     };
+    let any = |shares: &BTreeMap<DmgKind, Mult>| {
+        DEALT
+            .iter()
+            .any(|kind| shares.get(kind).is_some_and(|by| by.0 > 0))
+    };
     let held = held_kind(sim);
     let mut under = short;
     // What it is weak to comes first.
@@ -1114,7 +1120,13 @@ pub fn kind_facts(
             continue;
         };
         if std::mem::take(&mut under) {
-            facts.push(fact("combat.fact.takes", String::new(), text));
+            let heading = match (any(&def.more), any(&def.armour)) {
+                (true, false) => "combat.fact.weakness",
+                (false, true) => "combat.fact.resistance",
+                // Two headings are a line more than the column has room for.
+                _ => "combat.fact.takes",
+            };
+            facts.push(fact(heading, String::new(), text));
         }
         let label = if short {
             text.get(gear_facts::kind_key(kind))

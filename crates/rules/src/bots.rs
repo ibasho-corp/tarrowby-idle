@@ -94,6 +94,7 @@ use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
 use crate::state::{Activity, ImproveStep, Pick, Rarity, StackKey, Until};
+use crate::trade;
 use crate::units::{Chance, Coins, Pts, Ql, Steps, Worth};
 use crate::veins;
 use crate::wardrobe;
@@ -384,10 +385,49 @@ pub fn play(content: &Arc<Content>, persona: &Persona, seed: u64, windows: &[Ste
 
 /// Whether work of `def` takes `item`.
 fn takes(content: &Content, def: &ActionDef, item: ItemId) -> bool {
-    def.inputs.iter().any(|i| match *i {
+    def.inputs.iter().any(|input| fits(content, input, item))
+}
+
+/// Whether `item` can be what `input` asks for.
+fn fits(content: &Content, input: &Input, item: ItemId) -> bool {
+    match *input {
         Input::Item { item: own, .. } => own == item,
         Input::Tag { tag, .. } => content.items.get(item).tags.contains(&tag),
-    })
+    }
+}
+
+/// Whether `item` is of no use but to be sold: nothing is made, built or upgraded with
+/// it, sown or fed, and nobody eats, wears, burns or shoots it.
+fn only_sells(content: &Content, item: ItemId) -> bool {
+    let def = content.items.get(item);
+    let by_itself = def.food.is_some()
+        || def.cure.is_some()
+        || def.draught.is_some()
+        || def.shoots.is_some()
+        || def.fuel.is_some()
+        || def.home.is_some()
+        || def.equip.is_some()
+        || def.tool.is_some();
+    let asked = |tag: &TagId| def.tags.contains(tag);
+    let upgrades = content.improve.iter().any(|(_, p)| {
+        let mut steps = p.steps.iter();
+        let step = steps.any(|s| matches!(&s.uses, ImproveStep::Material(tag) if asked(tag)));
+        step || asked(&p.restore)
+    });
+    let mut parts = content.projects.iter().flat_map(|(_, p)| &p.parts);
+    let ranch = &content.tuning.ranch;
+    let pens = ranch
+        .built_of
+        .is_some_and(|(planks, nails, shafts)| asked(&planks) || nails == item || asked(&shafts));
+    let used = by_itself
+        || content.in_pantry(item)
+        || upgrades
+        || pens
+        || content.actions.iter().any(|(_, d)| takes(content, d, item))
+        || parts.any(|part| part.inputs.iter().any(|i| fits(content, i, item)))
+        || content.crops.iter().any(|(_, crop)| crop.plant == item)
+        || ranch.feeds.iter().any(|(feed, _)| *feed == item);
+    !used
 }
 
 /// Whether the rules run `def` yet, as work to go on with.
@@ -1168,9 +1208,18 @@ impl Bot {
         }
         for owned in piles.values_mut() {
             owned.sort_unstable();
-            if owned.len() > 2
-                && let Some(sale) = self.sell(Holding::Instance(owned[0].1), 1)
-            {
+            let spare = &owned[..owned.len().saturating_sub(2)];
+            // The worst may be too few for a bundle: they hold up none of the rest.
+            let mut kinds: BTreeMap<_, (InstanceId, u64)> = BTreeMap::new();
+            for (_, id) in spare {
+                if let Some(i) = bank.instances.get(id) {
+                    let kind = (i.item, i.rarity);
+                    let cheap = trade::cheap(content, kind, i.ql);
+                    kinds.entry((kind, cheap)).or_insert((*id, 0)).1 += 1;
+                }
+            }
+            let mut kinds = kinds.into_values();
+            if let Some(sale) = kinds.find_map(|(id, n)| self.sell_singles(id, n)) {
                 return Some(sale);
             }
         }
@@ -1178,6 +1227,9 @@ impl Bot {
         if let Some(key) = bank.bundles.keys().next() {
             let (key, count) = (*key, u64::MAX);
             return Some(Command::Bank(BankCmd::SellBundles { key, count }));
+        }
+        if let Some(sale) = self.sell_goods() {
+            return Some(sale);
         }
         if bank.free(content) > 3 {
             return None;
@@ -1198,6 +1250,26 @@ impl Bot {
                 let mut first = first.chain(all.by_ref().filter(|key| spare(key)));
                 first.find_map(|key| self.sell(Holding::Stack(*key), u64::MAX))
             })
+    }
+
+    /// The next step to sell goods ([`only_sells`]), however much room there is.
+    fn sell_goods(&self) -> Option<Command> {
+        let stacks = self.sim.world.bank.stacks.keys();
+        let mut goods = stacks.filter(|key| only_sells(&self.sim.content, key.item));
+        goods.find_map(|key| self.sell(Holding::Stack(*key), u64::MAX))
+    }
+
+    /// The next step to sell `spare` of the single things like `id`: by themselves, or
+    /// as many bundles as so few make.
+    fn sell_singles(&self, id: InstanceId, spare: u64) -> Option<Command> {
+        let what = Holding::Instance(id);
+        let singly = Command::Bank(BankCmd::Sell { what, count: spare });
+        if self.sim.check(&singly).is_ok() {
+            return Some(singly);
+        }
+        let count = bundle::offer(&self.sim, what).map_or(0, |offer| spare / offer.size);
+        let made = Command::Bank(BankCmd::Bundle { what, count });
+        (count > 0 && self.sim.check(&made).is_ok()).then_some(made)
     }
 
     /// Whether the stack of `key` can be sold to the last unit, one by one or in bundles.
@@ -2211,6 +2283,59 @@ mod tests {
             ("saw_tin", 30),
         ];
         assert_eq!(left, best);
+    }
+
+    /// A poor thing alone makes no bundle and sells in no way: the good ones like it are
+    /// sold all the same.
+    #[test]
+    fn things_too_few_for_a_bundle_hold_up_none_of_the_rest() {
+        let files = [("tiny.ron", fixtures::TINY), ("metals.ron", METALS)];
+        let files = files.map(|(path, text)| ContentFile { path, text });
+        let content = Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
+        let saw = content.items.names.get("saw_tin").unwrap();
+        let (poor, good) = (Ql(Ql::SCALE), Ql(50 * Ql::SCALE));
+        let cheap = |ql| trade::cheap(&content, (saw, Rarity::Common), ql);
+        assert!(cheap(poor) && !cheap(good));
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        sim.world.bank.instances.clear();
+        sim.world.grant(&content, saw, 1, poor);
+        sim.world.grant(&content, saw, 5, good);
+        let mut bot = at_screen(sim);
+        while let Some(sale) = bot.tidy() {
+            bot.sim.apply_to(&sale, &mut bot.log).unwrap();
+        }
+        let left = bot.sim.world.bank.instances.values();
+        let left: Vec<Ql> = left.map(|i| i.ql).collect();
+        assert_eq!(left.iter().filter(|&&ql| ql == good).count(), 2);
+        assert_eq!(left.iter().filter(|&&ql| ql == poor).count(), 1);
+    }
+
+    /// Things made to be sold are sold with room to spare: single things take no slot,
+    /// so waiting for a full bank would keep the goods for ever.
+    #[test]
+    fn a_bot_with_room_sells_what_is_only_to_be_sold() {
+        let brick = r#"(
+            items: [(id: "brick", stack: true, weight: "1kg", value: "0.09c", icon: "x")],
+            text: { "item.brick": "Brick", "item.brick.about": "A brick." },
+        )"#;
+        let files = [("tiny.ron", fixtures::TINY), ("brick.ron", brick)];
+        let files = files.map(|(path, text)| ContentFile { path, text });
+        let content = Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
+        let goods = content.items.names.get("brick").unwrap();
+        let log = content.items.names.get("log_birch").unwrap();
+        let mut sim = Sim::new(Arc::clone(&content), 7);
+        sim.world.bank.stacks.clear();
+        sim.world.grant(&content, log, 100_000, Ql(500_000));
+        assert_eq!(at_screen(sim.clone()).tidy(), None, "work takes logs");
+        sim.world.grant(&content, goods, 100_000, Ql(500_000));
+        assert!(sim.world.bank.free(&content) > 3);
+        let mut bot = at_screen(sim);
+        let coins = bot.sim.world.coins;
+        while let Some(sale) = bot.tidy() {
+            bot.sim.apply_to(&sale, &mut bot.log).unwrap();
+        }
+        assert!(bot.sim.world.coins > coins);
+        assert_eq!(bot.sim.world.bank.plain(log), 100_000);
     }
 
     #[test]

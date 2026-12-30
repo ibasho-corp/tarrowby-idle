@@ -28,6 +28,12 @@ const MARK: &str = "packed";
 const KIND: u8 = b'1';
 /// How hard deflate looks: harder gains nothing on a save (ADR-0020).
 const LEVEL: u8 = 6;
+/// The same for a text longer than [`LONG`]: a tenth of the time, so that a frame has
+/// room for it (ADR-0021).
+const LEVEL_LONG: u8 = 1;
+/// The longest text, in bytes, that is packed as hard as it goes. A week's save is
+/// about 40,000.
+const LONG: usize = 96 << 10;
 /// The longest text packed or unpacked, in bytes: sixteen times the most a save
 /// may be. No file makes the game ask for more memory than this.
 pub const MOST: usize = 8 << 20;
@@ -46,7 +52,8 @@ pub fn pack(text: &str) -> String {
         // It would be refused when read: better plain than lost.
         return text.to_owned();
     }
-    let body = to_85(&compress_to_vec(text.as_bytes(), LEVEL));
+    let level = if text.len() > LONG { LEVEL_LONG } else { LEVEL };
+    let body = to_85(&compress_to_vec(text.as_bytes(), level));
     let check = check(KIND, &body);
     format!("{MARK}{}:{check}{body}", char::from(KIND))
 }
@@ -108,23 +115,35 @@ const VALUES: [u8; 256] = {
 /// `bytes` in base 85: five characters for each four, and one more than its
 /// bytes for what is left.
 fn to_85(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(4) * 5);
+    let mut out = Vec::with_capacity(bytes.len().div_ceil(4) * 5);
     for four in bytes.chunks(4) {
         let mut whole = [0; 4];
         whole[..four.len()].copy_from_slice(four);
-        let whole = u32::from_be_bytes(whole);
-        let digits = [85_u32.pow(4), 85_u32.pow(3), 85_u32.pow(2), 85, 1];
-        for place in &digits[..=four.len()] {
-            out.push(char::from(DIGITS[(whole / place % 85) as usize]));
+        let mut whole = u32::from_be_bytes(whole);
+        let mut digits = [0; 5];
+        for digit in digits.iter_mut().rev() {
+            *digit = DIGITS[(whole % 85) as usize];
+            whole /= 85;
         }
+        out.extend_from_slice(&digits[..=four.len()]);
     }
-    out
+    // The digits are plain characters.
+    String::from_utf8(out).unwrap_or_default()
 }
 
 /// The bytes of `text` in base 85, if it is that.
 fn from_85(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len().div_ceil(5) * 4);
-    for five in text.as_bytes().chunks(5) {
+    let (fives, rest) = text.as_bytes().as_chunks::<5>();
+    for five in fives {
+        let values = five.map(|c| VALUES[usize::from(c)]);
+        if values.contains(&85) {
+            return None;
+        }
+        let whole = values.iter().fold(0, |sum, &v| sum * 85 + u64::from(v));
+        out.extend_from_slice(&u32::try_from(whole).ok()?.to_be_bytes());
+    }
+    for five in rest.chunks(5) {
         let mut whole = 0_u64;
         for at in 0..5 {
             // What isn't there counts as the highest digit, to round up.

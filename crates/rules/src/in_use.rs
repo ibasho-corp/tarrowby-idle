@@ -30,7 +30,7 @@
 //! What stacks (arrows, cures, wares, things at home) comes over and over: it is told
 //! of the first time there is any of it.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -42,7 +42,8 @@ use crate::command::Holding;
 use crate::content::Content;
 use crate::content::kinds::item::CureKind;
 use crate::event::{Event, Sink};
-use crate::gear::Work;
+use crate::gear::{Rack, Work};
+use crate::home::AtHome;
 use crate::ids::{ActionId, InstanceId, ItemId, SkillId, SlotId, ToolKind};
 use crate::rarity;
 use crate::sim::Sim;
@@ -179,65 +180,6 @@ pub fn roles(content: &Content, item: ItemId) -> Vec<Role> {
     all
 }
 
-/// What fills `role` in `world`.
-fn filled(content: &Content, world: &World, role: &Role) -> Vec<Holding> {
-    let one = |id: Option<InstanceId>| id.map(Holding::Instance).into_iter().collect();
-    let tool = |kind, skill| {
-        let used = gear::best_tool(content, world, &world.bank, (kind, skill));
-        one(used.map(|t| t.0))
-    };
-    let bow = || volley::bow(content, world).filter(|_| !world.settings.no_bow);
-    match role {
-        Role::Tool(kind) => tool(*kind, None),
-        Role::ToolFor(kind, skill) => {
-            // The best for any of its work first, then what some of it uses instead.
-            let mut all = tool(*kind, Some(*skill));
-            for action in gear::sampled(content, *kind, Work::Of(*skill)) {
-                let used = (*kind, Work::At(action));
-                let used = gear::best_tool(content, world, &world.bank, used);
-                let used = used.map(|(id, _)| Holding::Instance(id));
-                all.extend(used.filter(|used| !all.contains(used)));
-            }
-            all
-        }
-        Role::Weapon => one(gear::weapon(content, world).map(|t| t.0)),
-        Role::Shield => one(gear::shield(content, world).map(|t| t.0)),
-        // With no arrow left it stays in the bag.
-        Role::Bow => one(volley::kept_up(content, world)),
-        Role::Arrow => {
-            let arrow = bow().and_then(|_| volley::arrow(content, world));
-            arrow.map(Holding::Stack).into_iter().collect()
-        }
-        Role::Worn(slot) => {
-            let worn = world.equipped.get(slot).copied();
-            one(worn.filter(|id| world.bank.instances.contains_key(id)))
-        }
-        Role::Clothes(at, skill) => {
-            let worn = wardrobe::worn_for(content, world, *skill);
-            let there = worn.into_iter().filter(|(own, _)| own == at);
-            there.map(|(_, id)| Holding::Instance(id)).collect()
-        }
-        Role::Bed => one(buffs::bed(content, world).map(|t| t.0)),
-        Role::Home(spot) => {
-            let mut all = home::stand(content, &world.bank);
-            let there = all.remove(spot.as_str()).unwrap_or_default();
-            there.into_iter().map(|thing| thing.what).collect()
-        }
-        Role::Cure(kind) => {
-            let next = medicine::next(content, world, *kind);
-            next.map(|(key, _)| Holding::Stack(key))
-                .into_iter()
-                .collect()
-        }
-        Role::Ware(item) => {
-            let used = ware::pick(content, &world.bank, *item);
-            used.map(|ware| Holding::Stack(ware.key))
-                .into_iter()
-                .collect()
-        }
-    }
-}
-
 /// How what is used stands beside a thing that isn't.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Than {
@@ -287,6 +229,10 @@ pub struct InUse<'a> {
     filled: RefCell<BTreeMap<Role, Rc<Vec<Holding>>>>,
     roles: RefCell<BTreeMap<ItemId, Rc<Vec<Role>>>>,
     own: RefCell<BTreeMap<ToolKind, Rc<Vec<SkillId>>>>,
+    // What several roles are filled from, gathered once.
+    racks: RefCell<BTreeMap<ToolKind, Rc<Rack<'a>>>>,
+    worn: RefCell<BTreeMap<SkillId, BTreeSet<(u8, InstanceId)>>>,
+    home: OnceCell<BTreeMap<&'a str, Vec<AtHome<'a>>>>,
 }
 
 impl<'a> InUse<'a> {
@@ -305,6 +251,9 @@ impl<'a> InUse<'a> {
             filled: RefCell::new(BTreeMap::new()),
             roles: RefCell::new(BTreeMap::new()),
             own: RefCell::new(BTreeMap::new()),
+            racks: RefCell::new(BTreeMap::new()),
+            worn: RefCell::new(BTreeMap::new()),
+            home: OnceCell::new(),
         }
     }
 
@@ -315,9 +264,76 @@ impl<'a> InUse<'a> {
         if let Some(there) = self.filled.borrow().get(role) {
             return there.clone();
         }
-        let there = Rc::new(filled(self.content, self.world, role));
+        let there = Rc::new(self.fill(role));
         self.filled.borrow_mut().insert(role.clone(), there.clone());
         there
+    }
+
+    /// What fills `role`.
+    fn fill(&self, role: &Role) -> Vec<Holding> {
+        let (content, world) = (self.content, self.world);
+        let one = |id: Option<InstanceId>| id.map(Holding::Instance).into_iter().collect();
+        let bow = || volley::bow(content, world).filter(|_| !world.settings.no_bow);
+        match role {
+            Role::Tool(kind) => one(self.rack(*kind).used(world, Work::All).map(|t| t.0)),
+            Role::ToolFor(kind, skill) => {
+                // The best for any of its work first, then what some of it uses instead.
+                let rack = self.rack(*kind);
+                let mut all = Vec::new();
+                let pieces = gear::sampled(content, *kind, Work::Of(*skill)).into_iter();
+                for work in std::iter::once(Work::Of(*skill)).chain(pieces.map(Work::At)) {
+                    let used = rack.used(world, work);
+                    let used = used.map(|(id, _)| Holding::Instance(id));
+                    all.extend(used.filter(|used| !all.contains(used)));
+                }
+                all
+            }
+            Role::Weapon => one(gear::weapon(content, world).map(|t| t.0)),
+            Role::Shield => one(gear::shield(content, world).map(|t| t.0)),
+            // With no arrow left it stays in the bag.
+            Role::Bow => one(volley::kept_up(content, world)),
+            Role::Arrow => {
+                let arrow = bow().and_then(|_| volley::arrow(content, world));
+                arrow.map(Holding::Stack).into_iter().collect()
+            }
+            Role::Worn(slot) => {
+                let worn = world.equipped.get(slot).copied();
+                one(worn.filter(|id| world.bank.instances.contains_key(id)))
+            }
+            Role::Clothes(at, skill) => {
+                let mut worn = self.worn.borrow_mut();
+                let worn = worn.entry(*skill);
+                let worn = worn.or_insert_with(|| wardrobe::worn_for(content, world, *skill));
+                let there = worn.iter().filter(|(own, _)| own == at);
+                there.map(|&(_, id)| Holding::Instance(id)).collect()
+            }
+            Role::Bed => one(buffs::bed(content, world).map(|t| t.0)),
+            Role::Home(spot) => {
+                let all = self.home.get_or_init(|| home::stand(content, &world.bank));
+                let there = all.get(spot.as_str()).into_iter().flatten();
+                there.map(|thing| thing.what).collect()
+            }
+            Role::Cure(kind) => {
+                let next = medicine::next(content, world, *kind);
+                next.map(|(key, _)| Holding::Stack(key))
+                    .into_iter()
+                    .collect()
+            }
+            Role::Ware(item) => {
+                let used = ware::pick(content, &world.bank, *item);
+                used.map(|ware| Holding::Stack(ware.key))
+                    .into_iter()
+                    .collect()
+            }
+        }
+    }
+
+    /// The tools of `kind`.
+    fn rack(&self, kind: ToolKind) -> Rc<Rack<'a>> {
+        let mut racks = self.racks.borrow_mut();
+        let rack = racks.entry(kind);
+        rack.or_insert_with(|| Rc::new(Rack::of(self.content, &self.world.bank, kind)))
+            .clone()
     }
 
     /// The roles of the item of `what`, if it is there.
@@ -325,15 +341,20 @@ impl<'a> InUse<'a> {
         let Some(thing) = Thing::of(self.world, what) else {
             return Rc::default();
         };
+        self.roles_of_item(thing.item)
+    }
+
+    /// The roles of `item`.
+    fn roles_of_item(&self, item: ItemId) -> Rc<Vec<Role>> {
         let mut known = self.roles.borrow_mut();
-        let own = known.entry(thing.item);
-        own.or_insert_with(|| Rc::new(self.with_picks(thing.item)))
+        let own = known.entry(item);
+        own.or_insert_with(|| Rc::new(self.with_picks(item)))
             .clone()
     }
 
     /// [`roles`] of `item`, with those of the skills that have a pick of their own.
     fn with_picks(&self, item: ItemId) -> Vec<Role> {
-        let mut all = roles(self.content, item);
+        let mut all = self.content.uses.roles[usize::from(item.0)].clone();
         if let Some(tool) = &self.content.items.get(item).tool {
             let at = all.iter().position(|role| *role == Role::Tool(tool.kind));
             if let Some(at) = at {
@@ -351,7 +372,8 @@ impl<'a> InUse<'a> {
         }
         let picks = &self.world.settings.tools;
         let all = self.filling(&Role::Tool(kind));
-        let mut own = works(self.content, &Role::Tool(kind));
+        let skills = self.content.uses.tool_skills.get(&kind);
+        let mut own = skills.cloned().unwrap_or_default();
         own.retain(|&skill| {
             picks.own(kind, skill).is_some() || self.filling(&Role::ToolFor(kind, skill)) != all
         });
@@ -388,8 +410,7 @@ impl<'a> InUse<'a> {
     /// The tool of `kind` that `work` uses: a piece of work, or most of a skill's.
     #[must_use]
     pub fn tool(&self, kind: ToolKind, work: impl Into<Work>) -> Option<Holding> {
-        let used = (kind, work);
-        let used = gear::best_tool(self.content, self.world, &self.world.bank, used);
+        let used = self.rack(kind).used(self.world, work.into());
         used.map(|(id, _)| Holding::Instance(id))
     }
 
@@ -404,14 +425,26 @@ impl<'a> InUse<'a> {
     /// only of chests, which count together.
     #[must_use]
     pub fn taken(&self, what: Holding) -> u64 {
-        let roles = self.roles_of(what);
-        let there = |role| {
-            self.filling(role)
-                .iter()
-                .filter(|&&own| own == what)
-                .count()
-        };
-        roles.iter().map(there).max().unwrap_or(0) as u64
+        let item = Thing::of(self.world, what).map(|thing| thing.item);
+        let all = item.map(|item| self.all_taken(item));
+        all.and_then(|all| all.get(&what).copied()).unwrap_or(0)
+    }
+
+    /// [`InUse::taken`] of everything that is in use as `item` may be.
+    #[must_use]
+    pub fn all_taken(&self, item: ItemId) -> BTreeMap<Holding, u64> {
+        let mut most = BTreeMap::new();
+        for role in self.roles_of_item(item).iter() {
+            let mut all: BTreeMap<Holding, u64> = BTreeMap::new();
+            for &own in self.filling(role).iter() {
+                *all.entry(own).or_default() += 1;
+            }
+            for (own, n) in all {
+                let most = most.entry(own).or_default();
+                *most = n.max(*most);
+            }
+        }
+        most
     }
 
     /// What there is to know of `what`.
@@ -652,11 +685,10 @@ fn told_once(content: &Content, item: ItemId) -> bool {
 pub(crate) fn after_command(before: &World, sim: &mut Sim, sink: &mut dyn Sink) {
     let mut came: Came = Vec::new();
     let singles = &sim.world.bank.instances;
-    for (id, held, _) in singles.entries() {
+    for (id, held) in singles.since(&before.bank.instances) {
         let was = before.bank.instances.get(&id);
         // A plain copy that something happened to was there before.
         let was = was.or_else(|| before.bank.instances.get(&singles.taken_from(id)?));
-        // More plain copies where there were some are nothing new: never better.
         if was.is_none_or(|was| (was.ql, was.rarity) < (held.ql, held.rarity)) {
             came.push((Holding::Instance(id), was.cloned()));
         }

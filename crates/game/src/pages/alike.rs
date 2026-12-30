@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 use rules::content::Content;
 use rules::in_use::InUse;
 use rules::state::singles::{FIRST_COPY, Look};
-use rules::state::{Instance, Lot, Pick, Rarity, StackKey};
+use rules::state::{Instance, Lot, Pick, Rarity, Stack, StackKey};
 use rules::trade::{Goods, Sale};
 use rules::units::{Band, Mult, Ql, Worth};
 use rules::{Coins, Holding, InstanceId, ItemId, Sim, bank_cmd, bundle, mods};
@@ -95,18 +95,93 @@ impl Alike {
         if let Some((_, sums)) = known.1.iter().find(|(own, _)| *own == pick) {
             return sums.clone();
         }
-        let offer = bundle::offer_of(sim, Holding::Stack(key), pick);
+        let tray = bank_cmd::Tray::of(sim, key, pick);
+        let offer = bundle::offer_in(sim, &tray);
         let whole = offer.as_ref().filter(|offer| offer.most() > 0);
         let sums = Rc::new(Sums {
-            loose: bank_cmd::loose_of(sim, key, pick),
-            one: bank_cmd::sale_of(sim, key, pick, 1),
-            all: bank_cmd::sale_of(sim, key, pick, u64::MAX),
+            loose: tray.loose(),
+            one: tray.sale(sim, 1),
+            all: tray.sale(sim, u64::MAX),
             bundle: whole.map_or(Coins(0), |offer| offer.pays(sim, 1)),
             offer: offer.map(Rc::new),
         });
         known.1.push((pick, sums.clone()));
         sums
     }
+}
+
+/// What the bundles of an item and rarity come to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Packed {
+    /// How many there are.
+    pub bundles: u64,
+    /// All their units.
+    pub units: Lot,
+    /// The sale of the first.
+    pub one: Sale,
+    /// The sale of all.
+    pub all: Sale,
+}
+
+impl Packed {
+    fn work_out(sim: &Sim, key: StackKey) -> Packed {
+        let mut units = Lot::default();
+        let piles = sim.world.bank.bundles.get(&key).into_iter().flatten();
+        for pile in piles {
+            units.put(pile.units.all());
+            for (_, thing, n) in pile.singles.entries() {
+                units.put(Lot::of(n, thing.ql));
+            }
+        }
+        Packed {
+            bundles: sim.world.bank.bundled(key).0,
+            units,
+            one: bundle::sale(sim, key, 1),
+            all: bundle::sale(sim, key, u64::MAX),
+        }
+    }
+}
+
+/// What [`Packed`] goes by: of each pile the size, the units and the plain copies.
+struct Piles {
+    each: Vec<(u64, Stack, Option<Look>)>,
+    content: Weak<Content>,
+    better: Mult,
+}
+
+/// What the bundles of `key` come to, kept until they or what the game pays change.
+pub fn packed(sim: &Sim, key: StackKey) -> Packed {
+    let piles = sim.world.bank.bundles.get(&key).map_or(&[][..], |all| all);
+    // Things of their own have no look: those few are gone through each time.
+    if piles.iter().any(|pile| !pile.singles.own().is_empty()) {
+        return Packed::work_out(sim, key);
+    }
+    let better = mods::prices(&sim.content, &sim.world);
+    let now = piles.iter();
+    let now = now.map(|p| {
+        (
+            p.size,
+            p.units.clone(),
+            p.singles.look(key.item, key.rarity),
+        )
+    });
+    PACKED.with_borrow_mut(|known| {
+        if let Some((own, packed)) = known.get(&key)
+            && own.each.iter().cloned().eq(now.clone())
+            && own.better == better
+            && std::ptr::eq(own.content.as_ptr(), Arc::as_ptr(&sim.content))
+        {
+            return *packed;
+        }
+        let own = Piles {
+            each: now.collect(),
+            content: Arc::downgrade(&sim.content),
+            better,
+        };
+        let packed = Packed::work_out(sim, key);
+        known.insert(key, (own, packed));
+        packed
+    })
 }
 
 struct Known {
@@ -121,6 +196,9 @@ type Kind = (ItemId, Rarity, bool);
 thread_local! {
     /// What was worked out, for each kind the last.
     static KNOWN: RefCell<BTreeMap<Kind, Known>> = const { RefCell::new(BTreeMap::new()) };
+    /// The bundles of each kind.
+    static PACKED: RefCell<BTreeMap<StackKey, (Piles, Packed)>> =
+        const { RefCell::new(BTreeMap::new()) };
     /// The sales of single things with those like them.
     static SALES: RefCell<BTreeMap<InstanceId, (With, Sale)>> =
         const { RefCell::new(BTreeMap::new()) };
@@ -268,6 +346,7 @@ fn work_out(sim: &Sim, key: StackKey, apart: bool) -> Alike {
 #[cfg(test)]
 mod tests {
     use rules::Command;
+    use rules::bank_cmd::BankCmd;
     use rules::content::fixtures;
     use shuyi::core::TurnRules;
 
@@ -326,5 +405,33 @@ mod tests {
         assert_ne!(same(&sim), had);
         assert_eq!(same(&before), had);
         assert!(seen.windows(2).all(|two| two[0] != two[1]), "{seen:?}");
+    }
+
+    /// So does what is kept of bundles, as some are made, sold and broken up.
+    #[test]
+    fn what_is_kept_of_bundles_goes_with_them() {
+        let mut sim = Sim::new(fixtures::tiny(), 3);
+        let key = key(&sim);
+        let content = sim.content.clone();
+        for ql in 0..200 {
+            sim.world
+                .grant(&content, key.item, 3, Ql(ql * Ql::HUNDREDTH));
+        }
+        assert!(sim.apply(&Command::Advance { steps: 1 }).is_ok());
+        let what = Holding::Stack(key);
+        let mut seen = Vec::new();
+        for cmd in [
+            BankCmd::Bundle { what, count: 3 },
+            BankCmd::SellBundles { key, count: 1 },
+            BankCmd::Bundle { what, count: 2 },
+            BankCmd::BreakUp { key, count: 1 },
+        ] {
+            let before = (sim.clone(), packed(&sim, key));
+            assert!(sim.apply(&Command::Bank(cmd.clone())).is_ok(), "{cmd:?}");
+            assert_eq!(packed(&sim, key), Packed::work_out(&sim, key));
+            assert_eq!(packed(&before.0, key), before.1);
+            seen.push(packed(&sim, key).bundles);
+        }
+        assert_eq!(seen, [3, 2, 4, 3]);
     }
 }

@@ -52,7 +52,7 @@ release, compare them with the authors' own downloads (ticket 0112).
 The look's materials, frames, marks, scenes, cards' pictures and fighters
 (`skin/kit.png`, `skin/scenes.png`, `skin/cards.png`, `skin/portraits.png`,
 `skin/props.png`, private), all but 48 figures on `skin/portraits.png` (below),
-and 1,399 of the 2,022 icons (dishes and the pantry, fish, plants, ores, logs, boards,
+and 1,392 of the 2,001 icons (dishes and the pantry, fish, plants, ores, logs, boards,
 bows, furniture, necklaces, banded armor, the crude tools and more) are the
 game's own: scripts draw them, some from a Raven shape in other colors.
 

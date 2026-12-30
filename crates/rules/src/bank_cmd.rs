@@ -140,7 +140,26 @@ pub fn sale_one(content: &Content, world: &World, id: InstanceId) -> Worth {
 /// used for anything. Of plain copies in use it is one that is.
 pub(crate) fn free(world: &World, used: &InUse, (id, count): (InstanceId, u64)) -> u64 {
     let taken = used.taken(Holding::Instance(id));
-    count - taken.max(in_use(world, id).into()).min(count)
+    left_of(count, taken, in_use(world, id))
+}
+
+/// How many of `count` alike are free when `taken` are used and one may be `kept`.
+fn left_of(count: u64, taken: u64, kept: bool) -> u64 {
+    count - taken.max(kept.into()).min(count)
+}
+
+/// [`free`] of things of `item`: what they share is asked for once, for thousands of them.
+pub(crate) fn free_of(
+    world: &World,
+    used: &InUse,
+    item: ItemId,
+) -> impl Fn((InstanceId, u64)) -> u64 + use<> {
+    let taken = used.all_taken(item);
+    let kept: Vec<InstanceId> = kept(world).collect();
+    move |(id, count)| {
+        let taken = taken.get(&Holding::Instance(id)).map_or(0, |&n| n);
+        left_of(count, taken, kept.contains(&id))
+    }
 }
 
 /// The single things that sell together with `id`, itself first, then the worst
@@ -159,9 +178,9 @@ pub fn like(sim: &Sim, id: InstanceId) -> Vec<(InstanceId, u64)> {
         .map(|(id, i, n)| (i.ql, id, n))
         .collect();
     others.sort_unstable();
-    let used = InUse::of(sim);
+    let free = free_of(world, &InUse::of(sim), own.item);
     let others = others.into_iter().map(|(_, other, n)| {
-        let free = free(world, &used, (other, n));
+        let free = free((other, n));
         // One of it goes first.
         (other, free.saturating_sub(u64::from(other == id)))
     });
@@ -178,10 +197,8 @@ pub fn copies(sim: &Sim, key: StackKey, pick: Pick) -> Vec<(InstanceId, Ql, u64)
     let held = held.into_iter().flatten();
     let may = |ql: Ql| !matches!(pick, Pick::Only(band) if ql.band() != band);
     let held = held.filter(|(_, copies)| may(copies.thing.ql));
-    let held = held.map(|(&id, copies)| {
-        let free = free(&sim.world, &used, (id, copies.count));
-        (id, copies.thing.ql, free)
-    });
+    let free = free_of(&sim.world, &used, key.item);
+    let held = held.map(|(&id, copies)| (id, copies.thing.ql, free((id, copies.count))));
     let mut held: Vec<_> = held.filter(|&(_, _, n)| n > 0).collect();
     if pick == Pick::Best {
         held.reverse();
@@ -189,14 +206,55 @@ pub fn copies(sim: &Sim, key: StackKey, pick: Pick) -> Vec<(InstanceId, Ql, u64)
     held
 }
 
-/// Up to `count` of the [`copies`] that sell one by one.
-fn dear_copies(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Vec<(InstanceId, u64)> {
-    let dear = |ql| !trade::cheap(&sim.content, (key.item, key.rarity), ql);
-    let held = copies(sim, key, pick).into_iter();
-    let held = held
-        .filter(|&(_, ql, _)| dear(ql))
-        .map(|(id, _, n)| (id, n));
-    first(held.collect(), count)
+/// The [`copies`] of a tray, by how they sell: all that a page says of them is worked out
+/// from one look at them.
+pub struct Tray {
+    /// Their item and rarity.
+    pub key: StackKey,
+    /// Those that sell one by one.
+    dear: Vec<(InstanceId, Ql, u64)>,
+    /// Those that sell only in bundles.
+    pub(crate) cheap: Vec<(InstanceId, Ql, u64)>,
+}
+
+impl Tray {
+    /// Those of `key` that `pick` may take, in its order.
+    #[must_use]
+    pub fn of(sim: &Sim, key: StackKey, pick: Pick) -> Tray {
+        let cheap = |ql| trade::cheap(&sim.content, (key.item, key.rarity), ql);
+        let held = copies(sim, key, pick).into_iter();
+        let (cheap, dear) = held.partition(|&(_, ql, _)| cheap(ql));
+        Tray { key, dear, cheap }
+    }
+
+    /// How many sell only in bundles.
+    #[must_use]
+    pub fn loose(&self) -> u64 {
+        self.cheap.iter().map(|&(_, _, n)| n).sum()
+    }
+
+    /// The sale of up to `count` of those that sell one by one.
+    #[must_use]
+    pub fn sale(&self, sim: &Sim, count: u64) -> Sale {
+        let mut left = count;
+        let lots = self.dear.iter().map_while(|&(_, ql, n)| {
+            let n = n.min(left);
+            left -= n;
+            (n > 0).then(|| Lot::of(n, ql))
+        });
+        let better = mods::prices(&sim.content, &sim.world);
+        let goods = Goods::new(&sim.content, (self.key.item, self.key.rarity), better, lots);
+        Sale {
+            count: goods.count(),
+            pays: goods.pays(),
+        }
+    }
+
+    /// Which `count` of them that takes.
+    fn sold(&self, count: u64) -> Vec<(InstanceId, u64)> {
+        let dear = self.dear.iter().map(|&(id, _, n)| (id, n));
+        first(dear.collect(), count)
+    }
 }
 
 /// What selling the single things `ids`, of one item and rarity, pays.
@@ -217,16 +275,13 @@ pub fn sale_of_singles(sim: &Sim, ids: &[(InstanceId, u64)]) -> Coins {
 #[must_use]
 pub fn sale_of(sim: &Sim, key: StackKey, pick: Pick, count: u64) -> Sale {
     let kind = (key.item, key.rarity);
-    let stack = sim.world.bank.stack(key).copied();
+    let stack = sim.world.bank.stack(key);
     if stack.is_none() {
-        let ids = dear_copies(sim, key, pick, count);
-        return Sale {
-            count: ids.iter().map(|&(_, n)| n).sum(),
-            pays: sale_of_singles(sim, &ids),
-        };
+        return Tray::of(sim, key, pick).sale(sim, count);
     }
-    let may = |ql| !trade::cheap(&sim.content, kind, ql);
-    let lots = stack.map(|mut s| s.take_lots_of(count, pick, may));
+    let cheap = trade::cheap_ones(&sim.content, kind);
+    let may = |ql| !cheap(ql);
+    let lots = stack.map(|s| s.first(count, pick, may));
     let better = mods::prices(&sim.content, &sim.world);
     let goods = Goods::new(&sim.content, kind, better, lots.unwrap_or_default());
     Sale {
@@ -244,14 +299,11 @@ pub fn loose(sim: &Sim, key: StackKey) -> u64 {
 /// [`loose`] of the units `pick` may take.
 #[must_use]
 pub fn loose_of(sim: &Sim, key: StackKey, pick: Pick) -> u64 {
-    let cheap = |ql| trade::cheap(&sim.content, (key.item, key.rarity), ql);
+    let cheap = trade::cheap_ones(&sim.content, (key.item, key.rarity));
     if let Some(stack) = sim.world.bank.stack(key) {
         return stack.count_where(pick, cheap);
     }
-    let held = copies(sim, key, pick).into_iter();
-    held.filter(|&(_, ql, _)| cheap(ql))
-        .map(|(_, _, n)| n)
-        .sum()
+    Tray::of(sim, key, pick).loose()
 }
 
 /// Whether instance `id` can't go: it is worn, or the item the activity works on, or the
@@ -259,14 +311,20 @@ pub fn loose_of(sim: &Sim, key: StackKey, pick: Pick) -> u64 {
 /// game picked it, says [`InUse`].
 #[must_use]
 pub fn in_use(world: &World, id: InstanceId) -> bool {
+    kept(world).any(|own| own == id)
+}
+
+/// The instances that can't go ([`in_use`]).
+fn kept(world: &World) -> impl Iterator<Item = InstanceId> {
     fn target(activity: &Activity) -> Option<InstanceId> {
         match activity {
             Activity::Working(work) => work.target,
             _ => None,
         }
     }
-    let mut worked = std::iter::once(&world.activity).chain(world.waiting());
-    world.equipped.values().any(|&worn| worn == id) || worked.any(|a| target(a) == Some(id))
+    let worked = std::iter::once(&world.activity).chain(world.waiting());
+    let worn = world.equipped.values().copied();
+    worn.chain(worked.filter_map(target))
 }
 
 /// Applies `cmd`. An id this world doesn't hold is `Unknown`; selling
@@ -374,9 +432,10 @@ fn sell_copies(
     if !sold(&sim.content, key.item) {
         return Err(Refusal::Rule(REFUSED_NOT_SOLD));
     }
-    let ids = dear_copies(sim, key, pick, count);
+    let tray = Tray::of(sim, key, pick);
+    let ids = tray.sold(count);
     if ids.is_empty() {
-        let only = count > 0 && !copies(sim, key, pick).is_empty();
+        let only = count > 0 && !(tray.dear.is_empty() && tray.cheap.is_empty());
         return Err(Refusal::Rule(if only {
             REFUSED_LOOSE
         } else {
@@ -485,7 +544,8 @@ fn sell_below(
     let poor: Vec<(StackKey, u64)> = stacks
         .filter(|(key, s)| !s.locked && sold(&sim.content, key.item))
         .map(|(key, stack)| {
-            let dear = |ql| !cheap((key.item, key.rarity), ql);
+            let cheap = trade::cheap_ones(&sim.content, (key.item, key.rarity));
+            let dear = |ql| !cheap(ql);
             let kept = u64::from(bundle::one_stays(&used, *key));
             let most = stack.count_if(dear).saturating_sub(kept);
             (*key, stack.count_if(|ql| ql < below && dear(ql)).min(most))

@@ -12,12 +12,12 @@ use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row, tip};
-use super::scroll::height;
 use super::work::{self, Work};
 use super::workbench::halves;
 use super::{live, picks};
 use crate::pages::upgrade::{
-    Aim, FootView, StepState, StepView, ThingRow, UpgradeDetail, UpgradeView, item,
+    Aim, FootView, ROW_CELLS, StepState, StepView, ThingRow, UpgradeDetail, UpgradeView, item,
+    rows_in,
 };
 use crate::shell::layout::Region;
 use crate::shell::scroll::Bar;
@@ -26,7 +26,7 @@ use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, wi
 use crate::view::ScrollView;
 
 /// The rows of cells a thing takes in the list.
-const ROW: i32 = 3;
+const ROW: i32 = ROW_CELLS;
 /// A thing's tray in the list.
 const SMALL: i32 = 40;
 /// The tray of the one picked.
@@ -49,12 +49,7 @@ const fn wide(aim: Aim) -> i32 {
 /// How many things the page's inside `region` lists at once, and how many
 /// there are.
 pub fn rows(view: &UpgradeView, region: &Region) -> (usize, usize) {
-    let over = usize::try_from(TAB_ROWS).unwrap_or(0);
-    let each = usize::try_from(ROW).unwrap_or(1);
-    (
-        height(region).saturating_sub(over) / each,
-        view.things.len(),
-    )
+    (rows_in(region.cells.h - TAB_ROWS), view.things.len())
 }
 
 /// Paints `view` in the page's inside `region`.

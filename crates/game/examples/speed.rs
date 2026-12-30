@@ -30,10 +30,10 @@ use rules::combat::FightCmd;
 use rules::content::kinds::action::ActionKind;
 use rules::event::Discard;
 use rules::kitchen::{Larder, taste};
-use rules::state::{Activity, StackKey, Until};
+use rules::state::{Activity, Instance, StackKey, Until};
 use rules::units::{Pts, Ql};
 use rules::work::ends::{ends, load_ends};
-use rules::{Command, Holding, ItemId, Refusal, Sim, bundle};
+use rules::{Command, Holding, ItemId, Refusal, Sim, bundle, trade};
 use shuyi::prelude::test::Harness;
 use shuyi::ui::storage::{MemoryStorage, Storage};
 
@@ -157,11 +157,12 @@ fn run() -> Result<bool, String> {
             until: Until::Forever,
         })
     };
-    let gather = busy(felling)?.sim;
+    let mut gather = busy(felling)?.sim;
     if std::env::args().any(|arg| arg == "copies") {
         many_alike(&mut say, &gather, ms(4))?;
         return Ok(all);
     }
+    mix(&mut gather);
     say(
         "a day away, gathering",
         median(
@@ -186,7 +187,8 @@ fn run() -> Result<bool, String> {
         }))
     };
     // Strong enough to fight on: one who flees at once times nothing.
-    let fight = with_chars(busy(rats)?.sim, 40);
+    let mut fight = with_chars(busy(rats)?.sim, 40);
+    mix(&mut fight);
     let again = rats(&fight);
     let (fought, slices) = a_day(&mut fight.clone(), again.as_ref());
     if fought * 2 < slices {
@@ -234,18 +236,17 @@ fn run() -> Result<bool, String> {
 }
 
 /// A save of `full` with much of all there is in its bank, told to `say`: its
-/// text, its writing and its reading back.
+/// text, its writing and its reading back; and the first two of the most a bank can
+/// hold, each stack of many qualities, in one frame's time.
 fn saving(say: &mut impl FnMut(&str, Duration, Duration), mut full: Session) -> Result<(), String> {
     let ms = Duration::from_millis;
     game::shell::cheats::run(&mut full, "cheat_hoard");
-    let took = median(
-        9,
-        || (),
-        |()| {
-            black_box(full.save_text(None));
-        },
+    let save = |full: &Session| drop(black_box(full.save_text(None)));
+    say(
+        "a save, a full bank",
+        median(9, || (), |()| save(&full)),
+        ms(20),
     );
-    say("a save, a full bank", took, ms(20));
     let mut storage = MemoryStorage::new();
     let mut write = full.prepare_save(None);
     write.rotate = false;
@@ -263,7 +264,37 @@ fn saving(say: &mut impl FnMut(&str, Duration, Duration), mut full: Session) -> 
     let packed = storage.read(saves::AUTO).ok().flatten().unwrap_or_default();
     let read = |(): &mut ()| drop(black_box(pack::unpack(&packed)));
     say("unpacking it", median(9, || (), read), ms(2));
+    mix(&mut full.sim);
+    let took = median(
+        9,
+        || storage.clone(),
+        |storage| {
+            let text = pack::pack(&full.save_text(None));
+            drop(black_box(storage.write(saves::AUTO, &text)));
+        },
+    );
+    say("a save, mixed, and storing it", took, ms(20));
     Ok(())
+}
+
+/// Puts units of 2,000 qualities, from 5 to 95, in every stack: as many bands of them
+/// as long play leaves, in each at once.
+fn mix(sim: &mut Sim) {
+    let mut seed = 7_u32;
+    for stack in sim.world.bank.stacks.values_mut() {
+        for _ in 0..2_000 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let ql = Ql(5 * Ql::SCALE + (seed >> 8) % (90 * Ql::SCALE));
+            stack.put(1 + u64::from(seed >> 29), ql);
+        }
+    }
+}
+
+/// [`mix`] of the bank on the screen.
+fn mix_shown(h: &mut Harness<game::Data>) {
+    if let Some(shell) = h.screen_mut::<Shell>() {
+        mix(&mut shell.session_mut().sim);
+    }
 }
 
 /// The slowest answers to when a load and when other work ends, told to `say`, with
@@ -280,6 +311,7 @@ fn forecasts(say: &mut impl FnMut(&str, Duration, Duration), sim: &Sim, most: Du
         built.insert(project, Ql(50 * Ql::SCALE));
     }
     sim.world.skills.fill(Pts::points(99));
+    mix(&mut sim);
     sim.world.activity = Activity::Idle;
     for (what, loads) in [
         ("a forecast, a load", true),
@@ -369,41 +401,49 @@ const FRAMES: [(&str, &str); 23] = [
     ("a frame, finding a dish", DISCOVER),
 ];
 
+/// The game at `page`, with what the line `what` tells of in it.
+fn open_at(what: &str, page: &str) -> Result<Harness<game::Data>, String> {
+    let mut h: Harness<game::Data> = game::game().harness();
+    h.keys("Enter");
+    if what.contains("a full") {
+        h.show_debug("cheat_hoard");
+        h.steps(1);
+        mix_shown(&mut h);
+    }
+    if what == BUNDLED {
+        bundle_all(&mut h);
+    }
+    if page == DISCOVER {
+        h.show_debug("cheat_ingredients");
+        h.steps(1);
+    }
+    if page.starts_with(LONG) {
+        h.show_debug("cheat_long_list");
+        h.show_debug("cheat_skill_50");
+        h.show_debug("cheat_hoard");
+        h.steps(3);
+        mix_shown(&mut h);
+    }
+    h.show_debug(page);
+    h.steps(30);
+    if h.screen::<Shell>().is_none() {
+        return Err(format!("{what}: not in the world"));
+    }
+    let bundles = h
+        .screen::<Shell>()
+        .map(|s| s.session().sim.world.bank.bundles.len());
+    if what == BUNDLED && bundles.is_none_or(|n| n < 50) {
+        return Err(format!("{what}: {bundles:?} bundled"));
+    }
+    Ok(h)
+}
+
 /// Two seconds of frames of each page, the work running, on the ground they
 /// stand on in the game, told to `say` with the `most` a frame may take.
 fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Result<(), String> {
     turn_on(Ground::new(SETTLE).reading_aside());
     for (what, page) in FRAMES {
-        let mut h: Harness<game::Data> = game::game().harness();
-        h.keys("Enter");
-        if what.contains("a full") {
-            h.show_debug("cheat_hoard");
-        }
-        if what == BUNDLED {
-            h.steps(1);
-            bundle_all(&mut h);
-        }
-        if page == DISCOVER {
-            h.show_debug("cheat_ingredients");
-            h.steps(1);
-        }
-        if page.starts_with(LONG) {
-            h.show_debug("cheat_long_list");
-            h.show_debug("cheat_skill_50");
-            h.show_debug("cheat_hoard");
-            h.steps(3);
-        }
-        h.show_debug(page);
-        h.steps(30);
-        if h.screen::<Shell>().is_none() {
-            return Err(format!("{what}: not in the world"));
-        }
-        let bundles = h
-            .screen::<Shell>()
-            .map(|s| s.session().sim.world.bank.bundles.len());
-        if what == BUNDLED && bundles.is_none_or(|n| n < 50) {
-            return Err(format!("{what}: {bundles:?} bundled"));
-        }
+        let mut h = open_at(what, page)?;
         let start = Instant::now();
         h.steps(120);
         say(what, start.elapsed() / 120, most);
@@ -413,6 +453,8 @@ fn frames(say: &mut impl FnMut(&str, Duration, Duration), most: Duration) -> Res
     let open = |h: &mut Harness<game::Data>| {
         h.keys("Enter");
         h.show_debug("cheat_hoard");
+        h.steps(1);
+        mix_shown(h);
         h.show_debug("click_card_0__sidebar_bank");
         h.steps(3);
     };
@@ -553,6 +595,7 @@ fn many_alike(
         open(&mut h)?;
         h.steps(10);
         let had = copies(&h, item);
+        let cheap = too_cheap(&h, item);
         h.show_debug(&button(&h, what)?);
         let mut took = worst(&mut h);
         for click in clicks {
@@ -560,7 +603,12 @@ fn many_alike(
             took = took.max(worst(&mut h));
         }
         let left = copies(&h, item);
-        if left * 2 > had {
+        // What is worth less than a copper sells only in bundles, and the one in use stays.
+        let stays = match what {
+            Do::SellAll => cheap + 1,
+            _ => had / 2,
+        };
+        if left > stays {
             return Err(format!("{name}: {left} of {had} left"));
         }
         say(&format!("100,000 copies, {name}"), took, 4 * most);
@@ -572,6 +620,17 @@ fn many_alike(
 fn copies(h: &Harness<game::Data>, item: ItemId) -> u64 {
     let world = h.screen::<Shell>().map(|s| &s.session().sim.world);
     let all = world.map(|w| w.bank.instances.of_with(item).map(|(.., n)| n).sum());
+    all.unwrap_or_default()
+}
+
+/// How many of them sell only in bundles.
+fn too_cheap(h: &Harness<game::Data>, item: ItemId) -> u64 {
+    let sim = h.screen::<Shell>().map(|s| &s.session().sim);
+    let all = sim.map(|sim| {
+        let all = sim.world.bank.instances.of_with(item);
+        let cheap = |i: &Instance| trade::cheap(&sim.content, (item, i.rarity), i.ql);
+        all.filter(|(_, i, _)| cheap(i)).map(|(.., n)| n).sum()
+    });
     all.unwrap_or_default()
 }
 

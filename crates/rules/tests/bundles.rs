@@ -109,7 +109,7 @@ fn one_quality_band_is_bundled_alone() {
     let pays = offer.pays(&sim, 2).0;
     let count = 9;
     done(bank(&mut sim, BankCmd::BundleOf { key, pick, count }));
-    let left = sim.world.bank.stacks[&key];
+    let left = &sim.world.bank.stacks[&key];
     assert_eq!((left.count_of(poor), left.count_of(pick)), (1_000, 50));
     assert_eq!(sold(&mut sim, key, 2), pays);
     let few = Err(Refusal::Rule(bundle::REFUSED_TOO_FEW));

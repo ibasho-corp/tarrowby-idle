@@ -19,8 +19,8 @@ text.
 1. `session/pack.rs` packs the text of `save_auto` (and so of `save_prev` and
    `save_kept`, which are moved as they are): `packed1:`, a check of ten
    characters, and the body. `save_head` stays plain.
-2. The body is raw deflate at level 6 (`miniz_oxide`, already in the build
-   under `png`), in base 85 with Z85's characters: five characters for four
+2. The body is raw deflate (`miniz_oxide`, already in the build under `png`),
+   at level 6, or at level 1 for a text over 96 KB (below), in base 85 with Z85's characters: five characters for four
    bytes, none that needs escaping.
 3. The check is the 64-bit FNV-1a of the kind (`1`) and the body, looked at
    before anything is unpacked. The world's own hash stays: it says whether a
@@ -35,6 +35,13 @@ text.
    -p tarrowby-idle --example unpack -- <file>` writes a stored one out plain.
 
 ### What was measured
+
+These are from before ticket 0725. Since then a stack keeps its units by whole quality
+(ADR-0021), so a full bank's save is longer and packs worse, and level 6 took it 65 to
+94 ms, far more than a frame. Level 1 took 6.6 ms and stored 11% more (both at steps
+of half a point; whole points are half as much text). A real save is
+under 96 KB for a long time (a week is about 33,000 bytes) and stays at level 6. The
+maxed save is another one now: 1,368,795 bytes plain, 325,715 stored.
 
 Bytes, on three saves: one played for some days, a bot's (`chain`) after a
 week, and the maxed one of `a_maxed_save_stays_under_512_kb`. The time is the median
