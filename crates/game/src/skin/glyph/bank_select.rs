@@ -7,34 +7,37 @@ use shuyi::ui::frame::PxRect;
 
 use super::bank::{facts, press};
 use super::workbench::strap;
-use crate::pages::bank_select::{ALL, CLEAR, CUT, RARITY, SELL, STEP, SelectView};
+use crate::pages::bank_select::{ALL, CLEAR, SELL, STEP, SelectView};
 use crate::skin::space::{BUTTON, LINE, PAD, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, widget};
 use crate::view::ButtonView;
 
-/// A tick's box.
-const BOX: i32 = 18;
+/// The box of a slot's tick.
+pub const BOX: i32 = 18;
+/// How tall a filter's button is.
+const FILTER: i32 = 28;
 
-/// The box at a slot's corner `x`, `y`: empty, ticked, or with a bar for some of it.
-pub fn tick(kit: &mut Kit<'_>, ticked: Option<bool>, (x, y): (i32, i32)) {
+/// The box at `x`, `y`, `side` wide: empty, ticked, or with a bar for some of it.
+pub fn tick(kit: &mut Kit<'_>, ticked: Option<bool>, (x, y): (i32, i32), side: i32) {
     let rim = if ticked.is_some() { Ink::Lit } else { Ink::Tan };
-    kit.fill(Rect::new(x, y, BOX, BOX), Ink::Well);
+    kit.fill(Rect::new(x, y, side, side), Ink::Well);
     for (at, up, w, h) in [
-        (0, 0, BOX, 2),
-        (0, BOX - 2, BOX, 2),
-        (0, 0, 2, BOX),
-        (BOX - 2, 0, 2, BOX),
+        (0, 0, side, 2),
+        (0, side - 2, side, 2),
+        (0, 0, 2, side),
+        (side - 2, 0, 2, side),
     ] {
         kit.fill(Rect::new(x + at, y + up, w, h), rim);
     }
     match ticked {
         Some(true) => {
             // Down to the right, then up, in blocks as the pictures have.
-            for (at, up) in [(4, 8), (6, 10), (8, 8), (10, 6), (12, 4)] {
+            for at in (4..side - 4).step_by(2) {
+                let up = side - 8 - (at - 6).abs();
                 kit.fill(Rect::new(x + at, y + up, 2, 4), Ink::Lit);
             }
         }
-        Some(false) => kit.fill(Rect::new(x + 4, y + 8, BOX - 8, 2), Ink::Lit),
+        Some(false) => kit.fill(Rect::new(x + 4, y + side / 2 - 1, side - 8, 2), Ink::Lit),
         None => {}
     }
 }
@@ -49,6 +52,20 @@ fn row(kit: &mut Kit<'_>, buttons: &[ButtonView], r: PxRect, item: u32) {
         kit.button(&button.label, at, press(button), (widget::BUTTON, item));
         x += wide + S2;
     }
+}
+
+/// The buttons that move the mark over `r`, and between them where it is.
+fn steps(kit: &mut Kit<'_>, view: &SelectView, r: PxRect) {
+    let half = view.steps.len() / 2;
+    let side = r.w * 2 / 5 / 2 * 2;
+    let (less, more) = view.steps.split_at(half);
+    row(kit, less, Rect::new(r.x, r.y, side, r.h), STEP);
+    let of = Rect::new(r.x + side, r.y, r.w - 2 * side, r.h);
+    let at = kit.middle(Face::Body, of);
+    kit.text_center(Face::Body, &view.mark, of, at, Ink::Script);
+    let next = STEP + u32::try_from(half).unwrap_or(0);
+    let end = Rect::new(r.x + r.w - side, r.y, side, r.h);
+    row(kit, more, end, next);
 }
 
 /// The sheet over `r`.
@@ -70,26 +87,28 @@ pub fn paint(kit: &mut Kit<'_>, view: &SelectView, r: PxRect) {
     kit.fill(line(y, 2), Ink::ScriptRule);
     y += S2;
     // What the grid shows.
-    kit.text(Face::Note, &view.quality, x, y, Ink::ScriptDim);
-    y += kit.line_height(Face::Note) + S1;
-    row(kit, &view.cuts, line(y, BUTTON), CUT);
-    y += BUTTON + S2;
-    let half = view.steps.len() / 2;
-    let side = w * 2 / 5 / 2 * 2;
-    let (less, more) = view.steps.split_at(half);
-    row(kit, less, Rect::new(x, y, side, BUTTON), STEP);
-    let of = Rect::new(x + side, y, w - 2 * side, BUTTON);
-    let at = kit.middle(Face::Body, of);
-    kit.text_center(Face::Body, &view.mark, of, at, Ink::Script);
-    let next = STEP + u32::try_from(half).unwrap_or(0);
-    row(kit, more, Rect::new(x + w - side, y, side, BUTTON), next);
-    y += BUTTON + S2;
-    let of = line(y, BUTTON);
-    let at = kit.middle(Face::Note, of);
-    kit.text(Face::Note, &view.rarity, x, at, Ink::ScriptDim);
-    let menu = Rect::new(x + w - w / 2, y, w / 2, BUTTON);
-    strap(kit, &view.only, menu, RARITY, true);
-    y += BUTTON + S2;
+    let wide = view.filters.iter();
+    let wide = wide.map(|filter| kit.width(Face::Note, &filter.name));
+    let side = wide.max().unwrap_or(0) / 2 * 2 + S3;
+    for filter in &view.filters {
+        let of = line(y, FILTER);
+        let at = kit.middle(Face::Note, of);
+        kit.text(Face::Note, &filter.name, x, at, Ink::ScriptDim);
+        let menu = Rect::new(x + side, y, w - side, FILTER);
+        strap(
+            kit,
+            (&filter.shows, &filter.icons),
+            menu,
+            filter.opens,
+            true,
+        );
+        y += FILTER + S1;
+    }
+    y += S1;
+    if !view.steps.is_empty() {
+        steps(kit, view, line(y, BUTTON));
+        y += BUTTON + S2;
+    }
     kit.fill(line(y, 2), Ink::ScriptRule);
     y += S2;
     let does = r.y + r.h - S3 - BUTTON;

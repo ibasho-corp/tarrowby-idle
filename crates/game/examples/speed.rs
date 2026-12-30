@@ -442,7 +442,7 @@ const FRAMES: [(&str, &str); 25] = [
     ),
     (
         "a frame, a full bank, chosen below 30",
-        "click_card_0__sidebar_bank__button_70__button_74__button_71",
+        "click_card_0__sidebar_bank__button_70__button_73__modal_1__button_71",
     ),
     (
         "a frame, a full pantry by name",
@@ -610,14 +610,17 @@ fn chosen(say: &mut impl FnMut(&str, Duration, Duration), full: &Sim, most: Dura
         world.map_or(0, |world| world.coins.0)
     };
     for (act, does) in [("sold", 81), ("bundled", 82)] {
-        for (part, first) in [("all", 73), ("the poor", 74)] {
+        for (part, first) in [("all", 0), ("the poor", 1)] {
             let mut h = world_of(full, BANK);
             let had = coins(&h);
             let mut took = [Duration::ZERO; 3];
             for (at, click) in [
                 (0, "button_70".to_owned()),
-                (0, format!("button_{first}")),
+                (0, "button_73".to_owned()),
+                (0, "modal_1".to_owned()),
                 (0, "button_79".to_owned()),
+                (0, "button_73".to_owned()),
+                (0, format!("modal_{first}")),
                 (0, "button_71".to_owned()),
                 (1, format!("button_{does}")),
                 (2, "modal_0".to_owned()),

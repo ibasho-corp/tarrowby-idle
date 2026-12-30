@@ -15,10 +15,12 @@
 use shuyi::prelude::{GlyphBuffer, Rect};
 use shuyi::ui::frame::PxRect;
 
+use super::bank_select::tick;
 use super::cards::{TAB_ROWS, tab_row, tab_row_by_search, tip};
 use super::scroll::height;
 use super::work::{self, Work};
 use super::{live, picks};
+use crate::pages::auto_sell::AutoSellButton;
 use crate::pages::bench_list::{COUNT_ROWS, FILTER_ROWS, LONG_ROW, row_cells};
 use crate::pages::need::NeedView;
 use crate::pages::rares::StrapView;
@@ -33,7 +35,7 @@ use crate::shell::modal::hit;
 use crate::shell::scroll::Bar;
 use crate::skin::space::{BAR, BUTTON, GAP, METER, PAD, S1, S2, S3, S4, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, ql_band, widget};
-use crate::view::{ButtonView, Level, ScrollView};
+use crate::view::{ButtonView, IconRef, Level, ScrollView};
 
 /// The recipe list's width in cells.
 pub const LIST_COLS: i32 = 44;
@@ -240,14 +242,38 @@ fn butcher(kit: &mut Kit<'_>, view: &ButcherView, r: PxRect) {
 }
 
 /// A list's `button` over `at`, the `BUTTON` hit `item`: lit once it is set, with
-/// an arrow when it `opens` a menu ([`paint_menu`]).
-pub fn strap(kit: &mut Kit<'_>, button: &ButtonView, at: PxRect, item: u32, opens: bool) {
+/// an arrow when it `opens` a menu ([`paint_menu`]). Before its words are as many of its
+/// `icons` as there is room for.
+pub fn strap(
+    kit: &mut Kit<'_>,
+    (button, icons): (&ButtonView, &[IconRef]),
+    at: PxRect,
+    item: u32,
+    opens: bool,
+) {
     kit.tag(at, button.lit);
     let ink = if button.lit { Ink::Parchment } else { Ink::Tan };
     let words = Rect::new(at.x, at.y, at.w - if opens { S3 + S1 } else { 0 }, at.h);
-    let label = kit.fitted(Face::Note, &button.label, words.w - S1);
     let y = kit.middle(Face::Note, at) - 1;
-    kit.text_center(Face::Note, &label, words, y, ink);
+    if icons.is_empty() {
+        let label = kit.fitted(Face::Note, &button.label, words.w - S1);
+        kit.text_center(Face::Note, &label, words, y, ink);
+    } else {
+        let label = kit.width(Face::Note, &button.label);
+        let room = words.w - S2 - S1;
+        let fit = ((room - label) / (S3 + S1)).max(1);
+        // cut: the number beside them says how many there are.
+        let icons = icons.iter().take(usize::try_from(fit).unwrap_or(1));
+        let wide = i32::try_from(icons.len()).unwrap_or(1) * (S3 + S1);
+        let mut x = words.x + ((words.w - wide - label) / 2).max(S2) / 2 * 2;
+        for icon in icons {
+            let up = at.y + (at.h - S3) / 4 * 2;
+            kit.icon(&icon.id, false, Rect::new(x, up, S3, S3));
+            x += S3 + S1;
+        }
+        let label = kit.fitted(Face::Note, &button.label, words.x + words.w - x);
+        kit.text(Face::Note, &label, x, y, ink);
+    }
     if opens {
         let end = Rect::new(at.x + at.w - S4, at.y, S3 + S1, at.h);
         kit.arrow(end, true, true);
@@ -259,7 +285,13 @@ pub fn strap(kit: &mut Kit<'_>, button: &ButtonView, at: PxRect, item: u32, open
 /// middle what it says when it is empty.
 fn paint_filters(kit: &mut Kit<'_>, filters: &FiltersView, to_find: Option<&str>, r: PxRect) {
     let mut strap = |button: &ButtonView, (x, w): (i32, i32), item: u32, opens: bool| {
-        strap(kit, button, Rect::new(r.x + x, r.y, w, MENU.1), item, opens);
+        strap(
+            kit,
+            (button, &[]),
+            Rect::new(r.x + x, r.y, w, MENU.1),
+            item,
+            opens,
+        );
     };
     strap(&filters.can_make, (0, FILTERS[0]), item::CAN_MAKE, false);
     // Without an order the kinds come next to the first.
@@ -324,6 +356,8 @@ fn paint_to_find(kit: &mut Kit<'_>, words: &str, r: PxRect) {
 
 /// The width of a padlock.
 const LOCK: i32 = 14;
+/// The room of a row's tick box and icon.
+const TICKS: i32 = 2 * (S3 + S2);
 
 /// The open `menu` over the list in `r`, under its button, or over a button that
 /// has no room under it.
@@ -339,32 +373,54 @@ pub fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
     let labels = menu.rows.iter().map(|row| row.label.as_str());
     let locks = menu.locks.iter().flatten();
     let locks = locks.map(|opens| kit.width(Face::Note, opens) + LOCK + S3);
-    let more = locks.max().unwrap_or(0);
-    let wide = kit.measure().menu(labels, 5 * GAP + more, (MENU.0, r.w));
+    // A tick box and an icon, and after each a gap.
+    let ticks = if menu.ticks.is_empty() { 0 } else { TICKS };
+    let more = locks.max().unwrap_or(0) + ticks;
+    // One that is longer than the list goes in two columns.
+    let cols = if rows * MENU.1 + 2 * GAP > r.h { 2 } else { 1 };
+    // One with tick boxes may be wider than the sheet it is on.
+    let (beside, most) = if menu.ticks.is_empty() {
+        (5 * GAP, r.w / cols)
+    } else {
+        (3 * GAP + S2, r.w)
+    };
+    let sides = (MENU.0 / cols, most);
+    let wide = kit.measure().menu(labels, beside + more, sides) * cols;
+    let rows = (rows + cols - 1) / cols;
     // Inside the list where it can be, so it hides none of the sheet.
     let x = under.x.min(r.x + r.w - wide);
     // On whole cells, which are what is cleared under it.
     let tall = (rows * MENU.1 + 2 * GAP + S3 - 1) / S3 * S3;
-    let mut at = Rect::new(x, under.y + under.h + S1, wide, tall);
+    let below = (under.y + under.h + S1 + S3 - 1) / S3 * S3;
+    let mut at = Rect::new(x, below, wide, tall);
     let above = (under.y - S1 - tall) / S3 * S3;
     if at.y + tall > r.y + r.h && above >= r.y {
         at.y = above;
     }
+    let each = (at.w - 2 * GAP) / cols;
     kit.clear(at);
     kit.patch(at, Patch::Plain);
     kit.buf.hit(at, widget::MODAL, hit::BOX);
     for (n, (item, row)) in (0..).zip((0..).zip(&menu.rows)) {
-        let line = Rect::new(at.x + GAP, at.y + GAP + n * MENU.1, at.w - 2 * GAP, MENU.1);
+        let (x, y) = (at.x + GAP + n / rows * each, at.y + GAP + n % rows * MENU.1);
+        let line = Rect::new(x, y, each, MENU.1);
         if row.lit {
             kit.tag(line, true);
         }
         let ink = if row.lit { Ink::Parchment } else { Ink::Text };
         let y = kit.middle(Face::Action, line) - 1;
         let mut room = line.w - 2 * GAP;
-        let opens = usize::try_from(n)
-            .ok()
-            .and_then(|n| menu.locks.get(n)?.as_ref());
-        if let Some(opens) = opens {
+        let mut x = line.x + GAP;
+        let nth = usize::try_from(n).unwrap_or(0);
+        if let Some(Some(icon)) = menu.ticks.get(nth) {
+            let up = line.y + (line.h - S3) / 4 * 2;
+            tick(kit, row.lit.then_some(true), (x - S1, up), S3);
+            x += S3 + S1;
+            kit.icon(&icon.id, false, Rect::new(x, up, S3, S3));
+            x += S3 + S2;
+            room -= x - line.x - GAP;
+        }
+        if let Some(Some(opens)) = menu.locks.get(nth) {
             let right = line.x + line.w - GAP;
             kit.padlock(right - LOCK, line.y + (line.h - 18) / 2, 1);
             let top = kit.middle(Face::Note, line) - 1;
@@ -373,7 +429,7 @@ pub fn paint_menu(kit: &mut Kit<'_>, menu: &MenuView, r: PxRect) {
             room -= kit.width(Face::Note, opens) + LOCK + S2;
         }
         let label = kit.fitted(Face::Action, &row.label, room);
-        kit.text(Face::Action, &label, line.x + GAP, y, ink);
+        kit.text(Face::Action, &label, x, y, ink);
         kit.buf.hit(line, widget::MODAL, item);
     }
 }
@@ -583,6 +639,31 @@ fn paint_row(
     }
 }
 
+/// The button that sets what is sold, up to `right`: while it sells, the quality is on it
+/// with its gem. Says how wide it is.
+fn sells_button(kit: &mut Kit<'_>, sells: &AutoSellButton, (right, y): (i32, i32)) -> i32 {
+    let button = &sells.button;
+    let press = if button.lit {
+        Press::Main
+    } else {
+        Press::Quiet
+    };
+    let hit = (widget::BUTTON, item::AUTO_SELL);
+    let words = kit.width(Face::Note, &button.label);
+    let Some((ql, band)) = &sells.below else {
+        let at = Rect::new(right - words - 2 * S2, y, words + 2 * S2, SELLS);
+        kit.button(&button.label, at, press, hit);
+        return at.w;
+    };
+    let w = words + S1 + GEM + kit.width(Face::Note, ql) + 2 * S2;
+    let at = Rect::new(right - w, y, w, SELLS);
+    kit.button("", at, press, hit);
+    let y = kit.middle(Face::Note, at) - 1;
+    let x = kit.text(Face::Note, &button.label, at.x + S2, y, Ink::Script) + S1;
+    kit.quality_in(Face::Note, *band, ql, (x, y), Ink::Script);
+    w
+}
+
 /// The picked recipe `d`'s pattern over the sheet `r`.
 // check-text: not a data name, the view's words in the player's language
 fn paint_sheet(
@@ -612,11 +693,7 @@ fn paint_sheet(
     let right = r.x + r.w - PAD;
     let mut room = right - x;
     if let Some(sells) = &d.auto_sell {
-        let w = kit.width(Face::Note, &sells.label) + 2 * S2;
-        let at = Rect::new(right - w, r.y + 14, w, SELLS);
-        let press = if sells.lit { Press::Main } else { Press::Quiet };
-        kit.button(&sells.label, at, press, (widget::BUTTON, item::AUTO_SELL));
-        room -= w + S2;
+        room -= sells_button(&mut kit, sells, (right, r.y + 14)) + S2;
     }
     let (face, name) = kit.fitted_in(&[Face::Head, Face::Name], &d.name, room);
     let y = r.y + 12 + (kit.line_height(Face::Head) - kit.line_height(face)) / 2;
@@ -684,6 +761,8 @@ fn paint_sheet(
 
 /// How tall the button of what it sells is, beside its name.
 const SELLS: i32 = 26;
+/// How far a quality's number stands from its gem's left side.
+const GEM: i32 = 22;
 
 /// How wide the recipe's time, count and gain are, at the sheet's right.
 const FACTS: i32 = 196;

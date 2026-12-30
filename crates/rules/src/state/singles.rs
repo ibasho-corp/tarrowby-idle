@@ -5,6 +5,7 @@
 //! which a few are of the kind asked for: [`Singles::of_items`] looks at those
 //! alone.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::btree_map::ValuesMut;
@@ -91,6 +92,37 @@ pub fn address(item: ItemId, rarity: Rarity, ql: Ql) -> Option<InstanceId> {
     (ql <= Ql::MAX && ql == ql.to_hundredth()).then_some(InstanceId(
         FIRST_COPY | item << 16 | (rarity as u32) << 14 | at,
     ))
+}
+
+/// Which of two things as good as each other the character uses: the lesser. It goes by
+/// what they are and never by which was had first, since a counted copy has no age and gets
+/// another number each time it is taken out (ADR-0019):
+///
+/// ```text
+/// one with use on it (so the one in use stays in use), then a locked one,
+/// then the lower item, then the lower rarity, then the one worn most
+/// ```
+///
+/// Two that are the same in all that are the same to the player too: there the
+/// lower number.
+#[must_use]
+pub fn turn(a: &(InstanceId, &Instance), b: &(InstanceId, &Instance)) -> Ordering {
+    let kind = |i: &Instance| {
+        (
+            i.lost() == Ql::ZERO && i.used == 0,
+            !i.locked,
+            i.item,
+            i.rarity,
+        )
+    };
+    let worn = |i: &Instance| (i.lost(), i.used, i.pass.at, i.pass.gained, i.pass.missed);
+    let by_kind = kind(a.1).cmp(&kind(b.1));
+    let by_wear = || worn(b.1).cmp(&worn(a.1));
+    let by_rest = || a.1.enchants.iter().cmp(&b.1.enchants);
+    by_kind
+        .then_with(by_wear)
+        .then_with(by_rest)
+        .then_with(|| a.0.cmp(&b.0))
 }
 
 /// Which copies `id` stands for; `None` for a thing of its own.
@@ -549,8 +581,9 @@ impl Singles {
         self.of_with(item).map(|(id, thing, _)| (id, thing))
     }
 
-    /// The things of any of `items` (in ascending order) to pick one from, the
-    /// lowest number first: of plain copies of one rarity only the best.
+    /// The things of any of `items` (in ascending order) to pick one from: of plain copies
+    /// of one rarity only the best. They come in the order in which the character uses
+    /// those as good as each other ([`turn`]), so whoever picks takes the first of the best.
     #[must_use]
     pub fn of_items<'a>(&'a self, items: &[ItemId]) -> Vec<(InstanceId, &'a Instance)> {
         debug_assert!(items.is_sorted(), "{items:?}");
@@ -570,7 +603,6 @@ impl Singles {
                 left = &left[1..];
             }
         }
-        found.sort_unstable_by_key(|&(id, _)| id);
         let best = |all: &'a Arc<BTreeMap<InstanceId, Copies>>| {
             all.last_key_value().map(|(&id, c)| (id, &c.thing))
         };
@@ -596,6 +628,7 @@ impl Singles {
                 }
             }
         }
+        found.sort_unstable_by(turn);
         found
     }
 }

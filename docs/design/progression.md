@@ -51,6 +51,11 @@ the world has done:
 | A first pair (0613) | a pen · a hen and a rooster · a pair of them |
 | To the coin (0719) | enough small crates for a bundle · the bundle made and sold; then the guide is done |
 
+Between the first of these chains and the next, the guide says once where the
+**Almanac** is: open any page of it, by the small book on a picture or from the
+menu (0735). Who opened it before is not told; who is further along is told at the
+next change of chain, or when the guide is turned on again.
+
 When the guide leaves a page, that page's other skills are told of: Forestry
 after the first birches, Prospecting after the first ore (`skills.md` §9).
 

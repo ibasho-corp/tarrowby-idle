@@ -1,6 +1,6 @@
 //! What a recipe sells as it is made, set by the mouse on its sheet (ticket 0733).
 
-use game::pages::auto_sell;
+use game::pages::auto_sell::{self, AutoSellButton};
 use game::pages::workbench::{RecipeDetail, item};
 use game::shell::modal::hit;
 use game::shell::pause::PauseChoice;
@@ -42,8 +42,12 @@ fn detail(h: &H) -> &RecipeDetail {
     there(detail, "recipe")
 }
 
-fn button(h: &H) -> &ButtonView {
+fn sells(h: &H) -> &AutoSellButton {
     there(detail(h).auto_sell.as_ref(), "Auto-Sell")
+}
+
+fn button(h: &H) -> &ButtonView {
+    &sells(h).button
 }
 
 /// The lines of the window, which is open.
@@ -124,7 +128,7 @@ fn goods(h: &mut H, action: ActionId) -> ItemId {
 fn the_mark_is_set_by_clicks_and_the_button_is_lit_while_it_is() {
     let (mut h, action) = at_the_sheet("smith_nails");
     let shown = button(&h).clone();
-    assert_eq!((shown.label.as_str(), shown.lit), ("Auto-Sell", false));
+    assert_eq!((shown.label.as_str(), shown.lit), ("Auto-Sell Off", false));
     open(&mut h);
     assert_eq!(rows(&h)[0].value, "Off");
     let (off, on) = (false, true);
@@ -134,19 +138,25 @@ fn the_mark_is_set_by_clicks_and_the_button_is_lit_while_it_is() {
     press(&mut h, MORE_1, 3);
     press(&mut h, LESS_1, 1);
     press(&mut h, LESS_5, 1);
-    assert_eq!(rows(&h)[0].value, "7");
+    assert_eq!(rows(&h)[0].value, "7.00");
+    assert_eq!(rows(&h)[0].ql_band, Some(0));
     let set = there(rule(&mut h, action), "rule");
     assert_eq!(set.below, Some(Ql(7 * Ql::SCALE)));
     // Never under 1: that is what Off is for.
     press(&mut h, LESS_5, 2);
-    assert_eq!(rows(&h)[0].value, "1");
+    assert_eq!(rows(&h)[0].value, "1.00");
     assert_eq!(enabled(&h), [on, off, off, on, on, on, off]);
     press(&mut h, MORE_5, 20);
-    assert_eq!(rows(&h)[0].value, "100");
+    assert_eq!(rows(&h)[0].value, "100.00");
     assert_eq!(enabled(&h), [on, on, on, off, off, on, off]);
+    // The button says so with the window closed.
     assert!(button(&h).lit);
+    assert_eq!(sells(&h).below, Some(("100".to_owned(), 5)));
+    assert!(sells(&h).says.contains("below quality 100"));
+    assert!(sells(&h).says.contains("keeps rare"));
 
     press(&mut h, RARE, 1);
+    assert!(sells(&h).says.contains("rare ones too"));
     assert_eq!(rows(&h)[1].buttons[0].label, "Off");
     assert!(there(rule(&mut h, action), "rule").sell_rare);
     press(&mut h, RARE, 1);
@@ -165,10 +175,11 @@ fn only_a_recipe_whose_goods_can_be_sold_has_the_button() {
     let mut h = in_the_world();
     let world = sim(&mut h).clone();
     let text = game::text::Text::over(h.ctx(), &world.content.text);
+    let fmt = game::fmt::Fmt::of(h.ctx());
     let (mut with, mut without) = (0, 0);
     for (action, def) in world.content.actions.iter() {
         let can = rules::autosell::can(&world.content, action);
-        let shown = auto_sell::button(&world, action, &text).is_some();
+        let shown = auto_sell::button(&world, action, &text, &fmt).is_some();
         assert_eq!(shown, can, "{}", def.id);
         if can { with += 1 } else { without += 1 }
     }

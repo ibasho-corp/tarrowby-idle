@@ -6,9 +6,11 @@ use rules::autosell::{self, AutoSell, Rule};
 use rules::settings::SettingCmd;
 use rules::state::{Pile, Rarity, StackKey};
 use rules::{ActionId, Command, Ql, Sim};
+use serde::Serialize;
 
 use crate::fmt::Fmt;
 use crate::shell::toasts::{rarity_key, tier_of};
+use crate::skin::ql_band;
 use crate::text::Text;
 use crate::view::overlay::{AutoSellRow, AutoSellView, ModalBody, ModalView};
 use crate::view::{ButtonView, ScrollView};
@@ -24,14 +26,53 @@ const STEPS: [(i32, &str); 4] = [
 /// The highest mark, in whole quality: all but the perfect.
 const MOST: i32 = 100;
 
-/// The button on the sheet of `action`, lit while it sells; none where nothing it makes
-/// can be sold.
-pub fn button(sim: &Sim, action: ActionId, text: &Text<'_>) -> Option<ButtonView> {
+/// The button on a recipe's sheet: it says by itself whether it sells, and what.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct AutoSellButton {
+    /// Lit while it sells.
+    pub button: ButtonView,
+    /// The quality under which it sells, and its band.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub below: Option<(String, u8)>,
+    /// What it does, under the pointer.
+    pub says: String,
+}
+
+/// The button on the sheet of `action`; none where nothing it makes can be sold.
+pub fn button(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<AutoSellButton> {
+    if !autosell::can(&sim.content, action) {
+        return None;
+    }
     let rule = sim.world.autosell.get(&action);
-    autosell::can(&sim.content, action).then(|| ButtonView {
-        label: text.get("autosell.title"),
-        enabled: true,
-        lit: rule.is_some_and(|rule| rule.below.is_some()),
+    let on = rule.and_then(|rule| Some((rule, rule.below?)));
+    // check-text: not player text, text keys
+    let label = if on.is_some() {
+        "autosell.button_on"
+    } else {
+        "autosell.button_off"
+    };
+    let below = on.map(|(rule, ql)| (fmt.count(mark(rule).into()), ql_band(ql.0)));
+    let says = match (on, &below) {
+        (Some((rule, _)), Some((ql, _))) => {
+            // check-text: not player text, text keys
+            let key = if rule.sell_rare {
+                "hint.auto_sell_rare"
+            } else {
+                "hint.auto_sell_keeps"
+            };
+            text.ctx().text_with(key, &[("ql", ql as _)])
+        }
+        _ => text.get("hint.auto_sell"),
+    };
+    Some(AutoSellButton {
+        button: ButtonView {
+            label: text.get(label),
+            enabled: true,
+            lit: on.is_some(),
+        },
+        below,
+        says,
     })
 }
 
@@ -87,11 +128,10 @@ pub fn view(
     }
     let below = AutoSellRow {
         label: text.get("autosell.below"),
-        value: if mark == 0 {
-            text.get("settings.off")
-        } else {
-            fmt.count(mark.into())
-        },
+        value: rule
+            .below
+            .map_or_else(|| text.get("settings.off"), |ql| fmt.ql(ql.0)),
+        ql_band: rule.below.map(|ql| ql_band(ql.0)),
         buttons,
         ..AutoSellRow::default()
     };
@@ -115,6 +155,7 @@ pub fn view(
     let waits = AutoSellRow {
         label: text.get("autosell.saved"),
         value: piles.next().unwrap_or_else(|| fmt.count(0)),
+        ql_band: None,
         why: (any && !room).then(|| text.get("pages.bank_full")),
         buttons: vec![press("autosell.take_back", any && room, false)],
     };

@@ -7,7 +7,6 @@
 //! (`GearCmd::Wear`), from there. The
 //! character page's skill tree has the same sheet.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rules::content::kinds::page::{PageDef, PageLayout};
@@ -16,6 +15,8 @@ use rules::gear::{Work, tool_rank};
 use rules::ids::{InstanceId, PageId, SkillId};
 use rules::in_use::{InUse, Role};
 use rules::settings::SettingCmd;
+use rules::state::Instance;
+use rules::state::singles::turn;
 use rules::units::Ql;
 use rules::{ActionId, Command, Holding, Sim};
 use serde::Serialize;
@@ -432,19 +433,21 @@ fn held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
 /// The best tool, weapon or shield `sim`'s character holds for each skill one
 /// raises, in use or not.
 fn best_held(sim: &Sim) -> BTreeMap<SkillId, InstanceId> {
-    let mut best: BTreeMap<SkillId, (Ql, Reverse<InstanceId>)> = BTreeMap::new();
+    let mut best: BTreeMap<SkillId, (Ql, (InstanceId, &Instance))> = BTreeMap::new();
     for (id, inst, _) in sim.world.bank.instances.entries() {
         let def = sim.content.items.get(inst.item);
         let tool = def.tool.as_ref().and_then(|t| t.skill);
         let raises = tool.into_iter().chain(def.fights_with());
-        let own = (tool_rank(&sim.content, inst, Work::All), Reverse(id));
+        let own = (tool_rank(&sim.content, inst, Work::All), (id, inst));
         for skill in raises.collect::<BTreeSet<_>>() {
             let had = best.entry(skill).or_insert(own);
-            *had = (*had).max(own);
+            if own.0 > had.0 || own.0 == had.0 && turn(&own.1, &had.1).is_lt() {
+                *had = own;
+            }
         }
     }
     best.into_iter()
-        .map(|(skill, (_, id))| (skill, id.0))
+        .map(|(skill, (_, (id, _)))| (skill, id))
         .collect()
 }
 

@@ -566,6 +566,8 @@ fn the_guide_leads_to_a_first_pair() {
     let mut h = ranch(cheats::RANCH_NEW);
     let ui = there(h.screen_mut::<Shell>()).ui_mut();
     ui.guide.kept.chain = pens;
+    // Else it told of that after this chain.
+    ui.guide.kept.book = guide::Told::Opened;
     let asks = |h: &mut H, id: &str| {
         h.steps(guide::DONE_TICKS + 5);
         let goal = shell(h).view().guide.as_ref().map(|g| g.id.clone());

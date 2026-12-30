@@ -202,7 +202,7 @@ impl SortView {
             menu: open.then(|| MenuView {
                 under: SORT,
                 rows: rows(),
-                locks: Vec::new(),
+                ..MenuView::default()
             }),
         }
     }

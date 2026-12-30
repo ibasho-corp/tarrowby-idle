@@ -55,7 +55,7 @@ Each attempt at an action (success or not) gives a small **gain**:
 gain = base gain of the action
      × attempt length          (a 10 s action gives twice what a 5 s one does)
      × chance factor           (best at a 50% success chance; see below)
-     × headroom                (shrinks as the skill nears 100)
+     × headroom                (shrinks as the skill nears 100, and is never nothing below it)
      × what is left to learn   (little from what is far below the skill; see below)
      × success or failure      (a failure gives half by default; some skills none)
      × bonuses                 (Rested ×1.5, Talents +10% each, Nourishment up to +10%,

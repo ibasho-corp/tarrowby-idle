@@ -126,6 +126,21 @@ fn choice(ctx: &Ctx<Data>, sim: &Sim, hit: u32) -> Option<AllowView> {
     }
 }
 
+/// A recipe says what a better forge gives it, and nothing of the one there at the start.
+#[test]
+fn a_recipe_says_what_its_station_gives() {
+    let ctx = game();
+    let mut sim = bare(&ctx.game.own);
+    let nails = action(&sim, "smith_nails");
+    let says = |sim: &Sim| there(there(sheet_of(&ctx, sim, nails)).station);
+    assert_eq!(says(&sim), "Forge");
+    let stone = there(sim.content.projects.find("forge_2")).0;
+    sim.world.projects.built.insert(stone, Ql(13 * Ql::SCALE));
+    assert_eq!(says(&sim), "Stone forge (2.0% faster, +0.50 skill)");
+    sim.world.projects.built.insert(stone, Ql(100 * Ql::SCALE));
+    assert_eq!(says(&sim), "Stone forge (4.0% faster, +1.00 skill)");
+}
+
 /// Every recipe of the forge has one line of fuel: the forge's, or its own.
 #[test]
 fn a_recipe_of_the_forge_has_one_line_of_fuel() {

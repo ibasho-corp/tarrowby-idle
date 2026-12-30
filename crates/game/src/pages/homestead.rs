@@ -459,12 +459,30 @@ pub fn place_of(content: &Content, p: ProjectId) -> Option<Place> {
 }
 
 /// Where work of `def` is done as things stand, and the fire there, in
-/// words (`Clay oven`, `Forge, a charcoal fire: 8% faster`).
-pub fn station_words(sim: &Sim, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Option<String> {
+/// words (`Clay oven`, `Forge, a charcoal fire: 8% faster`); `with_gives` after its name
+/// what the station itself gives.
+pub fn station_words(
+    sim: &Sim,
+    def: &ActionDef,
+    with_gives: bool,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
     let (content, world) = (&sim.content, &sim.world);
     let at = fires::at(content, world, def)?;
     let stands = projects::grade(content, world, at).map_or(at, |(top, _)| top);
-    let name = name_of(content, stands, text);
+    let mut name = name_of(content, stands, text);
+    let station = content.projects.get(stands).station.as_ref();
+    let built = world.projects.built.get(&stands).zip(station);
+    if let Some((ql, station)) = built.filter(|_| with_gives) {
+        let times = projects::station_times(*ql);
+        let gives = mods_words(&station.helps, times, text, fmt).join(", ");
+        if !gives.is_empty() {
+            // check-text: not player text, the names of the text's parts
+            let words = [("station", &name as _), ("gives", &gives as _)];
+            name = text.ctx().text_with("home.at_gives", &words);
+        }
+    }
     // Where no work goes on without a fire, its fuel is among what the work needs.
     let lit = fires::lit(content, world, at).filter(|_| !fires::needs(content, at));
     let Some((burning, heat)) = lit else {

@@ -526,6 +526,13 @@ pub(crate) fn upkeep(
         }
         let on = (Some(id), Until::Forever);
         apply(&content, world, &plan, on, true, sink);
+        // As new to the step it would be one of its like at rest, and another could be
+        // used from here on: the one in use stays in use.
+        if let Some(held) = world.bank.instances.get_mut(&id)
+            && held.lost() == Ql::ZERO
+        {
+            held.used = held.used.max(1);
+        }
         let gains = Gains {
             skill: plan.gain,
             pre_tool: plan.pre_tool.0,

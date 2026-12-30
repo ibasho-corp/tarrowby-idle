@@ -8,7 +8,7 @@
 //! one row, whatever the number held. The first row gives the choice back to the
 //! game.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use rules::content::Content;
 use rules::gear::{self, ToolPick, Work, best_tool, tool_rank};
@@ -82,18 +82,15 @@ pub fn holds(sim: &Sim, kind: ToolKind) -> bool {
 fn bests(sim: &Sim, kind: ToolKind, work: Work) -> Vec<(ItemId, InstanceId)> {
     let content = &sim.content;
     let items = content.uses.tools.get(&kind).map_or(&[][..], |all| all);
-    let mut all: BTreeMap<ItemId, (Ql, InstanceId)> = BTreeMap::new();
-    for (id, held) in sim.world.bank.instances.of_items(items) {
-        let rank = tool_rank(content, held, work);
-        let own = all.entry(held.item).or_insert((rank, id));
-        // The one found first of those as good, as the game picks.
-        if rank > own.0 {
-            *own = (rank, id);
-        }
-    }
-    let mut all: Vec<_> = all.into_iter().collect();
-    all.sort_by_key(|&(_, (rank, id))| (std::cmp::Reverse(rank), id));
-    all.into_iter().map(|(item, (_, id))| (item, id)).collect()
+    let all = sim.world.bank.instances.of_items(items).into_iter();
+    let mut all: Vec<(Ql, ItemId, InstanceId)> = all
+        .map(|(id, held)| (tool_rank(content, held, work), held.item, id))
+        .collect();
+    // The one found first of those as good goes first, as the game picks.
+    all.sort_by_key(|&(rank, ..)| std::cmp::Reverse(rank));
+    let mut seen = BTreeSet::new();
+    all.retain(|&(_, item, _)| seen.insert(item));
+    all.into_iter().map(|(_, item, id)| (item, id)).collect()
 }
 
 /// Whether there is anything to pick for a tool of `kind`: two items to pick

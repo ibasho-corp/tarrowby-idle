@@ -5,9 +5,9 @@
 use std::collections::BTreeSet;
 
 use game::content_files;
-use rules::allow::Taker;
-use rules::content::kinds::action::{ActionDef, Input};
-use rules::{ActionId, Content, ItemId};
+use rules::content::kinds::action::ActionDef;
+use rules::content::taken::{Taken, used_by_itself};
+use rules::{Content, ItemId};
 
 /// Finds for the trader alone. A thing that gets a use leaves these lists; a new one is only
 /// put on them where that is meant.
@@ -110,64 +110,6 @@ const MADE: &[&str] = &[
     "well_head",
 ];
 
-/// Whether the rules use `item` by itself: it is a tool, worn, shot, eaten, burned, works
-/// or stands at home, or the farm, the ranch or a wish takes it.
-fn used_by_itself(content: &Content, id: ItemId) -> bool {
-    let item = content.items.get(id);
-    let does = item.tool.is_some()
-        || item.equip.is_some()
-        || item.food.is_some()
-        || item.cure.is_some()
-        || item.home.is_some()
-        || item.fuel.is_some()
-        || item.shoots.is_some()
-        || item.draught.is_some();
-    let bed = rules::buffs::is_bed(content, id);
-    let wish = rules::rarity::pass::is_wishbone(content, id);
-    let sown = content.crops.iter().any(|(_, crop)| crop.plant == id);
-    let ranch = &content.tuning.ranch;
-    let eaten = ranch.feeds.iter().any(|(feed, _)| *feed == id);
-    let pens = ranch.built_of.is_some_and(|(_, nails, _)| nails == id);
-    let farm = &content.tuning.farm;
-    let plots = farm.fields.more.iter().chain(&farm.beds.more);
-    let plots = plots
-        .flat_map(|more| &more.inputs)
-        .any(|i| takes(i, content, id));
-    let others = [
-        Taker::Plot,
-        Taker::Pen,
-        Taker::Compost,
-        Taker::Trough,
-        Taker::Bow,
-        Taker::Hearth,
-    ];
-    let kind = item
-        .tags
-        .iter()
-        .any(|&tag| others.iter().any(|t| t.takes(content, tag)));
-    does || bed || wish || sown || eaten || pens || plots || kind || content.wares.contains(&id)
-}
-
-fn takes(input: &Input, content: &Content, id: ItemId) -> bool {
-    match input {
-        Input::Item { item, .. } => *item == id,
-        Input::Tag { tag, .. } => content.items.get(id).tags.contains(tag),
-    }
-}
-
-/// Whether the work `def` uses `id` up: for itself, for a piece of what it builds, or to
-/// better a thing.
-fn work_takes(content: &Content, (action, def): (ActionId, &ActionDef), id: ItemId) -> bool {
-    let parts = def.project.map(|p| &content.projects.get(p).parts);
-    let mut pieces = parts.into_iter().flatten().flat_map(|part| &part.inputs);
-    let tags = &content.items.get(id).tags;
-    def.uses_up(content, id)
-        || pieces.any(|input| takes(input, content, id))
-        || tags
-            .iter()
-            .any(|&tag| Taker::Action(action).takes(content, tag))
-}
-
 /// Whether the use of `def` isn't in what it makes: it builds, betters, heals or finds.
 fn for_itself(def: &ActionDef) -> bool {
     def.outputs.is_empty()
@@ -177,16 +119,17 @@ fn for_itself(def: &ActionDef) -> bool {
 fn useful(content: &Content) -> BTreeSet<ItemId> {
     let ids = || content.items.iter().map(|(id, _)| id);
     let mut useful: BTreeSet<ItemId> = ids().filter(|&id| used_by_itself(content, id)).collect();
+    let work = content.actions.iter();
+    let work: Vec<_> = work
+        .map(|(id, def)| (def, Taken::by_work(content, id)))
+        .collect();
     loop {
-        let good: Vec<_> = content
-            .actions
-            .iter()
-            .filter(|(_, def)| {
-                for_itself(def) || def.outputs.iter().any(|o| useful.contains(&o.item))
-            })
-            .collect();
+        let good = work.iter().filter(|(def, _)| {
+            for_itself(def) || def.outputs.iter().any(|o| useful.contains(&o.item))
+        });
+        let good: Vec<&Taken> = good.map(|(_, taken)| taken).collect();
         let more = ids().filter(|id| !useful.contains(id));
-        let more = more.filter(|&id| good.iter().any(|&work| work_takes(content, work, id)));
+        let more = more.filter(|&id| good.iter().any(|taken| taken.has(content, id)));
         let more: Vec<_> = more.collect();
         if more.is_empty() {
             return useful;
@@ -233,12 +176,47 @@ fn no_stack_at_home_is_used_by_work() {
     for item in rules::home::stacks(&content) {
         let id = &content.items.get(item).id;
         assert!(!content.wares.contains(&item), "{id} is a ware");
-        for work in content.actions.iter() {
-            assert!(
-                !work_takes(&content, work, item),
-                "{} takes {id}",
-                work.1.id
-            );
+        for (work, def) in content.actions.iter() {
+            let taken = Taken::by_work(&content, work);
+            assert!(!taken.has(&content, item), "{} takes {id}", def.id);
         }
+    }
+}
+
+/// What the bank's filter calls only for selling is told of to be sold in one go: nothing
+/// that goes into anything is of it, nor what is kept however poor it is (ticket 0735).
+#[test]
+fn only_what_nothing_takes_is_only_for_selling() {
+    let content = match content_files::build(&game::game().bundle()) {
+        Ok(content) => content,
+        Err(errors) => panic!("{errors:?}"),
+    };
+    let only = &content.only_sold;
+    let id = |item: ItemId| content.items.get(item).id.as_str();
+    for &item in only {
+        assert!(!content.in_pantry(item), "{} is an ingredient", id(item));
+    }
+    let useful = useful(&content);
+    assert!(only.is_disjoint(&useful));
+    let kept = content.items.iter().filter(|(item, def)| {
+        let sown = content.crops.iter();
+        let mut sown = sown.flat_map(|(_, crop)| [crop.plant, crop.item]);
+        def.tool.is_some() || def.equip.is_some() || def.food.is_some() || sown.any(|i| i == *item)
+    });
+    for (item, _) in kept {
+        assert!(!only.contains(&item), "{} is of use", id(item));
+    }
+    // The goods are in the private files.
+    if content.items.find("crucible").is_none() {
+        return;
+    }
+    let is = |name: &str| {
+        let item = content.items.find(name);
+        let item = item.unwrap_or_else(|| panic!("no {name}")).0;
+        only.contains(&item)
+    };
+    assert!(is("old_buckle"));
+    for name in ["dirt", "clay", "nails", "log_birch", "red_dye", "amber"] {
+        assert!(!is(name), "{name} is of use");
     }
 }

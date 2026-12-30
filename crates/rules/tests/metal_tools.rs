@@ -557,11 +557,13 @@ fn the_game_picks_by_quality_and_what_the_metal_counts_for() {
     let mut sim = world(20);
     let iron = hold(&mut sim, "hatchet_iron", 50);
     let bronze = hold(&mut sim, "hatchet_bronze", 47);
-    // A tie goes to the one in use, a thing of its own; of plain copies the bank
-    // doesn't know which was had first: to the first by item.
+    // A tie goes to the one in use, which has use on it; of those at rest the bank
+    // doesn't know which was had first: to the first by item, counted or not.
     assert!(bronze < iron);
     assert_eq!(used(&sim), [Some(bronze); 2]);
     let own = sim.world.own(iron);
+    assert_eq!(used(&sim), [Some(bronze); 2]);
+    sim.world.bank.instances.get_mut(&own).unwrap().used = 1;
     assert_eq!(used(&sim), [Some(own); 2]);
     sim.world.bank.instances.remove(&own);
     let steel = hold(&mut sim, "hatchet_steel", 45);

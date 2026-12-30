@@ -515,6 +515,16 @@ fn step(sim: &Sim, spot: &Spot, text: &Text<'_>) -> String {
     }
 }
 
+impl BookUi {
+    /// The Almanac of `content`, made when it is first asked for.
+    pub fn of(&mut self, content: &Content) -> Arc<Almanac> {
+        let own = self
+            .own
+            .get_or_insert_with(|| Own(Arc::new(Almanac::of(content))));
+        own.0.clone()
+    }
+}
+
 /// Writes what the book is open at, where that isn't written yet or has
 /// grown old. Before the page is built.
 pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
@@ -523,10 +533,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
     }
     let now = sim.world.now.0;
     let book = &mut ui.almanac;
-    let of = book
-        .own
-        .get_or_insert_with(|| Own(Arc::new(Almanac::of(&sim.content))));
-    let of = of.0.clone();
+    let of = book.of(&sim.content);
     let stop = &book.stops[book.at];
     let long = !matches!(stop.spot, Spot::Page(_));
     let every = if long { LIST_FRESH } else { FRESH };

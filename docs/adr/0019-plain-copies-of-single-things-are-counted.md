@@ -55,5 +55,10 @@ every list as long.
   `state/alike.rs` checks the two against each other.
 - A test must find a thing again by item and quality after a command, or take it
   out with `World::own` before it changes it.
-- Of two different items equally good, the lower item goes first now, no more the
-  one that was had first.
+- Of things equally good, which one is used goes by what they are, never by their
+  numbers, which counting changes (`singles::turn`): one with use on it, so the one in
+  use stays in use; then a locked one; then the lower item; then the lower rarity; then
+  the one worn most. It holds for tools, weapons, shields, bows, work clothes, beds and
+  things at home. No more the one that was had first: a counted copy has no age.
+- Upkeep that makes a thing as new to the step leaves one step of use on it. As new it
+  would be one of its like at rest, and a locked one would be used in its place.

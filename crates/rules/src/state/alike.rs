@@ -83,11 +83,9 @@ fn command(sim: &Sim, thing: Option<&Seen>, (kind, n): (u8, u16)) -> Option<Comm
             };
             start("improve_wood", target, until)
         }
-        // Never unlocked again: of two as good as each other the one that was locked
-        // longest is used by itself, and any other when they are counted.
         6 => bank(BankCmd::Lock {
             what: one(true)?,
-            on: true,
+            on: n % 4 < 3,
         }),
         7 | 8 => bank(BankCmd::Sell {
             what: one(false)?,
@@ -145,6 +143,38 @@ fn world(seed: u64, skill: u32, dear: bool) -> Sim {
     sim
 }
 
+/// Plays `plays` on two worlds, one of which counts plain copies, and holds the two against
+/// each other after each. Says the one that counts.
+fn both(
+    (seed, skill, dear): (u64, u32, bool),
+    plays: Vec<(u8, u16, u32)>,
+) -> Result<Sim, TestCaseError> {
+    let mut counted = world(seed, skill, dear);
+    let mut single = counted.clone();
+    single.world.bank.instances.apart = true;
+    for (kind, n, steps) in plays {
+        let things = seen(&counted.world);
+        let things: Vec<_> = things.keys().filter(|(.., bundled)| !bundled).collect();
+        let thing = things.get(usize::from(n / 7) % things.len().max(1));
+        let thing = thing.map(|(thing, ..)| thing);
+        let said = [&mut counted, &mut single].map(|sim| {
+            let command = command(sim, thing, (kind, n));
+            let said = command.map(|command| sim.apply(&command).map(|_| ()));
+            sim.apply(&Command::Advance { steps }).unwrap();
+            said
+        });
+        prop_assert_eq!(&said[0], &said[1]);
+        let (one, other) = (&counted.world, &single.world);
+        prop_assert_eq!(seen(one), seen(other), "after {:?}", (kind, n, steps));
+        prop_assert_eq!(&one.bank.stacks, &other.bank.stacks);
+        prop_assert_eq!((one.coins, &one.skills), (other.coins, &other.skills));
+        prop_assert_eq!(&one.rng, &other.rng);
+        prop_assert_eq!(one.activity.action(), other.activity.action());
+        prop_assert_eq!(single.world.bank.instances.copies().count(), 0);
+    }
+    Ok(counted)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(96))]
 
@@ -155,29 +185,7 @@ proptest! {
         dear in any::<bool>(),
         plays in proptest::collection::vec((0u8..16, any::<u16>(), 0u32..60_000), 1..25),
     ) {
-        let mut counted = world(seed, skill, dear);
-        let mut single = counted.clone();
-        single.world.bank.instances.apart = true;
-        for (kind, n, steps) in plays {
-            let things = seen(&counted.world);
-            let things: Vec<_> = things.keys().filter(|(.., bundled)| !bundled).collect();
-            let thing = things.get(usize::from(n / 7) % things.len().max(1));
-            let thing = thing.map(|(thing, ..)| thing);
-            let said = [&mut counted, &mut single].map(|sim| {
-                let command = command(sim, thing, (kind, n));
-                let said = command.map(|command| sim.apply(&command).map(|_| ()));
-                sim.apply(&Command::Advance { steps }).unwrap();
-                said
-            });
-            prop_assert_eq!(&said[0], &said[1]);
-            let (one, other) = (&counted.world, &single.world);
-            prop_assert_eq!(seen(one), seen(other), "after {:?}", (kind, n, steps));
-            prop_assert_eq!(&one.bank.stacks, &other.bank.stacks);
-            prop_assert_eq!((one.coins, &one.skills), (other.coins, &other.skills));
-            prop_assert_eq!(&one.rng, &other.rng);
-            prop_assert_eq!(one.activity.action(), other.activity.action());
-            prop_assert_eq!(single.world.bank.instances.copies().count(), 0);
-        }
+        let mut counted = both((seed, skill, dear), plays)?;
         // Nor does a save change any of it, or what comes of it.
         let made = shuyi_core::made::Made::new("test", shuyi_core::made::ContentHash(1));
         let text = crate::save::to_text(&counted, &made, &crate::save::SaveMeta::default());
@@ -187,6 +195,78 @@ proptest! {
             sim.apply(&Command::Advance { steps: 9_000 }).unwrap();
         }
         prop_assert_eq!(back.world, counted.world);
+    }
+}
+
+/// A saw kept up just as its use came round to nothing was as new to the step, so it was
+/// counted with those at rest and the locked one was used from there on. Kept one by one it
+/// was still the one in use.
+#[test]
+fn a_saw_kept_up_to_the_step_stays_the_one_in_use() {
+    let plays = [
+        (0, 0, 16_495),
+        (15, 0, 0),
+        (6, 59_318, 0),
+        (14, 0, 0),
+        (4, 1_442, 54_270),
+        (0, 0, 2_080),
+    ];
+    let sim = both((0, 6, false), plays.to_vec()).unwrap();
+    let saw = sim.content.items.names.get("saw").unwrap();
+    let own = sim.world.bank.instances.own().values();
+    let own = own.filter(|i| i.item == saw);
+    let own: Vec<_> = own.map(|i| (i.locked, i.used > 0, i.best)).collect();
+    // Of one that is locked and one that was in use before, that one is.
+    let best = Ql(230_000);
+    assert_eq!(own, [(false, true, best), (true, false, best)]);
+}
+
+/// Of saws as good as each other: the one in use whatever the others are, then a locked
+/// one, then any; and the numbers they have say nothing.
+#[test]
+fn of_equal_saws_the_one_in_use_goes_first_whatever_their_numbers_are() {
+    let sim = world(2, 50, false);
+    let named = |name: &str| sim.content.items.names.get(name).unwrap();
+    let (saw, hatchet) = (named("saw"), named("hatchet"));
+    let kind = sim.content.items.get(saw).tool.as_ref().unwrap().kind;
+    let rest = Instance::new(saw, Ql(230_000));
+    let locked = Instance {
+        locked: true,
+        ..rest.clone()
+    };
+    let used = Instance {
+        used: 7,
+        ..rest.clone()
+    };
+    let lost = Instance {
+        ql: Ql(225_000),
+        used: 3,
+        ..rest.clone()
+    };
+    let better = Instance::new(saw, Ql(230_100));
+    let other = Instance::new(hatchet, Ql(900_000));
+    let order = [better, lost, used, locked, rest];
+    for from in 0..order.len() {
+        let mut things = order[from..].to_vec();
+        things.push(other.clone());
+        for turned in [false, true] {
+            things.reverse();
+            for apart in [false, true] {
+                let mut sim = sim.clone();
+                sim.world.bank.instances = super::Singles::default();
+                sim.world.bank.instances.apart = apart;
+                for thing in &things {
+                    let id = sim.world.new_instance();
+                    sim.world.bank.instances.insert(id, thing.clone());
+                }
+                sim.world.gather();
+                let world = &sim.world;
+                let all = crate::gear::Work::All;
+                let picked = crate::gear::best_tool(&sim.content, world, &world.bank, (kind, all));
+                let picked = &world.bank.instances[&picked.unwrap().0];
+                assert_eq!(picked, &order[from], "{turned} {apart}");
+            }
+        }
     }
 }
 

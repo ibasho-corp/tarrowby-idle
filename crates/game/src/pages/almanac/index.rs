@@ -9,6 +9,7 @@ use rules::allow;
 use rules::content::Content;
 use rules::content::givers::{self, Giver, ONE};
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::content::kinds::item::ItemDef;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{
     ActionId, AreaId, CasketId, CharId, CreatureId, CropId, ItemId, PageId, ProjectId, ShopId,
@@ -192,6 +193,18 @@ pub struct Gift {
     pub milli: u64,
 }
 
+/// What an item is measured against every other by ([`Index::tie`]).
+#[derive(Clone, Copy, Debug, Default)]
+struct Kin {
+    /// What it shares with the same thing of other materials ([`family`]): the first
+    /// item of those.
+    family: ItemId,
+    /// The work that is there to make or get it.
+    made: Option<ActionId>,
+    /// What it shares with all that is made or got on the same tab: the first item of it.
+    tab: Option<ItemId>,
+}
+
 /// Everything the Almanac knows of the content.
 #[derive(Clone, Debug, Default)]
 pub struct Index {
@@ -221,8 +234,8 @@ pub struct Index {
     pub trains: BTreeMap<SkillId, Vec<Entry>>,
     /// The work that wins each kind of animal.
     pub tames: BTreeMap<SpeciesId, Vec<ActionId>>,
-    /// The items like each other: the same thing of other materials.
-    families: BTreeMap<String, Vec<ItemId>>,
+    /// Each item's [`Kin`], by its number.
+    kin: Vec<Kin>,
 }
 
 /// One, in thousandths ([`Gift::milli`]).
@@ -238,12 +251,20 @@ impl Index {
         index.gifts(content);
         index.dishes = dishes(content);
         index.skills(content);
+        let mut families: BTreeMap<String, ItemId> = BTreeMap::new();
+        let mut tabs: BTreeMap<(SkillId, Option<&str>), ItemId> = BTreeMap::new();
         for (id, def) in content.items.iter() {
             if let Some(tool) = &def.tool {
                 index.tools.entry(tool.kind).or_default().push(id);
             }
-            let own = index.families.entry(family(content, id)).or_default();
-            own.push(id);
+            // The items come by their number.
+            let made = index.first_work(content, id);
+            let work = made.map(|a| content.actions.get(a));
+            index.kin.push(Kin {
+                family: *families.entry(family(content, id)).or_insert(id),
+                made,
+                tab: work.map(|w| *tabs.entry((w.skill, w.tab.as_deref())).or_insert(id)),
+            });
         }
         index.entries = index.every(content);
         index
@@ -566,45 +587,113 @@ impl Index {
         out
     }
 
-    /// The items like `item`: first the same thing of other materials, then
-    /// what the same skill makes on the same tab, the nearest in level first.
+    /// The items that go with `item`, those of one [`Tie`] after those of the one before,
+    /// and among them the nearest in level first.
     pub fn related(&self, content: &Content, item: ItemId) -> Vec<ItemId> {
-        let same = self.families.get(&family(content, item));
-        let mut out: Vec<ItemId> = same.into_iter().flatten().copied().collect();
-        out.retain(|other| *other != item);
-        let first = |def: &ActionDef| def.outputs.first().map(|o| o.item);
+        let own = self.made_by(content, item);
+        let level = |def: Option<&ActionDef>| def.map_or(0, |def| i64::from(needs_level(def).0));
+        let near = |other| (level(self.made_by(content, other)) - level(own)).abs();
+        // Most are of another tab, and only a piece of armor goes with one of those.
+        let kin = self.kin_of(item);
+        let worn = |def: &ItemDef| def.equip.as_ref().is_some_and(|e| e.armour.is_some());
+        let set = worn(content.items.get(item));
+        let close = |other, def| {
+            let of = self.kin_of(other);
+            of.family == kin.family || (of.tab.is_some() && of.tab == kin.tab) || (set && worn(def))
+        };
+        let mut out: Vec<(Tie, i64, ItemId)> = content
+            .items
+            .iter()
+            .filter(|&(other, def)| other != item && close(other, def))
+            .filter_map(|(other, _)| Some((self.tie(content, item, other)?, near(other), other)))
+            .collect();
+        out.sort_unstable();
+        out.into_iter().map(|(.., other)| other).collect()
+    }
+
+    /// Why `other` is named on the page of `item`, if it is.
+    pub fn tie(&self, content: &Content, item: ItemId, other: ItemId) -> Option<Tie> {
+        let [a, b] = [item, other].map(|i| content.items.get(i));
+        let [a_set, b_set] =
+            [a, b].map(|def| Some(def.equip.as_ref()?.armour.as_ref()?.set.as_ref()));
+        let same_material = a.material == b.material;
+        if a_set == b_set && matches!(a_set, Some(Some(_))) && same_material {
+            return Some(Tie::Set);
+        }
+        if self.kin_of(item).family == self.kin_of(other).family {
+            return Some(Tie::Family);
+        }
+        let [a_by, b_by] = [item, other].map(|i| self.made_by(content, i));
+        let (a_by, b_by) = (a_by?, b_by?);
+        if (a_by.skill, &a_by.tab, a_by.kind) != (b_by.skill, &b_by.tab, b_by.kind) {
+            return None;
+        }
+        // A tool goes with tools and a thing worn with things worn.
+        let sort = |def: &ItemDef| (def.tool.is_some(), def.equip.is_some(), def.home.is_some());
+        if sort(a) != sort(b) {
+            return None;
+        }
+        let of = |def: &ActionDef| match def.inputs.first()? {
+            Input::Item { item, .. } => Some(Entry::Item(*item)),
+            Input::Tag { tag, .. } => Some(Entry::Kind(*tag)),
+        };
+        let same_input = of(a_by).is_some() && of(a_by) == of(b_by);
+        // Leather and cloth armor is of no named set.
+        if same_input && a_set == Some(None) && b_set == Some(None) {
+            return Some(Tie::Set);
+        }
+        if a.material.is_some() && same_material {
+            return Some(Tie::Material);
+        }
+        if same_input {
+            return Some(Tie::Input);
+        }
+        let gathered = a_by.inputs.is_empty() && b_by.inputs.is_empty();
+        gathered.then_some(Tie::Gathered)
+    }
+
+    /// The [`Kin`] of `item`.
+    fn kin_of(&self, item: ItemId) -> Kin {
+        self.kin[usize::from(item.0)]
+    }
+
+    /// The work that is there to make or get `item`.
+    fn made_by<'a>(&self, content: &'a Content, item: ItemId) -> Option<&'a ActionDef> {
+        Some(content.actions.get(self.kin_of(item).made?))
+    }
+
+    /// The same, looked for.
+    fn first_work(&self, content: &Content, item: ItemId) -> Option<ActionId> {
         let from = self.from.get(&item).into_iter().flatten();
-        let makes = from.filter_map(|gift| match gift.at {
-            Entry::Recipe(a) => Some(content.actions.get(a)),
+        let mut makes = from.filter_map(|gift| match gift.at {
+            Entry::Recipe(a) => Some(a),
             _ => None,
         });
-        let made = makes.clone().find(|def| first(def) == Some(item));
-        if let Some(own) = made {
-            let level = i64::from(needs_level(own).0);
-            let all = content.actions_of_skill.get(&own.skill);
-            let all = all.into_iter().flatten().map(|a| content.actions.get(*a));
-            let mut near: Vec<(i64, ItemId)> = all
-                .filter(|def| def.tab == own.tab && def.kind == own.kind)
-                .filter_map(|def| {
-                    let off = (i64::from(needs_level(def).0) - level).abs();
-                    first(def).filter(|i| *i != item).map(|i| (off, i))
-                })
-                .collect();
-            near.sort_unstable();
-            let mut there: BTreeSet<ItemId> = out.iter().copied().collect();
-            for (_, other) in near {
-                if there.insert(other) {
-                    out.push(other);
-                }
-            }
-        }
-        out
+        makes.find(|a| {
+            let first = content.actions.get(*a).outputs.first();
+            first.is_some_and(|o| o.item == item)
+        })
     }
 
     /// The most of [`Index::related`] a page names.
     pub const fn most_related() -> usize {
         RELATED
     }
+}
+
+/// Why an item is named on another's page, the closest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tie {
+    /// A piece of the same armor.
+    Set,
+    /// The same thing of another material.
+    Family,
+    /// Of the same material, from the same tab.
+    Material,
+    /// Made mostly of the same thing, on the same tab.
+    Input,
+    /// Got out of nothing, on the same tab.
+    Gathered,
 }
 
 /// How a creature lives in a place.

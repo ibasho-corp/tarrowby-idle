@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use game::Data;
 use game::fmt::Fmt;
+use game::pages::almanac::index::Tie;
 use game::pages::almanac::{Almanac, Entry, Index, Page, Role, Row, links};
 use game::skin::measure::Measure;
 use game::skin::{Face, Look};
@@ -580,6 +581,46 @@ fn the_row_nearest_the_players_own_is_marked() {
     let (sim, _) = holding(content, item, (0, Ql(0)));
     let rows = see(&sim).sells.map_or_default(|s| s.rows);
     assert_ne!(rows, []);
+}
+
+/// A piece of armor names all the rest of it before anything else, and the first of any
+/// item's go with it at least as closely as the next.
+#[test]
+fn related_items_go_together() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let index = Index::of(content);
+    let mut pieces = 0;
+    for (item, def) in content.items.iter() {
+        let related = index.related(content, item);
+        let ties: Vec<Tie> = related
+            .iter()
+            .map(|other| index.tie(content, item, *other).unwrap())
+            .collect();
+        assert!(ties.is_sorted(), "{}: {ties:?}", def.id);
+        assert!(!related.contains(&item), "{}", def.id);
+        let armour = def.equip.as_ref().and_then(|e| e.armour.as_ref());
+        let Some(set) = armour.and_then(|a| a.set.as_ref()) else {
+            continue;
+        };
+        let rest = content.items.iter().filter(|(other, own)| {
+            let own_set = own.equip.as_ref().and_then(|e| e.armour.as_ref());
+            let own_set = own_set.and_then(|a| a.set.as_ref());
+            *other != item && own_set == Some(set) && own.material == def.material
+        });
+        let rest: BTreeSet<ItemId> = rest.map(|(other, _)| other).collect();
+        assert_eq!(rest.len(), 5, "{}", def.id);
+        let first: BTreeSet<ItemId> = related.iter().take(rest.len()).copied().collect();
+        assert_eq!(first, rest, "{}", def.id);
+        pieces += 1;
+    }
+    assert!(pieces > 0);
+    let id = |name: &str| content.items.names.get(name).unwrap();
+    let tie = |a, b| index.tie(content, id(a), id(b));
+    assert_eq!(tie("leather_cap", "leather_boots"), Some(Tie::Set));
+    assert_eq!(tie("dragonscale_jacket", "mail_shirt_sky_steel"), None);
+    assert_eq!(tie("hatchet_steel", "hatchet_bronze"), Some(Tie::Family));
+    assert_eq!(tie("bandage", "nettle_mitts"), None);
 }
 
 /// A skill's own page has only its own work, and says of what waits the level

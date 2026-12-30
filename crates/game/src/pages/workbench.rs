@@ -105,6 +105,10 @@ pub struct MenuView {
     /// What opens each row whose recipes are all closed: it has a padlock.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub locks: Vec<Option<String>>,
+    /// The icon of each row that is ticked by itself, beside its tick box; empty where
+    /// only one row is chosen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ticks: Vec<Option<IconRef>>,
 }
 
 /// What stands round a long list: its search, its filters, its count.
@@ -265,7 +269,7 @@ pub struct RecipeDetail {
     /// Opens what it sells as it is made, lit while it does; none where nothing it
     /// makes can be sold.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub auto_sell: Option<ButtonView>,
+    pub auto_sell: Option<super::auto_sell::AutoSellButton>,
     /// When it stops by itself, and why.
     pub ends: Option<EndsView>,
     /// What comes after the one being made.
@@ -626,7 +630,7 @@ fn filters(
                 .iter()
                 .map(|&o| button(text.get(o.key()), o == order))
                 .collect(),
-            locks: Vec::new(),
+            ..MenuView::default()
         }),
         BenchMenu::Uses => {
             let any = button(text.get("bench.all_kinds"), ui.uses.is_none());
@@ -636,7 +640,7 @@ fn filters(
             Some(MenuView {
                 under: item::USES,
                 rows: std::iter::once(any).chain(each).collect(),
-                locks: Vec::new(),
+                ..MenuView::default()
             })
         }
         BenchMenu::Metal => {
@@ -651,6 +655,7 @@ fn filters(
                 locks: std::iter::once(None)
                     .chain(metals.iter().map(lock))
                     .collect(),
+                ticks: Vec::new(),
             })
         }
         BenchMenu::Quality => None,
@@ -1073,7 +1078,7 @@ fn detail(
             .missing
             .first()
             .and_then(|r| need::lack_of(sim, r, def.skill, text)),
-        station: homestead::station_words(sim, def, text, fmt).filter(|_| load.is_none()),
+        station: homestead::station_words(sim, def, true, text, fmt).filter(|_| load.is_none()),
         makes,
         food: def.outputs.first().and_then(|o| {
             let item = content.items.get(o.item);
@@ -1093,7 +1098,7 @@ fn detail(
         one,
         after: one_runs.then(|| after(sim, def, text)),
         one_runs,
-        auto_sell: super::auto_sell::button(sim, id, text),
+        auto_sell: super::auto_sell::button(sim, id, text, fmt),
         ends: None,
         load,
         builds: def.project.is_some(),
@@ -1193,7 +1198,7 @@ fn load_view(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> LoadView {
         enabled: can.is_ok(),
         lit,
     };
-    let station = homestead::station_words(sim, def, text, fmt).unwrap_or_default();
+    let station = homestead::station_words(sim, def, false, text, fmt).unwrap_or_default();
     let rooms = def.station.and_then(|p| sim.world.projects.rooms.get(&p));
     let mut loads: Vec<_> = rooms.map_or_default(|r| r.loads.iter().flatten().collect());
     loads.sort_by_key(|l| (l.done, l.left.remaining()));

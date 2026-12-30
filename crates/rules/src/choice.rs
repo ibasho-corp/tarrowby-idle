@@ -8,8 +8,10 @@
 //!
 //! - What is locked or in use is left out, also when it became so after it was chosen.
 //! - No more goes of a thing than was chosen: work may have brought more since.
-//! - What is worth less than a copper apiece isn't sold but in bundles, and what is worth
-//!   nothing at all stays: a choice never sells anything for 0.
+//! - What is worth less than a copper apiece isn't sold but in bundles: a sale makes as many
+//!   as there can be and sells them at once, for what [`bundle`]'s would bring. The rest
+//!   stays loose.
+//! - What is worth nothing at all stays: a choice never sells anything for 0.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -93,6 +95,11 @@ fn paying(sale: Sale) -> Sale {
     }
 }
 
+/// `offer`, if there is enough for a bundle.
+fn whole(offer: Offer) -> Option<Offer> {
+    (offer.most() > 0).then_some(offer)
+}
+
 /// What of a choice sells together: a stack, some bundles, or the single things of one
 /// item and rarity.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,8 +127,10 @@ enum Part {
 pub struct Takes {
     /// How many units were chosen, with those in bundles.
     pub units: u64,
-    /// Those that a sale takes, and what they pay.
+    /// Those that a sale takes, also in bundles it makes, and what they pay.
     pub sale: Sale,
+    /// How many are worth nothing: no number of them makes a bundle.
+    pub worthless: u64,
     /// How many bundles can be made of it.
     pub bundles: u64,
     /// How many units go in them.
@@ -134,6 +143,7 @@ impl Takes {
     /// Adds what another share comes to.
     pub fn add(&mut self, more: Takes) {
         self.units += more.units;
+        self.worthless += more.worthless;
         self.sale.count += more.sale.count;
         self.sale.pays.0 = self.sale.pays.0.saturating_add(more.sale.pays.0);
         self.bundles += more.bundles;
@@ -216,6 +226,14 @@ impl Share {
         }
     }
 
+    /// How it takes the units of a stack.
+    const fn way(&self) -> Option<Way> {
+        match self.part {
+            Part::Units(way, _) => Some(way),
+            _ => None,
+        }
+    }
+
     /// Its single things, the worst first.
     fn tray(&self, sim: &Sim, used: &InUse<'_>) -> Option<Tray> {
         let Part::Things((some, own)) = &self.part else {
@@ -241,14 +259,26 @@ impl Share {
         Some(Tray::with(sim, self.key, held))
     }
 
-    /// The bundles that can be made of it, `tray` its single things.
+    /// The bundles that can be made of it, `tray` its single things; there may be too few
+    /// for one. None of what is worth nothing.
     fn offer(&self, sim: &Sim, tray: Option<&Tray>) -> Option<Offer> {
-        let offer = match (&self.part, tray) {
+        match (&self.part, tray) {
             (Part::Units(way, count), _) => bundle::offer_stack(sim, self.key, *way, *count),
             (Part::Things(..), Some(tray)) => bundle::offer_in(sim, tray),
             _ => None,
+        }
+    }
+
+    /// The bundles that a sale makes beside the `dear` units that sell one by one, `offer`
+    /// being all there can be: both together are no more than was chosen.
+    fn beside(&self, sim: &Sim, dear: u64, offer: Offer) -> Option<Offer> {
+        let offer = match self.part {
+            Part::Units(way, count) if offer.loose > count - dear => {
+                bundle::offer_stack(sim, self.key, way, count - dear)?
+            }
+            _ => offer,
         };
-        offer.filter(|offer| offer.most() > 0)
+        whole(offer)
     }
 
     /// What it comes to at `better` times the price, which is what the game pays now
@@ -277,10 +307,26 @@ impl Share {
             sale: paying(sale),
             ..Takes::default()
         };
-        if let Some(offer) = self.offer(sim, tray.as_ref()) {
+        let dear = takes.sale.count;
+        let Some(offer) = self.offer(sim, tray.as_ref()) else {
+            takes.worthless = units - dear;
+            return takes;
+        };
+        let pays = |offer: &Offer| offer.pays_at(&sim.content, offer.most(), better);
+        let all = offer.loose;
+        if offer.most() > 0 {
             takes.bundles = offer.most();
             takes.bundled = offer.most() * offer.size;
-            takes.bundles_pay = offer.pays_at(&sim.content, offer.most(), better);
+            takes.bundles_pay = pays(&offer);
+        }
+        if let Some(sold) = self.beside(sim, dear, offer) {
+            takes.sale.count += sold.most() * sold.size;
+            let paid = if sold.loose == all {
+                takes.bundles_pay
+            } else {
+                pays(&sold)
+            };
+            takes.sale.pays.0 = takes.sale.pays.0.saturating_add(paid.0);
         }
         takes
     }
@@ -373,30 +419,34 @@ pub(crate) fn sell(sim: &mut Sim, chosen: &[Chosen], sink: &mut dyn Sink) -> Res
         .collect();
     drop(used);
     let mut paid = Coins(0);
+    let mut add = |pays: Coins| paid.0 = paid.0.saturating_add(pays.0);
     for (tray, share) in shares {
-        let key = share.key;
-        let pays = match (share.part, tray) {
-            (Part::Bundles(count), _) => {
-                let sale = bundle::sale_at(sim, key, count, better);
-                bundle::sell_off(sim, key, count, sale, sink)
-            }
-            // What sells only in bundles stays, and what is worth nothing.
-            (Part::Units(way, count), _) => {
-                let sale = paying(sale_at(sim, key, way, count, better));
-                if sale.count == 0 {
-                    continue;
-                }
-                sell_units(sim, key, way, sale, sink)
-            }
-            (Part::Things(_), Some(tray)) => {
-                if paying(tray.sale_at(&sim.content, u64::MAX, better)).count == 0 {
-                    continue;
-                }
-                sell_tray(sim, &tray, u64::MAX, better, sink)
-            }
-            (Part::Things(_), None) => continue,
+        let (key, tray) = (share.key, tray.as_ref());
+        if let Part::Bundles(count) = share.part {
+            let sale = bundle::sale_at(sim, key, count, better);
+            add(bundle::sell_off(sim, key, count, sale, sink));
+            continue;
+        }
+        let dear = match (&share.part, tray) {
+            (&Part::Units(way, count), _) => sale_at(sim, key, way, count, better),
+            (_, Some(tray)) => tray.sale_at(&sim.content, u64::MAX, better),
+            _ => continue,
         };
-        paid.0 = paid.0.saturating_add(pays.0);
+        let dear = paying(dear);
+        // What is worth nothing stays, and what is too little for a bundle.
+        let offer = share.offer(sim, tray);
+        let offer = offer.and_then(|offer| share.beside(sim, dear.count, offer));
+        let way = share.way();
+        if dear.count > 0 {
+            add(match (way, tray) {
+                (Some(way), _) => sell_units(sim, key, way, dear, sink),
+                (None, Some(tray)) => sell_tray(sim, tray, u64::MAX, better, sink),
+                (None, None) => Coins(0),
+            });
+        }
+        if let Some(offer) = offer {
+            add(bundle::sell_new(sim, &offer, way, better, sink));
+        }
     }
     // All that sells brings a copper at least.
     if paid == Coins(0) {
@@ -412,11 +462,8 @@ pub(crate) fn bundle(sim: &mut Sim, chosen: &[Chosen]) -> Result<(), Refusal> {
     let shares = shares(sim, &used, chosen).into_iter();
     let offers = shares.filter_map(|share| {
         let tray = share.tray(sim, &used);
-        let way = match share.part {
-            Part::Units(way, _) => Some(way),
-            _ => None,
-        };
-        Some((share.offer(sim, tray.as_ref())?, way))
+        let offer = share.offer(sim, tray.as_ref()).and_then(whole)?;
+        Some((offer, share.way()))
     });
     let offers: Vec<_> = offers.collect();
     drop(used);
