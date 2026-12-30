@@ -318,6 +318,34 @@ fn a_load_with_no_room_in_the_bank_waits_and_says_so() {
     );
 }
 
+/// With nothing there and with the bank full, every station's next grade says
+/// what it takes first and then what there is.
+#[test]
+fn every_grade_says_what_it_needs_and_what_there_is() {
+    for full in [false, true] {
+        let mut h = home();
+        if full {
+            crate::fill_the_bank(sim(&mut h));
+        } else {
+            sim(&mut h).world.bank.stacks.clear();
+        }
+        h.steps(2);
+        let mut seen = 0;
+        for n in 0..view(&h).trays.len() {
+            // Its row may be further down than the list shows.
+            let id = view(&h).trays[n].id.clone();
+            there(h.screen_mut::<Shell>()).ui_mut().homestead.pick(&id);
+            h.steps(2);
+            assert_eq!(view(&h).trays.iter().position(|t| t.selected), Some(n));
+            if let Some(next) = detail(&h).next {
+                crate::both_halves(&h, &next.needs);
+                seen += next.needs.len();
+            }
+        }
+        assert!(seen > 3, "{seen}");
+    }
+}
+
 #[test]
 fn what_is_short_leads_to_where_it_is_had() {
     let mut h = home();

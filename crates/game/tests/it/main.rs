@@ -114,6 +114,29 @@ fn played(h: &mut H) {
     h.steps(1);
 }
 
+/// On the frame shown each of `needs` says how many it takes and how many there
+/// are, on one line or on two or before its name, neither cut nor left out.
+fn both_halves(h: &H, needs: &[game::pages::need::NeedView]) {
+    let runs = h.game().buffer().texts();
+    for need in needs {
+        let said = |words: &str| runs.iter().any(|run| run.text.contains(words));
+        assert!(need.takes.starts_with("Needs "), "{need:?}");
+        assert!(said(&need.takes) || said(&need.amount), "{need:?}");
+        assert!(said(&need.has), "{need:?}");
+    }
+}
+
+/// So much more of all that is in the bank that its counts are at their widest
+/// (`99.2K`).
+fn fill_the_bank(sim: &mut rules::Sim) {
+    let content = sim.content.clone();
+    let items: Vec<_> = sim.world.bank.stacks.keys().map(|key| key.item).collect();
+    for item in items {
+        let ql = rules::Ql(20 * rules::Ql::SCALE);
+        sim.world.grant(&content, item, 99_000, ql);
+    }
+}
+
 /// The centre pixel of the hit of `widget`'s `item` on top in the frame
 /// shown.
 fn hit_px(h: &H, widget: WidgetKey, item: u32) -> Option<(i32, i32)> {

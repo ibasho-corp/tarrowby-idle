@@ -15,7 +15,8 @@ Taming. The page opens at Carpentry 8.
 
 **Nothing is punished.** No animal starves, falls ill, ages, runs off or dies. An
 empty trough only ends the bonus. A birth with no room waits. An animal leaves only
-when the player sells it, and one that is kept can't be sold.
+when the player sells it, and one that is locked can't be sold (**Lock** and **Unlock** on its
+sheet, a padlock on its picture, as in the bank; ticket 0727).
 
 ## 2. Pens
 

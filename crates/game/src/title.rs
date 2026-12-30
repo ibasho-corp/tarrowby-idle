@@ -37,6 +37,7 @@ use crate::shell::guide::Kept;
 use crate::shell::pause::Left;
 use crate::shell::prefs::Prefs;
 use crate::skin::{self, Look, widget};
+use crate::sound::{Mood, Sounds};
 use crate::stages::Action;
 use crate::text::Text;
 use crate::view::HoverRef;
@@ -111,6 +112,8 @@ pub struct Title {
     gate: Gate,
     /// Whether the log was told how the last run ended.
     begun: bool,
+    /// Its music.
+    sounds: Sounds,
 }
 
 impl Title {
@@ -342,7 +345,7 @@ impl Screen<Data> for Title {
     }
 
     fn update(&mut self, ctx: &mut Ctx<Data>, input: &FrameInput<Action>) -> Transition<Data> {
-        crate::sound::title(ctx);
+        self.sounds.frame(ctx, input.ticks(), Mood::Home);
         self.now = self.now.saturating_add(u64::from(input.ticks()));
         if !std::mem::replace(&mut self.begun, true) && ctx.platform.can_quit() {
             let head = saves::head(&ctx.storage);
@@ -394,6 +397,8 @@ impl Screen<Data> for Title {
         let left = how.and_then(ScreenResult::take::<Left>);
         self.gate = left.map_or(self.gate, |left| left.gate).next();
         self.refresh();
+        // The world had its own music meanwhile.
+        self.sounds = Sounds::default();
         Transition::None
     }
 

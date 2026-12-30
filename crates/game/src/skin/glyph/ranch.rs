@@ -276,10 +276,14 @@ fn stand(kit: &mut Kit<'_>, animal: &AnimalChip, r: PxRect) {
     let marks = [
         (animal.carrying, "ranch.carrying"),
         (animal.young, "ranch.young"),
-        (animal.kept, "ranch.keep"),
         (animal.at_work, "ranch.harness"),
     ];
     let mut x = r.x + 2;
+    if animal.kept {
+        // As a locked thing in the bank.
+        kit.padlock(x + 1, r.y + 2 + 16 * i32::from(animal.picked), 1);
+        x += 18;
+    }
     for (_, icon) in marks.iter().filter(|(on, _)| *on) {
         kit.icon(
             icon,
@@ -311,7 +315,7 @@ fn next_pen(
     let count = i32::try_from(goods.len()).unwrap_or(1).max(1);
     let wide = (at.x - S2 - x) / count;
     for (n, need) in (0..).zip(goods) {
-        let at = Rect::new(x + n * wide, r.y + 23, wide, 48);
+        let at = Rect::new(x + n * wide, r.y + 21, wide, 52);
         kit.need(need, 40, at, On::Leather);
     }
     kit.button(&build.label, at, press(build), (widget::RANCH, home.hit));

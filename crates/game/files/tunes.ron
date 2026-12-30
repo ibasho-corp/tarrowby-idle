@@ -1,0 +1,23 @@
+// How one tune of `audio.ron` gives way to the next of its mood
+// (`src/sound/music.rs`), and which tunes have a quiet ending.
+//
+// The next comes in over `in_ms` while the last goes out over `out_ms`, both
+// from the same moment. The engine moves a tune's gain in a straight line, so
+// with two equal lengths the loudness would sink by 3 dB half way; coming in
+// twice as fast, it stays within 1 dB. A change of mood keeps the lengths of
+// `audio.ron`.
+//
+// Measured with `python files-src/music/loudness.py`, which prints every pair
+// that can follow another: run it again when a tune is changed or added.
+(
+    out_ms: 4000,
+    in_ms: 2000,
+    // The tunes that die away, and how long before the end of the file. Such
+    // a tune plays once, never round, and the next one starts early enough to
+    // be there before the quiet, with `spare_ms` more to load in.
+    quiet_ends_ms: {
+        "fight_battle": 3500,
+        "fight_battle_theme": 2500,
+    },
+    spare_ms: 1000,
+)

@@ -14,7 +14,7 @@ use rules::state::{Pick, Stack};
 use rules::{Command, ItemId, Ql, Sim, TagId, improve, kitchen};
 
 use super::need::{self, Want};
-use super::{action_name, item_name, some_of};
+use super::{item_name, some_of};
 use crate::fmt::Fmt;
 use crate::shell::intent::Intent;
 use crate::skin::ql_band;
@@ -115,27 +115,40 @@ pub fn fuel_words(
     }
 }
 
-/// What the choice holds for, in a line.
+/// The two choices of what the switches hold for, the one that holds lit, and what
+/// each asks: `taker` alone, or all that takes `tag`. None for fuel, which is one
+/// choice for the whole game.
 // check-text: not a data name, text keys
-fn about(sim: &Sim, (taker, tag): (Taker, TagId), text: &Text<'_>) -> String {
+fn scopes(
+    sim: &Sim,
+    (taker, tag): (Taker, TagId),
+    text: &Text<'_>,
+) -> (Vec<ButtonView>, Vec<Intent>) {
     let content = &sim.content;
     if allow::for_all(content, tag) {
-        return text.get("allow.fuel");
+        return (Vec::new(), Vec::new());
     }
-    if allow::everywhere(content, &sim.world, tag) {
-        return text.get("allow.for_all");
-    }
-    let what = match taker {
-        Taker::Action(action) => action_name(content.actions.get(action), text),
-        Taker::Plot => text.get("allow.for.plot"),
-        Taker::Pen => text.get("allow.for.pen"),
-        Taker::Compost => text.get("allow.for.compost"),
-        Taker::Trough => text.get("allow.for.trough"),
-        Taker::Bow => text.get("allow.for.bow"),
-        Taker::Hearth => text.get("allow.for.hearth"),
-        Taker::Any => String::new(),
+    let all = allow::everywhere(content, &sim.world, tag);
+    let (own, every) = match taker {
+        Taker::Plot => ("allow.this.plot", "allow.all_uses"),
+        Taker::Pen => ("allow.this.pen", "allow.all_uses"),
+        Taker::Compost => ("allow.this.compost", "allow.all_uses"),
+        Taker::Trough => ("allow.this.trough", "allow.all_uses"),
+        Taker::Bow => ("allow.this.bow", "allow.all_uses"),
+        Taker::Hearth => ("allow.this.hearth", "allow.all_uses"),
+        Taker::Action(_) | Taker::Any => ("allow.this", "allow.all"),
     };
-    text.ctx().text_with("allow.for", &[("what", &what)])
+    let both = [(own, false), (every, true)].map(|(key, every)| {
+        let button = ButtonView {
+            label: text.get(key),
+            enabled: true,
+            lit: every == all,
+        };
+        let what = Allow::Everywhere(every);
+        let asks = SettingCmd::Allow { taker, tag, what };
+        (button, Intent::Run(Command::Setting(asks)))
+    });
+    both.into_iter().unzip()
 }
 
 /// The quality of all the unlocked plain units of `item`, if any is held.
@@ -208,19 +221,6 @@ pub fn view(
     };
     let press = |what| vec![Intent::Run(asks(what))];
     let (mut buttons, mut presses) = (Vec::new(), Vec::new());
-    let everywhere = allow::everywhere(content, &sim.world, tag);
-    if !allow::for_all(content, tag) {
-        // check-text: not a data name, text keys
-        buttons.push(button(
-            if everywhere {
-                "allow.each"
-            } else {
-                "allow.everywhere"
-            },
-            true,
-        ));
-        presses.push(press(Allow::Everywhere(!everywhere)));
-    }
     buttons.push(button("allow.nothing", !rule.all_off()));
     presses.push(press(Allow::Nothing));
     buttons.push(button("allow.at_first", rule.chosen()));
@@ -237,19 +237,28 @@ pub fn view(
         .iter()
         .map(|&item| asks(Allow::Item(item, !rule.may(item))));
     let onlys = items.iter().map(|&item| asks(Allow::Only(item)));
+    let (scopes, scope_opens) = scopes(sim, (taker, tag), text);
+    // check-text: not a data name, text keys
+    let (before, about) = if scopes.is_empty() {
+        (String::new(), text.get("allow.fuel"))
+    } else {
+        (text.get("allow.applies"), String::new())
+    };
     ModalView {
         title: Want::Tag(tag, taker).name(content, text),
         close,
         buttons,
         scroll: ScrollView::default(),
         body: ModalBody::Allow(AllowView {
-            about: about(sim, (taker, tag), text),
+            about,
             warn,
+            head: before,
+            scopes,
+            scope_opens,
             acts: acts.collect(),
             onlys: onlys.collect(),
             rows,
             presses,
-            ..AllowView::default()
         }),
     }
 }

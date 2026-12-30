@@ -181,10 +181,12 @@ pub struct AllowView {
     pub about: String,
     /// That nothing is on, or what else a click changes, if so.
     pub warn: Option<String>,
+    /// What the buttons on top say, before them.
+    pub head: String,
     /// The buttons on top, of what the choice holds for; none where it can't be
     /// another.
     pub scopes: Vec<ButtonView>,
-    /// What each of them opens.
+    /// What each of them opens or does.
     #[serde(skip)]
     pub scope_opens: Vec<crate::shell::intent::Intent>,
     /// The things, those held first.

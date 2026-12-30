@@ -12,6 +12,7 @@ use rules::content::fixtures::with_roads;
 use rules::content::kinds::action::Input;
 use rules::roads::Laid;
 use rules::{Pts, Ql, Sim};
+use shuyi::core::TurnRules;
 
 use crate::{H, click_hit, in_the_world};
 
@@ -152,7 +153,56 @@ fn a_material_is_lacking_only_when_the_next_load_is() {
         h.steps(2);
         let need = need(&mut h);
         assert_eq!(need.short, short, "{need:?}");
-        assert!(need.count.contains(" of "), "{need:?}");
+        assert!(need.takes.starts_with("Needs "), "{need:?}");
+        let all = if short { load - 1 } else { load };
+        assert_eq!(need.has, format!("{all} in bank"));
+        assert_eq!(need.count, format!("{} · {}", need.takes, need.has));
+    }
+}
+
+/// One circle is one stretch: the one to lay is the only one that fills, and the
+/// line under them says which it is.
+#[test]
+fn the_page_says_which_stretch_is_laid_and_how_far_it_is() {
+    let mut h = on_roads();
+    give(&mut h, "grit", 400);
+    let half = {
+        let sim = sim(&mut h);
+        let (road, def) = sim.content.roads.find("wood").unwrap();
+        let laid = Laid {
+            stretches: 1,
+            part: def.length / 2,
+        };
+        let half = (def.length / 2, def.length);
+        sim.world.roads.laid.insert(road, laid);
+        half
+    };
+    h.steps(1);
+    click(&mut h, 0);
+    let label = |h: &mut H| view(h).detail.stretch.unwrap_or_default().label;
+    let laying = |h: &mut H| -> Vec<_> {
+        let grades = view(h).detail.grades;
+        grades.iter().map(|g| (g.done, g.laying)).collect()
+    };
+    let of = view(&mut h).detail.grades[0].of;
+    assert_eq!(label(&mut h), format!("Next: Sand, stretch 2 of {of}"));
+    assert_eq!(laying(&mut h)[0], (1, Some(half)));
+    assert!(laying(&mut h)[1..].iter().all(|g| g.1.is_none()));
+    click(&mut h, item::MAIN);
+    assert_eq!(label(&mut h), format!("Laying: Sand, stretch 2 of {of}"));
+    // Behind a level nothing fills, and the line still says what comes first.
+    let sim = sim(&mut h);
+    let carpentry = sim.content.skills.names.get("carpentry").unwrap();
+    assert!(sim.apply(&rules::Command::Stop).is_ok());
+    sim.world.skills[usize::from(carpentry.0)] = Pts::points(1);
+    sim.world.roads.laid.clear();
+    h.steps(1);
+    for n in 0..view(&mut h).spots.len() {
+        click(&mut h, u32::try_from(n).unwrap_or(u32::MAX));
+        let detail = view(&mut h).detail;
+        let locked = detail.grades[0].needs.is_some();
+        assert_eq!(detail.grades[0].laying.is_none(), locked, "{detail:?}");
+        assert!(label(&mut h).starts_with("Next: Sand, stretch 1 of "));
     }
 }
 
@@ -166,6 +216,7 @@ fn a_finished_road_says_so_and_has_no_button() {
     assert!(detail.begun && detail.gives.contains("10%"));
     assert_eq!((detail.button, detail.stretch), (None, None));
     assert!(detail.why.is_some());
+    assert!(detail.grades.iter().all(|g| g.laying.is_none()));
     assert_eq!(lays(sim(&mut h), "wood"), None);
 }
 
@@ -187,11 +238,12 @@ fn the_places_page_shows_its_road_and_leads_to_it() {
     assert_eq!(view(&mut h).detail.id, "wood");
 }
 
-/// On the game's own roads, not begun and laid to the end: what a road gives
-/// is the reason to lay it, and is never cut short.
+/// On the game's own roads, not begun, half laid and laid to the end: what a
+/// road gives is the reason to lay it, and is never cut short, nor is how many
+/// of each thing it takes and how many there are.
 #[test]
 fn what_each_road_gives_is_read_whole() {
-    for cheat in ["cheat_roads", "cheat_roads_all"] {
+    for cheat in ["cheat_roads", "cheat_roads_half", "cheat_roads_all"] {
         let mut h = in_the_world();
         h.show_debug(cheat);
         shell(&mut h).ui_mut().page = PageRef::Page("roadbuilding".to_owned());
@@ -201,6 +253,8 @@ fn what_each_road_gives_is_read_whole() {
             let runs = h.game().buffer().texts();
             let cut = runs.iter().find(|run| run.text.ends_with('…'));
             assert_eq!(cut.map(|run| &run.text), None, "road {n} after {cheat}");
+            let stretch = view(&mut h).detail.stretch.unwrap_or_default();
+            crate::both_halves(&h, &stretch.needs);
         }
     }
 }

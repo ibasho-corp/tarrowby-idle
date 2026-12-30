@@ -77,13 +77,16 @@ pub struct GradeView {
     pub of: u8,
     /// The level it waits for (`Roadbuilding 36`), until it is had.
     pub needs: Option<String>,
+    /// How far its next stretch is, in hundredths of a yard, where that is the
+    /// one to lay and nothing locks it.
+    pub laying: Option<(u32, u32)>,
 }
 
 /// The stretch being laid.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
 pub struct StretchView {
-    /// Its label (`Next stretch`).
+    /// Which it is (`Next: Sand, stretch 1 of 5`).
     pub label: String,
     /// How far it is (`41 of 100 yards`).
     pub yards: String,
@@ -380,12 +383,20 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     let content = &sim.content;
     let def = content.roads.get(road);
     let done = roads::stretches(&sim.world, road);
-    let grades = split(&def.grades, done).into_iter().zip(&def.grades);
-    let grades = grades.enumerate().map(|(n, ((own, of), grade))| GradeView {
-        name: grade_name(n, text),
-        done: own,
-        of,
-        needs: waits(sim, content.actions.get(grade.lay), text).filter(|_| own < of),
+    let split = split(&def.grades, done);
+    let next = split.iter().position(|&(own, of)| own < of);
+    let part = (roads::laid(&sim.world, road).part, def.length);
+    let grades = split.into_iter().zip(&def.grades).enumerate();
+    let grades = grades.map(|(n, ((own, of), grade))| {
+        let needs = waits(sim, content.actions.get(grade.lay), text).filter(|_| own < of);
+        let laying = next == Some(n) && needs.is_none();
+        GradeView {
+            name: grade_name(n, text),
+            done: own,
+            of,
+            needs,
+            laying: laying.then_some(part),
+        }
     });
     let mut view = RoadDetail {
         id: def.id.clone(),
@@ -408,9 +419,26 @@ fn detail(sim: &Sim, ui: &UiState, road: RoadId, text: &Text<'_>, fmt: &Fmt) -> 
     let row = content.actions.get(action);
     let run = running(sim).filter(|(a, _)| *a == action);
     let says = roads::forecast(sim, action, &plan);
-    view.stretch = says
-        .as_ref()
-        .map(|says| stretch(sim, (road, action), says, text, fmt));
+    let label = view.grades.iter().find(|g| g.done < g.of).map(|g| {
+        // check-text: not a data name, text keys
+        let key = if run.is_some() {
+            "roads.laying"
+        } else {
+            "roads.next"
+        };
+        // check-text: not a data name, the view's words in the player's language
+        let grade = &g.name;
+        let words = [
+            ("grade", &grade as _),
+            ("n", &(g.done + 1) as _),
+            ("of", &g.of as _),
+        ];
+        text.ctx().text_with(key, &words)
+    });
+    view.stretch = says.as_ref().map(|says| StretchView {
+        label: label.unwrap_or_default(),
+        ..stretch(sim, (road, action), says, text, fmt)
+    });
     let mut plan_view = plan_view(sim, row, &plan, text, fmt);
     // The line under the button says so while there is none.
     plan_view.asks_tool = None;
@@ -468,7 +496,7 @@ fn stretch(
         });
     let yards = [("done", &(part / 100) as _), ("of", &(length / 100) as _)];
     StretchView {
-        label: text.get("roads.next"),
+        label: String::new(),
         yards: ctx.text_with("roads.yards", &yards),
         part: (part, length),
         takes: text.get("roads.takes"),

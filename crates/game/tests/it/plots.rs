@@ -154,6 +154,33 @@ fn a_field_is_sown_and_harvested_by_clicks_and_the_work_before_goes_on() {
     assert!(held >= 30, "{held}");
 }
 
+/// A new field and a new bed say what they take first and then what there is.
+#[test]
+fn a_new_plot_says_what_it_needs_and_what_there_is() {
+    let Some(mut h) = world() else {
+        return;
+    };
+    h.show_debug(cheats::FARM);
+    h.steps(2);
+    for full in [false, true] {
+        if full {
+            crate::fill_the_bank(sim(&mut h));
+        }
+        for tab in 0..2 {
+            open(&mut h, "farming", tab);
+            let last = farm_of(&h).tiles.len() - 1;
+            click_hit(
+                &mut h,
+                widget::SLOT,
+                u32::try_from(last).unwrap_or(u32::MAX),
+            );
+            let detail = farm_of(&h).detail;
+            assert!(tab == 1 || !detail.needs.is_empty(), "{detail:?}");
+            crate::both_halves(&h, &detail.needs);
+        }
+    }
+}
+
 #[test]
 fn digging_up_asks_first_and_a_bed_keeps_its_plant() {
     let Some(mut h) = world() else { return };

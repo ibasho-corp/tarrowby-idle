@@ -3,7 +3,7 @@
 //! and the credits the tracks' licences ask for. Read from the Harness's
 //! audio requests, never from a sound card.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use game::credits::{self, CreditLine, CreditsScreen};
@@ -11,18 +11,18 @@ use game::pages::settings::{self, VolumePart};
 use game::shell::Shell;
 use game::shell::modal::hit;
 use game::skin::widget;
+use game::sound::music::Tunes;
 use game::sound::{
-    ANSWER_TICKS, CALM_TICKS, FIGHT, LEAVE_TICKS, Mood, QUIET_TICKS, SETTLE_TICKS, Sounds, WORK,
-    phrase,
+    ANSWER_TICKS, CALM_TICKS, FIGHT, LEAVE_TICKS, Mood, SETTLE_TICKS, Sounds, WORK, phrase,
 };
 use game::view::sidebar::RowKind;
 use rules::combat::CombatEvent;
 use rules::event::{Event, StopReason};
 use rules::grove::GroveEvent;
 use shuyi::assets::audio::{AudioManifest, track_length_ms};
-use shuyi::prelude::GameData;
-use shuyi::ui::audio::AudioRequest;
+use shuyi::prelude::{Ctx, GameData, SystemEvent};
 use shuyi::ui::audio::groups::{MASTER, MUSIC};
+use shuyi::ui::audio::{AudioRequest, MusicClock, MusicCommand, MusicState};
 
 use crate::{H, click_hit, hit_px, in_the_world};
 
@@ -340,30 +340,415 @@ fn each_place_keeps_its_own_sounds() {
 }
 
 #[test]
-fn a_track_gives_way_to_its_pools_next_after_a_silence() {
+fn a_track_gives_way_to_its_pools_next_with_no_silence_between() {
     let mut h = in_the_world();
-    // Every frame counts one tick here: when the music stops, and starts.
-    let stops = |h: &H| {
-        let all = h.audio_requests().into_iter();
-        all.filter(|r| matches!(r, AudioRequest::StopMusic)).count()
-    };
-    let mut ticks = 0;
-    while stops(&h) == 0 {
-        h.steps(100);
-        ticks += 100;
+    let work = &manifest().pools[Mood::Work.pool()];
+    h.steps(10);
+    assert_eq!(tracks(&h).last(), work.first());
+    let mut ticks = 10;
+    while tracks(&h).last() == work.first() {
+        h.steps(30);
+        ticks += 30;
         assert!(ticks < 20_000, "it never ends");
     }
     // At least the three and a half minutes of a turn.
     assert!(ticks > 12_000, "{ticks}");
-    let work = &manifest().pools[Mood::Work.pool()];
-    assert_eq!(tracks(&h).last(), work.first());
-    let quiet = u32::try_from(QUIET_TICKS).unwrap();
-    for _ in 0..10 {
-        h.steps((quiet - 200) / 10);
+    assert_eq!(tracks(&h).last(), work.get(1));
+    // The next comes in while the last goes out: the engine is asked for a
+    // crossfade, and never to stop the music.
+    let asked = h.audio_requests().into_iter().rev().find_map(|r| match r {
+        AudioRequest::PlayMusic { cue, switch, .. } if Some(&cue) == work.get(1) => switch,
+        _ => None,
+    });
+    let asked = asked.unwrap_or_else(|| panic!("a change of the manifest's own"));
+    assert!(asked.overlap && asked.out_ms == 4_000, "{asked:?}");
+    h.steps(asked.out_ms * 60 / 1_000 + 60);
+    let stop = |r: &AudioRequest<_>| {
+        matches!(
+            r,
+            AudioRequest::StopMusic | AudioRequest::StopMusicWith { .. }
+        )
+    };
+    assert!(!h.audio_requests().iter().any(stop));
+    // Only the last one's end stops it, once it has gone out.
+    let stopped: Vec<_> = h.music_log().into_iter().filter_map(stopped).collect();
+    assert_eq!(stopped.last(), work.first());
+}
+
+/// The cue a command to the player stops.
+fn stopped((_, command): (u32, &MusicCommand)) -> Option<String> {
+    match command {
+        MusicCommand::Stop { cue } => Some(cue.clone()),
+        _ => None,
     }
-    assert_eq!(tracks(&h).last(), work.first());
-    h.steps(300);
-    assert_eq!((tracks(&h).last(), stops(&h)), (work.get(1), 1));
+}
+
+/// The frames a second a [`Room`] is played at.
+const ROOM_FPS: u32 = 20;
+
+/// The game's music played by the engine's own fades to a player that loads
+/// each tune in `load` seconds, and never those that are `broken`.
+struct Room {
+    ctx: Ctx<game::Data>,
+    tunes: Tunes,
+    sounds: Sounds,
+    state: MusicState,
+    /// Each tune there is: when it was started, and its gain.
+    there: BTreeMap<String, (Option<f64>, f32)>,
+    now: f64,
+    load: f64,
+    /// When the browser lets the first sound out: at the first click.
+    click: f64,
+    broken: Vec<String>,
+    /// Every tune loaded, in order.
+    loads: Vec<String>,
+}
+
+impl Room {
+    fn new(load: f64, broken: &[&str]) -> Room {
+        let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        Room {
+            tunes: Tunes::of(&ctx.game),
+            state: MusicState::with_switch(ctx.game.audio_manifest().music_switch()),
+            ctx,
+            sounds: Sounds::default(),
+            there: BTreeMap::new(),
+            now: 0.0,
+            load,
+            click: 0.0,
+            broken: broken.iter().map(|cue| (*cue).to_owned()).collect(),
+            loads: Vec::new(),
+        }
+    }
+
+    /// The tunes that sound: how long each has, and its gain.
+    fn sounding(&self) -> impl Iterator<Item = (&str, f64, f32)> {
+        self.there.iter().filter_map(|(cue, (from, gain))| {
+            let on = self.now - ((*from)? + self.load).max(self.click);
+            (on >= 0.0 && !self.broken.contains(cue)).then_some((cue.as_str(), on, *gain))
+        })
+    }
+
+    /// Plays a frame on a page of `mood` and gives how loud the music is, as
+    /// power: 1 is a tune at its own loudness, and a quiet ending is nothing.
+    fn frame(&mut self, mood: Mood) -> f32 {
+        self.now += 1.0 / f64::from(ROOM_FPS);
+        let newest = self.sounding().min_by(|a, b| a.1.total_cmp(&b.1));
+        let newest = newest.map(|(cue, on, _)| (cue.to_owned(), on));
+        let manifest = self.ctx.game.audio_manifest();
+        self.ctx.music_clock =
+            newest.and_then(|(cue, on)| MusicClock::from_elapsed(manifest, &cue, on));
+        self.state.heard(self.ctx.music_clock.as_ref());
+        self.sounds.frame(&mut self.ctx, 60 / ROOM_FPS, mood);
+        let mut commands = Vec::new();
+        for request in self.ctx.audio.take() {
+            self.state.request(&request, &mut commands);
+        }
+        self.state.update(1.0 / 20.0, &mut commands);
+        for command in commands {
+            match command {
+                MusicCommand::Load { cue } => {
+                    self.loads.push(cue.clone());
+                    self.there.insert(cue, (None, 0.0));
+                }
+                MusicCommand::Start { cue, gain, .. } => {
+                    self.there.insert(cue, (Some(self.now), gain));
+                }
+                MusicCommand::Gain { cue, gain } => {
+                    if let Some(tune) = self.there.get_mut(&cue) {
+                        tune.1 = gain;
+                    }
+                }
+                MusicCommand::Stop { cue } => {
+                    self.there.remove(&cue);
+                }
+                _ => {}
+            }
+        }
+        let manifest = self.ctx.game.audio_manifest();
+        let loud = self.sounding().map(|(cue, on, gain)| {
+            let length = f64::from(manifest.music[cue].length_ms) / 1_000.0;
+            let quiet = self.tunes.quiet_ends_ms.get(cue).copied().unwrap_or(0);
+            let ends = on % length >= length - f64::from(quiet) / 1_000.0;
+            if ends { 0.0 } else { gain * gain }
+        });
+        loud.sum()
+    }
+}
+
+/// Over two hours on pages of each mood, and going from mood to mood after
+/// anything from a second to ten minutes, a tune is always heard, whether a
+/// tune loads at once or takes a while.
+#[test]
+fn no_moment_is_without_a_tune_over_two_hours() {
+    let [home, work, fight] = Mood::ALL;
+    let stays: [&[(Mood, u32)]; 4] = [
+        &[(home, 7_200)],
+        &[(work, 7_200)],
+        &[(fight, 7_200)],
+        &[
+            (work, 400),
+            (home, 21),
+            (work, 1),
+            (fight, 68),
+            (work, 2),
+            (fight, 1),
+            (home, 600),
+            (fight, 139),
+            (work, 230),
+            (home, 37),
+        ],
+    ];
+    for load in [0.0, 0.9] {
+        for stays in stays {
+            let mut room = Room::new(load, &[]);
+            // The first has to load.
+            for _ in 0..ROOM_FPS * 4 {
+                room.frame(stays[0].0);
+            }
+            let mut quietest = f32::MAX;
+            let mut left = 7_200;
+            for &(mood, secs) in stays.iter().cycle() {
+                for _ in 0..secs.min(left) * ROOM_FPS {
+                    let loud = room.frame(mood);
+                    // Two tunes in straight lines of one length, as moods
+                    // change, are half as loud at the least: 3 dB.
+                    assert!(loud > 0.47, "{stays:?}, {} s: {loud}", room.now);
+                    quietest = quietest.min(loud);
+                }
+                left -= secs.min(left);
+                if left == 0 {
+                    break;
+                }
+            }
+            if stays.len() == 1 {
+                // Between tunes of one mood it sinks by 1 dB at most.
+                assert!(quietest > 0.78, "{stays:?}: {quietest}");
+                assert!(room.loads.len() > 25, "{:?}", room.loads);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tune_that_fails_to_load_is_left_for_the_next() {
+    let pool = manifest().pools[Mood::Work.pool()].clone();
+    // The first of all: in silence it may only be slow, and has 15 seconds.
+    let mut room = Room::new(0.2, &[&pool[0]]);
+    for _ in 0..ROOM_FPS * 18 {
+        room.frame(Mood::Work);
+    }
+    assert!(room.frame(Mood::Work) > 0.99);
+    assert_eq!(room.loads, pool[..2]);
+    // In the middle, twice over: the old one goes on until the third sounds.
+    let mut room = Room::new(0.2, &[&pool[1], &pool[2]]);
+    // It has to load and come in first.
+    for _ in 0..ROOM_FPS * 3 {
+        room.frame(Mood::Work);
+    }
+    while room.loads.len() < 4 {
+        assert!(room.frame(Mood::Work) > 0.78, "{} s", room.now);
+        assert!(room.now < 300.0, "{:?}", room.loads);
+    }
+    assert_eq!(room.loads, pool);
+    // Over two hours they are tried now and then, and the rest play.
+    for _ in 0..ROOM_FPS * 7_200 {
+        assert!(room.frame(Mood::Work) > 0.78, "{} s", room.now);
+    }
+    let tries = |cue: &String| room.loads.iter().filter(|one| *one == cue).count();
+    let tries: Vec<usize> = pool.iter().map(tries).collect();
+    assert!(tries[0] > 10 && tries[3] > 10, "{tries:?}");
+    assert!(
+        tries[1..3].iter().all(|n| (5..=13).contains(n)),
+        "{tries:?}"
+    );
+}
+
+#[test]
+fn a_mood_without_a_tune_that_loads_keeps_the_last_and_tries_now_and_then() {
+    let manifest = manifest();
+    // The fight's all fail: the work's goes on, and nothing is silent.
+    let fight: Vec<&str> = manifest.pools["fight"].iter().map(String::as_str).collect();
+    let mut room = Room::new(0.2, &fight);
+    // It has to load and come in first.
+    for _ in 0..ROOM_FPS * 3 {
+        room.frame(Mood::Work);
+    }
+    for _ in 0..ROOM_FPS * 3_600 {
+        assert!(room.frame(Mood::Fight) > 0.99, "{} s", room.now);
+    }
+    let tries = room.loads.iter().filter(|cue| fight.contains(&&***cue));
+    let tries = tries.count();
+    // Every half minute, and the few seconds each is waited for.
+    assert!((100..=130).contains(&tries), "{tries}");
+    // Back at work, its own go on, from one mood to another at first.
+    let before = room.loads.len();
+    for _ in 0..ROOM_FPS * 600 {
+        assert!(room.frame(Mood::Work) > 0.47, "{} s", room.now);
+    }
+    assert!(room.loads.len() > before);
+    // The fight's load again: one is there within the next try.
+    room.broken.clear();
+    let back = room.now;
+    while !room.sounding().any(|(cue, ..)| fight.contains(&cue)) {
+        assert!(room.frame(Mood::Fight) > 0.47, "{} s", room.now);
+        assert!(room.now < back + 40.0);
+    }
+
+    // With no music at all a tune is tried every three quarters of a minute.
+    let all: Vec<&str> = manifest.music.keys().map(String::as_str).collect();
+    let mut room = Room::new(0.2, &all);
+    for _ in 0..4 {
+        for mood in Mood::ALL {
+            for _ in 0..ROOM_FPS * 600 {
+                room.frame(mood);
+            }
+        }
+    }
+    let tries = room.loads.len();
+    assert!((120..=240).contains(&tries), "{tries} in two hours");
+    // Once they load, the music begins.
+    room.broken.clear();
+    let back = room.now;
+    while room.frame(Mood::Home) < 0.99 {
+        assert!(room.now < back + 50.0);
+    }
+}
+
+/// A web page's first tunes: each takes long to load, or the browser holds every
+/// sound back until the first click. The music begins as soon as it can, and
+/// goes on.
+#[test]
+fn the_music_begins_however_late_it_can() {
+    for mood in Mood::ALL {
+        let heard = |room: &mut Room| {
+            while room.sounding().count() == 0 {
+                room.frame(mood);
+                assert!(room.now < 8_000.0, "{mood:?}: never");
+            }
+            let heard = room.now;
+            // It comes in, and stays for good.
+            for _ in 0..ROOM_FPS * 3 {
+                room.frame(mood);
+            }
+            for _ in 0..ROOM_FPS * 1_800 {
+                let loud = room.frame(mood);
+                // Where no other loads in time, a tune goes round, its own quiet
+                // ending with it.
+                let round = room.load > 2.5 && room.sounding().any(|(.., gain)| gain > 0.99);
+                assert!(loud > 0.78 || round, "{mood:?}, {} s", room.now);
+            }
+            heard
+        };
+        // As soon as the first has loaded, up to the time each is given.
+        for load in [0.0, 4.0, 10.0, 14.0] {
+            let at = heard(&mut Room::new(load, &[]));
+            assert!(at < load + 0.2, "{mood:?}: {load} s to load, heard at {at}");
+        }
+        // Slower still, whichever was asked for last is waited for longer.
+        for load in [16.0, 25.0, 40.0] {
+            let at = heard(&mut Room::new(load, &[]));
+            assert!(at < 105.0, "{mood:?}: {load} s to load, heard at {at}");
+        }
+        // The first click, at any moment of the tries.
+        for click in [3.0, 15.0, 47.0, 80.0, 299.0, 3_600.0, 7_201.0] {
+            let mut room = Room::new(0.3, &[]);
+            room.click = click;
+            let at = heard(&mut room);
+            assert!(
+                at < click + 0.5,
+                "{mood:?}: click at {click}, heard at {at}"
+            );
+        }
+    }
+}
+
+/// An hour away with the page standing still, from any moment of a tune's turn, a
+/// change or a load: a tune is heard within seconds of the return.
+#[test]
+fn an_hour_away_leaves_a_tune_playing() {
+    for mood in Mood::ALL {
+        for then in Mood::ALL {
+            for before in [0.05, 0.5, 1.6, 30.0, 206.0, 214.0, 216.5, 240.0, 700.0] {
+                let mut room = Room::new(0.9, &[]);
+                while room.now < before {
+                    room.frame(mood);
+                }
+                room.now += 3_600.0;
+                let back = room.now;
+                while room.now < back + 3.5 {
+                    room.frame(then);
+                }
+                for _ in 0..ROOM_FPS * 600 {
+                    let loud = room.frame(then);
+                    // The first tune may still be coming in as its mood changes.
+                    let least = if room.now < back + 6.0 { 0.25 } else { 0.47 };
+                    assert!(loud > least, "{mood:?}, {before} s: {} s", room.now - back);
+                }
+            }
+        }
+    }
+}
+
+/// An hour behind another window with the music's volume at 0: the tunes go on
+/// one after the other all the while, so there is one as both are over.
+#[test]
+fn an_hour_muted_and_unseen_leaves_a_tune_playing() {
+    let mut h = in_the_world();
+    open(&mut h, "settings");
+    click_volume(&mut h, MUSIC, VolumePart::Mute);
+    h.system(SystemEvent::FocusLost);
+    // Three steps a frame.
+    for _ in 0..3_600 * 20 {
+        h.frame(&[], 0.05);
+    }
+    h.system(SystemEvent::FocusGained);
+    click_volume(&mut h, MUSIC, VolumePart::Mute);
+    h.steps(60 * 5);
+    assert!(h.ctx().volume(MUSIC) > 0);
+    let last = tracks(&h).pop();
+    let clock = h.music_clock().map(|clock| clock.cue.clone());
+    assert_eq!(clock, last);
+    let state = h.game().music();
+    assert_eq!(state.target().map(str::to_owned), last);
+    assert!(tracks(&h).len() > 12, "{:?}", tracks(&h));
+}
+
+/// Behind other windows the page of the web stands still while its music, only
+/// muted, plays on: back at the game the same tune goes on, and still gives way
+/// before its quiet ending.
+#[test]
+fn a_return_to_the_window_keeps_the_tune_going() {
+    let fight = manifest().pools[Mood::Fight.pool()].clone();
+    let mut room = Room::new(0.2, &[]);
+    while room.loads.len() < 3 || room.sounding().count() > 1 {
+        room.frame(Mood::Fight);
+    }
+    // The third plays once, and dies away.
+    assert!(room.tunes.quiet_ends_ms.contains_key(&fight[2]));
+    room.now += 30.0;
+    room.frame(Mood::Fight);
+    assert_eq!(room.loads, fight[..3]);
+    while room.loads.len() < 4 || room.sounding().count() > 1 {
+        assert!(room.frame(Mood::Fight) > 0.78, "{} s", room.now);
+    }
+    assert_eq!(room.loads, fight);
+}
+
+#[test]
+fn every_tune_with_a_quiet_ending_is_one_of_the_games() {
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let tunes = Tunes::of(&ctx.game);
+    let manifest = manifest();
+    assert_eq!((tunes.out_ms, tunes.in_ms), (4_000, 2_000));
+    assert_eq!(tunes.quiet_ends_ms.len(), 2);
+    for (cue, quiet) in &tunes.quiet_ends_ms {
+        // Its turn is once round, and the next is there before the quiet.
+        let length = manifest.music[cue].length_ms;
+        assert!(tunes.lead_ms(cue) >= quiet + tunes.in_ms, "{cue}");
+        let turn = u64::from(length - tunes.lead_ms(cue));
+        assert_eq!(tunes.turn_ms(cue, length), turn, "{cue}");
+    }
 }
 
 /// Says the sounds of `events` in a new world, and gives the frame each is

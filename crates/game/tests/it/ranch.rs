@@ -145,7 +145,7 @@ fn the_rounds_empty_the_stores_and_go_back_to_the_work_before() {
 }
 
 #[test]
-fn an_animal_is_sold_in_two_presses_and_a_kept_one_not() {
+fn an_animal_is_sold_in_two_presses_and_a_locked_one_not() {
     let mut h = ranch(cheats::RANCH);
     let last = |h: &H| {
         let pen = view(h).homes[0].clone();
@@ -154,7 +154,7 @@ fn an_animal_is_sold_in_two_presses_and_a_kept_one_not() {
     let before = view(&h).homes[0].animals.len();
     let hen = last(&h);
     press(&mut h, hen);
-    press_on(&mut h, "Keep");
+    press_on(&mut h, "Lock");
     let sell = |h: &H| {
         let buttons = view(h).sheet.buttons;
         there(
@@ -164,7 +164,7 @@ fn an_animal_is_sold_in_two_presses_and_a_kept_one_not() {
         )
     };
     assert!(!sell(&h).button.enabled);
-    press_on(&mut h, "Stop keeping");
+    press_on(&mut h, "Unlock");
     press_on(&mut h, "Sell");
     assert_eq!(view(&h).homes[0].animals.len(), before, "asked first");
     assert!(sell(&h).danger);
@@ -282,13 +282,38 @@ fn hint_of(h: &mut H, label: &str) -> (String, bool) {
     (shell(h).view().hint.clone(), !button.button.enabled)
 }
 
+/// The next pen and a pen's wider yard say what they take first and then what
+/// there is, in their narrow columns too.
+#[test]
+fn a_pen_says_what_it_needs_and_what_there_is() {
+    let mut h = ranch(cheats::RANCH_NEW);
+    press(&mut h, item::BUILD);
+    for full in [false, true] {
+        if full {
+            crate::fill_the_bank(sim(&mut h));
+            h.steps(2);
+        }
+        let view = view(&h);
+        let next = view.homes.iter().find_map(|home| home.build.as_ref());
+        let next = &there(next).0;
+        assert_eq!(next[1].takes, "Needs 40");
+        assert_eq!(next[1].short, !full);
+        crate::both_halves(&h, next);
+        assert_eq!(view.sheet.needs.len(), 3);
+        crate::both_halves(&h, &view.sheet.needs);
+    }
+}
+
 #[test]
 fn a_button_that_is_off_says_why_and_sounds_so() {
     let mut h = ranch(cheats::RANCH_NEW);
     press(&mut h, item::BUILD);
     // 16 nails are left of 40.
     let because = |why: &str| (why.to_owned(), true);
-    assert_eq!(hint_of(&mut h, "Widen"), because("Iron nails 16 of 24"));
+    assert_eq!(
+        hint_of(&mut h, "Widen"),
+        because("Iron nails: 24 needed, 16 in bank")
+    );
     // A rooster lays nothing.
     assert_eq!(hint_of(&mut h, "Hen"), ("Gives eggs".to_owned(), false));
     let (rooster, _) = hint_of(&mut h, "Rooster");
@@ -316,7 +341,7 @@ fn a_button_that_is_off_says_why_and_sounds_so() {
     press_on(&mut h, "Pair");
     press_on(&mut h, "Pair");
     assert_eq!(hint_of(&mut h, "Pair"), because("Carrying already"));
-    let stays = because("It is kept, carrying young or at work");
+    let stays = because("It is locked, carrying young or at work");
     assert_eq!(hint_of(&mut h, "Sell"), stays);
     // A click on it is heard as one on any button that is off.
     let sell = view(&h).sheet.buttons.into_iter();

@@ -1102,3 +1102,57 @@ fn the_away_report_tells_of_a_repair_whose_material_is_off() {
         line(&sim)
     );
 }
+
+/// The window says what its switches hold for: two choices, one of them lit, and a click on
+/// the other changes it. Fuel is one choice, and says so (ticket 0727).
+#[test]
+fn the_window_says_what_its_switches_hold_for() {
+    let ctx = game();
+    let mut sim = open(&ctx.game.own);
+    let content = sim.content.clone();
+    let text = Text::over(&ctx, &content.text);
+    let fmt = game::fmt::Fmt::of(&ctx);
+    let list = |sim: &Sim, by, tag| {
+        let view = game::shell::modal::build(&ModalOpen::Allow(by, tag), sim, &text, &fmt);
+        let ModalBody::Allow(list) = view.body else {
+            panic!("another window");
+        };
+        (list, view.buttons)
+    };
+    let holds = |list: &game::view::overlay::AllowView| -> Vec<bool> {
+        list.scopes.iter().map(|b| b.lit).collect()
+    };
+    for (by, tag) in takers(&content) {
+        let (list, buttons) = list(&sim, by, tag);
+        let at = format!("{by:?} any {}", content.tags.name(tag));
+        assert!(buttons.iter().any(|b| b.label == "Reset"), "{at}");
+        if allow::for_all(&content, tag) {
+            assert!(
+                list.scopes.is_empty() && list.about.contains("all recipes"),
+                "{at}"
+            );
+            continue;
+        }
+        assert_eq!(
+            (list.head.as_str(), list.about.as_str()),
+            ("Applies To", ""),
+            "{at}"
+        );
+        assert_eq!(holds(&list), [true, false], "{at}");
+        if matches!(by, Taker::Action(_)) {
+            assert_eq!(list.scopes[0].label, "This Recipe", "{at}");
+            assert_eq!(list.scopes[1].label, "All Recipes", "{at}");
+        }
+    }
+    let logs = content.tags.get("log").unwrap();
+    let (shaft, _) = content.actions.find("carve_shaft").unwrap();
+    let by = Taker::Action(shaft);
+    for (press, then) in [(1, [false, true]), (0, [true, false])] {
+        let Intent::Run(command) = list(&sim, by, logs).0.scope_opens[press].clone() else {
+            panic!("a choice changes a setting");
+        };
+        run(&mut sim, &command, "a click");
+        assert_eq!(holds(&list(&sim, by, logs).0), then);
+        assert_eq!(allow::everywhere(&content, &sim.world, logs), then[1]);
+    }
+}

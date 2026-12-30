@@ -214,7 +214,7 @@ Never `shuyi`, `shuyi-ui`, `shuyi-app`, `macroquad`, `rand` (the layers test fai
 (CSV/TSV → RON drafts into `private/files/content/`, T26).
 
 `crates/game/files/`: `en.ron`, `keymap.ron`, `palette.ron`, `font/` (Terminus 16 atlas),
-`audio.ron`, `sfx/`, `content/**` (the tuning, tree, shops, materials and creatures the
+`audio.ron`, `tunes.ron`, `sfx/`, `content/**` (the tuning, tree, shops, materials and creatures the
 game plays with; most items, actions and texts are private), `skin/glyphs.ron`, `skin/icons.ron`
 (empty public; real one private).
 
