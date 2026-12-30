@@ -28,6 +28,7 @@ use rules::refusal::Refusal;
 use rules::units::{Chance, Pts};
 use rules::{Sim, farm, fires, kitchen};
 use serde::Serialize;
+use shuyi::prelude::GameData as _;
 
 use super::bank::Fact;
 use super::{action_icon, action_name, homestead, item_name, refusal_text, tool_name};
@@ -139,13 +140,53 @@ pub struct Page {
 pub struct Almanac {
     /// What it knows.
     pub index: Index,
+    /// Each item's name and each action's, by its number: a page names hundreds of them.
+    items: Vec<Named>,
+    actions: Vec<Named>,
+}
+
+/// A name of the content's.
+#[derive(Clone, Debug)]
+struct Named {
+    /// Its text key.
+    key: String,
+    /// It.
+    text: String,
+}
+
+impl Named {
+    // check-text: not player text, text keys
+    fn of(content: &Content, sort: &str, id: &str) -> Named {
+        let key = [sort, id].concat();
+        let text = crate::text::pick(None, &content.text, &key);
+        Named { key, text }
+    }
+
+    /// It as [`Text::get`] has it: the UI's own text for the key comes first.
+    fn get(&self, text: &Text<'_>) -> String {
+        if text.ctx().game.lang().has(&self.key) {
+            return text.get(&self.key);
+        }
+        self.text.clone()
+    }
 }
 
 impl Almanac {
     /// The Almanac of `content`.
     pub fn of(content: &Content) -> Almanac {
-        let index = Index::of(content);
-        Almanac { index }
+        let items = content.items.iter();
+        let actions = content.actions.iter();
+        Almanac {
+            index: Index::of(content),
+            // check-text: not player text, text keys
+            items: items
+                .map(|(_, def)| Named::of(content, "item.", &def.id))
+                .collect(),
+            // check-text: not player text, text keys
+            actions: actions
+                .map(|(_, def)| Named::of(content, "action.", &def.id))
+                .collect(),
+        }
     }
 
     /// Every page there is, those of secrets too.
@@ -207,7 +248,9 @@ impl Almanac {
             sim,
             text,
             fmt,
-            levels: RefCell::default(),
+            asks: RefCell::default(),
+            takes: RefCell::default(),
+            roles: RefCell::default(),
         };
         match entry {
             Entry::Item(item) => writer.item(item, &mut page),
@@ -274,11 +317,20 @@ impl Almanac {
         Row {
             leads: entry,
             icon: self.icon(sim, entry),
-            name: name(&sim.content, entry, text),
+            name: self.name(&sim.content, entry, text),
             amount: String::new(),
             note: String::new(),
             locked: self.lock(sim, entry).map_or_default(words),
             skill: None,
+        }
+    }
+
+    /// The name of `entry`: for this module, which asks [`Almanac::secret`] first.
+    fn name(&self, content: &Content, entry: Entry, text: &Text<'_>) -> String {
+        match entry {
+            Entry::Item(id) => self.items[usize::from(id.0)].get(text),
+            Entry::Recipe(id) => self.actions[usize::from(id.0)].get(text),
+            _ => name(content, entry, text),
         }
     }
 
@@ -296,9 +348,9 @@ impl Almanac {
         let content = &sim.content;
         let work = |id: ActionId| {
             let def = content.actions.get(id);
-            let station = def.station.filter(|p| !sim.has_station(*p));
             let unmet = sim.first_unmet(&def.requires).cloned();
-            unmet.or_else(|| station.map(Req::Station))
+            let station = || def.station.filter(|p| !sim.has_station(*p));
+            unmet.or_else(|| station().map(Req::Station))
         };
         match entry {
             Entry::Recipe(id) => work(id),
@@ -356,15 +408,23 @@ const fn makes(def: &ActionDef) -> bool {
     matches!(def.kind, ActionKind::Make | ActionKind::Burn) && !def.inputs.is_empty()
 }
 
+/// Stands for a level in a text that is filled in once for all of them.
+// check-text: not player text, a placeholder
+const LEVEL: &str = "{level}";
+
 /// What a page is written with.
 struct Writer<'a> {
     of: &'a Almanac,
     sim: &'a Sim,
     text: &'a Text<'a>,
     fmt: &'a Fmt,
-    /// What the levels asked for are called: a long page asks for the same
-    /// ones many times.
-    levels: RefCell<BTreeMap<(SkillId, Pts), String>>,
+    /// What a level of each skill asked for is called, in parts: the level goes between
+    /// them. A long page asks for hundreds, and to fill in a text is what costs the most.
+    asks: RefCell<BTreeMap<SkillId, Vec<String>>>,
+    /// How many are taken, in words, by the number.
+    takes: RefCell<BTreeMap<u32, String>>,
+    /// The words for what things are taken for.
+    roles: RefCell<BTreeMap<Role, String>>,
 }
 
 /// A row to write: where it leads, how many, and what for.
@@ -373,27 +433,40 @@ type Line = (Entry, String, String);
 impl Writer<'_> {
     /// `entry` as a row.
     fn row(&self, entry: Entry) -> Row {
-        let words = |req: Req| refusal_text(self.sim, &Refusal::Locked(req), self.text);
         self.of
             .row_with(self.sim, entry, self.text, |req| match req {
                 Req::Skill(skill, level) => {
-                    let mut levels = self.levels.borrow_mut();
-                    let own = levels.entry((skill, level));
-                    own.or_insert_with(|| words(req)).clone()
+                    let mut asks = self.asks.borrow_mut();
+                    let own = asks.entry(skill);
+                    let words = own.or_insert_with(|| {
+                        let words = super::needs_skill(self.sim, skill, LEVEL, self.text);
+                        words.split(LEVEL).map(str::to_owned).collect()
+                    });
+                    words.join(&level.whole().to_string())
                 }
-                _ => words(req),
+                _ => refusal_text(self.sim, &Refusal::Locked(req), self.text),
             })
     }
 
     /// The section `key` of `lines`, each page once: secrets are left out and
     /// counted.
     fn section(&self, key: &'static str, lines: impl IntoIterator<Item = Line>) -> Section {
-        let (mut rows, mut seen) = (Vec::new(), BTreeSet::new());
+        let lines = lines.into_iter();
+        let mut rows = Vec::with_capacity(lines.size_hint().1.unwrap_or(0));
+        // There are only a few notes, so each is kept once and known by its place.
+        let (mut notes, mut seen): (Vec<String>, _) = (Vec::new(), BTreeSet::new());
         let mut dishes = BTreeSet::new();
         for (entry, amount, note) in lines {
             if let Some(dish) = self.of.dish(self.sim, entry) {
                 dishes.insert(dish);
-            } else if seen.insert((entry, note.clone())) {
+                continue;
+            }
+            let at = notes.iter().position(|own| *own == note);
+            let at = at.unwrap_or_else(|| {
+                notes.push(note.clone());
+                notes.len() - 1
+            });
+            if seen.insert((entry, at)) {
                 let row = self.row(entry);
                 rows.push(Row {
                     amount,
@@ -435,8 +508,12 @@ impl Writer<'_> {
         if n == 0 {
             return String::new();
         }
-        let n = self.fmt.count(i64::from(n));
-        self.text.ctx().text_with("almanac.takes_n", &[("n", &n)])
+        let words = || {
+            let n = self.fmt.count(i64::from(n));
+            self.text.ctx().text_with("almanac.takes_n", &[("n", &n)])
+        };
+        let mut takes = self.takes.borrow_mut();
+        takes.entry(n).or_insert_with(words).clone()
     }
 
     /// `level` in words; nothing for none.
@@ -485,7 +562,9 @@ impl Writer<'_> {
             Role::Ground => "almanac.role.ground",
             Role::Compost => "almanac.role.compost",
         };
-        self.text.get(key)
+        let mut roles = self.roles.borrow_mut();
+        let own = roles.entry(role);
+        own.or_insert_with(|| self.text.get(key)).clone()
     }
 
     /// The page of what is made at `by`: the thing itself, a project, else

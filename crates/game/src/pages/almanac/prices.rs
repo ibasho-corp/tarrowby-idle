@@ -94,9 +94,8 @@ fn size(sim: &Sim, item: ItemId, ql: Ql) -> Option<u64> {
     Goods::new(&sim.content, kind, Mult::ONE, lot((1, ql))).bundle()
 }
 
-/// What `units` of `item` pay, sold at once.
-fn pays(sim: &Sim, item: ItemId, units: (u64, Ql)) -> u64 {
-    let better = mods::prices(&sim.content, &sim.world);
+/// What `units` of `item` pay, sold at once, with `better` prices.
+fn pays(sim: &Sim, item: ItemId, better: Mult, units: (u64, Ql)) -> u64 {
     let kind = (item, Rarity::Common);
     Goods::new(&sim.content, kind, better, lot(units)).pays().0
 }
@@ -113,6 +112,7 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
         yours: text.get("almanac.yours"),
         ..SellsView::default()
     };
+    let better = mods::prices(&sim.content, &sim.world);
     let own = best(sim, item);
     let near = own.and_then(|own| {
         let off = |step: &u32| (step * Ql::SCALE).abs_diff(own.0);
@@ -123,7 +123,7 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
         for points in STEPS {
             let ql = Ql(points * Ql::SCALE);
             let mut row = |count: u64, bundle: bool| {
-                let copper = pays(sim, item, (count, ql));
+                let copper = pays(sim, item, better, (count, ql));
                 let n = many(fmt, count);
                 let method = match (bundle, count) {
                     (true, _) => text.ctx().text_with("almanac.bundle_of", &[("n", &n)]),
@@ -153,7 +153,7 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
                 continue;
             }
             let one = row(1, false);
-            if pays(sim, item, (AT_ONCE, ql)) > one * AT_ONCE {
+            if pays(sim, item, better, (AT_ONCE, ql)) > one * AT_ONCE {
                 row(AT_ONCE, false);
             }
         }
