@@ -203,6 +203,17 @@ fn full_body(kit: &mut Kit<'_>, lines: &[String], body: Rect) {
 /// what the choice holds for, each a `MODAL` hit from [`hit::SCOPE`] on, and a line.
 fn allow_words(kit: &mut Kit<'_>, view: &AllowView, body: Rect) {
     let (mut x, top) = (body.x, body.y - S2);
+    if !view.head.is_empty() {
+        let line = Rect::new(x, top, body.w, BUTTON);
+        kit.text(
+            Face::Body,
+            &view.head,
+            x,
+            kit.middle(Face::Body, line),
+            Ink::Tan,
+        );
+        x += kit.width(Face::Body, &view.head) + S3;
+    }
     for (item, scope) in (hit::SCOPE..).zip(&view.scopes) {
         let w = kit.button_width(&scope.label).min(body.x + body.w - x);
         let at = Rect::new(x, top, w, BUTTON);

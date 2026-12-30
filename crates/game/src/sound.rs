@@ -9,8 +9,8 @@
 //! a mood a pool of tracks. The music follows the page once the player has
 //! stayed on it ([`settles`]): between calm pages after [`CALM_TICKS`], so a
 //! visit to the bank doesn't cut a tune, and into a fight's page or out of one
-//! almost at once. A track gives way to its pool's next after a few times round
-//! ([`TURN_MS`]) and a silence ([`QUIET_TICKS`]).
+//! almost at once. A track gives way to its pool's next after a few times round,
+//! with no silence between them ([`music`]).
 //!
 //! What belongs to a place is heard on its pages ([`Mood::heard_on`]): a fight's
 //! blows and its music on the fight's, whatever goes on elsewhere. News is heard
@@ -33,7 +33,7 @@ use rules::projects::ProjectEvent;
 use rules::state::{Activity, Rarity};
 use rules::veins::VeinEvent;
 use rules::{Command, Sim, improve};
-use shuyi::prelude::{Ctx, GameData};
+use shuyi::prelude::Ctx;
 use shuyi::ui::audio::groups::{MASTER, MUSIC, SFX};
 use shuyi::ui::frame::Hit;
 
@@ -44,6 +44,10 @@ use crate::shell::modal::hit;
 use crate::skin::widget;
 use crate::view::PageView;
 use crate::view::work::Motion;
+
+pub mod music;
+
+use music::Music;
 
 /// The sound group of work's own sounds, in `files/audio.ron`.
 // check-text: not player text, a sound group's id
@@ -245,15 +249,6 @@ pub const LEAVE_TICKS: u64 = 30;
 /// How long another calm page's must before the music follows it: 20 seconds, so
 /// a visit to the bank or the shop leaves the tune playing.
 pub const CALM_TICKS: u64 = 20 * 60;
-/// The silence after each track's turn: a minute.
-pub const QUIET_TICKS: u64 = 60 * 60;
-/// A track plays whole times round until at least this long, then gives
-/// way to its pool's next.
-pub const TURN_MS: u32 = 210_000;
-/// A track shorter than this goes round [`MOST_ROUNDS`] times at most.
-const SHORT_MS: u32 = 60_000;
-/// The most a short track goes round in a turn.
-const MOST_ROUNDS: u64 = 3;
 /// How long after your blow the foe's is heard when both land in one step,
 /// in ticks: a fifth of a second, so each is heard.
 pub const ANSWER_TICKS: u64 = 12;
@@ -350,37 +345,14 @@ struct Cue {
     of: Option<Mood>,
 }
 
-/// The track playing for the shell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Playing {
-    mood: Mood,
-    /// When its turn, or the silence after it, is over.
-    until: u64,
-    /// Whether it is that silence.
-    quiet: bool,
-}
-
-/// What the music does now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Turn {
-    /// This track starts.
-    Play(String),
-    /// The one playing fades out, and nothing follows for a while.
-    Quiet,
-}
-
-/// The shell's sounds.
+/// A screen's sounds: the shell's, and the title's music.
 #[derive(Clone, Debug, Default)]
 pub struct Sounds {
-    /// Ticks since the shell opened.
+    /// Ticks since the screen opened.
     now: u64,
     /// Cues to play.
     waiting: Vec<Cue>,
-    playing: Option<Playing>,
-    /// The mood asked for now that isn't the one playing, since when.
-    asked: Option<(Mood, u64)>,
-    /// The next track of each mood's pool, as [`Mood::ALL`].
-    next: [usize; Mood::ALL.len()],
+    music: Music,
 }
 
 impl Sounds {
@@ -509,76 +481,7 @@ impl Sounds {
             }
             cue.at > now
         });
-        match self.track(ctx, mood) {
-            Some(Turn::Play(track)) => ctx.audio.play_music(&track),
-            Some(Turn::Quiet) => ctx.audio.stop_music(),
-            None => {}
-        }
-    }
-
-    /// What the music changes to now, if it is time to.
-    fn track(&mut self, ctx: &Ctx<Data>, mood: Mood) -> Option<Turn> {
-        let now = self.now;
-        if let Some(playing) = &mut self.playing {
-            if playing.mood == mood {
-                self.asked = None;
-                if now < playing.until {
-                    return None;
-                }
-                if !playing.quiet {
-                    (playing.until, playing.quiet) = (now + QUIET_TICKS, true);
-                    return Some(Turn::Quiet);
-                }
-            } else {
-                let settled = settles(playing.mood, mood);
-                let since = match self.asked {
-                    Some((asked, since)) if asked == mood => since,
-                    _ => now,
-                };
-                self.asked = Some((mood, since));
-                if now - since < settled {
-                    return None;
-                }
-            }
-        }
-        self.asked = None;
-        let manifest = ctx.game.audio_manifest();
-        let pool = manifest.pools.get(mood.pool())?;
-        let next = Mood::ALL.iter().position(|m| *m == mood)?;
-        let turn = self.next.get_mut(next)?;
-        let cue = pool.get(*turn % pool.len().max(1))?;
-        *turn = turn.wrapping_add(1);
-        let length = manifest.music.get(cue).map_or(TURN_MS, |m| m.length_ms);
-        self.playing = Some(Playing {
-            mood,
-            until: now + turn_ticks(length, manifest.music_fade_ms),
-            quiet: false,
-        });
-        Some(Turn::Play(cue.clone()))
-    }
-}
-
-/// How long a track `length_ms` long plays, in ticks: whole times round,
-/// less the `fade_ms` it goes out over.
-fn turn_ticks(length_ms: u32, fade_ms: u32) -> u64 {
-    let length = u64::from(length_ms.max(1));
-    let rounds = u64::from(TURN_MS).div_ceil(length);
-    let short = length_ms < SHORT_MS;
-    let round = length
-        * if short {
-            rounds.min(MOST_ROUNDS)
-        } else {
-            rounds
-        };
-    round.saturating_sub(u64::from(fade_ms)) * 60 / 1_000
-}
-
-/// Plays the title's music: the home's first track, which the shell's home
-/// pages go on with.
-pub fn title(ctx: &mut Ctx<Data>) {
-    let pools = &ctx.game.audio_manifest().pools;
-    if let Some(cue) = pools.get(Mood::Home.pool()).and_then(|p| p.first()) {
-        ctx.audio.play_music(cue);
+        self.music.frame(ctx, ticks, mood);
     }
 }
 

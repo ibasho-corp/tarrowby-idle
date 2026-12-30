@@ -149,6 +149,8 @@ and on each item; all of it the agent's defaults, Nick's to change):
   for a bandage to 35 for the best, x0.6 to x1.4 by quality and x0.8 to x1.3
   by Healing. Then the hands are busy for 90 seconds. A badly made try, by
   skill against the dressing's level, heals half.
+  They begin with nettles: one nettle is a thread, a thread a cloth, a cloth 8 to 10
+  bandages, and the first three places to forage have nettles (ticket 0726).
 - **Salves** go on after a kill, a retreat or a fall from 20 wounds, one at a
   time: wounds heal 40% to 150% faster for 15 minutes of having wounds.
 - **Tonics** are drunk as a foe comes and last 30 minutes of fighting: swings,

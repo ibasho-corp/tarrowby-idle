@@ -945,10 +945,20 @@ fn widening(at: &At<'_>, pen: u8, sheet: &mut PenSheet, buttons: &mut Buttons<'_
     sheet.needs = built_of(at, &goods);
     let widen = Act::Do(RanchCmd::Widen { pen });
     let widen = buttons.add(at.text.get("ranch.widen"), able, false, widen);
-    let lacks = sheet.needs.iter().filter(|n| n.short);
-    // check-text: not a data name, the view's words in the player's language
-    let lacks: Vec<String> = lacks.map(|n| format!("{} {}", n.name, n.count)).collect();
-    sheet.buttons.push(widen.or(|| lacks.join(", ")));
+    let lacks = sheet.needs.iter().zip(&goods).filter(|(n, _)| n.short);
+    let lacks = lacks.map(|(need, &(_, n, _))| {
+        // check-text: not a data name, the view's words in the player's language
+        let name = &need.name;
+        let n = at.count(n);
+        let words = [
+            ("name", &name as _),
+            ("n", &n as _),
+            ("has", &need.has as _),
+        ];
+        at.say("need.lacks", &words)
+    });
+    let lacks: Vec<String> = lacks.collect();
+    sheet.buttons.push(widen.or(|| lacks.join(" · ")));
 }
 
 /// How the kind `species` of pen `pen` breeds, on the pen's sheet: that a pair
@@ -1144,7 +1154,7 @@ fn animal_sheet(at: &At<'_>, id: AnimalId, parting: bool, buttons: &mut Buttons<
         animal: id,
         on: !a.keep,
     };
-    let label = if a.keep { "ranch.unkeep" } else { "ranch.keep" };
+    let label = if a.keep { "ranch.unlock" } else { "ranch.lock" };
     add(label, None, false, Act::Do(keep));
     let label = text.get(if beast { "ranch.free" } else { "ranch.sell" });
     let part = Act::Mode(Mode::Part);

@@ -940,7 +940,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         (String::new(), String::new())
     } else {
         let n = fmt.an_hour(if def.project.is_some() {
-            // The courses laid.
+            // The steps done.
             let hour = STEPS_PER_SECOND * 3_600_000 * u64::from(chance_ppb);
             hour / u64::from(plan.steps).max(1) / u64::from(CHANCE_SCALE)
         } else {

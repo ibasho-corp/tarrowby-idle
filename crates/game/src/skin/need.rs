@@ -16,6 +16,9 @@ use super::space::S2;
 use super::{Face, Ink, Kit, Rim, widget};
 use crate::pages::need::NeedView;
 
+/// The least height of something needed whose count takes two lines.
+pub const THREE: i32 = 50;
+
 /// What something needed is painted on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum On {
@@ -37,7 +40,9 @@ impl On {
 
 impl Kit<'_> {
     /// `need` over `r`: a tray `side` wide in its middle, beside it the name
-    /// over the count.
+    /// over the count. In a narrow place the count takes two lines, what is
+    /// needed and what there is, or where `r` is low too ([`THREE`]) the
+    /// first half stands before the name.
     // check-text: not a data name, the view's words in the player's language
     pub fn need(&mut self, need: &NeedView, side: i32, r: PxRect, on: On) {
         let tray = Rect::new(r.x, r.y + (r.h - side) / 2 / 2 * 2, side, side);
@@ -45,24 +50,44 @@ impl Kit<'_> {
         let (short, held) = on.inks();
         let x = tray.x + side + S2;
         let room = r.x + r.w - S2 - x;
-        // In a low place its two lines stand closer.
-        let step = if r.h < 38 { 17 } else { 19 };
-        let top = r.y + (r.h - 19 - step) / 2;
-        let name = self.fitted(Face::Note, &need.name, room);
-        self.text(Face::Note, &name, x, top, short);
-        let ink = if need.short { short } else { held };
         // Where it is had is said where there is room for it.
-        let words = if need.short && self.link_width(Face::Note, &need.full) <= room {
+        let fits = |words: &str| self.link_width(Face::Note, words) <= room;
+        let words = if need.short && fits(&need.full) {
             &need.full
         } else {
             &need.count
         };
-        self.need_words(need, words, (Face::Note, ink), (x, top + step), room);
+        let halves = !need.has.is_empty() && !fits(words);
+        let three = halves && r.h >= THREE;
+        // In a low place its lines stand closer.
+        let (step, lines) = match (three, r.h < 38) {
+            (true, _) => (16, 3),
+            (false, true) => (17, 2),
+            (false, false) => (19, 2),
+        };
+        let top = r.y + (r.h - 19 - step * (lines - 1)) / 2;
+        let name = if halves && !three {
+            &need.amount
+        } else {
+            &need.name
+        };
+        let name = self.fitted(Face::Note, name, room);
+        self.text(Face::Note, &name, x, top, short);
+        let ink = if need.short { short } else { held };
+        let (mut words, mut y) = (words, top + step);
+        if three {
+            self.text(Face::Note, &need.takes, x, y, ink);
+            y += step;
+        }
+        if halves {
+            words = &need.has;
+        }
+        self.need_words(need, words, (Face::Note, ink), (x, y), room);
         self.need_hit(need, Rect::new(r.x, r.y, r.w - S2, r.h));
     }
 
     /// `need` in the one line `r`, where there is little room: its icon small,
-    /// its name, and at the right how many are held.
+    /// how many it takes and its name, and at the right how many are held.
     // check-text: not a data name, the view's words in the player's language
     pub fn need_row(&mut self, need: &NeedView, r: PxRect, on: On) {
         let (stands_out, held) = on.inks();
@@ -74,16 +99,21 @@ impl Kit<'_> {
             (true, On::Leather) => Ink::Danger,
             (true, On::Vellum) => Ink::ScriptDanger,
         };
-        let wide = if need.leads() {
-            self.link_width(Face::Note, &need.count)
+        let (name, count) = if need.has.is_empty() {
+            (&need.name, &need.count)
         } else {
-            self.width(Face::Note, &need.count)
+            (&need.amount, &need.has)
+        };
+        let wide = if need.leads() {
+            self.link_width(Face::Note, count)
+        } else {
+            self.width(Face::Note, count)
         };
         let from = r.x + r.w - wide;
-        self.need_words(need, &need.count, (Face::Note, ink), (from, y), wide);
+        self.need_words(need, count, (Face::Note, ink), (from, y), wide);
         let x = icon.x + icon.w + S2;
         let mark = if need.chosen { 18 + S2 } else { 0 };
-        let name = self.fitted(Face::Note, &need.name, from - S2 - mark - x);
+        let name = self.fitted(Face::Note, name, from - S2 - mark - x);
         let end = self.text(Face::Note, &name, x, y, stands_out);
         if need.chosen {
             self.sieve(end + S2, r.y + (r.h - 16) / 2);

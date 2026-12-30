@@ -1005,6 +1005,17 @@ impl<'a> Kit<'a> {
         at
     }
 
+    /// The stud from `(x, y)` that is being filled, `part` of `of` so far: a
+    /// lit rim, and light in it from its foot up.
+    pub fn filling(&mut self, x: i32, y: i32, (part, of): (u32, u32)) {
+        self.pips(x, y, 1, 1);
+        // Its inside is four of the art's pixels tall.
+        let lit = u64::from(part) * 4 / u64::from(of.max(1));
+        let empty = 8 - 2 * i32::try_from(lit.min(4)).unwrap_or(4);
+        self.fill(Rect::new(x + 2, y + 2, 8, empty), Ink::Well);
+        self.fill(Rect::new(x + 2, y + 2 + empty, 8, 8 - empty), Ink::Ochre);
+    }
+
     /// A lit stud from `(x, y)`: something runs there.
     pub fn stud(&mut self, x: i32, y: i32) {
         self.pips(x, y, 1, 1);

@@ -120,8 +120,8 @@ held or not, with a switch each and a button that leaves that one alone on.
 
 - **What is off is never used**: live, away, in a load, in an upgrade or by itself.
 - **Fuel** is one choice for the whole game. For any other kind the choice is the recipe's
-  own. **Use everywhere** makes it hold for all that takes that kind, and **Each recipe for
-  itself** gives each its own choice back.
+  own. **Applies To** says which holds, and changes it: **This Recipe**, or **All Recipes**, all
+  that takes that kind (ticket 0727). A click on **This Recipe** gives each its own choice back.
 - Fields and beds, pens, compost, the troughs and the bow have a choice each, as a recipe does.
 - **When what is on runs out the work stops** and names what is off: "No allowed fuel left.
   Birch log is switched off". A click on that opens the list. The count of what is held, the

@@ -351,6 +351,7 @@ pub fn view(
         body: ModalBody::Allow(AllowView {
             about: String::new(),
             warn: over(sim, kind, text).filter(|_| scope.is_none()),
+            head: String::new(),
             scopes,
             scope_opens,
             rows,

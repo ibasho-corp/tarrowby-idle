@@ -41,6 +41,8 @@ const PRESS: (i32, i32) = (96, 38);
 const TAKE: (i32, i32) = (88, 30);
 /// A fuel's height.
 const FUEL: i32 = 28;
+/// The least and the most height of a line of the list of what a grade takes.
+const LINE: (i32, i32) = (17, 22);
 /// The least height and width of one thing a grade takes.
 const NEED: (i32, i32) = (30, 150);
 
@@ -414,9 +416,24 @@ fn grid(count: usize, (w, h): (i32, i32)) -> (i32, i32) {
     (cols, up(count, cols))
 }
 
-/// What the rest takes over `r` ([`grid`]).
+/// How tall a line is of `count` things as a list of two columns in `h`.
+fn line(count: usize, h: i32) -> i32 {
+    let rows = up(i32::try_from(count).unwrap_or(1).max(1), 2);
+    (h / rows).min(LINE.1)
+}
+
+/// What the rest takes over `r` ([`grid`]). So many things that they would stand
+/// in three columns or more, too narrow for their words, are a list instead.
 fn paint_needs(kit: &mut Kit<'_>, needs: &[NeedView], r: PxRect) {
     let (cols, rows) = grid(needs.len(), (r.w, r.h));
+    if cols > 2 {
+        let (wide, tall) = (r.w / 2, line(needs.len(), r.h));
+        for (n, need) in (0..).zip(needs) {
+            let (x, y) = (r.x + n % 2 * wide, r.y + n / 2 * tall);
+            kit.need_row(need, Rect::new(x, y, wide - S4, tall), On::Leather);
+        }
+        return;
+    }
     let (wide, tall) = (r.w / cols, (r.h / rows).min(SMALL));
     let tray = (tall - 2).min(36) / 2 * 2;
     for (n, need) in (0..).zip(needs) {
@@ -453,6 +470,8 @@ mod tests {
             let (cols, rows) = grid(kinds.len(), (w, h));
             let each = (w / cols, h / rows);
             assert!(each.0 >= NEED.1 && each.1 >= NEED.0, "{}: {each:?}", def.id);
+            let line = line(kinds.len(), h);
+            assert!(cols < 3 || line >= LINE.0, "{}: {line}", def.id);
         }
     }
 

@@ -246,3 +246,47 @@ fn every_piece_is_kept_up_and_a_whole_set_takes_what_the_design_says() {
     }
     assert_eq!(n, 13);
 }
+
+/// How many `item` one go of the recipe `id` takes.
+fn takes(content: &Content, id: &str, item: &str) -> u32 {
+    let there = (content.actions.find(id), content.items.find(item));
+    let (Some((_, def)), Some((item, _))) = there else {
+        panic!("no {id} or no {item}");
+    };
+    let count = def.inputs.iter().find_map(|input| match *input {
+        Input::Item { item: i, count, .. } if i == item => Some(count),
+        _ => None,
+    });
+    count.unwrap_or(0)
+}
+
+/// A nettle is a thread, a thread is a cloth, and a cloth is eight bandages or more: what a
+/// night's fights use is a few minutes of picking (ticket 0726).
+#[test]
+fn a_nettle_is_a_cloth_and_a_cloth_is_many_bandages() {
+    let Some(content) = content() else { return };
+    let gives = |id: &str| content.actions.find(id).unwrap().1.outputs[0].count;
+    assert_eq!(takes(&content, "spin_nettle", "nettles"), 1);
+    assert_eq!(gives("spin_nettle"), (1, 1));
+    assert_eq!(takes(&content, "weave_nettle", "thread_nettle"), 1);
+    assert_eq!(takes(&content, "cut_bandages", "cloth_nettle"), 1);
+    assert_eq!(gives("cut_bandages"), (8, 10));
+    assert_eq!(takes(&content, "twist_string", "nettles"), 1);
+    assert_eq!(takes(&content, "boil_nettle_salve", "nettles"), 2);
+    assert_eq!(takes(&content, "boil_green_dye", "nettles"), 3);
+}
+
+/// Whoever goes on from the first place to forage finds nettles at the next two.
+#[test]
+fn nettles_grow_at_the_first_three_places() {
+    let Some(content) = content() else { return };
+    let (nettles, _) = content.items.find("nettles").unwrap();
+    for id in [
+        "forage_hedgerow",
+        "forage_damp_meadow",
+        "forage_fallow_fields",
+    ] {
+        let (_, def) = content.actions.find(id).unwrap();
+        assert!(def.gives(&content).any(|i| i == nettles), "{id}");
+    }
+}

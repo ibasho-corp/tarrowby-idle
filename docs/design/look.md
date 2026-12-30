@@ -175,7 +175,8 @@ and the homestead for every page still to come. The Homestead page has its yard 
   road will go. The stretches lie on it in their own surface: pale sand with
   two ruts, speckled gravel, set stones. Light falls where one is being laid,
   and the work goes on in a small window at the corner. A place that waits for
-  a level is gray, under a lock.
+  a level is gray, under a lock. On the sheet each stretch is a stud: the one
+  to lay next has a lit rim and fills from its foot as its yards are laid.
 - **The yard** (0625): the head of the Homestead page, the whole width and 224
   pixels tall: the valley at dusk, the lake at the left with the boats on it, the
   house with its front open and its lamp lit, the stations before it on worn earth,

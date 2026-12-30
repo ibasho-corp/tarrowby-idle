@@ -47,9 +47,21 @@ A fight's music starts once you have been on its page a second and a half, and
 begins to fade half a second after you leave it (Nick, 2026-12-24: a battle song went
 on in the smithy; ticket 0622). Between the other pages the music follows after twenty seconds, so a visit to the bank or
 the shop leaves the tune playing. One tune fades into the other over two
-seconds. A tune goes round for three and a half minutes or a little more, three
-times at most for one under a minute, then fades out. After a minute of silence
-the next of its mood begins.
+seconds.
+
+There is no silence between tunes (**decided**, Nick, 2026-12-27; ticket 0728). A tune
+goes round for three and a half minutes or a little more, three times at most for one
+under a minute. Then the next of its mood fades in while it fades out over four
+seconds. The next comes in within the first two of them, so the loudness stays within
+1 dB. *Battle* and *Battle Theme A* die away at their end: they play once, and the
+next one is there before the quiet. The lengths and those two endings are in
+`crates/game/files/tunes.ron`, measured with `files-src/music/loudness.py`.
+
+A tune that isn't heard within a few seconds is left for the next, and the old one
+goes on meanwhile. It is passed over for ten minutes, then has its turn again. When none
+of a mood's tunes loads, what was playing goes on, and one is tried every half minute.
+Where nothing plays yet, as on a slow web page, a tune has a quarter of a minute to load,
+and the last one asked for begins whenever it can.
 
 ## The effects
 

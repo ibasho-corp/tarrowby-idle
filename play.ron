@@ -525,7 +525,7 @@
             ],
         ),
         (
-            name: "a better forge is built course by course",
+            name: "a better forge is built step by step",
             steps: [act("Confirm"), debug("cheat_skill_50"), debug("cheat_homestead"), debug("click_sidebar_homestead__recipe_1__home_0"), wait(12.0)],
             expect: [
                 Is("/scene/data/header/active/action", "raise_forge_2"),
@@ -622,6 +622,7 @@
                 Is("/scene/data/header/page", "roadbuilding"),
                 Is("/scene/data/page/Roads/spots/0/running", "true"),
                 Is("/scene/data/page/Roads/detail/begun", "false"),
+                Is("/scene/data/page/Roads/detail/stretch/label", "Laying: Sand, stretch 1 of 5"),
             ],
         ),
         (
@@ -630,6 +631,7 @@
             expect: [
                 Is("/scene/data/page/Roads/detail/button/enabled", "false"),
                 Is("/scene/data/page/Roads/detail/stretch/needs/0/short", "true"),
+                Is("/scene/data/page/Roads/detail/stretch/needs/0/has", "0 in bank"),
             ],
         ),
         (

@@ -435,6 +435,12 @@ impl Want {
         of.is_some_and(|(by, tag)| rules::allow::rule(&sim.content, &sim.world, by, tag).chosen())
     }
 
+    /// Whether it is kept in the pantry, not the bank: a kind is where the
+    /// plainest of it is.
+    fn in_pantry(self, content: &Content) -> bool {
+        plainest(content, &self.items(content)).is_some_and(|item| content.in_pantry(item))
+    }
+
     /// How many of it `pick` may take: none of what is locked or switched off.
     pub fn held(self, sim: &Sim, pick: Pick) -> u64 {
         if let Want::Tag(tag, by) = self {
@@ -519,12 +525,23 @@ pub struct NeedView {
     pub icon: IconRef,
     /// Its name.
     pub name: String,
-    /// How many are held of how many it takes (`2 of 24`), or how many it
-    /// takes.
+    /// How many it takes and how many there are (`Needs 24 · 2 in bank`), or
+    /// how many it takes.
     pub count: String,
+    /// Its first half, for a narrow column (`Needs 24`); empty where a page
+    /// counts in its own way.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub takes: String,
+    /// How many it takes before its name, for a row (`24 × Iron nails`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub amount: String,
+    /// Its second half (`2 in bank`, `2 in pantry`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub has: String,
     /// Whether that is too few.
     pub short: bool,
-    /// The count and the page it is had on (`2 of 24 · from Smithing`).
+    /// The count and the page it is had on (`Needs 24 · 2 in bank ·
+    /// from Smithing`).
     pub full: String,
     /// The name of the page it is had on; empty where nothing gives it.
     pub from: String,
@@ -601,6 +618,9 @@ pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
         icon: asked.icon(sim),
         name: asked.name(content, text),
         count: String::new(),
+        takes: String::new(),
+        amount: String::new(),
+        has: String::new(),
         short,
         full,
         from,
@@ -611,7 +631,8 @@ pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
     }
 }
 
-/// `n` of `want`, of which `held` are there.
+/// `n` of `want`, of which `held` are there: what it takes first, then what
+/// there is and where that lies.
 pub fn counted(
     sim: &Sim,
     want: Want,
@@ -620,9 +641,28 @@ pub fn counted(
     fmt: &Fmt,
 ) -> NeedView {
     let count = |n: u64| fmt.count(i64::try_from(n).unwrap_or(i64::MAX));
-    let words = [("held", &count(held) as _), ("n", &count(n) as _)];
-    let words = text.ctx().text_with("need.held_of", &words);
-    plain(sim, want, held < n, text).said(words, text)
+    let ctx = text.ctx();
+    let takes = ctx.text_with("need.takes", &[("n", &count(n))]);
+    // check-text: not a data name, text keys
+    let room = text.get(if want.in_pantry(&sim.content) {
+        "bench.room.pantry"
+    } else {
+        "bench.room.bank"
+    });
+    let has = [("held", &count(held) as _), ("room", &room as _)];
+    let has = ctx.text_with("bench.held", &has);
+    let words = [("takes", &takes as _), ("has", &has as _)];
+    let words = ctx.text_with("need.count", &words);
+    let need = plain(sim, want, held < n, text).said(words, text);
+    // check-text: not a data name, the view's words in the player's language
+    let name = &need.name;
+    let amount = [("n", &count(n) as _), ("name", &name as _)];
+    NeedView {
+        amount: ctx.text_with("need.amount", &amount),
+        takes,
+        has,
+        ..need
+    }
 }
 
 /// `n` of `want` for work that goes on a `load` at a time, of which `held`
@@ -747,6 +787,27 @@ pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is needed comes first, then what there is and where it lies: the
+    /// pantry's things are not said to be in the bank.
+    #[test]
+    fn what_is_needed_comes_before_what_there_is() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let content = &ctx.game.own;
+        let sim = Sim::new(content.clone(), 1);
+        let text = Text::over(&ctx, &content.text);
+        let fmt = Fmt::of(&ctx);
+        for (pantry, has) in [(false, "14.9K in bank"), (true, "14.9K in pantry")] {
+            let mut all = content.items.iter().map(|(id, _)| id);
+            let Some(item) = all.find(|&id| content.in_pantry(id) == pantry) else {
+                continue;
+            };
+            let need = counted(&sim, Want::Item(item), (14_948, 103), &text, &fmt);
+            assert_eq!((&*need.takes, &*need.has), ("Needs 103", has));
+            assert_eq!(need.count, format!("Needs 103 · {has}"));
+            assert!(!need.short);
+        }
+    }
 
     #[test]
     fn a_hit_says_what_is_wanted() {

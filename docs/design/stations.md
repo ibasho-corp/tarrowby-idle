@@ -16,7 +16,7 @@ is firing pottery, and the pit kiln takes minutes.
 ## 2. Building
 
 - Each grade of a station is a project of its own on Masonry's **Stations** tab
-  and on the **Homestead** page, laid a course at a time. A miss costs the time
+  and on the **Homestead** page, built a step at a time. A miss costs the time
   and no material.
 - Building is an errand: when the station is finished, or the material runs
   out, the character goes back to the work before.
@@ -24,10 +24,10 @@ is firing pottery, and the pit kiln takes minutes.
 - The old grade works until the new one is finished. A grade may be skipped;
   only the Masonry level counts. The same grade may be built again, and the
   better quality of the two is kept.
-- A station's quality is the average of its courses. What it gives counts from
+- A station's quality is the average of its steps. What it gives counts from
   half, at the worst, to all of the number below at quality 100.
 
-| Station | Grade | Masonry | Courses | A course takes | Gives at quality 100 |
+| Station | Grade | Masonry | Steps | A step takes | Gives at quality 100 |
 | --- | --- | --- | --- | --- | --- |
 | Campfire | campfire 1 | given | - | - | fire up to 8% |
 | Stone hearth | campfire 2 | 8 | 16 x 12 s | 2 stone block, 1 daub | 4% faster, +0.5 skill, fire up to 10% |

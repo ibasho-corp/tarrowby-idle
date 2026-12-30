@@ -307,10 +307,11 @@ skill tree names them first under "Not started yet", each with a sentence.
 - **Roadbuilding** (ticket 0227, in the game): lay roads from home to the
   places you work, with sand, gravel and stone. A map of your land fills in.
   The answers are the ticket's defaults and Nick may change each:
-  - **Six roads**: the diggings, the forest, the meadows, the lake, the mine
+  - **Six roads**: the dig site, the forest, the meadows, the lake, the mine
     and the trader. The nearest are the shortest and open first.
   - **Three grades**, each laid over the last: sand, gravel, stone. A grade is
-    five stretches.
+    five stretches. The page shows each stretch as a circle, which fills as its
+    yards are laid.
   - **A finished stretch** makes its place's work 2% faster for good; the
     trader's makes goods, but not animals, sell for 2% more. A whole road gives 30%.
   - Faster work brings more goods an hour, and the same skill an hour.

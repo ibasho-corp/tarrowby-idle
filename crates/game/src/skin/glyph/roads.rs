@@ -15,7 +15,7 @@ use super::picks;
 use super::work::{self, Work};
 use crate::pages::roads::{GradeView, RoadDetail, RoadTag, RoadsView, SpotView, item};
 use crate::shell::layout::{Region, Size};
-use crate::skin::need::On;
+use crate::skin::need::{On, THREE};
 use crate::skin::roadmap::RoadMap;
 use crate::skin::space::{BAR, GAP, METER, S1, S2, S3, TAB};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, widget};
@@ -33,8 +33,9 @@ const SHEET: i32 = 262;
 const PAD: i32 = 18;
 /// A line of the sheet's grades, and of the leather's facts.
 const ROW: i32 = 22;
-/// The tray of a thing a stretch takes.
-const NEED: i32 = 40;
+/// The height of a thing a stretch takes, and its tray.
+const NEED: i32 = THREE;
+const TRAY_NEED: i32 = 40;
 /// The button.
 const PRESS: (i32, i32) = (124, 40);
 /// The window the work's motion plays in.
@@ -251,11 +252,11 @@ fn paint_sheet(kit: &mut Kit<'_>, d: &RoadDetail, r: PxRect) {
     if let Some(pick) = &d.pick {
         picks::button(kit, pick, (right, y - 4));
     }
-    let count = i32::try_from(stretch.needs.len()).unwrap_or(1).max(2);
+    let count = i32::try_from(stretch.needs.len()).unwrap_or(1).max(1);
     let wide = (right - x) / count / 2 * 2;
     for (n, need) in (0..).zip(&stretch.needs) {
-        let at = Rect::new(x + n * wide, y + 20, wide, NEED);
-        kit.need(need, NEED, at, On::Vellum);
+        let at = Rect::new(x + n * wide, y + 18, wide, NEED);
+        kit.need(need, TRAY_NEED, at, On::Vellum);
     }
 }
 
@@ -269,7 +270,11 @@ fn paint_grade(kit: &mut Kit<'_>, grade: &GradeView, r: PxRect) {
         Ink::Script
     };
     kit.text(Face::Body, &grade.name, r.x, y, ink);
-    let end = kit.pips(r.x + 72, r.y + 5, grade.done, grade.of);
+    let (studs, top) = (r.x + 72, r.y + 5);
+    let end = kit.pips(studs, top, grade.done, grade.of);
+    if let Some(part) = grade.laying {
+        kit.filling(studs + 14 * i32::from(grade.done), top, part);
+    }
     if let Some(needs) = &grade.needs {
         let words = kit.fitted(Face::Note, needs, r.x + r.w - end - S2);
         let y = kit.middle(Face::Note, r);
