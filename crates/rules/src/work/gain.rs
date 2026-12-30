@@ -110,7 +110,20 @@ pub fn per_attempt(
     uncapped(core, basis, chance, success, mods).min(core.gain_cap)
 }
 
-/// [`per_attempt`] past the cap: one product, one floor.
+/// What is left of a gain at `skill`: less the higher it is, and never nothing
+/// below 100, where the curve comes to less than a multiplier can say.
+#[must_use]
+pub fn headroom(core: &CoreTuning, skill: Pts) -> Mult {
+    let left = core.headroom.at(i64::from(skill.0));
+    if skill < Pts::MAX {
+        left.max(Mult(1))
+    } else {
+        left
+    }
+}
+
+/// [`per_attempt`] past the cap: one product, one floor. What teaches at all
+/// never teaches nothing.
 #[must_use]
 pub fn uncapped(
     core: &CoreTuning,
@@ -121,23 +134,21 @@ pub fn uncapped(
 ) -> Pts {
     let mut mults = Vec::with_capacity(3 + mods.len());
     mults.push(core.chance_factor.at(i64::from(chance.0)));
-    mults.push(core.headroom.at(i64::from(basis.skill.0)));
+    mults.push(headroom(core, basis.skill));
     if !success {
         mults.push(basis.fail_gain);
     }
     mults.extend_from_slice(mods);
     let x = u64::from(basis.base_gain.0).saturating_mul(u64::from(basis.steps));
+    let least = u64::from(x > 0 && mults.iter().all(|&m| m > Mult::ZERO));
+    let share = basis.lesson.share(core, basis.skill);
+    if share != Mult::ONE {
+        mults.push(share);
+    }
     // One floor: flooring the exact product, then dividing by a whole
     // number, is the floor of the whole quotient.
-    let gain = |mults: &[Mult]| apply_mults(x, mults) / BASE_STEPS;
-    let share = basis.lesson.share(core, basis.skill);
-    if share == Mult::ONE {
-        return Pts(u32::try_from(gain(&mults)).unwrap_or(u32::MAX));
-    }
-    // What teaches at all never teaches nothing.
-    let least = gain(&mults).min(1);
-    mults.push(share);
-    Pts(u32::try_from(gain(&mults).max(least)).unwrap_or(u32::MAX))
+    let gain = apply_mults(x, &mults) / BASE_STEPS;
+    Pts(u32::try_from(gain.max(least)).unwrap_or(u32::MAX))
 }
 
 /// The gain-rating pips of an attempt, 1 to 5: `chance_factor x
@@ -145,7 +156,7 @@ pub fn uncapped(
 #[must_use]
 pub fn stars(core: &CoreTuning, chance: Chance, skill: Pts, lesson: Lesson) -> u8 {
     let factor = core.chance_factor.at(i64::from(chance.0));
-    let headroom = core.headroom.at(i64::from(skill.0));
+    let headroom = headroom(core, skill);
     let product = apply_mults(
         u64::from(Mult::SCALE),
         &[factor, headroom, lesson.share(core, skill)],
@@ -244,13 +255,9 @@ pub fn to_next(
         .iter()
         .all(|p| content.actions.get(p.action).skill == skill);
     if own {
-        let headroom = |at: u64| {
-            let at = i64::try_from(at).unwrap_or(i64::MAX);
-            u64::from(content.tuning.core.headroom.at(at).0)
-        };
-        let here = u64::from(now.0);
-        let then = headroom(here + left / 2);
-        hourly = mul_div(hourly, then, headroom(here).max(1));
+        let headroom = |at: Pts| u64::from(headroom(&content.tuning.core, at).0);
+        let half = Pts(now.0.midpoint(Pts::points(next.into()).0));
+        hourly = mul_div(hourly, headroom(half), headroom(now).max(1));
     }
     let hour = 3_600 * Steps::PER_SECOND;
     (hourly > 0).then(|| (next, mul_div(left, hour, hourly)))

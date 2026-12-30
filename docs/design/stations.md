@@ -25,7 +25,8 @@ is firing pottery, and the pit kiln takes minutes.
   only the Masonry level counts. The same grade may be built again, and the
   better quality of the two is kept.
 - A station's quality is the average of its steps. What it gives counts from
-  half, at the worst, to all of the number below at quality 100.
+  half, at the worst, to all of the number below at quality 100. A recipe says it after the
+  station's name: "Stone forge (2% faster, +0.5 skill)".
 
 | Station | Grade | Masonry | Steps | A step takes | Gives at quality 100 |
 | --- | --- | --- | --- | --- | --- |

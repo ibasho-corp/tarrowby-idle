@@ -301,6 +301,36 @@ pub(crate) fn set_aside(sim: &mut Sim, offer: &Offer, way: Option<Way>, bundles:
     bank.set_aside(key, pile);
 }
 
+/// Sells all the bundles there can be of `offer` without setting them aside first, at
+/// `better` times the price: takes and pays what [`set_aside`] and a sale of them would.
+pub(crate) fn sell_new(
+    sim: &mut Sim,
+    offer: &Offer,
+    way: Option<Way>,
+    better: Mult,
+    sink: &mut dyn Sink,
+) -> Coins {
+    let content = sim.content.clone();
+    let (key, bundles) = (offer.key, offer.most());
+    let (units, mut all) = (offer.units(bundles), Lot::default());
+    for lot in &units {
+        all.put(*lot);
+    }
+    let bank = &mut sim.world.bank;
+    if let Some(way) = way {
+        let poor = cheap_ones(&content, (key.item, key.rarity));
+        drop(bank.take_lots_of(key, bundles * offer.size, way, poor));
+    } else {
+        bank.instances.drop_all(&offer.takes(bundles));
+    }
+    sink.push(Event::Sold {
+        item: key.item,
+        count: all.count,
+        ql: all.ql(),
+    });
+    worth(&content, (key.item, key.rarity), units, bundles, better)
+}
+
 /// Whether there are bundles of `key` to sell or break up.
 fn have(sim: &Sim, key: StackKey, bundles: u64) -> Result<(), Refusal> {
     if bundles == 0 || !sim.world.bank.bundles.contains_key(&key) {

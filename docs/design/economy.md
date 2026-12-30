@@ -162,7 +162,7 @@ Decided: 2026-12-26. Source: ticket 0719. How it is counted: ADR-0018.
   lacks one says that it is in a bundle, on the material's line and beside Start, and a click shows it. A bundle **breaks up** again at any time and
   gives back the very same items.
 - A locked thing is neither bundled nor sold.
-- Bundles have a slot of their own in the grid, with a cord over the icon and a count such as `11x3`. A stack
+- Bundles have a slot of their own in the grid, in an open crate that its icon stands in and a count such as `11x3`. A stack
   and its bundles share one bank slot. Single things, such as tools, take none, in a bundle or not.
 - What sells one by one keeps Sell one and Sell all. A stack with both kinds in it has all the buttons.
 - Selling a bundle of rare things asks first, as any rare sale does.
@@ -182,7 +182,8 @@ quality, off at first, and "Keep Rare", on at first.
   a thing worth 1.9c brings 1c alone, and ten of them 19c.
 - What is saved up takes no slot, and no work uses it. "Take Back" puts it in the bank, and so does switching Sell Below
   off. With no room in the bank it stays saved up, and the window says why.
-- The recipe's sheet has the button "Auto-Sell", lit while it sells. Its window has Sell Below (steps of 5 and 1, and
+- The recipe's sheet has the button "Auto-Sell Off"; while it sells it is lit and says under which quality ("Auto-Sell <"
+  and the quality with its gem), and the line under the pointer says whether rare ones are kept. Its window has Sell Below Quality (steps of 5 and 1, and
   Off), Keep Rare, and Saved Up with how many there are of how many a sale takes.
 - Skill, luck and records are as if the goods were kept. A full bank doesn't stop work whose goods are all sold.
 - Time away does the same, and its report and the log say how many were sold and for how much. No notice comes for a sale.
@@ -197,15 +198,31 @@ Ticket 0735. In the bank and in the pantry.
 
 - **Select** in the bar begins it, **Done** ends it. A click on a tray then ticks it. **Select All Shown** ticks
   all that the tab, the search and the filters show, also what is out of sight; **Clear** lets go of it.
-- Filters, only while selecting: quality, below a whole number or from it on, and rarity. The quality looks
+- Filters, only while selecting. They work together, and with the tab and the search:
+  - **Use**: Only for Selling, or Useful. Only for Selling is what the rules never use by itself and nothing takes: no
+    work, building, road, boat, plot, pen or wish. What goes into a thing that is only sold (a dye) is Useful, and so is
+    what the player can't use yet. Seeds, crops, dirt and clay are Useful at any quality. The pantry has no such
+    filter: all of it is of use.
+  - **From**: the skill pages that give something in the open tab, in the sidebar's order, and Other for what is only
+    bought or was there from the start. Each has its icon and a tick box: any number can be ticked, and what comes
+    from any of them shows. The menu stays open until a click elsewhere, and All on top unticks them. An item with
+    several sources is under each. A page stays ticked, and in the menu, when nothing of it is left; with nothing of any
+    of them, the grid says that nothing matches. The button shows their icons, with the name of one alone or the number
+    of several.
+  - **Rarity**.
+  - **Quality**: below a whole number or from it on.
+- A filter never unticks anything. The quality looks
   inside a tray: it shows, and a tick means, only the copies of that quality. A tray keeps the last qualities
   ticked of it. Bundles and a thing by itself go whole, by the quality they show.
-- The sheet says how many stacks and items are ticked, what they sell for, how many bundles they make and what those
-  sell for, and what is left out: locked, in use, never sold, only in bundles.
+- The sheet says how many stacks and items are ticked, what **Sell** brings for them, how many bundles **Turn into
+  Bundles** makes, and what is left out: locked, in use, never sold, too few for a bundle, worth nothing.
 - What is locked or in use can't be ticked, and is let go of when it becomes so. It isn't ticked again by itself.
 - **Sell** and **Turn into Bundles** ask once, with the count and the sum, and say when the work that runs would
   stop. The rules of a sale and of bundles are those above: each thing is sold and bundled with its own kind.
-- What is worth nothing, as a crude tool, stays and is counted with what sells only in bundles: a choice never sells
+- **Sell** also sells what brings less than 1c apiece, in as many whole bundles as it makes: of the same size and for
+  the same coins as Turn into Bundles and then a sale of those bundles. The rest that doesn't fill a bundle stays loose.
+  Bundles that aren't ticked stay.
+- What is worth nothing, as a crude tool, stays: a choice never sells
   anything for 0. With nothing else ticked, **Sell** is dark. A thing's own Sell still lets it go for nothing.
 - A large sale takes a few frames. It is finished before the player leaves the page or the game, or opens another save.
 - What is ticked isn't saved, and goes when the player leaves the page.

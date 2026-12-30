@@ -64,7 +64,7 @@ pub struct Bow<'a> {
 }
 
 /// The bow the character opens a fight with: of the owned ones the one that
-/// does most in the time it takes, then the oldest.
+/// does most in the time it takes, then the first by `Singles::of_items`.
 #[must_use]
 pub fn bow<'a>(content: &'a Content, world: &World) -> Option<Bow<'a>> {
     let owned = world.bank.instances.of_items(&content.uses.bows);

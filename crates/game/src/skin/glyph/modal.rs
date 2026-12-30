@@ -205,7 +205,10 @@ fn auto_sell(kit: &mut Kit<'_>, view: &AutoSellView, body: PxRect) {
         let middle = kit.middle(Face::Body, line);
         kit.text(Face::Body, &row.label, body.x, middle, Ink::Tan);
         let x = body.x + labels + S3;
-        let x = kit.text(Face::Body, &row.value, x, middle, Ink::Parchment) + S3;
+        let x = match row.ql_band {
+            Some(band) => kit.quality(Face::Body, band, &row.value, x, middle),
+            None => kit.text(Face::Body, &row.value, x, middle, Ink::Parchment),
+        } + S3;
         if let Some(why) = &row.why {
             let why = kit.fitted(Face::Note, why, left - x);
             let middle = kit.middle(Face::Note, line);
@@ -290,7 +293,7 @@ const SMALL_BUTTON: i32 = 24;
 /// How wide a small modal with `body` is, in cells.
 const fn width(body: &ModalBody) -> i32 {
     match body {
-        ModalBody::Allow(_) => LIST,
+        ModalBody::Allow(_) | ModalBody::AutoSell(_) => LIST,
         _ => SMALL,
     }
 }

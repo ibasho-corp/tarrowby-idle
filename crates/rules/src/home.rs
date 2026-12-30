@@ -93,7 +93,7 @@ pub fn times(content: &Content, ql: Ql, tier: Rarity) -> i64 {
 }
 
 /// What `bank` holds that does something at home: the stacks, then the single
-/// things of `items`, the oldest first.
+/// things of `items`, in the order of `Singles::of_items`.
 fn owned<'a>(
     content: &'a Content,
     bank: &'a Bank,
@@ -152,7 +152,7 @@ fn owned<'a>(
 }
 
 /// The thing that counts of each spot: the one that gives most, then the
-/// best quality, then the oldest.
+/// best quality, then the first by `Singles::of_items`.
 #[must_use]
 pub fn best<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, AtHome<'a>> {
     let mut best: BTreeMap<&str, AtHome<'_>> = BTreeMap::new();
@@ -199,7 +199,8 @@ fn counts(spot: &str) -> usize {
 }
 
 /// The things that stand in each spot, as many as count there: the one that
-/// gives or holds most first, then the best quality, then the oldest.
+/// gives or holds most first, then the best quality, then the first by
+/// `Singles::of_items`.
 #[must_use]
 pub fn stand<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, Vec<AtHome<'a>>> {
     let mut spots: BTreeMap<&str, Vec<AtHome<'_>>> = BTreeMap::new();
@@ -208,8 +209,8 @@ pub fn stand<'a>(content: &'a Content, bank: &'a Bank) -> BTreeMap<&'a str, Vec<
     }
     for (spot, all) in &mut spots {
         all.sort_by_key(|thing| {
-            let rank = (thing.worth(), thing.def.holds, thing.ql);
-            (Reverse(rank), thing.what)
+            // Those that are alike stay in the order they came in.
+            Reverse((thing.worth(), thing.def.holds, thing.ql))
         });
         all.truncate(counts(spot));
     }

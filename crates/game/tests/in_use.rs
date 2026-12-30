@@ -5,7 +5,6 @@
 //! once, live and away alike. The kinds, the pages and the works are walked, not
 //! listed.
 
-use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -34,7 +33,7 @@ use rules::in_use::{InUse, Role, Than, roles, works};
 use rules::rarity::RareCmd;
 use rules::settings::SettingCmd;
 use rules::shop::ShopCmd;
-use rules::state::singles::FIRST_COPY;
+use rules::state::singles::{FIRST_COPY, turn};
 use rules::state::{Pick, Rarity, StackKey, Until};
 use rules::units::Coins;
 use rules::{
@@ -1246,8 +1245,10 @@ fn walked(sim: &Sim, kind: ToolKind, work: Work) -> Option<Holding> {
             let tool = content.items.get(i.item).tool.as_ref();
             tool.is_some_and(|t| t.kind == kind) && is(i.item)
         });
-        let ranked = all.map(|(id, i, _)| (gear::tool_rank(content, i, work), Reverse(id)));
-        ranked.max().map(|(_, Reverse(id))| Holding::Instance(id))
+        let rank = |i| gear::tool_rank(content, i, work);
+        let all = all.map(|(id, i, _)| (id, i));
+        let first = all.min_by(|a, b| rank(b.1).cmp(&rank(a.1)).then_with(|| turn(a, b)));
+        first.map(|(id, _)| Holding::Instance(id))
     };
     best(&|item| Some(item) == picked).or_else(|| best(&|_| true))
 }

@@ -4,8 +4,8 @@
 //!
 //! ```text
 //! the skill's own pick, else the pick for all work     while one of that item is owned
-//! else, and among those of the item picked: the highest tool_rank for that work, then the
-//! one had first
+//! else, and among those of the item picked: the highest tool_rank for that work, then
+//! the one in use, then as `Singles::of_items` orders those as good as each other
 //! ```
 //!
 //! A pick stays when the last of its item goes, and holds again once there is
@@ -149,7 +149,8 @@ pub fn tool_of(
 pub(crate) struct Rack<'a> {
     content: &'a Content,
     kind: ToolKind,
-    /// In ascending id order, each with how good it is without its metal.
+    /// The first used of those as good as each other first, each with how good it is
+    /// without its metal.
     best: Vec<(InstanceId, &'a Instance, Ql)>,
 }
 
@@ -158,17 +159,19 @@ impl<'a> Rack<'a> {
     pub(crate) fn of(content: &'a Content, bank: &'a Bank, kind: ToolKind) -> Rack<'a> {
         let items = content.uses.tools.get(&kind).map_or(&[][..], |all| all);
         let mut best: Vec<(InstanceId, &Instance, Ql)> = Vec::new();
-        // They come in ascending id order: only a strictly better one replaces
-        // the one found first.
+        // The first used comes first: only a strictly better one goes before it. What is
+        // put in later is behind, so they stay in that order.
         for (id, held) in bank.instances.of_items(items) {
             let rank = rarity::rank(content, held);
             match best.iter().position(|(_, own, _)| own.item == held.item) {
-                Some(at) if rank > best[at].2 => best[at] = (id, held, rank),
+                Some(at) if rank > best[at].2 => {
+                    best.remove(at);
+                    best.push((id, held, rank));
+                }
                 Some(_) => {}
                 None => best.push((id, held, rank)),
             }
         }
-        best.sort_unstable_by_key(|&(id, ..)| id);
         Rack {
             content,
             kind,

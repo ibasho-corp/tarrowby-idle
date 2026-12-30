@@ -4,20 +4,23 @@
 //! While the player selects, a click on a slot chooses it instead of telling of it, and
 //! the sheet beside the grid shows what is chosen and what it brings. A filter by
 //! quality cuts every slot at a whole point: a tray of many copies then shows, and a
-//! click chooses, only those meant. What goes and what it pays is the rules' to say
+//! click chooses, only those meant. Others keep what is only for selling, what comes from
+//! some of the pages ([`super::bank_from`]) and what is of one rarity. What goes and what it pays is the rules' to say
 //! (`rules::choice`); nothing goes without the one question.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use rules::bank_cmd::BankCmd;
 use rules::choice::{self, Chosen, Kept, Takes};
 use rules::in_use::InUse;
 use rules::state::{Activity, Rarity, Way};
-use rules::{Command, Holding, ItemId, Ql, Sim, mods};
+use rules::{Command, Content, Holding, ItemId, Ql, Sim, mods};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
 use super::bank::{BankView, Fact, Held, RARITIES, SlotId, SlotMark, rarity_names, see};
+use super::bank_from::{Source, Sources};
 use super::workbench::MenuView;
 use super::{alike, bundles};
 use crate::fmt::Fmt;
@@ -26,7 +29,7 @@ use crate::shell::modal::ConfirmOpen;
 use crate::shell::state::UiState;
 use crate::skin::widget;
 use crate::text::Text;
-use crate::view::ButtonView;
+use crate::view::{ButtonView, IconRef};
 
 /// The `BUTTON` hit that begins to select, or ends it.
 pub const SELECT: u32 = 70;
@@ -34,8 +37,12 @@ pub const SELECT: u32 = 70;
 pub const ALL: u32 = 71;
 /// That which lets go of everything.
 pub const CLEAR: u32 = 72;
-/// The first of the three ways to cut by quality ([`Cut::EACH`]).
-pub const CUT: u32 = 73;
+/// The button of the menu of the three ways to cut by quality ([`Cut::EACH`]).
+pub const QUALITY: u32 = 73;
+/// That of the menu of what a thing is good for.
+pub const USE: u32 = 74;
+/// That of the menu of where it comes from.
+pub const FROM: u32 = 75;
 /// The first of those that move the mark ([`STEPS`]).
 pub const STEP: u32 = 76;
 /// The last of those.
@@ -69,6 +76,28 @@ impl Cut {
     const EACH: [Cut; 3] = [Cut::All, Cut::Below, Cut::From];
 }
 
+/// What things are good for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Use {
+    /// For nothing but selling (`Content::only_sold`).
+    Selling,
+    /// For something else, though it may not be yet.
+    Useful,
+}
+
+/// What a row of a filter's menu shows: all where it is none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Only {
+    /// What is good for this.
+    Use(Option<Use>),
+    /// What comes from here.
+    From(Option<Source>),
+    /// What is of this rarity.
+    Rarity(Option<Rarity>),
+    /// What is of these qualities.
+    Quality(Cut),
+}
+
 /// The qualities meant of a slot: from one up to another.
 type Span = (Ql, Ql);
 
@@ -87,8 +116,14 @@ pub struct Choosing {
     mark: i32,
     /// Only what is of this rarity is shown.
     rarity: Option<Rarity>,
-    /// Whether the menu of rarities is open.
-    pub menu: bool,
+    /// Only what is good for this.
+    good: Option<Use>,
+    /// Only what comes from any of these; everything while there is none.
+    from: BTreeSet<Source>,
+    /// Where each item comes from, once the page is settled.
+    sources: Option<Arc<Sources>>,
+    /// The button of the filter whose menu is open.
+    pub menu: Option<u32>,
 }
 
 impl Default for Choosing {
@@ -99,7 +134,10 @@ impl Default for Choosing {
             cut: Cut::All,
             mark: MARK,
             rarity: None,
-            menu: false,
+            good: None,
+            from: BTreeSet::new(),
+            sources: None,
+            menu: None,
         }
     }
 }
@@ -139,9 +177,52 @@ impl Choosing {
         new.any(|id| self.picked.get(&id) != Some(&span) && !self.left.contains_key(&id))
     }
 
-    /// Whether some of the bank isn't shown for its quality or its rarity.
+    /// Whether some of the bank isn't shown for a filter.
     pub fn filters(&self) -> bool {
-        self.cut != Cut::All || self.rarity.is_some()
+        self.cut != Cut::All || self.sorts()
+    }
+
+    /// Whether some items or rarities aren't shown at all.
+    fn sorts(&self) -> bool {
+        self.rarity.is_some() || self.good.is_some() || !self.from.is_empty()
+    }
+
+    /// Whether the filters show any of `item` in this `rarity`.
+    fn shows(&self, content: &Content, item: ItemId, rarity: Rarity) -> bool {
+        let sold = |good| (good == Use::Selling) == content.only_sold.contains(&item);
+        let from = |sources: &Arc<Sources>| {
+            let mut any = self.from.iter();
+            any.any(|&source| sources.gives(source, item))
+        };
+        self.rarity.is_none_or(|only| only == rarity)
+            && self.good.is_none_or(sold)
+            && (self.from.is_empty() || self.sources.as_ref().is_some_and(from))
+    }
+
+    /// Shows only this from now on; of where things come from, this too or no longer.
+    fn show(&mut self, only: Only) {
+        match only {
+            Only::Use(good) => self.good = good,
+            Only::From(None) => self.from.clear(),
+            Only::From(Some(source)) => {
+                if !self.from.remove(&source) {
+                    self.from.insert(source);
+                }
+            }
+            Only::Rarity(rarity) => self.rarity = rarity,
+            Only::Quality(cut) => self.cut = cut,
+        }
+    }
+
+    /// Whether what `only` shows is what is shown now.
+    fn is(&self, only: Only) -> bool {
+        match only {
+            Only::Use(good) => self.good == good,
+            Only::From(None) => self.from.is_empty(),
+            Only::From(Some(source)) => self.from.contains(&source),
+            Only::Rarity(rarity) => self.rarity == rarity,
+            Only::Quality(cut) => self.cut == cut,
+        }
     }
 
     /// What of each of `all` is shown.
@@ -151,7 +232,7 @@ impl Choosing {
 
     /// What of `h` is shown.
     fn part(&self, sim: &Sim, h: &Held) -> Option<Held> {
-        if self.rarity.is_some_and(|only| only != h.rarity) {
+        if !self.shows(&sim.content, h.item, h.rarity) {
             return None;
         }
         match self.cut {
@@ -183,8 +264,14 @@ impl Choosing {
     }
 
     /// Lets go of what is gone, and of what is locked or in use by now: that stays let
-    /// go of when it is free again.
-    pub(super) fn settle(&mut self, sim: &Sim, used: &InUse<'_>) {
+    /// go of when it is free again. `sources` says where things come from, asked once.
+    pub(super) fn settle(
+        &mut self,
+        sim: &Sim,
+        used: &InUse<'_>,
+        sources: impl FnOnce() -> Sources,
+    ) {
+        self.sources.get_or_insert_with(|| Arc::new(sources()));
         let bank = &sim.world.bank;
         let there = |slot: &SlotId| match slot.holding {
             Holding::Stack(key) if slot.packed => bank.bundles.contains_key(&key),
@@ -215,6 +302,21 @@ pub(super) fn button(selecting: bool, text: &Text<'_>) -> ButtonView {
     }
 }
 
+/// A filter on the sheet: a menu, and what it is of.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct FilterView {
+    /// Its name.
+    pub name: String,
+    /// What it shows, lit unless that is all.
+    pub shows: ButtonView,
+    /// The icons of what it shows, before its words: as many as there is room for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub icons: Vec<IconRef>,
+    /// The `BUTTON` item that opens its menu.
+    pub opens: u32,
+}
+
 /// The sheet of what is chosen.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
@@ -225,20 +327,17 @@ pub struct SelectView {
     pub all: ButtonView,
     /// Lets go of everything.
     pub clear: ButtonView,
-    /// What the next buttons are of.
-    pub quality: String,
-    /// All qualities, those below the mark, and those from it on; the one shown lit.
-    pub cuts: Vec<ButtonView>,
-    /// What moves the mark.
+    /// What cuts down the grid.
+    pub filters: Vec<FilterView>,
+    /// What moves the mark, while the quality is cut at it.
     pub steps: Vec<ButtonView>,
     /// The mark.
     pub mark: String,
-    /// What the menu's button is of.
-    pub rarity: String,
-    /// The rarity shown.
-    pub only: ButtonView,
-    /// The rarities there are, while their menu is open.
+    /// What the filter whose menu is open can show.
     pub menu: Option<MenuView>,
+    /// The same, for a click.
+    #[serde(skip)]
+    pub rows: Vec<Only>,
     /// How much is chosen and what it brings.
     pub facts: Vec<Fact>,
     /// What the last lines are of.
@@ -265,8 +364,6 @@ impl SelectView {
         match item {
             ALL => !self.all.enabled,
             CLEAR => !self.clear.enabled,
-            // The one that is on already.
-            CUT..STEP => nth(&self.cuts, CUT).is_some_and(|cut| cut.lit),
             STEP..=LAST_STEP => nth(&self.steps, STEP).is_some_and(|step| !step.enabled),
             SELL..=BUNDLE => nth(&self.does, SELL).is_some_and(|does| !does.enabled),
             _ => false,
@@ -274,11 +371,13 @@ impl SelectView {
     }
 
     /// The sheet of `own` in the bank or the pantry that holds `all`, of each of
-    /// which `parts` are shown; `shown` is what the tab and the search keep of those.
+    /// which `parts` are shown; `shown` is what the tab and the search keep of those, and
+    /// `in_tab` whether the tab keeps an item.
     pub(super) fn build(
         (sim, used): (&Sim, &InUse<'_>),
         own: &Choosing,
         (all, parts, shown): (&[Held], &[Option<Held>], &[Held]),
+        (in_tab, pantry): (impl Fn(ItemId) -> bool, bool),
         text: &Text<'_>,
     ) -> SelectView {
         let fmt = Fmt::of(text.ctx());
@@ -287,25 +386,36 @@ impl SelectView {
             enabled,
             lit,
         };
-        let mark = own.mark.to_string();
-        let cut = |cut: Cut| {
-            // check-text: not player text, text keys
-            let key = match cut {
-                Cut::All => "bank.select.every",
-                Cut::Below => "bank.select.below",
-                Cut::From => "bank.select.from",
-            };
-            let label = text.ctx().text_with(key, &[("ql", &mark)]);
-            button(label, true, own.cut == cut)
-        };
         let step = |by: i32| button(format!("{by:+}"), stepped(own.mark, by) != own.mark, false);
-        let every = text.get("bank.select.every");
-        let names = rarity_names(text);
-        let mut rarities = vec![button(every.clone(), true, own.rarity.is_none())];
-        for (rarity, name) in RARITIES.iter().zip(&names) {
-            rarities.push(button(name.clone(), true, own.rarity == Some(*rarity)));
-        }
-        let only = rarities.iter().find(|row| row.lit).cloned();
+        let row = |only| button(own.word(&sim.content, only, text), true, own.is(only));
+        let filters = own.each(pantry);
+        let filters = filters.into_iter().map(|(name, opens, only)| FilterView {
+            name: text.get(name),
+            icons: match only {
+                Only::From(_) => own.icons(&sim.content),
+                _ => Vec::new(),
+            },
+            shows: ButtonView {
+                lit: !matches!(
+                    only,
+                    Only::Use(None)
+                        | Only::From(None)
+                        | Only::Rarity(None)
+                        | Only::Quality(Cut::All)
+                ),
+                // Beside so many icons their number says enough.
+                label: match only {
+                    Only::From(_) if own.from.len() > 1 => own.from.len().to_string(),
+                    _ => own.word(&sim.content, only, text),
+                },
+                enabled: true,
+            },
+            opens,
+        });
+        let rows = own.menu.map_or_default(|menu| {
+            let there = all.iter().map(|h| h.item).filter(|item| in_tab(*item));
+            own.rows(menu, &there.collect())
+        });
         let chosen = own.chosen(sim, all, parts);
         let better = mods::prices(&sim.content, &sim.world);
         let mut takes = Takes::default();
@@ -324,7 +434,6 @@ impl SelectView {
         ];
         if takes.bundles > 0 {
             facts.push(count("bank.select.bundles", takes.bundles));
-            facts.push(pays("bank.select.bundles_sell", takes.bundles_pay));
         }
         let mut left = Vec::new();
         // check-text: not player text, text keys
@@ -336,8 +445,10 @@ impl SelectView {
         for (n, key) in own.left().into_iter().zip(keys) {
             left.extend((n > 0).then(|| count(key, n)));
         }
-        let loose = takes.units - takes.sale.count;
+        let loose = takes.units - takes.sale.count - takes.worthless;
         left.extend((loose > 0).then(|| count("bank.select.loose", loose)));
+        let worthless = takes.worthless;
+        left.extend((worthless > 0).then(|| count("bank.select.worthless", worthless)));
         SelectView {
             title: text.get("bank.select"),
             all: button(text.get("bank.select.all"), own.more(shown), false),
@@ -346,20 +457,19 @@ impl SelectView {
                 !(own.picked.is_empty() && own.left.is_empty()),
                 false,
             ),
-            quality: text.get("bank.fact.quality"),
-            cuts: Cut::EACH.map(cut).to_vec(),
-            steps: STEPS.map(step).to_vec(),
-            mark,
-            rarity: text.get("bank.select.rarity"),
-            only: ButtonView {
-                lit: own.rarity.is_some(),
-                ..only.unwrap_or_default()
+            filters: filters.collect(),
+            steps: match own.cut {
+                Cut::All => Vec::new(),
+                Cut::Below | Cut::From => STEPS.map(step).to_vec(),
             },
-            menu: own.menu.then(|| MenuView {
-                under: RARITY,
-                rows: rarities,
+            mark: own.mark.to_string(),
+            menu: own.menu.map(|under| MenuView {
+                under,
+                rows: rows.iter().map(|only| row(*only)).collect(),
                 locks: Vec::new(),
+                ticks: Choosing::ticks(under, &rows, &sim.content),
             }),
+            rows,
             facts,
             left_name: text.get("bank.select.left"),
             left,
@@ -374,6 +484,85 @@ impl SelectView {
 }
 
 impl Choosing {
+    /// Each filter: its name's key, its button and what it shows now. In the `pantry` all
+    /// is of use.
+    // check-text: not player text, text keys
+    fn each(&self, pantry: bool) -> Vec<(&'static str, u32, Only)> {
+        let good = ("bank.select.use", USE, Only::Use(self.good));
+        let others = [
+            (
+                "bank.select.source",
+                FROM,
+                Only::From(self.from.first().copied()),
+            ),
+            ("bank.select.rarity", RARITY, Only::Rarity(self.rarity)),
+            ("bank.fact.quality", QUALITY, Only::Quality(self.cut)),
+        ];
+        let good = (!pantry).then_some(good);
+        good.into_iter().chain(others).collect()
+    }
+
+    /// What the filter of the button `menu` can show of `there`, all that lies in the tab;
+    /// what it shows now is always of it.
+    fn rows(&self, menu: u32, there: &BTreeSet<ItemId>) -> Vec<Only> {
+        match menu {
+            USE => [None, Some(Use::Selling), Some(Use::Useful)]
+                .map(Only::Use)
+                .to_vec(),
+            FROM => {
+                let sources = self.sources.as_ref();
+                let all = sources.map_or_default(|all| all.some(there, &self.from));
+                let all = std::iter::once(None).chain(all.into_iter().map(Some));
+                all.map(Only::From).collect()
+            }
+            RARITY => {
+                let all = std::iter::once(None).chain(RARITIES.map(Some));
+                all.map(Only::Rarity).collect()
+            }
+            _ => Cut::EACH.map(Only::Quality).to_vec(),
+        }
+    }
+
+    /// The icons of where the things shown come from, in the sidebar's order.
+    fn icons(&self, content: &Content) -> Vec<IconRef> {
+        let sources = self.sources.as_ref();
+        let own = sources.map_or_default(|all| all.some(&BTreeSet::new(), &self.from));
+        own.into_iter().map(|own| own.icon(content)).collect()
+    }
+
+    /// The icons of `rows` of the filter `menu`, if each is ticked by itself.
+    fn ticks(menu: u32, rows: &[Only], content: &Content) -> Vec<Option<IconRef>> {
+        let icon = |only: &Only| match only {
+            Only::From(source) => source.map(|source| source.icon(content)),
+            _ => None,
+        };
+        let rows = rows.iter().filter(|_| menu == FROM);
+        rows.map(icon).collect()
+    }
+
+    /// What `only` is called.
+    fn word(&self, content: &Content, only: Only, text: &Text<'_>) -> String {
+        // check-text: not player text, text keys
+        let key = match only {
+            Only::Use(Some(Use::Selling)) => "bank.select.only_sold",
+            Only::Use(Some(Use::Useful)) => "bank.select.useful",
+            Only::From(Some(Source::Page(page))) => {
+                return text.get(&format!("page.{}", content.pages.get(page).id));
+            }
+            Only::From(Some(Source::Other)) => "bank.select.other",
+            Only::Rarity(Some(rarity)) => {
+                let mut names = RARITIES.iter().zip(rarity_names(text));
+                let own = names.find(|(own, _)| **own == rarity);
+                return own.map_or_default(|(_, name)| name);
+            }
+            Only::Quality(Cut::Below) => "bank.select.below",
+            Only::Quality(Cut::From) => "bank.select.from",
+            _ => "bank.select.every",
+        };
+        let mark = self.mark.to_string();
+        text.ctx().text_with(key, &[("ql", &mark)])
+    }
+
     /// What is chosen of `all`, with how many there are now.
     fn chosen(&self, sim: &Sim, all: &[Held], parts: &[Option<Held>]) -> Vec<Chosen> {
         let mut chosen = Vec::new();
@@ -383,7 +572,7 @@ impl Choosing {
                 continue;
             };
             // What is shown of it is known already.
-            let some = if (from, to) == self.span() && self.rarity.is_none() {
+            let some = if (from, to) == self.span() && !self.sorts() {
                 *part
             } else if (from, to) == EVERY {
                 Some(*h)
@@ -451,7 +640,8 @@ pub fn ask(
         let n = bundles::many(&fmt, n);
         text.ctx().text_with(key, &[("count", &n)])
     };
-    let left = all.units - goes;
+    let worthless = if sells { all.worthless } else { 0 };
+    let left = all.units - goes - worthless;
     let mut said = vec![say("bank.select.ask_stacks", stacks)];
     if !sells {
         said.push(say("bank.select.ask_items", goes));
@@ -464,6 +654,7 @@ pub fn ask(
     };
     said.extend((rare > 0).then(|| say("bank.select.ask_rare", rare)));
     said.extend((left > 0).then(|| say(stays, left)));
+    said.extend((worthless > 0).then(|| say("bank.select.ask_worthless", worthless)));
     // check-text: not player text, text keys
     let keys = [
         "bank.select.ask_locked",
@@ -573,15 +764,21 @@ pub(super) fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Op
     let choosing = room.choosing.as_mut()?;
     if select.menu.is_some() {
         if let Some(row) = on(widget::MODAL).and_then(|row| usize::try_from(row).ok())
-            && row <= RARITIES.len()
+            && let Some(&only) = select.rows.get(row)
         {
-            choosing.rarity = row.checked_sub(1).map(|row| RARITIES[row]);
+            choosing.show(only);
             ui.scrolls.remove(&shown);
         }
+        // Where several are ticked it stays until a click elsewhere.
+        let inside = clicked
+            .or(p.over)
+            .is_some_and(|hit| hit.widget == widget::MODAL);
+        let stays = select.menu.as_ref().is_some_and(|menu| menu.under == FROM) && inside;
         if (clicked.is_some() || p.released)
+            && !stays
             && let Some(choosing) = ui.room_mut().choosing.as_mut()
         {
-            choosing.menu = false;
+            choosing.menu = None;
         }
         return nothing;
     }
@@ -607,16 +804,12 @@ pub(super) fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Op
             choosing.picked.clear();
             choosing.left.clear();
         }
-        n @ CUT..STEP => {
-            choosing.cut = Cut::EACH[usize::try_from(n - CUT).unwrap_or(0).min(2)];
-            ui.scrolls.remove(&shown);
-        }
         n @ STEP..RARITY => {
             let by = STEPS[usize::try_from(n - STEP).unwrap_or(0).min(3)];
             choosing.mark = stepped(choosing.mark, by);
             ui.scrolls.remove(&shown);
         }
-        RARITY => choosing.menu = true,
+        n @ (QUALITY | USE | FROM | RARITY) => choosing.menu = Some(n),
         n @ (SELL | BUNDLE) => {
             let does = select.does.get(usize::from(n == BUNDLE));
             if does.is_some_and(|button| button.enabled) {

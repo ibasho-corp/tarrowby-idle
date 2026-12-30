@@ -183,6 +183,22 @@
                 Is("/scene/data/header/coins", "50c"),
             ],
         ),
+        // Ticket 0735: what is only for selling is shown alone, chosen and sold after one
+        // question, in bundles where it must; too few for one stay, and so does the filter.
+        (
+            name: "what is only for selling is sold in one go",
+            steps: [
+                act("Confirm"), debug("cheat_hoard"), wait(0.1),
+                debug("click_sidebar_bank__button_70__button_74__modal_1__button_71"), wait(0.2),
+                debug("click_button_81__modal_0"), wait(0.5),
+            ],
+            expect: [
+                Is("/scene/data/page/Bank/select/filters/0/shows/lit", "true"),
+                Is("/scene/data/page/Bank/select/does/0/enabled", "false"),
+                Is("/scene/data/page/Bank/select/does/1/enabled", "false"),
+                Is("/scene/data/page/Bank/select/left/0/value", "11"),
+            ],
+        ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
         // fifth button) buys one lot of bank slots.
         (
@@ -385,7 +401,7 @@
                 debug("click_sidebar_smithing__tab_1__recipe_0__button_62"), wait(0.1),
             ],
             expect: [
-                Is("/scene/data/page/Workbench/detail/auto_sell/lit", "false"),
+                Is("/scene/data/page/Workbench/detail/auto_sell/button/lit", "false"),
                 Is("/scene/data/modal/title", "Auto-Sell"),
                 Is("/scene/data/modal/body/AutoSell/rows/0/value", "Off"),
                 Is("/scene/data/modal/body/AutoSell/rows/1/buttons/0/lit", "true"),
@@ -400,8 +416,8 @@
                 debug("click_button_0__button_62"), wait(0.1),
             ],
             expect: [
-                Is("/scene/data/page/Workbench/detail/auto_sell/lit", "true"),
-                Is("/scene/data/modal/body/AutoSell/rows/0/value", "40"),
+                Is("/scene/data/page/Workbench/detail/auto_sell/button/lit", "true"),
+                Is("/scene/data/modal/body/AutoSell/rows/0/value", "40.00"),
                 Is("/scene/data/modal/body/AutoSell/rows/2/buttons/0/enabled", "true"),
             ],
         ),

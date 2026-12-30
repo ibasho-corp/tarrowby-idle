@@ -753,7 +753,8 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
         return Some(text.get("hint.load_one"));
     }
     if (over.widget, over.item) == (widget::BUTTON.0, AUTO_SELL) {
-        return Some(text.get("hint.auto_sell"));
+        let sells = bench.detail.as_ref().and_then(|d| d.auto_sell.as_ref());
+        return sells.map(|sells| sells.says.clone());
     }
     if (over.widget, over.item) == (widget::BUTTON.0, MAKE_ONE) {
         let runs = bench.detail.as_ref().is_some_and(|d| d.one_runs);

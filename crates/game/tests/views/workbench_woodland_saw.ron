@@ -221,9 +221,12 @@
         )),
         one_runs: false,
         auto_sell: Some((
-            label: "Auto-Sell",
-            enabled: true,
-            lit: false,
+            button: (
+                label: "Auto-Sell Off",
+                enabled: true,
+                lit: false,
+            ),
+            says: "Click to choose which of these are sold as they are made",
         )),
         ends: None,
         after: None,

@@ -143,7 +143,9 @@ held or not, with a switch each and a button that leaves that one alone on.
 
 Tickets 0664 and 0667. **The tool with the highest quality is used. A rare one and one of a better metal
 count as some quality more**: 3, 6 or 10 for the rarity, 3, 6 or 12 for the metal
-([`smithing.md`](smithing.md) §2). Of two alike, the one had first.
+([`smithing.md`](smithing.md) §2). Of those as good as each other the one
+in use stays in use, then a locked one goes first, then the one worn most
+([ADR-0019](../adr/0019-plain-copies-of-single-things-are-counted.md)).
 
 **The metal counts only at work it helps.** Black bronze does nothing for an upgrade, so there a
 black bronze file counts as an iron one of its quality. Two works of one skill may use two tools:

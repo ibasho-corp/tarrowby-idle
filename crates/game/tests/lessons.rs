@@ -13,8 +13,9 @@ use fighter::{FIGHTERS, armed};
 use rules::combat::{FightCmd, pace, swing};
 use rules::content::kinds::action::{ActionKind, Req};
 use rules::event::Discard;
-use rules::state::Activity;
-use rules::{Command, Content, CreatureId, Mult, Pts, Ql, Sim, SkillId};
+use rules::state::{Activity, Until};
+use rules::work::gain::{self, Basis, Lesson};
+use rules::{Chance, Command, Content, CreatureId, Mult, Pts, Ql, Sim, SkillId};
 use shuyi::core::TurnRules;
 
 mod fighter;
@@ -370,4 +371,66 @@ fn lessons_count_in_every_kind_of_work() {
             assert!(skills.iter().any(|s| *s == skill), "{skill}: {skills:?}");
         }
     }
+}
+
+/// Every piece of work that teaches still does just below 100, however sure or quick
+/// it is, and nothing does at 100 (ticket 0736: from 99.95 on, all of it taught nothing).
+#[test]
+fn work_teaches_all_the_way_to_100() {
+    let content = content();
+    let core = &content.tuning.core;
+    let mut seen = 0;
+    for (_, def) in content.actions.iter() {
+        if def.base_gain == Pts::ZERO {
+            continue;
+        }
+        seen += 1;
+        for chance in [1, 500_000_000, 1_000_000_000].map(Chance) {
+            let gain = |skill: Pts| {
+                let basis = Basis {
+                    base_gain: def.base_gain,
+                    // The quickest hands and tools there could be.
+                    steps: (def.time / 10).max(1),
+                    skill,
+                    fail_gain: Mult(5_000),
+                    lesson: Lesson::Work(def.difficulty),
+                };
+                [true, false].map(|well| gain::per_attempt(core, &basis, chance, well, &[]))
+            };
+            for skill in [99_000_000, 99_949_999, 99_950_001, 99_999_999] {
+                assert!(
+                    gain(Pts(skill)).iter().all(|&g| g > Pts::ZERO),
+                    "{}",
+                    def.id
+                );
+            }
+            assert_eq!(gain(Pts::MAX), [Pts::ZERO; 2], "{}", def.id);
+        }
+    }
+    assert!(seen > 20, "{seen}");
+}
+
+/// Birch trees alone take Woodcutting over the last step to 100, and no further.
+#[test]
+fn a_skill_reaches_100_by_its_own_work() {
+    let content = content();
+    let woodcutting = skill(&content, "woodcutting");
+    let birch = content.actions.find("fell_birch");
+    let (birch, def) = birch.unwrap_or_else(|| panic!("no birch"));
+    let mut sim = Sim::new(content.clone(), 1);
+    sim.world.skills[usize::from(woodcutting.0)] = Pts(99_999_000);
+    let start = Command::Start {
+        action: birch,
+        target: None,
+        until: Until::Forever,
+    };
+    assert_eq!(sim.apply_to(&start, &mut Discard), Ok(()), "{}", def.id);
+    let mut hours = 0;
+    while sim.world.skill(woodcutting) < Pts::MAX {
+        hours += 1;
+        assert!(hours < 24, "at {:?}", sim.world.skill(woodcutting));
+        let hour = Command::Advance { steps: HOUR };
+        assert_eq!(sim.apply_to(&hour, &mut Discard), Ok(()));
+    }
+    println!("the last thousandth: {hours} hours of {}", def.id);
 }

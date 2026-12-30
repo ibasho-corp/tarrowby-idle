@@ -224,6 +224,9 @@ pub struct AutoSellRow {
     pub label: String,
     /// How it stands, where no button says it.
     pub value: String,
+    /// The band of the quality that the value is, if it is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ql_band: Option<u8>,
     /// Why its buttons can't be pressed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,

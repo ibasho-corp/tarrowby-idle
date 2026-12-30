@@ -18,6 +18,7 @@ pub mod load;
 pub mod pack;
 pub mod pantry;
 pub mod scan;
+pub mod taken;
 pub mod validate;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -164,6 +165,8 @@ pub struct Content {
     pub uses: Uses,
     /// The items some work is better with (`ActionDef::ware`).
     pub wares: BTreeSet<ItemId>,
+    /// The items that are only for selling ([`taken`]).
+    pub only_sold: BTreeSet<ItemId>,
     /// The actions that cut a corpse up.
     pub cuts: Vec<ActionId>,
     /// Each tag's items.
@@ -332,6 +335,7 @@ impl Content {
         self.cuts = cuts.map(|(id, _)| id).collect();
         self.uses = Uses::of(self);
         self.tool_work = crate::gear::samples(self);
+        self.only_sold = taken::only_sold(self);
     }
 
     /// The road `action` lays, and which of its grades.

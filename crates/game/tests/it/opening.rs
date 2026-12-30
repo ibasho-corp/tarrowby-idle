@@ -48,10 +48,19 @@ fn place<T>(rows: &[T], is: impl Fn(&T) -> bool) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
 }
 
+/// Clicks the book the guide points at.
+fn click_the_book(h: &mut H) {
+    let lit = view(h).guide.and_then(|note| note.target);
+    let lit = lit.unwrap_or_else(|| panic!("nothing lit"));
+    assert_eq!(lit.widget, widget::ALMANAC.0);
+    click_hit(h, widget::ALMANAC, lit.item);
+}
+
 /// Goes where the guide says, and does what lights up there.
 fn follow(h: &mut H, goal: &str) {
     click_hit(h, widget::GUIDE, item::GO);
     match goal {
+        "almanac" => click_the_book(h),
         "slots" => {
             let PageView::Shop(shop) = view(h).page else {
                 panic!("not the shop")
@@ -276,7 +285,11 @@ fn the_guides_first_minutes_bring_something_every_minute() {
         news,
         upgrade,
     } = play(2, MINUTES);
-    let all: Vec<&str> = guide::goals().map(|g| g.id).collect();
+    let mut all: Vec<&str> = guide::goals().map(|g| g.id).collect();
+    // The Almanac, outside the chains, is told of after the first.
+    let book = all.pop();
+    assert_eq!(book, Some(guide::BOOK.id));
+    all.splice(guide::CHAINS[0].len()..guide::CHAINS[0].len(), book);
     // What follows is for the first day, not for the first minutes.
     let upgrade_at = all.iter().position(|&id| id == "upgrade");
     assert!(upgrade_at.is_some_and(|at| all[at + 1] == "leave"));
@@ -354,6 +367,41 @@ fn the_note_goes_where_its_goal_is_done_and_can_be_put_away() {
     h.steps(2);
     let note = view(&h).guide.unwrap_or_else(|| panic!("no note"));
     assert_eq!(note.id, "lamp");
+}
+
+#[test]
+fn the_almanacs_note_points_at_a_book_and_a_click_on_it_is_enough() {
+    let mut h = in_the_world();
+    let note = |h: &H| view(h).guide.unwrap_or_else(|| panic!("no note"));
+    let shell = h.screen_mut::<Shell>().unwrap();
+    let sim = &mut shell.session_mut().sim;
+    let content = sim.content.clone();
+    let (crate_, _) = content.items.find("small_crate").unwrap();
+    let ql = content.tuning.combat.drop_ql;
+    sim.world.grant(&content, crate_, 1, ql);
+    h.steps(guide::DONE_TICKS + 2);
+    assert_eq!((note(&h).id.as_str(), note(&h).done), ("almanac", false));
+    // No book on this page: to one that has some.
+    let row = |h: &H, page: &str| place(&view(h).sidebar.rows, |r| r.id == page);
+    let settings = game::shell::intent::PageRef::Settings;
+    h.screen_mut::<Shell>().unwrap().ui_mut().page = settings;
+    h.steps(2);
+    let lit = note(&h).target.unwrap();
+    assert_eq!(lit.widget, widget::SIDEBAR.0);
+    assert_eq!(lit.item, row(&h, "woodcutting"));
+    click_hit(&mut h, widget::GUIDE, item::GO);
+    assert_eq!(view(&h).header.page, "woodcutting");
+    click_the_book(&mut h);
+    h.steps(2);
+    assert!(matches!(view(&h).page, PageView::Almanac(_)));
+    assert_eq!((note(&h).id.as_str(), note(&h).done), ("almanac", true));
+    h.steps(guide::DONE_TICKS + 2);
+    assert_eq!(note(&h).id, "slots");
+    // Nor is it told of when the world is opened again.
+    crate::choose_in_menu(&mut h, game::shell::pause::PauseChoice::Title);
+    crate::click_key(&mut h, "title.continue");
+    h.steps(guide::DONE_TICKS + 2);
+    assert_eq!(note(&h).id, "slots");
 }
 
 #[test]

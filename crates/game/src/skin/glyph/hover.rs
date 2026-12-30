@@ -22,9 +22,14 @@ const FAINT: u8 = 18;
 const BREATH: u64 = 96;
 
 /// Lights `aim`, what the guide says to click next: a copper line round it
-/// that comes and goes, or in a row of the sidebar an arrow.
+/// that comes and goes, or in a row of the sidebar an arrow. A book has the line
+/// alone, and one out of sight leaves it to the first that is seen.
 pub fn aim(skin: &dyn Skin, aim: HoverRef, look: &Look, buf: &mut GlyphBuffer) {
-    let Some(at) = buf.hits().iter().rev().find(|h| aim.is(h)).map(|h| h.rect) else {
+    let book = aim.widget == widget::ALMANAC.0;
+    let hits = buf.hits().iter();
+    let found = hits.clone().rev().find(|h| aim.is(h));
+    let found = found.or_else(|| hits.clone().find(|h| book && h.widget == widget::ALMANAC));
+    let Some(at) = found.map(|h| h.rect) else {
         return;
     };
     let lit = 40 + motion::pulse(look.now(), BREATH, 150);
@@ -46,10 +51,14 @@ pub fn aim(skin: &dyn Skin, aim: HoverRef, look: &Look, buf: &mut GlyphBuffer) {
         }
         return;
     }
-    kit.sheen(at, u8::try_from(lit / 4).unwrap_or(0));
     let ink = if lit > 120 { Ink::Lit } else { Ink::Copper };
-    let round = Rect::new(at.x - 2, at.y - 2, at.w + 4, at.h + 4);
-    kit.edge(round, ink);
+    if book {
+        // Clear of the mark, which stays as it is.
+        kit.edge(grown(at, 4), ink);
+        return;
+    }
+    kit.sheen(at, u8::try_from(lit / 4).unwrap_or(0));
+    kit.edge(grown(at, 2), ink);
     kit.glow(
         at.x,
         at.y + at.h / 2,

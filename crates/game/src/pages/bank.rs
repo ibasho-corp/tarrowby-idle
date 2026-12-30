@@ -49,6 +49,7 @@ use shuyi::ui::frame::PxRect;
 use shuyi::ui::input::PointerInput;
 
 use super::alike::{self, Alike, Sums};
+use super::bank_from::Sources;
 use super::bank_select::{self, Choosing, SelectView};
 use super::bank_sort::{self, Laid, Order, Rank, Sort, SortView};
 use super::bundles::{self, Deal};
@@ -1157,7 +1158,9 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
         if page != shown {
             room.choosing = None;
         } else if let Some(choosing) = &mut room.choosing {
-            choosing.settle(sim, &InUse::of(sim));
+            choosing.settle(sim, &InUse::of(sim), || {
+                Sources::of(sim, &ui.almanac.of(&sim.content).index)
+            });
         }
         if page != shown || room.sort.by == Order::Own {
             room.laid = Laid::default();
@@ -1416,17 +1419,17 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let total = value(sim, (&own, pantry), all);
     let lie = lie(bank_ui, all);
     let choosing = bank_ui.choosing.as_ref();
-    // What of each is shown, while the player selects by quality or rarity.
+    // What of each is shown, while the player selects and cuts it down.
     let parts = choosing.map(|choosing| choosing.parts(sim, all));
     let part = |n: usize| match &parts {
         Some(parts) => parts[n],
         None => Some(all[n]),
     };
+    let in_tab = |item| kind == 0 || tab_of(content, item) == kind;
     let kept: Vec<Held> = (0..all.len())
         .filter_map(|n| part(lie.map_or(n, |lie| lie[n])))
         .filter(|h| {
-            (kind == 0 || tab_of(content, h.item) == kind)
-                && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
+            in_tab(h.item) && (query.is_empty() || name_of(h.item).to_lowercase().contains(&query))
         })
         .collect();
     // A mark on everything marks nothing, whatever the tab and search keep.
@@ -1465,7 +1468,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     );
     let parts = parts.as_deref().unwrap_or_default();
     let some = (all.as_slice(), parts, &kept[..]);
-    let select = choosing.map(|own| SelectView::build((sim, &in_use), own, some, text));
+    let select =
+        choosing.map(|own| SelectView::build((sim, &in_use), own, some, (in_tab, pantry), text));
     let (detail, menu) = detail_and_menu((sim, &own, &in_use), ui, all, &kept, text, fmt);
     let ctx = text.ctx();
     let used = (!pantry).then(|| (sim.world.bank.used(content), sim.world.bank.room(content)));
@@ -1475,7 +1479,6 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     let searching = bank_ui.search.typing.is_some();
     let hint = ["bank.search_hint", "pantry.search_hint"][usize::from(pantry)];
     let search = bank_ui.search.words(|| text.get(hint));
-    let whole = tab == 0 && query.is_empty();
     let filters = choosing.is_some_and(Choosing::filters);
     let nothing = pantry && all.is_empty();
     let empty = empty_key(nothing, query.is_empty(), filters);
@@ -1499,7 +1502,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         used_text: used_text(used, all.len(), text),
         value: ctx.text_with("bank.value", &[("coins", &fmt.coins(total))]),
         worth: total,
-        whole,
+        whole: tab == 0 && query.is_empty(),
         empty: kept.is_empty().then(|| text.get(empty)),
         select_button: bank_select::button(choosing.is_some(), text),
         select,

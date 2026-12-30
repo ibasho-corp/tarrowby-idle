@@ -764,7 +764,10 @@ fn chain_of(goal: &str) -> usize {
 fn once_the_skill_is_there_the_guide_asks_for_a_first_upgrade() {
     let mut h = in_the_world();
     if let Some(shell) = h.screen_mut::<Shell>() {
-        shell.ui_mut().guide.kept.chain = chain_of("upgrade");
+        let kept = &mut shell.ui_mut().guide.kept;
+        kept.chain = chain_of("upgrade");
+        // Else it told of that after this chain.
+        kept.book = guide::Told::Opened;
     }
     let note = |h: &H| shell(h).view().guide.clone();
     // The knife blade before it asks for the same level.

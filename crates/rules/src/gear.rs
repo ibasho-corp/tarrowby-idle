@@ -152,8 +152,8 @@ pub(crate) fn take_up(content: &Content, world: &mut World, id: InstanceId) {
 
 /// What the character uses in slot `slot`: what is worn there if it `fits`,
 /// else of the owned things that do the highest quality with its tier's help
-/// ([`rarity::rank`]), then the lowest `InstanceId` (as tools are picked, §9.5). `fits` has
-/// the items that do, in ascending order. Says the instance and its quality.
+/// ([`rarity::rank`]), then the first by `Singles::of_items` (as tools are picked, §9.5).
+/// `fits` has the items that do, in ascending order. Says the instance and its quality.
 fn in_slot(
     content: &Content,
     world: &World,
@@ -170,8 +170,8 @@ fn in_slot(
     let worn = worn.and_then(|slot| world.equipped.get(&slot));
     let used = worn.and_then(usable).or_else(|| {
         let owned = world.bank.instances.of_items(fits).into_iter().map(ranked);
-        // Ids come in ascending order: only a strictly better one replaces
-        // the one found first.
+        // Of those as good as each other the first used comes first: only a strictly
+        // better one replaces it.
         owned.reduce(|best, next| if next.2 > best.2 { next } else { best })
     });
     used.map(|(id, ql, _)| (id, ql))

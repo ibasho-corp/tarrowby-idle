@@ -14,6 +14,9 @@
 //! may sell it at once. One the player is sent back to, for the next recipe takes it,
 //! counts only what is held, and says so when Auto-Sell sells it.
 //!
+//! Between two chains it tells once of the Almanac ([`BOOK`]), unless it was opened
+//! before. That isn't in the world, so it is kept beside it ([`Told`]).
+//!
 //! A click on the note goes to the goal's page, its tab and its recipe;
 //! its close mark puts the guide away for this world. That, and the chain
 //! reached, are kept beside the save and not in it ([`Kept`]): they change
@@ -39,6 +42,7 @@ use shuyi::ui::storage::Storage;
 
 use crate::Data;
 use crate::fmt::Fmt;
+use crate::pages::almanac::Entry;
 use crate::pages::kitchen::{lists_recipes, shows_recipes};
 use crate::pages::workbench::takes;
 use crate::pages::{Place, bench_list, combat, hunt, tabs};
@@ -46,8 +50,8 @@ use crate::session::FrameOut;
 use crate::skin::widget;
 use crate::text::Text;
 use crate::view::overlay::GuideView;
-use crate::view::sidebar::{RowKind, SidebarRow};
-use crate::view::{HoverRef, IconRef, Level, PageView};
+use crate::view::sidebar::RowKind;
+use crate::view::{HoverRef, IconRef, Level, PageView, ShellView};
 
 use super::intent::PageRef;
 use super::state::UiState;
@@ -106,6 +110,8 @@ pub enum Mark {
     Couple(&'static str),
     /// Two animals were paired.
     Paired,
+    /// A page of the Almanac opened: the world doesn't know of it ([`Told`]).
+    Almanac,
 }
 
 /// A goal.
@@ -352,9 +358,20 @@ pub const CHAINS: [&[Goal]; 12] = [
     ],
 ];
 
-/// Every goal, in order.
+/// The goal outside the chains, shown once between two of them: to open the Almanac.
+/// Its page is one whose cards have books.
+// check-text: not player text, ids of a goal, a page and an icon
+pub const BOOK: Goal = goal("almanac", "woodcutting", "page.almanac", Mark::Almanac);
+
+/// Every goal: those of the chains in order, then [`BOOK`].
 pub fn goals() -> impl Iterator<Item = &'static Goal> {
-    CHAINS.iter().flat_map(|chain| chain.iter())
+    let chains = CHAINS.iter().flat_map(|chain| chain.iter());
+    chains.chain(std::iter::once(&BOOK))
+}
+
+/// The place of [`BOOK`] in [`goals`].
+fn book_at() -> usize {
+    CHAINS.iter().map(|chain| chain.len()).sum()
 }
 
 /// The goals as the pacing bots go about them (`rules::bots`): those the content
@@ -386,7 +403,8 @@ pub fn lessons(content: &Content) -> Vec<Lesson> {
             | Mark::Couple(_)
             | Mark::Paired
             | Mark::Bundle(_)
-            | Mark::Sold(..) => return None,
+            | Mark::Sold(..)
+            | Mark::Almanac => return None,
         })
     };
     goals().filter_map(of).collect()
@@ -528,6 +546,7 @@ pub fn progress(sim: &Sim, mark: Mark) -> Option<(u64, u64)> {
         }
         Mark::Paired if sim.content.species.is_empty() => return None,
         Mark::Paired => (u64::from(breed::has_paired(&sim.content, world)), 1),
+        Mark::Almanac => (0, 1),
     })
 }
 
@@ -687,6 +706,13 @@ impl GuideUi {
         self.kept.made = Some((goal.id, made));
     }
 
+    /// The player is on `page`: any of the Almanac's meets [`BOOK`], shown or not.
+    pub fn look(&mut self, page: &PageRef) {
+        if *page == PageRef::Almanac {
+            self.kept.book = Told::Opened;
+        }
+    }
+
     /// `ticks` pass over `sim`'s world: a goal met is shown as done, then
     /// the next one comes in.
     pub fn tick(&mut self, sim: &Sim, ticks: u32) {
@@ -699,8 +725,16 @@ impl GuideUi {
             self.done = None;
             self.age = 0;
         }
-        let stand = current(sim, &self.kept, self.at);
-        self.back = stand.is_some_and(|stand| stand.back);
+        let book = book_at();
+        let stand = current(sim, &self.kept, self.at.filter(|at| *at != book));
+        // Between two chains, or past them all, the Almanac comes first.
+        let chain = stand.map_or(CHAINS.len(), |stand| stand.chain);
+        let over = chain != self.kept.chain;
+        if self.kept.book == Told::Not && chain > 0 && (over || stand.is_none()) {
+            self.kept.book = Told::Asked;
+        }
+        let asked = self.kept.book == Told::Asked;
+        self.back = !asked && stand.is_some_and(|stand| stand.back);
         let goal = |at: Option<usize>| at.and_then(|at| goals().nth(at));
         // Met by what was made, some of which is gone: it isn't asked for again, unless the
         // next recipe takes it.
@@ -717,9 +751,10 @@ impl GuideUi {
             self.kept.chain = stand.chain;
             stand.at
         });
+        let now = if asked { Some(book) } else { now };
         let shown = goal(now.filter(|_| !self.back)).map(|goal| goal.id);
         self.kept.made = self.kept.made.filter(|(id, _)| Some(*id) == shown);
-        if now.is_none() {
+        if stand.is_none() {
             // All done: work stopped later is not asked for again.
             self.kept.chain = CHAINS.len();
         }
@@ -727,8 +762,11 @@ impl GuideUi {
             return;
         }
         // Only the first look, or going forward from a goal still met, is
-        // news; being sent back for more is not.
-        let forward = self.at.zip(now).filter(|(was, now)| now > was);
+        // news; being sent back for more is not, nor the Almanac inside a chain.
+        let forward = self.at.zip(now).filter(|(was, now)| {
+            let met = if *now == book { over } else { now > was };
+            met || *was == book
+        });
         self.done = forward.map(|(was, _)| was);
         self.at = now;
         self.age = 0;
@@ -743,8 +781,12 @@ impl GuideUi {
     }
 
     /// Shows the guide from here on, at the goal the player has reached, or
-    /// puts it away.
+    /// puts it away. Turned on past the first chain, it tells of the Almanac if
+    /// it didn't yet.
     pub fn show(&mut self, on: bool) {
+        if on && self.kept.chain > 0 && self.kept.book == Told::Not {
+            self.kept.book = Told::Asked;
+        }
         self.kept.away = !on;
         self.gone = 0;
         self.age = 0;
@@ -980,16 +1022,22 @@ pub fn go_to(ui: &mut UiState, sim: &Sim, place: &Place) {
     picked.insert((page, place.tab), place.action.clone());
 }
 
-/// What to click next for the goal shown, `rows` the sidebar's and `body`
-/// the page shown, `page` its id: the goal's page, then its tab, then its
-/// card, its recipe or its creature; none once it is under way.
-pub fn target(
-    guide: &GuideUi,
-    sim: &Sim,
-    rows: &[SidebarRow],
-    page: &str,
-    body: &PageView,
-) -> Option<HoverRef> {
+/// The first book of the page `view` shows: that of a card's picture, else the
+/// title's. A page without a skill has neither.
+fn first_book(view: &ShellView) -> Option<Entry> {
+    let title = view.header.skill.as_ref()?.book;
+    let card = match &view.page {
+        PageView::Cards(cards) => cards.cards.iter().find_map(|card| card.icon.book),
+        _ => None,
+    };
+    card.or(title)
+}
+
+/// What to click next for the goal shown, on the page `page` that `view` shows:
+/// the goal's page, then its tab, then its card, its recipe or its creature;
+/// none once it is under way. For the Almanac, a book, on any page with one.
+pub fn target(guide: &GuideUi, sim: &Sim, page: &str, view: &ShellView) -> Option<HoverRef> {
+    let (rows, body) = (&view.sidebar.rows, &view.page);
     let goal = guide
         .at
         .filter(|_| guide.done.is_none() && !guide.kept.away);
@@ -1001,6 +1049,14 @@ pub fn target(
             item,
         })
     };
+    if goal.mark == Mark::Almanac
+        && let Some(book) = first_book(view)
+    {
+        return Some(HoverRef {
+            widget: widget::ALMANAC.0,
+            item: book.hit(0),
+        });
+    }
     if goal.page != page {
         let row = rows
             .iter()
@@ -1061,6 +1117,18 @@ pub fn target(
     }
 }
 
+/// Whether the guide told of the Almanac.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Told {
+    /// Not yet, nor was it opened.
+    #[default]
+    Not,
+    /// It does now: [`BOOK`] is the goal shown.
+    Asked,
+    /// The Almanac was opened: nothing is left to tell.
+    Opened,
+}
+
 /// What the storage keeps of the guide for the world saved there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Kept {
@@ -1072,6 +1140,8 @@ pub struct Kept {
     pub made: Option<(&'static str, u64)>,
     /// The last goal of the chain, by its id, met by what was made and is gone.
     pub past: Option<&'static str>,
+    /// Whether it told of the Almanac.
+    pub book: Told,
 }
 
 impl Kept {
@@ -1081,6 +1151,12 @@ impl Kept {
     /// What is written after the chain when it is put away.
     // check-text: not player text, a stored word
     const AWAY: &str = "away";
+    /// What is written while [`BOOK`] is shown.
+    // check-text: not player text, a stored word
+    const ASKED: &str = "book";
+    /// What is written once the Almanac was opened.
+    // check-text: not player text, a stored word
+    const OPENED: &str = "opened";
     /// What is written before the id of [`Kept::past`].
     // check-text: not player text, a stored mark
     const PAST: char = '>';
@@ -1134,6 +1210,10 @@ impl Kept {
         for part in parts {
             if part == Self::AWAY {
                 kept.away = true;
+            } else if part == Self::ASKED {
+                kept.book = Told::Asked;
+            } else if part == Self::OPENED {
+                kept.book = Told::Opened;
             } else if let Some(id) = part.strip_prefix(Self::PAST) {
                 kept.past = goal(id);
             } else if let Some((id, n)) = part.split_once(':') {
@@ -1154,6 +1234,12 @@ impl Kept {
         let mut parts = vec![self.chain.to_string()];
         parts.extend(self.made.map(|(id, n)| format!("{id}:{n}")));
         parts.extend(self.past.map(|id| format!("{}{id}", Self::PAST)));
+        let book = match self.book {
+            Told::Not => None,
+            Told::Asked => Some(Self::ASKED),
+            Told::Opened => Some(Self::OPENED),
+        };
+        parts.extend(book.map(str::to_owned));
         parts.extend(self.away.then(|| Self::AWAY.to_owned()));
         parts.join(" ")
     }
@@ -1322,7 +1408,11 @@ mod tests {
         // Its light is on what raises the skill, then on its button.
         let aim = |ui: &UiState, sim: &Sim| {
             let page = intent::page_view(&ui.page, &text, sim, ui);
-            target(&ui.guide, sim, &[], "carpentry", &page)
+            let view = ShellView {
+                page,
+                ..ShellView::default()
+            };
+            target(&ui.guide, sim, "carpentry", &view)
         };
         go(&mut ui, &sim);
         let on = aim(&ui, &sim).unwrap();
@@ -1452,10 +1542,110 @@ mod tests {
             chain: 0,
             made: Some(("planks", 2)),
             past: Some("nails"),
+            book: Told::Not,
         };
         assert_eq!(kept.text(), "0 planks:2 >nails away");
         assert_eq!(Kept::parse(&kept.text()), kept);
         assert_eq!(Kept::parse("0 gone:2 >gone"), Kept::default());
+    }
+
+    #[test]
+    fn the_almanac_is_told_of_once_between_two_chains() {
+        let (ctx, mut sim) = game();
+        let content = sim.content.clone();
+        let text = Text::over(&ctx, &content.text);
+        let mut guide = GuideUi::default();
+        assert_eq!(shown(&mut guide, &sim), "lamp");
+        give(&mut sim, "small_crate", 1);
+        guide.tick(&sim, 1);
+        let view = guide.view(&sim, &text).unwrap();
+        assert!(view.done && view.id == "lamp", "{view:?}");
+        guide.tick(&sim, DONE_TICKS);
+        let view = guide.view(&sim, &text).unwrap();
+        assert!(!view.done && view.id == "almanac", "{view:?}");
+        assert!(view.count.is_empty(), "{view:?}");
+        // It waits, also over a start of the game.
+        assert_eq!(Kept::parse(&guide.kept.text()), guide.kept);
+        let kept = guide.kept;
+        guide = GuideUi::default();
+        guide.kept = kept;
+        assert_eq!(shown(&mut guide, &sim), "almanac");
+        // Another page is not the Almanac.
+        guide.look(&PageRef::Settings);
+        assert_eq!(shown(&mut guide, &sim), "almanac");
+        guide.look(&PageRef::Almanac);
+        guide.tick(&sim, 1);
+        let view = guide.view(&sim, &text).unwrap();
+        assert!(view.done && view.id == "almanac", "{view:?}");
+        assert_eq!(shown(&mut guide, &sim), "slots");
+        // Never again: not read back, turned on again or at the next chain.
+        let kept = Kept::parse(&guide.kept.text());
+        assert_eq!(kept.book, Told::Opened);
+        guide = GuideUi::default();
+        guide.kept = kept;
+        guide.show(true);
+        assert_eq!(shown(&mut guide, &sim), "slots");
+        sim.world.bank.slots += 1;
+        assert_eq!(shown(&mut guide, &sim), "fight");
+    }
+
+    #[test]
+    fn who_opened_the_almanac_is_not_told_of_it() {
+        let (_, mut sim) = game();
+        let mut guide = GuideUi::default();
+        guide.look(&PageRef::Almanac);
+        assert_eq!(shown(&mut guide, &sim), "lamp");
+        give(&mut sim, "small_crate", 1);
+        assert_eq!(shown(&mut guide, &sim), "slots");
+    }
+
+    #[test]
+    fn who_is_further_along_is_told_of_the_almanac_at_the_next_chain() {
+        let (ctx, mut sim) = game();
+        let content = sim.content.clone();
+        let text = Text::over(&ctx, &content.text);
+        let at = |kept: &str| GuideUi {
+            kept: Kept::parse(kept),
+            ..GuideUi::default()
+        };
+        // As it was kept before it told of it.
+        let mut guide = at("1");
+        assert_eq!(shown(&mut guide, &sim), "slots");
+        // Turned on again; nothing is said to be done.
+        guide.show(false);
+        guide.show(true);
+        guide.tick(&sim, 1);
+        assert_eq!(guide.done, None);
+        assert_eq!(shown(&mut guide, &sim), "almanac");
+        // In the first chain it waits.
+        let mut new = at("0 away");
+        new.show(true);
+        assert_eq!(shown(&mut new, &sim), "lamp");
+        let mut guide = at("1");
+        let mut away = at("1 away");
+        sim.world.bank.slots += 1;
+        assert_eq!(shown(&mut guide, &sim), "almanac");
+        assert_eq!(shown(&mut away, &sim), "almanac");
+        assert!(away.view(&sim, &text).is_none(), "put away");
+        // Past them all.
+        let mut all = at(&CHAINS.len().to_string());
+        assert_eq!(shown(&mut all, &sim), "almanac");
+        assert!(!all.finished());
+        all.look(&PageRef::Almanac);
+        assert_eq!(shown(&mut all, &sim), "");
+        assert!(all.finished());
+    }
+
+    #[test]
+    fn the_chains_keep_their_places() {
+        let first: Vec<&str> = CHAINS.iter().map(|chain| chain[0].id).collect();
+        let kept = [
+            "lamp", "slots", "fight", "pine", "tin", "again", "upgrade", "leave", "better",
+            "shards", "pen", "crates",
+        ];
+        assert_eq!(first, kept);
+        assert_eq!(goals().nth(book_at()), Some(&BOOK));
+        assert!(CHAINS.iter().all(|chain| !chain.contains(&BOOK)));
     }
 
     /// Has Auto-Sell sell all that `recipe` makes, or none of it.

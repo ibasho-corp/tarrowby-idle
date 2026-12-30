@@ -9,7 +9,6 @@
 //! (`mods::for_work`). Each wears by the length of the attempts it helps and
 //! is kept up with the tool.
 
-use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use crate::content::Content;
@@ -59,11 +58,11 @@ fn size(m: &Modifier) -> i64 {
 
 /// What the character wears for the work `def`, in the slots' order: of each
 /// slot's owned things, the one that helps it most, then the highest quality,
-/// then the lowest `InstanceId`. A locked one too: a lock only keeps it from
-/// being sold.
+/// then the first by `Singles::of_items`. A locked one too: a lock only keeps it
+/// from being sold.
 #[must_use]
 pub fn worn(content: &Content, world: &World, def: &ActionDef) -> Vec<InstanceId> {
-    let mut best: [Option<(i64, u32, Reverse<InstanceId>)>; SLOTS.len()] = [None; SLOTS.len()];
+    let mut best: [Option<(i64, u32, InstanceId)>; SLOTS.len()] = [None; SLOTS.len()];
     for (id, held) in world.bank.instances.of_items(&content.uses.clothes) {
         let Some(equip) = &content.items.get(held.item).equip else {
             continue;
@@ -74,11 +73,12 @@ pub fn worn(content: &Content, world: &World, def: &ActionDef) -> Vec<InstanceId
         let help = equip.mods.iter().filter(|m| helps(content, def, m));
         let ql = gear::picked_at(content, held);
         let help = help.map(size).sum::<i64>() * equip.counts.at(ql);
-        if help > 0 {
-            best[at] = best[at].max(Some((help, ql.0, Reverse(id))));
+        let had = best[at].map(|(help, ql, _)| (help, ql));
+        if help > 0 && had < Some((help, ql.0)) {
+            best[at] = Some((help, ql.0, id));
         }
     }
-    best.into_iter().flatten().map(|(_, _, id)| id.0).collect()
+    best.into_iter().flatten().map(|(_, _, id)| id).collect()
 }
 
 /// The place in [`SLOTS`] of the slot `item` is worn in for work, and the skills

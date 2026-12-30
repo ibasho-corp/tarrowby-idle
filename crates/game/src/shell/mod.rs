@@ -513,7 +513,7 @@ impl Shell {
             ui.stopped = None;
         }
         stops(&mut view.header, ui, sim, &text, &fmt);
-        let aim = guide::target(&ui.guide, sim, &view.sidebar.rows, ui.page.id(), &view.page);
+        let aim = guide::target(&ui.guide, sim, ui.page.id(), view);
         if let Some(note) = &mut view.guide {
             note.target = aim.filter(|_| view.modal.is_none());
         }
@@ -630,6 +630,19 @@ impl Shell {
             self.sounds.click(on, &intents, dead);
         }
         intents
+    }
+
+    /// The guide goes on by a frame of `ticks` that brought `out`, and what it
+    /// keeps is written when it changed.
+    fn guide_on(&mut self, ctx: &mut Ctx<Data>, out: &FrameOut, ticks: u32) {
+        let guide = &mut self.ui.guide;
+        let kept = guide.kept;
+        guide.count(&self.session.sim, out);
+        guide.look(&self.ui.page);
+        guide.tick(&self.session.sim, ticks);
+        if guide.kept != kept {
+            guide.kept.write(ctx);
+        }
     }
 
     /// Closes the guide: its note says once where it is had again, then it goes.
@@ -1337,12 +1350,7 @@ impl Screen<Data> for Shell {
             let moved = input.pointer().is_some_and(|p| p.moved);
             self.ui.finds.tick(input.ticks(), moved);
         }
-        let kept = self.ui.guide.kept;
-        self.ui.guide.count(&self.session.sim, &out);
-        self.ui.guide.tick(&self.session.sim, input.ticks());
-        if self.ui.guide.kept != kept {
-            self.ui.guide.kept.write(ctx);
-        }
+        self.guide_on(ctx, &out, input.ticks());
         self.show_frame(ctx, out);
         finds::settle(&mut self.ui, &self.session.sim);
         if pets::next_card(&mut self.ui, &self.session.sim) {

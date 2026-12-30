@@ -184,9 +184,9 @@ fn foot(kit: &mut Kit<'_>, view: &BankView, layout: &BankLayout) {
         let tone = if used >= of { Tone::Wound } else { Tone::Kept };
         kit.bar(bar, used.into(), of.into(), tone);
     }
-    strap(kit, &view.sort.by, by, SORT, true);
+    strap(kit, (&view.sort.by, &[]), by, SORT, true);
     if let Some(button) = &view.sort.way {
-        strap(kit, button, way, WAY, false);
+        strap(kit, (button, &[]), way, WAY, false);
     }
     let name = view.ledger.facts.last().map_or("", |worth| &worth.label);
     // A long price is written smaller, so that its name is always there.
@@ -227,7 +227,7 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
     let icon = Rect::new(at.x + 6, at.y + 6, 48, 48);
     kit.icon(&slot.icon.id, false, icon);
     if slot.bundles.is_some() {
-        cord(kit, icon);
+        crate_front(kit, icon);
     }
     let low = (at.x + 4, at.y + 50);
     kit.quality_in(Face::Note, slot.ql_band, &slot.ql, low, Ink::Tan);
@@ -247,7 +247,7 @@ fn paint_slot(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
         (SlotMark::Partly, Some(false)),
     ] {
         if slot.has(mark) {
-            super::bank_select::tick(kit, tick, (at.x + 4, at.y + 4));
+            super::bank_select::tick(kit, tick, (at.x + 4, at.y + 4), super::bank_select::BOX);
         }
     }
     if slot.has(SlotMark::New) {
@@ -312,31 +312,35 @@ const HEADS: [Head; 6] = [
     },
 ];
 
-/// Where the cord goes round what lies in `tray`.
-fn corded(tray: PxRect) -> PxRect {
-    let wide = tray.w - 2 * S2;
-    Rect::new(tray.x + S2, tray.y + S2, wide, wide)
-}
-
-/// The cord round a bundle, over its picture `r`: across and down, with a knot where
-/// they meet. Nothing loose has one.
-fn cord(kit: &mut Kit<'_>, r: PxRect) {
-    let wide = (r.w / 24 * 2).max(2);
-    let (x, y) = (r.x + r.w / 4 * 2, r.y + r.h / 4 * 2);
-    let lines = [
-        Rect::new(x - wide / 2, r.y, wide, r.h),
-        Rect::new(r.x, y - wide / 2, r.w, wide),
-    ];
-    let knot = Rect::new(x - wide, y - wide, 2 * wide, 2 * wide);
-    let round = |r: PxRect| Rect::new(r.x - 2, r.y - 2, r.w + 4, r.h + 4);
-    for line in lines {
-        kit.fill(round(line), Ink::Well);
+/// The open crate a bundle stands in, over the foot of its picture, which is in `r`: two
+/// planks between posts. What is in it still shows. Nothing loose has one.
+fn crate_front(kit: &mut Kit<'_>, r: PxRect) {
+    // In the dots of the picture, which is 16 of them wide.
+    let dot = (r.w / 16).max(1);
+    let (left, top) = (
+        r.x + (r.w - 16 * dot) / 2,
+        r.y + i32::midpoint(r.h, 16 * dot) - 7 * dot,
+    );
+    let mut fill = |(x, y): (i32, i32), (w, h): (i32, i32), ink| {
+        kit.fill(
+            Rect::new(left + x * dot, top + y * dot, w * dot, h * dot),
+            ink,
+        );
+    };
+    fill((0, 0), (16, 7), Ink::Well);
+    // Each plank is lit from above.
+    for y in [1, 4] {
+        fill((1, y), (14, 1), Ink::Bark);
+        fill((1, y + 1), (14, 1), Ink::Button);
     }
-    kit.fill(round(knot), Ink::Well);
-    for line in lines {
-        kit.fill(line, Ink::Tan);
+    fill((1, 3), (14, 1), Ink::Tag);
+    for x in [1, 13] {
+        fill((x, 1), (2, 5), Ink::Bark);
+        fill((x + 1, 1), (1, 5), Ink::Button);
+        // Its nails.
+        fill((x, 2), (1, 1), Ink::Tag);
+        fill((x, 5), (1, 1), Ink::Tag);
     }
-    kit.fill(knot, Ink::Ochre);
 }
 
 /// How far from a sheet's top its tray is, under the ring it hangs by.
@@ -516,7 +520,11 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
     let head = head.copied().unwrap_or(HEADS[0]);
     let y = sheet_head(kit, icon, words, r, head);
     if picked.packed {
-        cord(kit, corded(head.tray(r)));
+        let tray = head.tray(r);
+        crate_front(
+            kit,
+            Rect::new(tray.x + 4, tray.y + 4, tray.w - 8, tray.h - 8),
+        );
     }
     kit.book(picked.icon.book, head.tray(r));
     // The quality first, struck beside its number.

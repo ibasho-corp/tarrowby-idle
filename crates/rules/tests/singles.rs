@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use proptest::prelude::*;
 use rules::content::fixtures::tiny;
 use rules::ids::InstanceId;
-use rules::state::singles::{Uses, address};
+use rules::state::singles::{Uses, address, turn};
 use rules::state::{Instance, Rarity, Singles};
 use rules::{ItemId, Ql};
 
@@ -88,7 +88,10 @@ proptest! {
             for item in (0..14).map(ItemId) {
                 prop_assert_eq!(own.of(item).collect::<Vec<_>>(), walk(&|i| i == item));
             }
-            prop_assert_eq!(own.of_items(&asked), walk(&|i| asked.contains(&i)));
+            // To pick one from, they come in the order in which equal ones are used.
+            let mut to_pick = walk(&|i| asked.contains(&i));
+            to_pick.sort_by(turn);
+            prop_assert_eq!(own.of_items(&asked), to_pick);
         }
     }
 }
