@@ -2,6 +2,11 @@
 //! before something it needs: a part, a kind of one, its tool, its station, or a
 //! piece of what it builds. A rule of the content ([`super::validate`]):
 //! `docs/design/skills.md` §4 says what is compared.
+//!
+//! The other side (ticket 0763) is [`waits`], how long after its parts each thing
+//! opens, and [`ladders`], the levels at which a skill has something new.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::Content;
 use super::givers::Giver;
@@ -30,6 +35,19 @@ pub struct Early {
     /// The level it opens at.
     pub at: Pts,
     /// What it needs: an item, a tag, a tool or a station.
+    pub part: String,
+    /// The level that can first be had at.
+    pub part_at: Pts,
+}
+
+/// How long something opens after the last of what it needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Wait {
+    /// What does.
+    pub by: Opener,
+    /// The level it opens at.
+    pub at: Pts,
+    /// What it needs that is there last: an item, a tag, a tool or a station.
     pub part: String,
     /// The level that can first be had at.
     pub part_at: Pts,
@@ -285,5 +303,74 @@ pub fn early(content: &Content) -> Vec<Early> {
         });
     }
     out.retain(|e| e.part_at > e.at && e.part_at != NEVER);
+    out
+}
+
+/// How long after the last of its parts, whole chains reckoned with, each thing of
+/// `content` opens that is made of something. An animal it is for counts as one of them.
+/// Gathering (a better tree, a deeper water, bigger game) is paced by its skill
+/// ([`ladders`]), and the upgrade of a station opens with the station.
+#[must_use]
+pub fn waits(content: &Content) -> Vec<Wait> {
+    let opens = Opens::of(content);
+    let mut out = Vec::new();
+    let made = |def: &ActionDef| {
+        !def.inputs.is_empty() && def.kind != ActionKind::Gather || def.project.is_some()
+    };
+    let all = content.actions.iter().filter(|(_, d)| d.upgrades.is_none());
+    for (id, def) in all.filter(|(_, d)| made(d)) {
+        let animals = def.herd.iter().flat_map(|h| h.of.iter().chain(&h.tames));
+        let animals = animals.map(|s| content.species.get(*s));
+        let animal = animals.min_by_key(|s| s.level);
+        let animal = animal.map(|s| (s.id.clone(), s.level));
+        let needs = opens.needs(def).into_iter();
+        let needs = needs.map(|(part, level, _)| (part, level)).chain(animal);
+        let there = needs.filter(|(_, level)| *level != NEVER);
+        if let Some((part, part_at)) = there.max_by_key(|(_, level)| *level) {
+            out.push(Wait {
+                by: Opener::Work(id),
+                at: opens.level(def),
+                part,
+                part_at,
+            });
+        }
+    }
+    for (id, crop) in content.crops.iter() {
+        out.push(Wait {
+            by: Opener::Crop(id),
+            at: opens.crop(crop),
+            part: content.items.get(crop.plant).id.clone(),
+            part_at: opens.item(crop.plant),
+        });
+    }
+    out.retain(|wait| wait.part_at != NEVER);
+    out
+}
+
+/// The levels at which each skill has something new of its own: work, a crop or an animal.
+#[must_use]
+pub fn ladders(content: &Content) -> BTreeMap<SkillId, BTreeSet<Pts>> {
+    let mut out: BTreeMap<SkillId, BTreeSet<Pts>> = BTreeMap::new();
+    let mut add = |skill, level| {
+        out.entry(skill).or_default().insert(FIRST.max(level));
+    };
+    for (_, def) in content.actions.iter() {
+        add(def.skill, own(def));
+        let animals = def.herd.iter().flat_map(|h| h.of.iter().chain(&h.tames));
+        for animal in animals {
+            add(def.skill, content.species.get(*animal).level);
+        }
+    }
+    let farm = &content.tuning.farm;
+    for (_, crop) in content.crops.iter() {
+        let plots = if crop.garden {
+            &farm.beds
+        } else {
+            &farm.fields
+        };
+        if let Some(work) = plots.work {
+            add(content.actions.get(work).skill, crop.level);
+        }
+    }
     out
 }

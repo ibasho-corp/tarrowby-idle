@@ -8,7 +8,7 @@
 //!
 //! ```text
 //! n = the least of   (held - an attempt's) / used by one on average + 1   for each input
-//!                    the attempts left, the pieces left of a part, what fills the bank
+//!                    the attempts left, the pieces left of a part
 //!                    while the same fire burns
 //!                    1/8 of those done so far                             skill grows
 //! ```
@@ -241,12 +241,8 @@ fn nothing_ends(sim: &Sim, action: ActionId, until: Until) -> bool {
         _ if def.herd.is_some() && def.inputs.is_empty() => true,
         _ => def.vein.is_some() || farm::plans(content, action),
     };
-    let stacks = || {
-        let mut outs = def.outputs.iter();
-        def.gathers_on() || outs.all(|o| content.items.get(o.item).stack)
-    };
     let uses = !def.inputs.is_empty() || def.project.is_some();
-    other || until == Until::Forever && !uses && stacks()
+    other || until == Until::Forever && !uses
 }
 
 /// Work played ahead.
@@ -437,8 +433,7 @@ impl Ahead {
         })
     }
 
-    /// How many attempts until what is made fills the bank, or the part or the stretch
-    /// being built is done.
+    /// How many attempts until the part or the stretch being built is done.
     fn fits(&self, def: &ActionDef, plan: &Plan, chance: u64) -> u64 {
         let (content, world) = (&*self.sim.content, &self.sim.world);
         // Of `n` successes, one more than what is left over takes them.
@@ -456,20 +451,8 @@ impl Ahead {
             let loads = says.map_or(1, |says| mul_div(says.attempts, chance, ONE));
             return tries(loads).max(1);
         }
-        let single = |item: ItemId| !content.items.get(item).stack;
-        let outs = def.outputs.iter().filter(|o| single(o.item));
-        let takes: u64 = outs.map(|o| u64::from(o.count.0.max(o.count.1))).sum();
-        let gives = plan.takes.iter().map(|t| match &t.from {
-            Source::Instances(ids) => ids.len() as u64,
-            Source::Stack(_) => 0,
-        });
-        let net = takes.saturating_sub(gives.sum());
-        let free = u64::from(world.bank.free(content));
-        match (free / takes.max(1)).checked_sub(1) {
-            Some(more) if net > 0 => tries(more * takes / net + 1).max(1),
-            _ if net > 0 => 1,
-            _ => u64::MAX,
-        }
+        // Single things take no slot, and a stack that needs one is planned for.
+        u64::MAX
     }
 
     /// `steps` pass, with a fire that burns `burning` after them.

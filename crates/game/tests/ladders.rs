@@ -15,6 +15,7 @@ use rules::content::givers::Giver;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use rules::content::kinds::shop::Give;
 use rules::content::kinds::skill::SkillKind;
+use rules::content::opens::{self, Opener};
 use rules::content::{Content, RenameKind};
 use rules::save::{self, SaveFile, SaveMeta};
 use rules::shop::total_price;
@@ -1135,4 +1136,106 @@ fn the_locks_of_an_old_save_are_paid_for_and_an_over_full_bank_loses_nothing() {
         sold += 1;
     }
     assert_eq!(sold, 19);
+}
+
+/// The most levels between the last part of a thing and the thing (ticket 0763): 99 of 100
+/// things keep within it.
+const LATE: u32 = 50;
+
+/// The same for a secret dish. None that goes past [`LATE`] is named here: the names are in
+/// the private files.
+const SECRET_LATE: u32 = 75;
+
+/// What opens later than that, and why it may.
+const LATE_ONES: [(&str, &str); 9] = [
+    ("cut_cobblestone", "a step of the ladder of paving stones"),
+    ("carve_figurehead", "a grand piece out of plain wood"),
+    ("make_candle_wheel", "a grand light out of plain candles"),
+    ("make_great_lantern", "a grand light, the last of its trade"),
+    ("smith_great_anvil", "a grand piece out of plain steel"),
+    ("make_mushroom_powder", "a step of the ladder of the mill"),
+    ("tan_thick_leather", "a step of the ladder of leathers"),
+    ("pepper", "a trader sells its seed from the start"),
+    ("ginger", "a trader sells its root from the start"),
+];
+
+/// Nothing opens far too late: by the rules' own reckoning over whole chains, the same that
+/// says nothing opens too early (ticket 0763).
+#[test]
+fn nothing_opens_long_after_its_parts() {
+    let content = content();
+    let points = |level: Pts| level.0 / Pts::SCALE;
+    let (mut bad, mut late) = (Vec::new(), BTreeSet::new());
+    let waits = opens::waits(&content);
+    for wait in &waits {
+        let (id, secret) = match wait.by {
+            Opener::Work(action) => {
+                let def = content.actions.get(action);
+                (&def.id, def.hidden)
+            }
+            Opener::Crop(crop) => (&content.crops.get(crop).id, false),
+        };
+        let most = if secret { SECRET_LATE } else { LATE };
+        let (at, part_at) = (points(wait.at), points(wait.part_at));
+        if at.saturating_sub(part_at) <= most {
+            continue;
+        }
+        late.insert(id.as_str());
+        if !LATE_ONES.iter().any(|(known, _)| known == id) {
+            bad.push(format!("{id} at {at}, {} from {part_at}", wait.part));
+        }
+    }
+    assert!(bad.is_empty(), "opens far too late: {bad:#?}");
+    if game::has_private_files() {
+        assert!(waits.len() > 1_000, "{}", waits.len());
+        let gone = LATE_ONES.iter().find(|(id, _)| !late.contains(id));
+        assert_eq!(gone, None, "is late no more: take it out");
+    }
+}
+
+/// The most levels in which a skill has nothing new, up to 99 (ticket 0763).
+const LONG: u32 = 12;
+
+/// The longer stretches there are: the skill, the level of its last new thing before, and
+/// why it may.
+const LONG_ONES: [(&str, u32, &str); 9] = [
+    ("archery", 86, "the fights go on"),
+    ("boatbuilding", 60, "few boats, and each is big"),
+    ("boatbuilding", 74, "few boats, and each is big"),
+    ("bowcraft", 50, "a bow for each wood, and none is between"),
+    ("butchering", 1, "it cuts up whatever a fight leaves"),
+    ("digging", 84, "the last ground"),
+    ("mining", 56, "an ore for each metal, and none is between"),
+    ("prospecting", 60, "its finds open with Mining"),
+    ("roadbuilding", 83, "the last road"),
+];
+
+/// No skill goes long with nothing new.
+#[test]
+fn no_skill_goes_long_without_something_new() {
+    // Most of every ladder is in the private files.
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let (mut long, mut bad) = (Vec::new(), Vec::new());
+    for (skill, levels) in opens::ladders(&content) {
+        let id = content.skills.get(skill).id.as_str();
+        let levels: Vec<u32> = levels.iter().map(|l| l.0 / Pts::SCALE).collect();
+        let next = levels.iter().skip(1).copied().chain([99]);
+        for (&from, to) in levels.iter().zip(next) {
+            if to.saturating_sub(from) <= LONG {
+                continue;
+            }
+            long.push((id.to_owned(), from));
+            let known = LONG_ONES.iter().any(|&(s, at, _)| (s, at) == (id, from));
+            if !known {
+                bad.push(format!("{id}: nothing new from {from} to {to}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+    let has = |&&(id, at, _): &&(&str, u32, &str)| long.contains(&(id.to_owned(), at));
+    let gone = LONG_ONES.iter().find(|one| !has(one));
+    assert_eq!(gone, None, "is long no more: take it out");
 }
