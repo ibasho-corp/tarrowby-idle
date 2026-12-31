@@ -34,12 +34,12 @@ use serde::{Deserialize, Serialize};
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
+use crate::hold;
 use crate::ids::{ActionId, ItemId};
-use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
-use crate::state::{Pick, Rarity, Stack, StackKey, World};
+use crate::state::{Pick, Stack, StackKey, World};
 use crate::units::{Mult, Pts, Ql, Steps};
 use crate::work::REFUSED_NOTHING_DUE;
 use crate::work::plan::{Pace, Plan, Take, attempt, of_stack};
@@ -310,33 +310,26 @@ pub fn gives(content: &Content, tree: &Tree, old: bool, (eff, f): (Pts, Pts)) ->
     }
 }
 
-/// Whether the bank has room for all `y` gives of `wood`.
+/// Whether the bank and the hold have room for all `y` gives of `wood`.
 fn has_room(content: &Content, world: &World, wood: ActionId, y: &Yield) -> bool {
     let Some(tree) = &content.actions.get(wood).tree else {
         return false;
     };
     // The quality falls a little short of the best: both tiers it may be in.
     let low = quality::made(y.ql, SPREAD.0);
-    let mut new: Vec<StackKey> = Vec::new();
     let things = [
         (Some(tree.log), y.logs),
         (cutting(content, wood), y.cuttings),
         (tree.heart, y.heart),
     ];
-    for item in things.into_iter().filter_map(|(i, n)| i.filter(|_| n > 0)) {
-        for ql in [low, y.ql] {
-            let key = StackKey {
-                item,
-                rarity: Rarity::Common,
-                tier: world.bank.tier_of(item, ql),
-            };
-            let held = world.bank.stacks.contains_key(&key) || content.in_pantry(item);
-            if !held && !new.contains(&key) {
-                new.push(key);
-            }
-        }
-    }
-    new.is_empty() || world.bank.has_slots(content, new.len() as u64)
+    let things = things.into_iter().filter_map(|(i, n)| i.filter(|_| n > 0));
+    let keys = things.flat_map(|item| {
+        [low, y.ql].map(|ql| StackKey {
+            tier: world.bank.tier_of(item, ql),
+            ..StackKey::common(item)
+        })
+    });
+    hold::takes(content, &world.bank, keys)
 }
 
 /// The shares of its best a tree's quality falls between.
@@ -405,7 +398,7 @@ pub fn due(sim: &Sim) -> Vec<Due> {
     round(&sim.content).map_or_else(Vec::new, |r| all_due(sim, r).0)
 }
 
-/// Whether a tree is ready and the bank has no room for what it gives.
+/// Whether a tree is ready with no room for what it gives, in the bank or the hold.
 #[must_use]
 pub fn no_room(sim: &Sim) -> bool {
     round(&sim.content).is_some_and(|r| all_due(sim, r).1)
@@ -512,10 +505,7 @@ pub(crate) fn work(
                 if n == 0 {
                     continue;
                 }
-                let key = world.bank.put(item, Rarity::Common, n, ql);
-                world.stats.got = world.stats.got.saturating_add(n);
-                records::got(world, item, n, ql);
-                sink.push(Event::Got { key, count: n, ql });
+                hold::bring_in(content, world, (item, ql), n, sink);
             }
         }
         (Job::Tend | Job::Fell, None) => {}

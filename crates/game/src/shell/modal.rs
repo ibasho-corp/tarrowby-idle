@@ -55,12 +55,13 @@ use super::toasts;
 
 /// The away report's lists' ids, in order.
 // check-text: not player text, the lists' ids
-const SECTIONS: [&str; 13] = [
+const SECTIONS: [&str; 14] = [
     "in_use",
     "pets",
     "came",
     "coats",
     "found",
+    "hold",
     "homestead",
     "roads",
     "upgraded",
@@ -99,6 +100,8 @@ pub mod hit {
     pub const CLOSE: u32 = u32::MAX - 2;
     /// The number that can be typed; the shop's picker has it too.
     pub const NUMBER: u32 = 40;
+    /// Leads to the bank's hold.
+    pub const HOLD: u32 = 41;
     /// The buttons on top of its list, or in its lines, from here on.
     pub const SCOPE: u32 = 50;
     /// Its list's rows, from here on.
@@ -842,6 +845,7 @@ fn paid_row(report: &AwayReport, text: &Text<'_>) -> Option<AwayRow> {
     (paid > 0).then(|| AwayRow {
         lack: None,
         paid: None,
+        hold: false,
         id: COINS.to_owned(),
         icon: IconRef::new(COINS),
         name: text.get("away.paid"),
@@ -866,6 +870,7 @@ fn paid_rows(
         let name = pages::item_name(&sim.content, item, text);
         AwayRow {
             paid: Some(paid),
+            hold: false,
             ..spent_row(fmt, (&def.id, &def.icon), name, text.get("away.sold"), n)
         }
     });
@@ -1039,6 +1044,7 @@ fn road_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: roads::road_name(sim, road, text),
@@ -1101,6 +1107,7 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: id.to_owned(),
             icon: IconRef::new(icon),
             name,
@@ -1132,16 +1139,13 @@ fn sections(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<A
         let (id, icon, name) = item(food);
         spent(id, icon, name, "away.eaten", u64::from(n))
     });
-    // Great beasts beaten, then rare finds, veins and caskets.
-    let mut found = pages::hunt::away_rows(report, sim, text, fmt);
-    found.extend(rare_rows(report, sim, text, fmt));
-    found.extend(found_rows(report, sim, text, fmt));
-    let lists: [Vec<AwayRow>; 13] = [
+    let lists: [Vec<AwayRow>; 14] = [
         used_rows(report, sim, text, fmt),
         pets::away_rows(report, sim, text),
         came_rows(report, sim, text),
         coat_rows(report, sim, text, fmt),
-        found,
+        all_found(report, sim, text, fmt),
+        hold_rows(report, sim, text, fmt),
         homestead_rows(report, sim, text, fmt),
         road_rows(report, sim, text),
         upgraded_rows(report, sim, text, fmt),
@@ -1171,6 +1175,7 @@ fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
         let [.., before] = in_use::took_over(sim, role, (from, to), text, fmt);
         AwayRow {
             paid: None,
+            hold: false,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: finds::name(sim, to.item, to.rarity, text),
@@ -1190,6 +1195,7 @@ fn used_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
         let made = || Some(need::plain(sim, Want::Item(ware), false, text)).filter(NeedView::leads);
         AwayRow {
             paid: None,
+            hold: false,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: pages::item_name(&sim.content, ware, text),
@@ -1212,6 +1218,7 @@ fn came_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>) -> Vec<AwayRow> {
         Some(AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: icon.clone(),
             icon: IconRef::new(icon),
             name,
@@ -1254,9 +1261,18 @@ fn coat_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
             spent: false,
             lack: None,
             paid: None,
+            hold: false,
         }
     });
     rows.collect()
+}
+
+/// Great beasts beaten, then rare finds, veins and caskets.
+fn all_found(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let mut found = pages::hunt::away_rows(report, sim, text, fmt);
+    found.extend(rare_rows(report, sim, text, fmt));
+    found.extend(found_rows(report, sim, text, fmt));
+    found
 }
 
 /// A row of each kind of vein found, with the ore taken from it, of each
@@ -1308,19 +1324,28 @@ fn found_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec
             )
         })
     });
-    let behind = report.left_behind.iter().map(|(&item, &n)| {
-        let def = content.items.get(item);
-        let name = text.get(&format!("item.{}", def.id));
-        spent_row(
-            fmt,
-            (&def.id, &def.icon),
-            name,
-            text.get("away.left_behind"),
-            n,
-        )
-    });
     let found = veins.chain(caskets).chain(steps);
-    found.chain(left).chain(behind).collect()
+    found.chain(left).collect()
+}
+
+/// A row of each thing that went to the hold, then of each that was thrown away: a click
+/// goes to the hold.
+fn hold_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let row = |of: fn(&Fmt, (&str, &str), String, String, u64) -> AwayRow, key: &str| {
+        let what = text.get(key);
+        move |(&item, &n): (&ItemId, &u64)| {
+            let def = sim.content.items.get(item);
+            let name = text.get(&format!("item.{}", def.id));
+            AwayRow {
+                hold: true,
+                ..of(fmt, (&def.id, &def.icon), name, what.clone(), n)
+            }
+        }
+    };
+    let held = report.held.iter().map(row(count_row, "away.held"));
+    let thrown = report.thrown_away.iter();
+    let thrown = thrown.map(row(spent_row, "away.thrown_away"));
+    held.chain(thrown).collect()
 }
 
 /// A row of each project finished, then of each station that emptied, and of
@@ -1334,6 +1359,7 @@ fn homestead_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) ->
         AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: def.id.clone(),
             icon: IconRef::new(icon),
             name: text.get(&format!("project.{}", def.id)),
@@ -1389,6 +1415,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         Some(AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
@@ -1414,6 +1441,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: def.id.clone(),
             icon: IconRef::new(def.icon.clone()),
             name: text.get(&format!("item.{}", def.id)),
@@ -1433,6 +1461,7 @@ fn upgraded_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> 
         AwayRow {
             lack: None,
             paid: None,
+            hold: false,
             id: sim.content.projects.get(p).id.clone(),
             icon: pages::homestead::icon_of(&sim.content, p),
             name: pages::homestead::name_of(&sim.content, p, text),
@@ -1462,6 +1491,7 @@ fn points_row(
     AwayRow {
         lack: None,
         paid: None,
+        hold: false,
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
@@ -1491,6 +1521,7 @@ fn spent_row(fmt: &Fmt, (id, icon): (&str, &str), name: String, what: String, n:
     AwayRow {
         lack: None,
         paid: None,
+        hold: false,
         id: id.to_owned(),
         icon: IconRef::new(icon),
         name,
@@ -1530,6 +1561,9 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
         } else {
             Vec::new()
         };
+    }
+    if hit.item == hit::HOLD {
+        return vec![Intent::Close, Intent::Hold];
     }
     if let (ModalBody::Uses(uses), Some(row)) = (&view.body, hit.item.checked_sub(hit::ROW)) {
         let row = usize::try_from(row).ok().and_then(|n| uses.rows.get(n));

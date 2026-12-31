@@ -47,6 +47,10 @@ pub struct Bank {
     /// hashes as before there were bundles.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bundles: BTreeMap<StackKey, Vec<Pile>>,
+    /// The hold ([`crate::hold`]): what came with no room for it, the oldest kind
+    /// first. Nothing else here counts it. Left out while there is none, as `bundles`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hold: Vec<(StackKey, Stack)>,
     /// How many stacks the bank holds by itself, the pantry's
     /// aside ([`Bank::room`] has the chests' too).
     pub slots: u16,
@@ -419,7 +423,7 @@ impl Stack {
 
     /// [`put_lot`](Self::put_lot) in a stack that knows its best unit: `best`
     /// is the best of these.
-    pub(super) fn put_known(&mut self, mut units: Lot, best: Ql) {
+    pub(crate) fn put_known(&mut self, mut units: Lot, best: Ql) {
         if units.count == 0 {
             return;
         }
@@ -492,7 +496,7 @@ impl Stack {
     }
 
     /// [`join`](Self::join), and the best unit of both is known.
-    pub(super) fn join_known(&mut self, other: &Stack) {
+    pub(crate) fn join_known(&mut self, other: &Stack) {
         let best = self.best().max(other.best());
         self.join(other);
         self.note(best);
@@ -859,15 +863,23 @@ impl Instance {
 }
 
 impl Bank {
-    /// Slots in use: every stack kept (empty locked ones too) but the pantry's.
+    /// Whether units of `key` take a slot: neither the pantry's do nor rare ones.
+    #[must_use]
+    pub fn takes_slot(content: &Content, key: StackKey) -> bool {
+        key.is_plain() && !content.in_pantry(key.item)
+    }
+
+    /// Slots in use: every stack kept (empty locked ones too) but the pantry's and
+    /// rare ones.
     /// What is in bundles sits with its own stack, or in the slot that stack would
     /// have. Single things (tools, weapons, armor and their parts) take none.
     #[must_use]
     pub fn used(&self, content: &Content) -> u16 {
-        let stacks = self.stacks.keys().filter(|k| !content.in_pantry(k.item));
+        let slotted = |key: &StackKey| Bank::takes_slot(content, *key);
+        let stacks = self.stacks.keys().filter(|key| slotted(key));
         let alone = self.bundles.iter().filter(|(key, piles)| {
             let stacks = piles.iter().any(|pile| pile.units.count > 0);
-            stacks && !self.stacks.contains_key(key) && !content.in_pantry(key.item)
+            stacks && !self.stacks.contains_key(key) && slotted(key)
         });
         let n = stacks.count().saturating_add(alone.count());
         u16::try_from(n).unwrap_or(u16::MAX)
@@ -886,14 +898,37 @@ impl Bank {
         self.room(content).saturating_sub(self.used(content))
     }
 
-    /// Whether units of `key` fit: the pantry keeps them, their stack is
+    /// Whether units of `key` fit: they take no slot, their stack is
     /// kept already, or a slot is free.
     #[must_use]
     pub fn has_room_for(&self, content: &Content, key: StackKey) -> bool {
-        content.in_pantry(key.item)
+        self.has_place(content, key) || self.free(content) > 0
+    }
+
+    /// Whether units of `key` need no slot of their own: they take none, or their
+    /// stack is kept already.
+    pub(crate) fn has_place(&self, content: &Content, key: StackKey) -> bool {
+        !Bank::takes_slot(content, key)
             || self.stacks.contains_key(&key)
             || self.bundles.contains_key(&key)
-            || self.free(content) > 0
+    }
+
+    /// Whether all of `units` fit together, each in the tier its quality says.
+    #[must_use]
+    pub fn has_room_for_all(
+        &self,
+        content: &Content,
+        units: impl IntoIterator<Item = (StackKey, Lot)>,
+    ) -> bool {
+        let new: BTreeSet<StackKey> = units
+            .into_iter()
+            .map(|(key, lot)| StackKey {
+                tier: self.tier_of(key.item, lot.ql()),
+                ..key
+            })
+            .filter(|key| !self.has_place(content, *key))
+            .collect();
+        self.has_slots(content, new.len() as u64)
     }
 
     /// Whether `n` more slots are free. None always are, even in a bank over

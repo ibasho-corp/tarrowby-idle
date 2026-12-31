@@ -11,7 +11,7 @@ use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
 use rules::grove::{self, GroveCmd, GroveEvent, Job, Stage};
 use rules::settings::SettingCmd;
-use rules::state::{Activity, Until};
+use rules::state::{Activity, Lot, Stack, StackKey, Until};
 use rules::units::{Pts, Ql, Steps};
 use rules::{ActionId, Command, Event, ItemId, Refusal, Sim, VecSink, save, work};
 use shuyi_core::TurnRules;
@@ -330,7 +330,7 @@ fn places_and_woods_open_with_the_skill() {
 }
 
 #[test]
-fn a_tree_with_no_room_in_the_bank_stands() {
+fn a_tree_with_no_room_in_the_bank_is_felled_into_the_hold() {
     let mut sim = sim();
     wish(&mut sim, 0, "grow_birch", false);
     see_to(&mut sim);
@@ -338,17 +338,11 @@ fn a_tree_with_no_room_in_the_bank_stands() {
     let log = item(&sim, "log_birch");
     sim.world.bank.stacks.retain(|key, _| key.item != log);
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
-    // The tending goes on; the tree stands.
     see_to(&mut sim);
-    assert!(sim.world.grove.places[0].tree.is_some());
-    assert!(grove::no_room(&sim));
-    assert_eq!(
-        sim.check(&start(&sim, "tend_grove", Until::Due)),
-        Err(Refusal::BankFull)
-    );
-    sim.world.bank.slots += 3;
-    see_to(&mut sim);
-    assert!(held(&sim, "log_birch") > 0);
+    assert_eq!(held(&sim, "log_birch"), 0);
+    let hold = sim.world.bank.hold.iter();
+    let logs = hold.filter(|(key, _)| key.item == log);
+    assert!(logs.map(|(_, units)| units.count).sum::<u64>() > 0);
 }
 
 #[test]
@@ -645,4 +639,48 @@ fn a_world_that_never_used_them_has_none_of_it_in_its_save() {
     for word in ["places", "volley", "no_bow"] {
         assert!(!text.contains(word), "{word}");
     }
+}
+
+/// Fills the hold with ten kinds of `filler`.
+fn hold_full(sim: &mut Sim, filler: ItemId) -> Vec<(StackKey, Stack)> {
+    let kinds = usize::from(sim.content.tuning.start.hold_kinds);
+    let kinds = (0..=u8::MAX).take(kinds).map(|tier| StackKey {
+        tier,
+        ..StackKey::common(filler)
+    });
+    let one = Lot::of(1, Ql(200_000));
+    let one = Stack::of_lots(one, &[one], Ql(200_000));
+    sim.world.bank.hold = kinds.map(|key| (key, one.clone())).collect();
+    sim.world.bank.hold.clone()
+}
+
+#[test]
+fn a_grown_tree_waits_while_the_hold_is_full_too() {
+    let mut sim = sim();
+    wish(&mut sim, 0, "grow_birch", false);
+    see_to(&mut sim);
+    pass(&mut sim, 61);
+    let log = item(&sim, "log_birch");
+    sim.world.bank.stacks.retain(|key, _| key.item != log);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let filler = item(&sim, "arrow");
+    let hold = hold_full(&mut sim, filler);
+    // The tending goes on; the tree stands.
+    let mut away = sim.clone();
+    see_to(&mut sim);
+    assert!(sim.world.grove.places[0].tree.is_some() && grove::no_room(&sim));
+    let round = start(&sim, "tend_grove", Until::Due);
+    assert_eq!(sim.check(&round), Err(Refusal::BankFull));
+    assert_eq!(sim.world.bank.hold, hold);
+    run(&mut away, &round);
+    run(&mut away, &Command::Away { seconds: 3_600 });
+    run(&mut away, &Command::CatchUp { steps: 216_000 });
+    assert!(away.world.grove.places[0].tree.is_some());
+    assert_eq!(away.world.bank.hold, hold);
+    // Kinds that are in the hold already come in.
+    let logs = hold_full(&mut sim, log);
+    sim.world.bank.hold.truncate(logs.len() - 2);
+    see_to(&mut sim);
+    let units = |hold: &[(StackKey, Stack)]| hold.iter().map(|(_, s)| s.count).sum::<u64>();
+    assert!(units(&sim.world.bank.hold) > units(&logs));
 }

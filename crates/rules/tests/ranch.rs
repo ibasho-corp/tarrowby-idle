@@ -5,7 +5,7 @@ use rules::combat::{self, CombatEvent, FightCmd};
 use rules::content::fixtures::with_ranch;
 use rules::event::{Discard, StopReason};
 use rules::ranch::{self, DEN, FINENESS, RanchCmd, RanchEvent, VIGOR, YIELD, breed, herd};
-use rules::state::{Activity, StackKey, Until};
+use rules::state::{Activity, Lot, Stack, StackKey, Until};
 use rules::units::{Coins, Mult, Pts, Ql};
 use rules::{ActionId, AnimalId, AreaId, Command, Event, ItemId, Refusal, Sim, SpeciesId, save};
 use shuyi_core::TurnRules;
@@ -260,7 +260,7 @@ fn the_rounds_bring_in_all_there_is_and_go_back_to_the_work_before() {
 }
 
 #[test]
-fn a_full_bank_stops_the_rounds_and_loses_nothing() {
+fn the_rounds_fill_the_hold_of_a_full_bank_and_lose_nothing() {
     let mut sim = yard();
     let hen = buy(&mut sim, 0, "hen", true);
     pass(&mut sim, 20 * HOUR);
@@ -271,14 +271,13 @@ fn a_full_bank_stops_the_rounds_and_loses_nothing() {
         target: None,
         until: Until::Due,
     };
-    assert_eq!(sim.check(&rounds), Err(Refusal::BankFull));
-    assert_eq!(ready(&sim, hen, 0), eggs);
     // The part of a unit that is left over stays in the store.
-    sim.world.bank.slots += 1;
     let before = herd::stores(&sim.content, &sim.world, &sim.world.ranch.animals[&hen])[0];
     sim.apply(&rounds).sure();
     pass(&mut sim, 400);
-    assert_eq!(held(&sim, "egg"), eggs);
+    assert_eq!(held(&sim, "egg"), 0);
+    let hold = &sim.world.bank.hold;
+    assert_eq!((hold.len(), hold[0].1.count), (1, eggs));
     let after = herd::stores(&sim.content, &sim.world, &sim.world.ranch.animals[&hen])[0];
     // 45 minutes at x0.8, twice a step.
     let one = 2 * 45 * 60 * 60 * 10 / 8;
@@ -286,9 +285,9 @@ fn a_full_bank_stops_the_rounds_and_loses_nothing() {
 }
 
 /// The bank keeps fine wool apart and has room for no other: the ewe's is
-/// plainer than the skill alone would make it, so it has no place.
+/// plainer than the skill alone would make it, so it goes to the hold.
 #[test]
-fn the_rounds_end_when_what_an_animal_gives_has_no_room_at_its_quality() {
+fn what_an_animal_gives_with_no_room_at_its_quality_goes_to_the_hold() {
     let mut sim = yard();
     sim.world.skills.fill(Pts::points(100));
     let ewe = buy(&mut sim, 0, "sheep", false);
@@ -303,7 +302,7 @@ fn the_rounds_end_when_what_an_animal_gives_has_no_room_at_its_quality() {
         target: None,
         until: Until::Due,
     };
-    assert_eq!(sim.check(&rounds), Err(Refusal::BankFull));
+    assert_eq!(sim.check(&rounds), Ok(()));
     // With a hen's eggs due as well, those come in and the work before goes on.
     let hen = buy(&mut sim, 1, "hen", true);
     grant(&mut sim, "egg", 1);
@@ -314,7 +313,9 @@ fn the_rounds_end_when_what_an_animal_gives_has_no_room_at_its_quality() {
     sim.apply(&rounds).sure();
     pass(&mut sim, 1_200);
     assert_eq!(held(&sim, "egg"), 1 + eggs);
-    assert!(ready(&sim, ewe, 0) >= kept && kept > 0);
+    let hold = &sim.world.bank.hold;
+    assert_eq!((hold.len(), hold[0].0.item), (1, wool));
+    assert!(ready(&sim, ewe, 0) < kept && hold[0].1.count >= kept);
     let working = sim.world.activity.action();
     assert_eq!(working, Some(action(&sim, "groom")));
 }
@@ -778,4 +779,94 @@ fn the_room_for_young_is_counted_with_those_on_their_way() {
         breed::has_paired(&sim.content, &sim.world),
         "grown, and more than bought"
     );
+}
+
+/// Fills the hold with ten kinds of `filler`.
+fn hold_full(sim: &mut Sim, filler: ItemId) -> Vec<(StackKey, Stack)> {
+    let kinds = usize::from(sim.content.tuning.start.hold_kinds);
+    let kinds = (0..=u8::MAX).take(kinds).map(|tier| StackKey {
+        tier,
+        ..StackKey::common(filler)
+    });
+    let one = Lot::of(1, Ql(200_000));
+    let one = Stack::of_lots(one, &[one], Ql(200_000));
+    sim.world.bank.hold = kinds.map(|key| (key, one.clone())).collect();
+    sim.world.bank.hold.clone()
+}
+
+#[test]
+fn what_an_animal_gave_waits_while_the_hold_is_full_too() {
+    let mut sim = yard();
+    let hen = buy(&mut sim, 0, "hen", true);
+    pass(&mut sim, 20 * HOUR);
+    let eggs = ready(&sim, hen, 0);
+    assert!(eggs > 0);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let wool = item(&sim, "wool");
+    let hold = hold_full(&mut sim, wool);
+    let begin = |name, until| Command::Start {
+        action: action(&sim, name),
+        target: None,
+        until,
+    };
+    let rounds = begin("do_rounds", Until::Due);
+    for work in [&rounds, &begin("gather_eggs", Until::Forever)] {
+        assert_eq!(sim.check(work), Err(Refusal::BankFull));
+    }
+    // Filled while they go on, here and away: they end there.
+    let mut played = sim.clone();
+    played.world.bank.hold.pop();
+    played.apply(&rounds).sure();
+    played.world.bank.hold = hold.clone();
+    let mut away = played.clone();
+    let events = pass(&mut played, HOUR);
+    let why = StopReason::BankFull;
+    assert!(events.contains(&Event::Stopped { why }), "{events:?}");
+    let seconds = HOUR / 60;
+    away.apply(&Command::Away {
+        seconds: seconds.into(),
+    })
+    .sure();
+    away.apply(&Command::CatchUp { steps: HOUR }).sure();
+    assert_eq!(away.hash(), played.hash());
+    assert!(ready(&played, hen, 0) >= eggs);
+    assert_eq!(played.world.bank.hold, hold);
+    // With a kind less in the hold there is room.
+    sim.world.bank.hold.pop();
+    sim.apply(&rounds).sure();
+    pass(&mut sim, 400);
+    assert_eq!(sim.world.bank.hold.last().unwrap().1.count, eggs);
+}
+
+/// Work with no output of its own, only finds and an animal's store, says so too when
+/// what the animal gave has no room.
+#[test]
+fn work_that_only_finds_says_that_an_animals_goods_have_no_room() {
+    let mut sim = yard();
+    let hen = buy(&mut sim, 0, "hen", true);
+    grant(&mut sim, "hay", 1);
+    pass(&mut sim, 20 * HOUR);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let wool = item(&sim, "wool");
+    let hold = hold_full(&mut sim, wool);
+    let seek = Command::Start {
+        action: action(&sim, "seek_eggs"),
+        target: None,
+        until: Until::Forever,
+    };
+    assert_eq!(sim.check(&seek), Err(Refusal::BankFull));
+    // The hold fills while it goes on: it ends, here and away.
+    sim.world.bank.hold.pop();
+    sim.apply(&seek).sure();
+    sim.world.bank.hold = hold;
+    let eggs = ready(&sim, hen, 0);
+    let mut away = sim.clone();
+    let events = pass(&mut sim, HOUR);
+    let why = StopReason::BankFull;
+    assert!(events.contains(&Event::Stopped { why }), "{events:?}");
+    assert!(eggs > 0 && ready(&sim, hen, 0) >= eggs);
+    let seconds = u64::from(HOUR / 60);
+    away.apply(&Command::Away { seconds }).sure();
+    away.apply(&Command::CatchUp { steps: HOUR }).sure();
+    assert_eq!(away.hash(), sim.hash());
 }

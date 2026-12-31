@@ -22,6 +22,7 @@ pub mod auto_sell;
 pub mod bag;
 pub mod bank;
 pub mod bank_from;
+pub mod bank_hold;
 pub mod bank_select;
 pub mod bank_sort;
 pub mod bench_list;

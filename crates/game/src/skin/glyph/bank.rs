@@ -22,6 +22,7 @@ use crate::pages::bank::{
     BAND, BankLayout, BankMenuView, BankView, Fact, ItemDetailView, LedgerView, OTHER, SEARCH_BOX,
     SHOW, Says, SlotMark, SlotView,
 };
+use crate::pages::bank_hold::HOLD;
 use crate::pages::bank_select::SELECT;
 use crate::pages::bank_sort::{SORT, WAY};
 use crate::pages::in_use::UseView;
@@ -86,22 +87,30 @@ pub fn paint(
     let named = (0..).zip(&view.tabs);
     let named = named.map(|(i, tab)| (tab.label.as_str(), view.tab == i));
     let tabs = layout.tabs;
-    kit.tabs(named, (tabs.x, tabs.y), tabs.x + tabs.w);
-    search(
-        &mut kit,
-        (&view.search, view.searching, view.search_clear.as_deref()),
-        layout.search,
-        SEARCH_BOX,
-    );
+    let mut end = tabs.x + tabs.w;
+    if let Some(hold) = &view.hold_button {
+        let hit = (widget::BUTTON, HOLD);
+        kit.button(&hold.label, layout.hold, press(hold), hit);
+        end = layout.hold.x - S2;
+    }
+    if view.hold.is_none() {
+        kit.tabs(named, (tabs.x, tabs.y), end);
+        search(
+            &mut kit,
+            (&view.search, view.searching, view.search_clear.as_deref()),
+            layout.search,
+            SEARCH_BOX,
+        );
+        let select = &view.select_button;
+        kit.button(
+            &select.label,
+            layout.select,
+            press(select),
+            (widget::BUTTON, SELECT),
+        );
+    }
     kit.drawer(layout.drawer);
     foot(&mut kit, view, layout);
-    let select = &view.select_button;
-    kit.button(
-        &select.label,
-        layout.select,
-        press(select),
-        (widget::BUTTON, SELECT),
-    );
     strap(&mut kit, (&view.show, &[]), layout.show, SHOW, false);
     let first = usize::from(scroll.first) * usize::from(view.cols);
     let shown = usize::from(view.rows) * usize::from(view.cols);
@@ -116,6 +125,8 @@ pub fn paint(
                 let item = u32::try_from(n).unwrap_or(u32::MAX);
                 kit.buf.hit(at, widget::SLOT, item);
             }
+            // The hold is a few places and no more.
+            None if view.hold.is_some() && n >= view.shut.into() => {}
             None if view.used.is_some() && n >= view.shut.into() => {
                 kit.shutter(at.x + OUT, at.y + OUT);
             }
@@ -136,6 +147,9 @@ pub fn paint(
     super::scroll::paint(skin, Bar::Page, scroll, &layout.grid, look, buf);
     let mut kit = Kit::new(skin, look, buf);
     match (&view.select, &view.detail) {
+        _ if let Some(hold) = &view.hold => {
+            super::bank_hold::paint(&mut kit, hold, view.picked.as_ref(), layout.sheet);
+        }
         (Some(select), _) => super::bank_select::paint(&mut kit, select, layout.sheet),
         (None, Some(item)) => detail(&mut kit, item, layout.sheet),
         (None, None) => ledger(&mut kit, &view.ledger, layout.sheet),
@@ -231,7 +245,9 @@ fn foot(kit: &mut Kit<'_>, view: &BankView, layout: &BankLayout) {
         let tone = if used >= of { Tone::Wound } else { Tone::Kept };
         kit.bar(bar, used.into(), of.into(), tone);
     }
-    strap(kit, (&view.sort.by, &[]), by, SORT, true);
+    if view.hold.is_none() {
+        strap(kit, (&view.sort.by, &[]), by, SORT, true);
+    }
     if let Some(button) = &view.sort.way {
         strap(kit, (button, &[]), way, WAY, false);
     }
@@ -463,7 +479,7 @@ const HUNG: i32 = 38;
 
 /// The name `name` of a sheet's thing beside its tray, `w` wide: in the face that has
 /// room for it, or in two lines.
-fn name_beside(kit: &Kit<'_>, name: &str, w: i32) -> (Face, Vec<String>) {
+pub fn name_beside(kit: &Kit<'_>, name: &str, w: i32) -> (Face, Vec<String>) {
     let faces = [Face::Head, Face::Name, Face::Body];
     let fits = faces.into_iter().find(|&face| kit.width(face, name) <= w);
     let face = fits.unwrap_or(Face::Body);

@@ -24,6 +24,7 @@ use crate::choice::{self, Chosen};
 use crate::command::Holding;
 use crate::content::Content;
 use crate::event::{Event, Sink};
+use crate::hold;
 use crate::ids::{CasketId, InstanceId, ItemId};
 use crate::in_use::InUse;
 use crate::mods;
@@ -125,6 +126,13 @@ pub enum BankCmd {
     /// Turns all that was chosen and sells only in bundles into as many as it makes, each
     /// thing into its own, as `SellMany` takes them.
     BundleMany(Vec<Chosen>),
+    /// Takes all of a kind from the hold into the bank ([`crate::hold`]).
+    Take(StackKey),
+    /// Takes every kind that has room from the hold, the oldest first.
+    TakeAll,
+    /// Throws away, of each of these kinds in the hold, so many units (at most all of
+    /// them), the worst first: what the player was shown, not what came since.
+    Throw(Vec<(StackKey, u64)>),
 }
 
 /// What `count` common units of `item` at quality `ql` are worth to the Trader: the
@@ -401,6 +409,9 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
         BankCmd::SellMany(ref chosen) => choice::sell(sim, chosen, sink),
         BankCmd::BundleMany(ref chosen) => choice::bundle(sim, chosen),
         BankCmd::Open(casket) => caskets::open(sim, casket, sink),
+        BankCmd::Take(key) => hold::take(sim, key, sink),
+        BankCmd::TakeAll => hold::take_all(sim, sink),
+        BankCmd::Throw(ref kinds) => hold::throw(sim, kinds),
         BankCmd::Split { item, below } => {
             if item.0 >= sim.content.items.len() || !sim.content.items.get(item).stack {
                 return Err(Refusal::Unknown);
@@ -411,6 +422,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &BankCmd, sink: &mut dyn Sink) -> Result
                 return Ok(());
             }
             bank.splits.remove(&item);
+            hold::unsplit(bank, item);
             let low: Vec<_> = bank
                 .stacks
                 .keys()

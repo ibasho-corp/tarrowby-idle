@@ -25,8 +25,8 @@
 //!   units better by a fine band ([`crate::units::Fine`]) stay.
 //! - All else is as if it was kept: skill, records, luck and what is said of it.
 
+use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -202,16 +202,9 @@ pub fn room_back(content: &Content, world: &World, action: ActionId) -> bool {
 
 /// Whether `bank` has room for all of `saved`.
 fn room_for(content: &Content, bank: &Bank, saved: &BTreeMap<StackKey, Pile>) -> bool {
-    let new: BTreeSet<StackKey> = saved
-        .iter()
-        .flat_map(|(key, pile)| {
-            let tier = |units: Lot| bank.tier_of(key.item, units.ql());
-            let lots = lots(pile).into_iter();
-            lots.map(tier).map(|tier| StackKey { tier, ..*key })
-        })
-        .filter(|key| !bank.stacks.contains_key(key) && !bank.bundles.contains_key(key))
-        .collect();
-    bank.has_slots(content, new.len() as u64)
+    let units = saved.iter();
+    let units = units.flat_map(|(key, pile)| lots(pile).into_iter().map(|lot| (*key, lot)));
+    bank.has_room_for_all(content, units)
 }
 
 /// The units of `pile` that stack, by fine band; the best one known by itself.

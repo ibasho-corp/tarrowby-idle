@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use rules::content::fixtures::with_finds;
-use rules::event::StopReason;
 use rules::state::{Activity, Until};
 use rules::{ActionId, Command, Event, ItemId, Refusal, Sim, save};
 use shuyi_core::TurnRules;
@@ -101,7 +100,7 @@ fn tally(events: &[Event]) -> (BTreeMap<ItemId, u64>, BTreeMap<ItemId, u64>) {
     for event in events {
         match event {
             Event::Got { key, count, .. } => *got.entry(key.item).or_insert(0) += count,
-            Event::LeftBehind { item, count } => *left.entry(*item).or_insert(0) += count,
+            Event::Held { item, count } => *left.entry(*item).or_insert(0) += count,
             _ => {}
         }
     }
@@ -121,7 +120,7 @@ fn full(held: &[&str]) -> Sim {
 }
 
 #[test]
-fn what_has_no_room_is_left_behind_and_the_rest_comes_in() {
+fn what_has_no_room_goes_to_the_hold_and_the_rest_comes_in() {
     // The same luck with all the room there is says what each find was.
     let mut roomy = Sim::new(with_finds(), 5);
     let (all, none) = tally(&work(&mut roomy, "walk", 300).unwrap());
@@ -151,12 +150,12 @@ fn what_has_no_room_is_left_behind_and_the_rest_comes_in() {
     let Some(Event::AwayOver(report)) = over.last() else {
         panic!("{over:?}");
     };
-    assert_eq!(report.left_behind, left);
+    assert_eq!(report.held, left);
     assert_eq!(away.world.bank, tight.world.bank);
 }
 
 #[test]
-fn work_that_gathers_stops_only_when_nothing_it_gives_has_room() {
+fn work_that_gathers_never_stops_for_want_of_room() {
     // The dig's nuts have none, and its gems do; then the other way round.
     for (held, left) in [("gem", "nut"), ("nut", "gem")] {
         let mut sim = full(&[held]);
@@ -166,8 +165,9 @@ fn work_that_gathers_stops_only_when_nothing_it_gives_has_room() {
         assert_eq!(behind, BTreeMap::from([(item(&sim, left), 9)]));
     }
     for name in ["walk", "dig"] {
-        assert_eq!(work(&mut full(&[]), name, 1), Err(Refusal::BankFull));
-        // Its last stack sold while it works: it stops, and says why.
+        let (got, held) = tally(&work(&mut full(&[]), name, 9).unwrap());
+        assert!(got.is_empty() && held.len() == 2, "{held:?}");
+        // Its last stack sold while it works: it goes on.
         let mut sim = full(&["nut"]);
         let action = action(&sim, name);
         let start = Command::Start {
@@ -179,21 +179,21 @@ fn work_that_gathers_stops_only_when_nothing_it_gives_has_room() {
         sim.world.bank.stacks.clear();
         sim.world.bank.slots -= 1;
         let events = sim.apply(&Command::Advance { steps: 600 }).unwrap();
-        let why = StopReason::BankFull;
-        assert!(events.contains(&Event::Stopped { why }), "{events:?}");
+        let stopped = |e: &Event| matches!(e, Event::Stopped { .. });
+        assert!(!events.iter().any(stopped), "{events:?}");
     }
 }
 
 #[test]
-fn an_estimate_counts_only_what_has_room() {
+fn an_estimate_counts_what_has_no_room_too() {
     let made = |sim: &Sim| {
         let plan = sim.plan(action(sim, "walk"), None).unwrap();
         plan.made_per_hour_milli
     };
     let all = made(&Sim::new(with_finds(), 5));
-    // Berries are three finds in four.
-    assert!(made(&full(&["berry"])).abs_diff(all * 3 / 4) <= 2);
-    assert_eq!(made(&full(&["berry", "nut"])), all);
+    for held in [&[][..], &["berry"], &["berry", "nut"]] {
+        assert_eq!(made(&full(held)), all, "{held:?}");
+    }
 }
 
 #[test]

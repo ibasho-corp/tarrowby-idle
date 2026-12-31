@@ -878,10 +878,12 @@ its attempt's `d[4]`, which its certain output leaves unused, is read against
 is refused with none open. The next attempt at the face starts the vein as an errand
 (`Until::Due`), so `World.back` holds the rock; a vein mined by hand goes on at its
 face when it is empty. Work at the rock ends only when nothing there can go on
-(`work::dig_on`): a search whose vein stays open, and ore the bank has no room for, go
-on at the face, and a face with no room for its stone at an open vein that has some. Of several open veins the hardest that has room in the bank goes
-first; one passed over for want of room is told once (`VeinEvent::NoRoom`,
-`AwayReport.no_room`). A `Prospect` (`seeks`) opens a vein with each success. A success
+(`work::dig_on`): a search whose vein stays open goes on at the face. Of several open veins the
+hardest that has room goes first; one passed over for want of room is told once (`VeinEvent::NoRoom`,
+`AwayReport.no_room`). Ore with no room in the bank goes to the hold (`crate::hold`), as all that is gathered,
+found or harvested does (`hold::bring_in`; `Bank.hold`, which nothing that counts the bank's stock reads). What can wait
+where it is, ore, a grown tree, a ripe crop, an animal's store, is refused instead (`BankFull`) once it would throw
+something away (`hold::takes`). A `Prospect` (`seeks`) opens a vein with each success. A success
 of a casket's skill (`caskets::worked`) draws from `rng.world` at a chance of the
 attempt's length over the casket's `every`, and counts for the trail's step.
 
@@ -1039,10 +1041,10 @@ Tag inputs take the stack the player pinned for that action (`PlaySettings.pins`
 one whose units, taken as the action picks, are of the highest QL (the lowest with the worst first;
 then lowest `ItemId`). An input that doesn't stack (a tool's head) takes instances in the same order,
 then the lowest `InstanceId`: never one that is locked, worn, worked on or
-the tool in hand; a failure uses up the last of them first. Of what gathering brings (`ActionDef::passes_by`: a
-`Gather` but ore, and work that only finds), as of a kill's drops, what has no room is `LeftBehind`
-(`AwayReport.left_behind`) and the rest comes in; it stops with `Stopped { BankFull }` when nothing it
-gives could fit, and its estimate counts only what could. A craft and a corpse need room for all.
+the tool in hand; a failure uses up the last of them first. What gathering brings
+(`ActionDef::gathers_on`: a `Gather`, and work that only finds), as a kill's drops, goes to the hold where the
+bank has no room (`AwayReport.held`), and it never stops for that, but for what waits where it is
+(`ActionDef::leaves`). A craft and a corpse need room for all.
 
 ### 10.2 Modifiers (`mods.rs`)
 
@@ -1713,6 +1715,8 @@ pub struct SlotView { pub holding: Holding, pub item: String, pub item_id: ItemI
 // menu, drawn by the bank's painter beside its slot); ShopView { tabs, tab, offers, coins, pick } has its quantity
 // picker (x1, x10, x100, Max, Buy, Cancel). Both pages draw their own pop-ups (engine P14) until the modal layer
 // of 0405 takes them.
+// ticket 0756 (pages/bank_hold.rs): BankView has `hold_button` while something is in the hold, and `hold` while the
+// page shows it: `slots`, `picked` and `used` are the hold's then.
 // ticket 0405: the frame's parts once, the body by kind (view/overlay.rs)
 pub struct ModalView { pub title: String, pub close: Option<String> /* None: the catch-up bar, which no click closes */,
                        pub buttons: Vec<ButtonView>, pub scroll: ScrollView, pub body: ModalBody }

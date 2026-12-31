@@ -345,7 +345,7 @@ fn corpses_take_no_slot_and_a_full_bank_never_ends_a_fight() {
     assert!(sim.world.stats.kills > 50);
     let left = |events: &[Event]| -> u64 {
         let counts = events.iter().map(|e| match e {
-            Event::LeftBehind { count, .. } => *count,
+            Event::Held { count, .. } => *count,
             _ => 0,
         });
         counts.sum()
@@ -357,7 +357,7 @@ fn corpses_take_no_slot_and_a_full_bank_never_ends_a_fight() {
         "{}",
         held(&sim, "corpse_hare")
     );
-    // The rats' logs are left behind, and the fight goes on.
+    // The rats' logs go to the hold, and the fight goes on.
     let edge = Command::Fight(FightCmd::Engage {
         area: area(&sim, "edge"),
         creature: None,

@@ -17,7 +17,7 @@ use rules::kitchen::{KitchenCmd, Vessel};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Pts, Ql};
-use rules::veins::{Vein, VeinEvent};
+use rules::veins::Vein;
 use rules::{
     ActionId, AreaId, Command, CropId, Event, InstanceId, ItemId, Sim, VecSink, save, work,
 };
@@ -330,7 +330,7 @@ fn a_search_whose_vein_is_left_alone_goes_on_at_the_rock() {
 }
 
 #[test]
-fn ore_with_no_room_is_left_and_the_rock_goes_on_while_it_can() {
+fn ore_with_no_room_goes_to_the_hold_and_the_rock_goes_on() {
     for search in [true, false] {
         let mut sim = sim(4);
         for ql in [1, 20, 39, 50, 80] {
@@ -350,23 +350,23 @@ fn ore_with_no_room_is_left_and_the_rock_goes_on_while_it_can() {
             fill(&mut sim);
         }
         let events = pass(&mut sim, 600);
-        assert!(events.contains(&Event::Vein(VeinEvent::NoRoom { action: tin })));
-        assert_eq!(working(&sim), "face", "{search}");
+        let ore = item(&sim, "tin");
+        let held = |e: &Event| matches!(e, Event::Held { item, .. } if *item == ore);
+        assert!(events.iter().any(held), "{search}");
         assert!(stops(&events).is_empty(), "{events:?}");
     }
-    // No room for stone either: it stops, for that.
+    // No room for stone either: it goes on all the same.
     let mut sim = sim(4);
     fill(&mut sim);
     begin(&mut sim, "seek_tin");
     let events = pass(&mut sim, 600);
-    assert_eq!(stops(&events), [&StopReason::BankFull]);
-    assert!(sim.world.activity.is_idle());
+    assert!(stops(&events).is_empty(), "{events:?}");
+    assert!(!sim.world.activity.is_idle());
 }
 
-/// The bank fills up at the rock: an easier vein it has room for is mined, with
-/// a harder one open that it has none for, or one that was never found.
+/// The bank fills up at the rock: the hardest vein open is mined all the same.
 #[test]
-fn with_no_room_at_the_rock_any_vein_there_is_room_for_is_mined() {
+fn with_no_room_at_the_rock_the_hardest_vein_is_mined() {
     for tin_open in [true, false] {
         let mut sim = sim(4);
         let (iron, tin) = (action(&sim, "mine_iron"), action(&sim, "mine_tin"));
@@ -382,7 +382,8 @@ fn with_no_room_at_the_rock_any_vein_there_is_room_for_is_mined() {
         }
         fill(&mut sim);
         let events = pass(&mut sim, 600);
-        assert_eq!(working(&sim), "mine_iron", "{tin_open}");
+        let hardest = if tin_open { "mine_tin" } else { "mine_iron" };
+        assert_eq!(working(&sim), hardest);
         assert!(stops(&events).is_empty(), "{events:?}");
     }
 }

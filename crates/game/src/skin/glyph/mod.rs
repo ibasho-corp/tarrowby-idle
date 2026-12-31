@@ -8,6 +8,7 @@
 pub mod almanac;
 pub mod bag;
 pub mod bank;
+mod bank_hold;
 mod bank_select;
 pub mod camps;
 pub mod cards;

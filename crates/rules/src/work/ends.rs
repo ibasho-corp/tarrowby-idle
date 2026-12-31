@@ -243,7 +243,7 @@ fn nothing_ends(sim: &Sim, action: ActionId, until: Until) -> bool {
     };
     let stacks = || {
         let mut outs = def.outputs.iter();
-        def.passes_by() || outs.all(|o| content.items.get(o.item).stack)
+        def.gathers_on() || outs.all(|o| content.items.get(o.item).stack)
     };
     let uses = !def.inputs.is_empty() || def.project.is_some();
     other || until == Until::Forever && !uses && stacks()

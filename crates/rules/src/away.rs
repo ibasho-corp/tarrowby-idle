@@ -143,9 +143,12 @@ pub struct AwayReport {
     /// How often the character stepped back to heal.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
-    /// What was left behind for want of room, and how many.
+    /// What went to the hold for want of room, and how many: some may be gone since.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub left_behind: BTreeMap<ItemId, u64>,
+    pub held: BTreeMap<ItemId, u64>,
+    /// What the hold had no room for and was thrown away, and how many.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub thrown_away: BTreeMap<ItemId, u64>,
     /// What work sold as it was made: how many, and what they paid.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sold: BTreeMap<ItemId, (u64, u64)>,
@@ -319,8 +322,9 @@ impl Sink for AwayReport {
             }
             Event::Vein(event) => self.dug(&event),
             Event::Combat(CombatEvent::Fled) => self.rests = self.rests.saturating_add(1),
-            Event::LeftBehind { item, count } => {
-                self.left_behind.entry(item).or_default().add(count);
+            Event::Held { item, count } => self.held.entry(item).or_default().add(count),
+            Event::ThrownAway { item, count } => {
+                self.thrown_away.entry(item).or_default().add(count);
             }
             Event::AutoSold { item, count, coins } => self.was_sold(item, (count, coins.0)),
             Event::WareUsed { item } => self.wares_used.extend([item]),
@@ -569,7 +573,8 @@ impl AwayReport {
             animals,
             coats,
             rests,
-            left_behind,
+            held,
+            thrown_away,
             sold,
             wares_used,
             rarities,
@@ -622,7 +627,7 @@ impl AwayReport {
         summed(&mut self.got, got);
         summed(&mut self.veins, veins);
         summed(&mut self.used, used);
-        summed(&mut self.left_behind, left_behind);
+        self.lacked_room(held, thrown_away, no_room);
         self.wares_used.extend(wares_used);
         summed(&mut self.restored, restored);
         summed(&mut self.eaten, eaten);
@@ -635,10 +640,21 @@ impl AwayReport {
         self.animals.extend(animals);
         self.owned(coats, took_over);
         self.pets.extend(pets);
-        self.no_room.extend(no_room);
         self.stations(raised, [built, went_out, waits, ran_dry]);
         self.found_later(finds, first);
         self.at = at;
+    }
+
+    /// Adds what had no room in the run after this one.
+    fn lacked_room(
+        &mut self,
+        held: BTreeMap<ItemId, u64>,
+        thrown_away: BTreeMap<ItemId, u64>,
+        no_room: BTreeSet<ActionId>,
+    ) {
+        summed(&mut self.held, held);
+        summed(&mut self.thrown_away, thrown_away);
+        self.no_room.extend(no_room);
     }
 
     /// Adds the times of the run after this one.
@@ -1048,7 +1064,8 @@ mod tests {
             animals: vec![AnimalId(3)],
             coats: BTreeMap::from([(SpeciesId(0), 5)]),
             rests: 2,
-            left_behind: BTreeMap::from([(ItemId(6), 5)]),
+            held: BTreeMap::from([(ItemId(5), 7)]),
+            thrown_away: BTreeMap::from([(ItemId(6), 5)]),
             sold: BTreeMap::from([(ItemId(6), (4, 3))]),
             wares_used: BTreeSet::from([ItemId(6)]),
             rarities: [1, 0, 0],

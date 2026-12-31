@@ -409,7 +409,7 @@ and in look.
   meant, where it can be had now.
 - **What asks first** (ticket 0617): only what loses something for good that a slip could
   cost (`shell/asks.rs`, where every command has its line): a meal or a draught another takes
-  the place of, the wishbone, a rare thing, the only tool of its kind or anything in use sold (of a stack at home, only where home gives less without it), what has grown on a plot, an animal,
+  the place of, the wishbone, a rare thing, the only tool of its kind or anything in use sold (of a stack at home, only where home gives less without it), what has grown on a plot, an animal, what is thrown away from the hold,
   a load that has been in its station for a minute or more (ticket 0646: its time is lost). A save
   imported over a game asks too, but not over one played for under a minute. All
   else is done at once. What is free is taken with one click, and what costs has its price

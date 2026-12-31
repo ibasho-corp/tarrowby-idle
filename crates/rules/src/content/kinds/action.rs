@@ -515,12 +515,19 @@ impl ActionDef {
             && !stored
     }
 
-    /// Whether what it brings with no room is passed by, and it goes on while
-    /// anything it gives has some: gathering, but for ore, which waits in its
-    /// vein. A craft uses things up, so it stops, and a corpse waits.
+    /// Whether it goes on with a full bank, what has no room going to the hold
+    /// ([`crate::hold`]): gathering. A craft uses things up, so it stops, and a corpse
+    /// waits.
     #[must_use]
-    pub fn passes_by(&self) -> bool {
-        (self.kind == ActionKind::Gather && self.vein.is_none()) || self.only_finds()
+    pub fn gathers_on(&self) -> bool {
+        self.kind == ActionKind::Gather || self.only_finds()
+    }
+
+    /// Whether what it brings waits where it is while the hold is full too: ore in its
+    /// vein, and what an animal gave.
+    #[must_use]
+    pub fn leaves(&self) -> bool {
+        self.vein.is_some() || self.herd.is_some()
     }
 }
 

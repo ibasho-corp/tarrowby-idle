@@ -618,13 +618,21 @@ fn work_that_cannot_go_on_after_a_camp_leaves_the_hunt_and_says_why() {
     let mut sim = hunting(50, 19, Some("hare"));
     run(&mut sim, &Command::Camp(CampCmd::ByItself(false)));
     soon(&mut sim);
-    let work = fell(&sim);
+    let content = std::sync::Arc::clone(&sim.content);
+    let log = content.items.names.get("log_birch").unwrap();
+    sim.world.grant(&content, log, 50, Ql(200_000));
+    let saw = content.actions.names.get("saw_plank_birch").unwrap();
+    let work = Command::Start {
+        action: saw,
+        target: None,
+        until: Until::Forever,
+    };
     run(&mut sim, &work);
     run(&mut sim, &Command::Camp(CampCmd::Clear));
-    // There is no room for wood any more.
-    let birch = sim.content.items.names.get("log_birch").unwrap();
-    sim.world.bank.stacks.retain(|key, _| key.item != birch);
-    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    // There is no room for planks any more.
+    let plank = content.items.names.get("plank_birch").unwrap();
+    sim.world.bank.stacks.retain(|key, _| key.item != plank);
+    sim.world.bank.slots = sim.world.bank.used(&content);
     let events = until(&mut sim, |sim| sim.world.hunt.camps.camp.is_none());
     let stopped = |e: &Event| matches!(e, Event::Stopped { .. });
     assert!(events.iter().any(stopped), "{:?}", sim.world.activity);

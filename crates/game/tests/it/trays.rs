@@ -312,6 +312,33 @@ fn a_tray_is_turned_into_bundles() {
     assert!(coins(&h) > paid);
 }
 
+/// A tray of weapons with a wishbone in the bank has eight buttons: the one for bundles
+/// has a row of its own until then, and shares one after.
+#[test]
+fn a_tray_with_a_wishbone_has_no_fifth_row_of_buttons() {
+    let mut h = bare();
+    let weapon = some(&h, |content, id, def| {
+        let both = !cheap(content, (id, Rarity::Common), ql(90));
+        def.equip.is_some() && def.tool.is_none() && def.improve.is_some() && both
+    });
+    grant(&mut h, weapon, &[5; 40]);
+    grant(&mut h, weapon, &[90; 3]);
+    open_tray(&mut h, weapon);
+    let sheet = bank(&h).detail.unwrap();
+    assert!(sheet.wide.is_some() && sheet.buttons.len() < 8);
+    let bone = sim(&h).content.items.find("wishbone").unwrap().0;
+    let world = &mut sim_mut(&mut h).world;
+    world.bank.put(bone, Rarity::Common, 1, ql(50));
+    h.steps(1);
+    let sheet = bank(&h).detail.unwrap();
+    assert_eq!((sheet.wide, sheet.buttons.len()), (None, 8));
+    let bundles = sheet
+        .buttons
+        .iter()
+        .filter(|b| b.label.starts_with("Bundle ("));
+    assert_eq!(bundles.count(), 1);
+}
+
 /// "Lock one" takes the best out of the tray into a slot of its own, which stays picked;
 /// unlocked it is one of the tray again, and the tray is picked.
 #[test]

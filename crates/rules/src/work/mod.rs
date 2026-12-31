@@ -37,6 +37,7 @@ use crate::farm;
 use crate::fires;
 use crate::gear;
 use crate::grove;
+use crate::hold;
 use crate::hunt::uniques::Here;
 use crate::hunt::{self, camps};
 use crate::ids::{ActionId, InstanceId, ItemId};
@@ -1135,7 +1136,7 @@ pub fn brought(out: &Output, (chance, count): (u32, u32)) -> u64 {
 }
 
 /// Step 6: what a success pays, its outputs into the bank (the plan checked the room
-/// for each at its most, or work that passes things by leaves it), then its
+/// for each at its most, or what gathering has none for goes to the hold), then its
 /// finds, then the one that is `rare`, room or not. Says whether something came
 /// out rare, and the units that are to be sold instead ([`autosell`]).
 fn give(
@@ -1193,16 +1194,15 @@ fn give(
     });
     for out in made {
         let n = out.count;
-        if def.passes_by() && !loot::has_room(content, world, &out) {
-            let item = out.item;
-            sink.push(Event::LeftBehind { item, count: n });
-            continue;
-        }
         if content.items.get(out.item).stack {
             let kind = (out.item, Rarity::Common);
+            // What is sold never needs room.
             let key = if autosell::sells(content, world, plan.action, kind, ql) {
                 sale.push((out.item, Rarity::Common, Lot::of(n, ql)));
                 StackKey::common(out.item)
+            } else if def.gathers_on() {
+                hold::bring_in(content, world, (out.item, ql), n, sink);
+                continue;
             } else {
                 world.bank.put(out.item, Rarity::Common, n, ql)
             };

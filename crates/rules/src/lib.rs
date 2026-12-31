@@ -44,6 +44,7 @@ pub mod fires;
 pub mod gear;
 pub mod ghosts;
 pub mod grove;
+pub mod hold;
 pub mod home;
 pub mod hunt;
 pub mod improve;

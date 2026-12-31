@@ -1079,7 +1079,7 @@ pub fn left(
 /// The foe died: the kill is counted, its loot rolled into the bank, and the
 /// next one comes after its creature's `respawn`, or once the character has
 /// cut its corpses if that takes longer, and kept up what it fights with. A drop
-/// with no room is left behind.
+/// with no room goes to the hold.
 fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     let Some(foe) = fight.foe.take() else {
         return;

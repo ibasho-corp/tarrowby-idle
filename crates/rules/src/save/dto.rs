@@ -41,6 +41,7 @@ use crate::event::StopReason;
 use crate::farm::Season;
 use crate::fires;
 use crate::gear::pick::{self, ToolPickDto};
+use crate::hold;
 use crate::ids::{
     ActionId, AnimalId, AreaId, CharId, CreatureId, CropId, InstanceId, ItemId, Names, ProjectId,
     RoadId, SkillId, SlotId, TagId,
@@ -627,9 +628,17 @@ pub struct ReportDto {
     /// How often the character stepped back.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rests: u32,
-    /// What was left behind for want of room, by item id.
+    /// What went to the hold, by item id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub left_behind: BTreeMap<String, u64>,
+    pub held: BTreeMap<String, u64>,
+    /// What was thrown away for want of room, by item id. Before there was a hold
+    /// (ticket 0755) it was left behind.
+    #[serde(
+        default,
+        alias = "left_behind",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub thrown_away: BTreeMap<String, u64>,
     /// The wares used for the first time, by item id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wares_used: Vec<String>,
@@ -836,6 +845,9 @@ pub struct BankDto {
     /// fine bands, all of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bundles: Vec<PileDto>,
+    /// What is in the hold, the oldest kind first (ticket 0755).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hold: HeldDto,
 }
 
 /// Many stacks, saved side by side: like beside like is the smallest, as text and
@@ -1864,6 +1876,10 @@ impl SavePart for Bank {
         for own in &self.stacks {
             held.push(&stack(own));
         }
+        let mut waiting = HeldDto::default();
+        for (key, units) in &self.hold {
+            waiting.push(&stack((key, units)));
+        }
         let (stacked, single_things): (Vec<_>, Vec<_>) =
             piles.partition(|(_, pile)| pile.units.count > 0);
         for (key, pile) in stacked {
@@ -1887,6 +1903,7 @@ impl SavePart for Bank {
                     copies: copies_of(&pile.singles, content),
                 })
                 .collect(),
+            hold: waiting,
         }
     }
 
@@ -1906,7 +1923,9 @@ impl SavePart for Bank {
             }
         }
         let bundled = read_piles(&mut dto, &mut bank, load);
-        for s in dto.held.stacks().chain(dto.stacks) {
+        let stacks = dto.held.stacks().chain(dto.stacks).map(|s| (false, s));
+        let in_hold = dto.hold.stacks().map(|s| (true, s));
+        for (in_hold, s) in stacks.chain(in_hold) {
             if !s.lots.is_empty() && read_lots(&s.lots).is_none() {
                 load.orphan(s.key(), &s);
                 continue;
@@ -1928,7 +1947,11 @@ impl SavePart for Bank {
                 tier: s.tier,
             };
             // A renamed id can meet its new one: the two stacks join.
-            bank.join(key, &s.stack());
+            if in_hold {
+                hold::add(&mut bank.hold, key, &s.stack());
+            } else {
+                bank.join(key, &s.stack());
+            }
         }
         let mut copies = Singles::default();
         read_copies(dto.copies, &mut copies, &mut bank, load);
@@ -2686,7 +2709,8 @@ impl SavePart for AwayReport {
             butchered: cuts_dto(&self.butchered, content),
             deaths: self.deaths,
             rests: self.rests,
-            left_behind: named(&self.left_behind, item),
+            held: named(&self.held, item),
+            thrown_away: named(&self.thrown_away, item),
             sold: named(&self.sold, item),
             wares_used: self.wares_used.iter().map(|i| item(*i)).collect(),
             rarities: self.rarities.to_vec(),
@@ -2784,7 +2808,8 @@ impl SavePart for AwayReport {
         report.season = season.and_then(|name| Season::ALL.into_iter().find(|s| s.id() == name));
         report.veins = known(dto.veins, |name| load.action(name));
         report.paid = known(dto.paid, |name| load.action(name));
-        report.left_behind = known(dto.left_behind, |name| load.item(name));
+        report.held = known(dto.held, |name| load.item(name));
+        report.thrown_away = known(dto.thrown_away, |name| load.item(name));
         report.sold = known(dto.sold, |name| load.item(name));
         report.wares_used = dto.wares_used.iter().filter_map(|i| load.item(i)).collect();
         report.no_room = dto.no_room.iter().filter_map(|a| load.action(a)).collect();
@@ -2806,14 +2831,13 @@ impl SavePart for AwayReport {
         let waits = dto.waits.iter().filter_map(|p| load.project(p));
         report.waits = waits.collect();
         report.ran_dry = dto.ran_dry.iter().filter_map(|p| load.project(p)).collect();
-        let settled = dto.settled;
-        report.settled = settled.and_then(|(a, b)| Some((load.creature(&a)?, load.creature(&b)?)));
+        let both = |(a, b): (String, String)| Some((load.creature(&a)?, load.creature(&b)?));
+        report.settled = dto.settled.and_then(both);
         let finds = dto.finds.iter();
         report.finds = finds.filter_map(|f| find_from(f, load)).collect();
         report.took_over = took_over_from(&dto.took_over, load);
-        for (have, n) in report.rarities.iter_mut().zip(dto.rarities) {
-            *have = n;
-        }
+        let rarities = report.rarities.iter_mut().zip(dto.rarities);
+        rarities.for_each(|(have, n)| *have = n);
         report
     }
 }

@@ -428,10 +428,10 @@ fn a_box_not_closed_comes_back_after_the_report() {
     assert_eq!(boxed(&h).map(|find| find.rarity), Some(2));
 }
 
-/// What has no room is left behind and the walk goes on: it is said once for each
+/// What has no room goes to the hold and the walk goes on: it is said once for each
 /// thing, and again only after some of it came in.
 #[test]
-fn what_is_left_behind_is_said_once() {
+fn what_goes_to_the_hold_is_said_once() {
     let mut h = in_the_world();
     let shell = h.screen_mut::<Shell>().unwrap();
     let sim = &mut shell.session_mut().sim;
@@ -468,7 +468,7 @@ fn what_is_left_behind_is_said_once() {
         .toasts
         .log_rows(&[ToastKind::Stopped], &text, &Fmt::of(h.ctx()));
     let mut told: Vec<_> = rows.iter().map(|row| row.text.clone()).collect();
-    told.retain(|words| words.ends_with(": left behind"));
+    told.retain(|words| words.starts_with("In the hold: "));
     let all = told.len();
     told.sort();
     told.dedup();

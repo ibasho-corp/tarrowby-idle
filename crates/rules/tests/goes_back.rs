@@ -301,7 +301,7 @@ fn a_stop_stops_and_the_next_work_still_goes_back() {
 }
 
 #[test]
-fn with_no_room_for_it_the_character_stops() {
+fn with_no_room_for_it_the_gathering_goes_on() {
     let mut sim = walker(5, 0);
     start(&mut sim, "saw_plank_birch", Until::Count(1));
     for item in ["berry", "nut"] {
@@ -310,16 +310,29 @@ fn with_no_room_for_it_the_character_stops() {
     }
     give(&mut sim, "plank_birch", 1);
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
-    assert_eq!(next(&sim), None);
+    assert_eq!(next(&sim), Some("walk"));
     let events = pass(&mut sim, 60);
-    assert_eq!(doing(&sim), "nothing");
+    assert_eq!(doing(&sim), "walk");
     let stops = events.iter().filter(|e| matches!(e, Event::Stopped { .. }));
     assert_eq!(stops.count(), 1, "{events:?}");
+    assert_ne!(sim.world.bank.hold, []);
 }
 
-/// A character that felled birches until the bank was full, and stands idle: with
-/// `before`, after that gathering, which has no room either.
-fn felled_full(before: Option<&str>, until: Until) -> Sim {
+/// Takes the character's axes, without which it fells nothing.
+fn no_axe(sim: &mut Sim) {
+    let axe = sim.content.items.names.get("hatchet");
+    let axes = sim.world.bank.instances.iter();
+    let axes: Vec<_> = axes.filter(|(_, i)| Some(i.item) == axe).collect();
+    let axes: Vec<_> = axes.into_iter().map(|(id, _)| *id).collect();
+    assert_ne!(axes, []);
+    for id in axes {
+        sim.world.bank.instances.remove(&id);
+    }
+}
+
+/// A character whose axe is gone while it fells birches: with `before`, after that
+/// gathering, which needs one too.
+fn felled_out(before: Option<&str>, until: Until) -> Sim {
     let mut sim = Sim::new(with_finds(), 3);
     for skill in &mut sim.world.skills {
         *skill = Pts::points(60);
@@ -329,9 +342,8 @@ fn felled_full(before: Option<&str>, until: Until) -> Sim {
         pass(&mut sim, 1);
     }
     start(&mut sim, "fell_birch", until);
-    // Full of other things, before the first log is in.
     give(&mut sim, "log_oak", 5);
-    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    no_axe(&mut sim);
     sim
 }
 
@@ -343,10 +355,10 @@ fn stops(events: &[Event]) -> usize {
 
 #[test]
 fn gathering_that_stopped_by_itself_is_gone_back_to() {
-    let all = [None, Some("walk")].map(|before| (before, Until::Forever));
+    let all = [None, Some("fell_oak")].map(|before| (before, Until::Forever));
     for (before, until) in all.into_iter().chain([(None, Until::Count(99))]) {
         for gone in [false, true] {
-            let mut sim = felled_full(before, until);
+            let mut sim = felled_out(before, until);
             if gone {
                 away(&mut sim, 600);
                 sim.world.away = None;
@@ -354,9 +366,9 @@ fn gathering_that_stopped_by_itself_is_gone_back_to() {
                 pass(&mut sim, 600);
             }
             assert_eq!(doing(&sim), "nothing", "{before:?}");
-            // Saved and opened again, with room made, the logs are sawn up.
+            // Saved and opened again, with an axe, the logs are sawn up.
             let mut sim = loaded(&sim, |text| text);
-            sim.world.bank.slots += 9;
+            give(&mut sim, "hatchet", 1);
             start(&mut sim, "saw_plank_oak", Until::Forever);
             assert_eq!(next(&sim), Some("fell_birch"), "{before:?}");
             if gone {
@@ -388,8 +400,8 @@ fn gathering_done_as_asked_is_over() {
 }
 
 #[test]
-fn a_full_bank_starts_no_gathering_over_and_over() {
-    let mut sim = felled_full(None, Until::Forever);
+fn what_can_not_go_on_starts_no_gathering_over_and_over() {
+    let mut sim = felled_out(None, Until::Forever);
     let mut gone = sim.clone();
     let events = pass(&mut sim, 3_600);
     assert_eq!((doing(&sim), stops(&events)), ("nothing", 1), "{events:?}");
@@ -400,11 +412,12 @@ fn a_full_bank_starts_no_gathering_over_and_over() {
     assert_eq!(report.went_back.len(), 0);
     assert_eq!(gone.world.activity, sim.world.activity);
     assert_eq!(gone.world.bank, sim.world.bank);
-    // Room or not, an idle character stays so until the player begins something.
-    sim.world.bank.slots += 9;
+    // Axe or not, an idle character stays so until the player begins something.
+    give(&mut sim, "hatchet", 1);
     assert_eq!(pass(&mut sim, 60), []);
     assert_eq!(doing(&sim), "nothing");
     // Work that ends with the bank full stops once, and says so.
+    no_axe(&mut sim);
     start(&mut sim, "saw_plank_oak", Until::Count(1));
     give(&mut sim, "plank_oak", 1);
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
