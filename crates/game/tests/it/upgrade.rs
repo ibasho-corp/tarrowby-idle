@@ -803,6 +803,10 @@ fn a_station_is_upgraded_from_its_tray_and_from_the_stations_tab() {
 
 #[test]
 fn every_word_of_the_tab_is_whole_for_every_station() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = in_the_world();
     skilled(&mut h, 60);
     open(&mut h, "masonry");
@@ -900,7 +904,7 @@ fn a_long_list_has_the_words_of_all_that_is_in_sight() {
     let tab = upgrade_tab(&h);
     click_hit(&mut h, widget::TAB, tab);
     let count = view(&h).things.len();
-    assert!(count > 100, "{count}");
+    assert!(count > 100 || !game::has_private_files(), "{count}");
     let mut named = 0;
     let mut first = 0;
     while first < count {

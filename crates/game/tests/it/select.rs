@@ -133,6 +133,10 @@ fn units(h: &H) -> u64 {
 
 #[test]
 fn a_click_ticks_a_tray_and_done_leaves() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, _) = selecting();
     let tray = Holding::Stack(tool);
     assert!(slot(&h, tray).1.has(SlotMark::Open));
@@ -155,6 +159,10 @@ fn a_click_ticks_a_tray_and_done_leaves() {
 
 #[test]
 fn poor_copies_of_a_tray_are_picked_in_two_clicks_and_sold_after_one_question() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, stuff) = selecting();
     // Below 30, then all that is shown.
     show(&mut h, QUALITY, 1);
@@ -189,6 +197,10 @@ fn poor_copies_of_a_tray_are_picked_in_two_clicks_and_sold_after_one_question() 
 
 #[test]
 fn what_sells_only_in_bundles_is_left_by_a_sale_and_turned_into_them() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, _, stuff) = selecting();
     tick(&mut h, Holding::Stack(stuff));
     let does = select(&h).does;
@@ -222,6 +234,10 @@ fn what_sells_only_in_bundles_is_left_by_a_sale_and_turned_into_them() {
 /// bundles.
 #[test]
 fn the_question_says_how_many_need_bundling_first() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, stuff) = selecting();
     tick(&mut h, Holding::Stack(tool));
     tick(&mut h, Holding::Stack(stuff));
@@ -256,6 +272,10 @@ fn the_question_says_how_many_need_bundling_first() {
 /// The question before bundles are made has the same lines, and one for what is rare.
 #[test]
 fn the_question_before_bundles_says_what_they_come_to() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, ..) = selecting();
     // Cheap enough that even the rare ones go in bundles.
     let content = sim(&h).content.clone();
@@ -296,6 +316,10 @@ fn the_question_before_bundles_says_what_they_come_to() {
 
 #[test]
 fn what_is_worth_nothing_is_only_told_of() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, _) = selecting();
     let content = sim(&h).content.clone();
     let mut all = content.items.iter();
@@ -371,6 +395,10 @@ fn left(sim: &Sim, items: &[ItemId]) -> u64 {
 
 #[test]
 fn a_large_sale_is_over_before_the_player_leaves_the_page_or_the_game() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     // What is used stays, as when each frame has its part.
     let (mut h, items) = a_large_sale();
     h.steps(20);
@@ -392,6 +420,10 @@ fn a_large_sale_is_over_before_the_player_leaves_the_page_or_the_game() {
 
 #[test]
 fn a_large_sale_never_goes_on_in_another_game() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, items) = a_large_sale();
     // The same goods in the other game.
     let mut other = Session::new_game(sim(&h).content.clone(), 9);
@@ -427,6 +459,10 @@ fn a_large_sale_never_goes_on_in_another_game() {
 
 #[test]
 fn what_is_locked_is_never_ticked_and_let_go_of_once_it_is() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, _, stuff) = selecting();
     let what = Holding::Stack(stuff);
     tick(&mut h, what);
@@ -450,6 +486,10 @@ fn what_is_locked_is_never_ticked_and_let_go_of_once_it_is() {
 
 #[test]
 fn the_choice_goes_when_the_player_leaves_the_bank() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, _) = selecting();
     tick(&mut h, Holding::Stack(tool));
     go(&mut h, &PageRef::Pantry);
@@ -462,6 +502,10 @@ fn the_choice_goes_when_the_player_leaves_the_bank() {
 /// the choice's sheet lies there, and each button of it takes its own click.
 #[test]
 fn the_choices_sheet_has_no_book_and_all_its_buttons_are_its_own() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, _) = selecting();
     let books = |h: &H| {
         let hits = h.game().buffer().hits();
@@ -518,6 +562,10 @@ fn counts(h: &H) -> Vec<(ItemId, u64)> {
 
 #[test]
 fn what_is_only_for_selling_is_sold_in_one_go_and_nothing_else_is() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = hoard();
     let content = sim(&h).content.clone();
     let mut only = content.only_sold.iter().copied();
@@ -652,6 +700,10 @@ fn several_pages_are_ticked_in_one_open_menu_and_what_comes_from_any_shows() {
     let all = menu(&h);
     assert_eq!(all.ticks.len(), all.rows.len());
     assert!(all.ticks[0].is_none() && all.ticks[1..].iter().all(Option::is_some));
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let row = |page: &str| {
         let name = &sim(&h).content.text[&format!("page.{page}")];
         let mut rows = (0..).zip(&all.rows);
@@ -756,6 +808,10 @@ fn the_choices_sheet_has_room_for_all_it_says() {
     press(&mut h, ALL);
     let full = select(&h);
     assert_eq!((full.filters.len(), full.steps.len()), (4, 4));
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(
         (full.facts.len(), full.left.len()),
         (5, 6),
@@ -773,6 +829,10 @@ fn the_choices_sheet_has_room_for_all_it_says() {
 /// The quality that the slots are cut at can be typed (ticket 0739).
 #[test]
 fn the_mark_can_be_typed() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, _) = selecting();
     show(&mut h, QUALITY, 1);
     let mark = |h: &H| select(h).mark.map(|mark| (mark.words, mark.now));
@@ -801,6 +861,10 @@ fn the_mark_can_be_typed() {
 /// 0744).
 #[test]
 fn a_worn_spare_is_not_among_the_poor() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, tool, _) = selecting();
     let world = &mut sim_mut(&mut h).world;
     let mut worn = Instance::new(tool.item, ql(80));

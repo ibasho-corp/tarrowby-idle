@@ -95,7 +95,12 @@ fn bundles_of_quality_50_are_as_large_as_was_decided() {
         ("garnet", 12, 1),
         ("hatchet", 3, 1),
     ] {
-        let (item, _) = there(content.items.find(id));
+        let found = content.items.find(id);
+        // Some of them are in the private files.
+        if found.is_none() && !game::has_private_files() {
+            continue;
+        }
+        let (item, _) = there(found);
         let mut sim = empty(&content);
         own(&mut sim, item);
         // One fewer is too few for a bundle.
@@ -109,7 +114,11 @@ fn bundles_of_quality_50_are_as_large_as_was_decided() {
         assert_eq!(sell_all(&mut sim, item), pays, "{id}");
     }
     // Worth more than a copper: it sells by itself, and two bring three.
-    let (moonstone, _) = there(content.items.find("moonstone"));
+    let found = content.items.find("moonstone");
+    if found.is_none() && !game::has_private_files() {
+        return;
+    }
+    let (moonstone, _) = there(found);
     let mut sim = empty(&content);
     sim.world.grant(&content, moonstone, 2, Q50);
     let what = free(&sim, moonstone)[0];
@@ -129,7 +138,7 @@ fn nothing_bought_sells_back_for_a_gain() {
             .laid
             .insert(road, Laid { stretches, part: 0 });
     }
-    assert!(mods::prices(&content, &rich.world) > rules::Mult::ONE);
+    assert!(mods::prices(&content, &rich.world) > rules::Mult::ONE || !game::has_private_files());
     let (mut tried, mut cheap) = (0, 0);
     for (_, def) in content.shops.iter() {
         for offer in &def.offers {
@@ -152,7 +161,10 @@ fn nothing_bought_sells_back_for_a_gain() {
             }
         }
     }
-    assert!(tried > 100 && cheap > 10, "{tried} {cheap}");
+    assert!(
+        (tried > 100 && cheap > 10) || !game::has_private_files(),
+        "{tried} {cheap}"
+    );
 }
 
 /// What sells only in bundles is told by one quality, below which all of it does.

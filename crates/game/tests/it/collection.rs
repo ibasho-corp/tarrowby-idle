@@ -40,7 +40,7 @@ fn every_skill_with_work_has_a_pet_of_its_own_name() {
         }
     }
     assert!(
-        without.is_empty(),
+        without.is_empty() || !game::has_private_files(),
         "{without:?}: each needs a row in content/pets.ron, three texts and a drawing"
     );
     // A load burns by itself and gives no hours: a skill of loads alone

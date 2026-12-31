@@ -92,6 +92,10 @@ fn ranch(cheat: &str) -> H {
 
 #[test]
 fn the_ranch_opens_with_carpentry_and_its_first_pen_is_built_and_stocked() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = in_the_world();
     assert_eq!(row(&h, "ranch"), None, "its group is folded");
     let world = sim(&mut h);
@@ -124,6 +128,10 @@ fn the_ranch_opens_with_carpentry_and_its_first_pen_is_built_and_stocked() {
 
 #[test]
 fn the_rounds_empty_the_stores_and_go_back_to_the_work_before() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH);
     let fell = there(sim(&mut h).content.actions.find("fell_birch")).0;
     let start = Command::Start {
@@ -146,6 +154,10 @@ fn the_rounds_empty_the_stores_and_go_back_to_the_work_before() {
 
 #[test]
 fn an_animal_is_sold_in_two_presses_and_a_locked_one_not() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH);
     let last = |h: &H| {
         let pen = view(h).homes[0].clone();
@@ -176,6 +188,10 @@ fn an_animal_is_sold_in_two_presses_and_a_locked_one_not() {
 
 #[test]
 fn a_beast_taken_along_shows_in_the_fight_and_a_click_goes_to_it() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH);
     let den = view(&h).homes.into_iter().find(|p| p.title == "Den");
     let den = there(den);
@@ -202,6 +218,10 @@ fn a_beast_taken_along_shows_in_the_fight_and_a_click_goes_to_it() {
 /// in the away report.
 #[test]
 fn a_chick_shows_no_hens_face() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH);
     let content = sim(&mut h).content.clone();
     let hatches = content.species.iter().filter(|(_, def)| def.hatches);
@@ -286,6 +306,10 @@ fn hint_of(h: &mut H, label: &str) -> (String, bool) {
 /// there is, in their narrow columns too.
 #[test]
 fn a_pen_says_what_it_needs_and_what_there_is() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH_NEW);
     press(&mut h, item::BUILD);
     for full in [false, true] {
@@ -306,6 +330,10 @@ fn a_pen_says_what_it_needs_and_what_there_is() {
 
 #[test]
 fn a_button_that_is_off_says_why_and_sounds_so() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH_NEW);
     press(&mut h, item::BUILD);
     // 16 nails are left of 40.
@@ -354,6 +382,10 @@ fn a_button_that_is_off_says_why_and_sounds_so() {
 
 #[test]
 fn the_log_keeps_the_name_of_the_beast_that_struck() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH);
     let animals = sim(&mut h).world.ranch.animals.iter();
     let den = animals.filter(|(_, a)| a.home == DEN).map(|(id, _)| *id);
@@ -394,6 +426,10 @@ fn the_log_keeps_the_name_of_the_beast_that_struck() {
 #[test]
 fn every_male_can_be_chosen_as_a_mate_however_many_there_are() {
     use game::shell::scroll::{Bar, Part, item as arrow};
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     // Nine of them, the last the plainest in its numbers.
     let nine = || {
         let mut h = ranch(cheats::RANCH_FULL);
@@ -466,6 +502,10 @@ fn says(h: &H, words: &str) -> bool {
 #[test]
 fn a_pair_is_made_from_the_pen_and_from_either_of_the_two() {
     use game::pages::ranch::Sex;
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     for from in ["pen", "female", "male"] {
         let mut h = ranch(cheats::RANCH_NEW);
         assert!(says(&h, "Then press Pair"), "{:?}", view(&h).sheet);
@@ -518,6 +558,10 @@ fn a_pair_is_made_from_the_pen_and_from_either_of_the_two() {
 /// room is made in one that is wide already.
 #[test]
 fn a_pen_says_how_animals_come_to_it_and_how_room_is_made() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = ranch(cheats::RANCH_NEW);
     press(&mut h, item::BUILD);
     let move_here = "To move an animal here";
@@ -561,6 +605,10 @@ fn a_pen_says_how_animals_come_to_it_and_how_room_is_made() {
 #[test]
 fn the_guide_leads_to_a_first_pair() {
     use game::shell::guide;
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let pens = guide::CHAINS.iter().position(|c| c[0].id == "pen");
     let pens = pens.unwrap_or_else(|| panic!("no such chain"));
     let mut h = ranch(cheats::RANCH_NEW);
@@ -666,6 +714,10 @@ fn a_male_looks_unlike_a_female_in_every_coat() {
 /// the rounds and in them.
 #[test]
 fn what_goes_on_after_the_rounds_leaves_every_product_its_place() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = in_the_world();
     let session = there(h.screen_mut::<Shell>()).session_mut();
     cheats::run(session, cheats::RANCH_FULL);

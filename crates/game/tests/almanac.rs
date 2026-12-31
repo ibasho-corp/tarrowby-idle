@@ -230,7 +230,8 @@ fn every_kind_of_page_is_led_back_to() {
         "drops",
         "butchering",
     ] {
-        assert!(told.contains(&*format!("almanac.{key}")), "{key}");
+        let there = told.contains(&*format!("almanac.{key}"));
+        assert!(there || !game::has_private_files(), "{key}");
     }
     let n = wrong.len();
     assert!(n == 0, "{n}: {:#?}", &wrong[..n.min(40)]);
@@ -356,7 +357,7 @@ fn nothing_tells_of_a_dish_to_discover() {
         .entries()
         .filter(|e| almanac.secret(&sim, *e))
         .collect();
-    assert_ne!(secret, []);
+    assert!(!secret.is_empty() || !game::has_private_files());
     let name = |entry: &Entry| match entry {
         Entry::Item(id) => text.get(&format!("item.{}", content.items.get(*id).id)),
         Entry::Recipe(id) => text.get(&format!("action.{}", content.actions.get(*id).id)),
@@ -404,7 +405,7 @@ fn nothing_tells_of_a_dish_to_discover() {
         let lists = pages.values().flat_map(|p| &p.sections);
         lists.filter(|s| !s.undiscovered.is_empty()).count()
     };
-    assert!(counts(&pages) > 0);
+    assert!(counts(&pages) > 0 || !game::has_private_files());
     let all = learned(content);
     assert_eq!(counts(&self::pages(&ctx, &almanac, &all)), 0);
     // By its whole name, each word of it and the first letters of each.
@@ -417,6 +418,10 @@ fn nothing_tells_of_a_dish_to_discover() {
         let found = almanac.search(&sim, query, usize::MAX, &text);
         assert!(found.iter().all(|r| known.contains(&r.leads)), "{query}");
         clean(&serde_json::to_value(&found).unwrap_or_default(), query);
+    }
+    // The dishes to discover are in the private files.
+    if secret.is_empty() && !game::has_private_files() {
+        return;
     }
     // Learned, it opens and is found.
     let Some(dish) = content.kitchen.hidden.iter().copied().find(|a| {
@@ -526,7 +531,7 @@ fn the_prices_are_what_the_bank_pays() {
     let (mut sold, mut bundled) = (0, 0);
     let mut worlds = [learned(content), learned(content)];
     pave(&mut worlds[1]);
-    assert!(mods::prices(content, &worlds[1].world) > Mult::ONE);
+    assert!(mods::prices(content, &worlds[1].world) > Mult::ONE || !game::has_private_files());
     let both = worlds.iter().flat_map(|sim| {
         let pages = pages(&ctx, &almanac, sim);
         pages.into_iter().map(move |(e, page)| (sim, e, page))
@@ -573,7 +578,10 @@ fn the_prices_are_what_the_bank_pays() {
             assert_eq!(row.pays.words, fmt.coins(row.pays.copper));
         }
     }
-    assert!(sold > 0 && bundled > 0, "{sold} {bundled}");
+    assert!(
+        (sold > 0 && bundled > 0) || !game::has_private_files(),
+        "{sold} {bundled}"
+    );
 }
 
 #[test]
@@ -631,6 +639,10 @@ fn related_items_go_together() {
         assert_eq!(first, rest, "{}", def.id);
         pieces += 1;
     }
+    // The rest is of the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert!(pieces > 0);
     let id = |name: &str| content.items.names.get(name).unwrap();
     let tie = |a, b| index.tie(content, id(a), id(b));
@@ -668,6 +680,10 @@ fn stronger(content: &Content, item: ItemId, iron: ItemId) -> Option<(&'static s
 /// it (ticket 0740), its own first; a lump's says it of each kind of thing.
 #[test]
 fn what_each_metal_gives_is_told() {
+    // The metals but iron are in the private files.
+    if !game::has_private_files() {
+        return;
+    }
     let ctx = game();
     let content = &ctx.game.own;
     let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
@@ -803,6 +819,10 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
                 _ => false,
             });
             let own: BTreeSet<&String> = own.map(|(_, line)| line).collect();
+            // With one metal alone no page of a thing tells of it.
+            if own.is_empty() && !game::has_private_files() {
+                continue;
+            }
             assert_eq!(
                 own,
                 BTreeSet::from([&row.note]),
@@ -811,6 +831,10 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
                 row.name
             );
         }
+    }
+    // The rest is of the private files' things.
+    if !game::has_private_files() {
+        return;
     }
     assert!(lists > 100 && lumps > 15, "{lists} {lumps}");
     let id = |name: &str| Entry::Item(content.items.names.get(name).unwrap());

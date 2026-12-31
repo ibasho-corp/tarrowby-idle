@@ -377,6 +377,10 @@ fn a_fire_that_went_out_leads_to_its_station_from_the_report() {
     h.steps(1);
     let v = view(&h);
     assert!(v.modal.is_none());
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(v.header.page, "homestead");
 }
 

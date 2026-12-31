@@ -751,5 +751,8 @@ fn a_rare_thing_goes_in_a_recipe_when_a_page_lists_one() {
         }
     }
     let all = content.items.len() * 4;
-    assert!(goes > 100 && goes + 100 < all, "{goes} of {all}");
+    assert!(
+        (goes > 100 && goes + 100 < all) || !game::has_private_files(),
+        "{goes} of {all}"
+    );
 }

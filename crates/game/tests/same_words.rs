@@ -140,7 +140,12 @@ fn a_free_tool_is_told_of_alike_on_the_tools_page_and_in_the_bank() {
         }
         sim.world.grant(&content, item, 1, Ql(5 * Ql::SCALE));
         let id = *sim.world.bank.instances.keys().next().unwrap();
-        let (page, row) = kit_list::row_of(&sim, id).unwrap_or_else(|| panic!("{}", def.id));
+        let row = kit_list::row_of(&sim, id);
+        // The work of some is in the private files.
+        if row.is_none() && !game::has_private_files() {
+            continue;
+        }
+        let (page, row) = row.unwrap_or_else(|| panic!("{}", def.id));
         assert!(matches!(page, PageRef::Page(_)));
         let page = tools(&ctx, &sim, row);
         let told = page.detail.clone().unwrap();
@@ -153,8 +158,9 @@ fn a_free_tool_is_told_of_alike_on_the_tools_page_and_in_the_bank() {
             alone.iter().all(|line| told.says.contains(line)),
             "{told:?}"
         );
+        // The work a chisel is slower at is in the private files.
         assert!(
-            told.says.iter().any(|line| line.contains("slower")),
+            told.says.iter().any(|line| line.contains("slower")) || !game::has_private_files(),
             "{told:?}"
         );
         assert!(
@@ -172,13 +178,17 @@ fn a_free_tool_is_told_of_alike_on_the_tools_page_and_in_the_bank() {
         assert_eq!(here, there, "{}", def.id);
         seen += 1;
     }
-    assert!(seen > 8, "{seen}");
+    assert!(seen > 8 || !game::has_private_files(), "{seen}");
 }
 
 /// A kind of tool that can't be had yet says where one is made, at the level the recipe
 /// asks for.
 #[test]
 fn a_tool_that_is_made_says_where() {
+    // The work with a spindle is in the private files.
+    if !game::has_private_files() {
+        return;
+    }
     let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
     let content = Arc::clone(&ctx.game.own);
     let mut sim = Sim::new(Arc::clone(&content), 1);
@@ -254,7 +264,10 @@ fn a_locked_level_beside_another_number_names_its_skill() {
             }
         });
     }
-    assert!(own > 20 && named > 0, "{own} {named}");
+    assert!(
+        (own > 20 && named > 0) || !game::has_private_files(),
+        "{own} {named}"
+    );
 }
 
 /// Made once, the line under the button says how many that is, as the sheet does; a
@@ -310,5 +323,8 @@ fn what_runs_once_says_truly_how_many_it_makes() {
             several += usize::from(count.contains('-'));
         }
     });
-    assert!(several > 0 && patients > 0, "{several} {patients}");
+    assert!(
+        (several > 0 && patients > 0) || !game::has_private_files(),
+        "{several} {patients}"
+    );
 }

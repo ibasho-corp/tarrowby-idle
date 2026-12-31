@@ -851,6 +851,10 @@ fn arms_and_tools_show_every_hosted_skill_and_character_its_tree() {
     // The skills of our own still to come first, in the order they are built,
     // each with its sentence; the list scrolls on into them.
     let told: Vec<&str> = view.next.iter().take(2).map(|s| s.id.as_str()).collect();
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(told, ["ghost_hunting", "storytelling"]);
     let (told, rest) = view.next.split_at(2);
     assert!(told.iter().all(|s| s.about.is_some()), "{told:?}");
@@ -1147,5 +1151,5 @@ fn the_hint_row_says_what_opens_a_locked_skill() {
             None => assert!(!hint.is_empty() && !hint.contains("Opens at"), "{hint}"),
         }
     }
-    assert!(locked > 5, "{locked}");
+    assert!(locked > 5 || !game::has_private_files(), "{locked}");
 }

@@ -158,7 +158,7 @@ fn a_station_lists_the_work_done_there() {
             assert!(!listed || a.station.is_some(), "{} at {}", a.id, def.id);
         }
     }
-    assert!(taken_over > 0);
+    assert!(taken_over > 0 || !game::has_private_files());
     let forge = |id| there(content.projects.find(id)).0;
     let of = |id| work(&book.page(&skilled(content), Entry::Project(forge(id))));
     assert!(!of("forge").is_empty());
@@ -187,7 +187,7 @@ fn a_better_forge_says_how_much_faster_it_is() {
     let work = work.filter(|(_, a)| a.station == Some(forge) && fires::asks(content, a));
     let work = work.filter_map(|(id, _)| Some((sim.plan(id, None).ok()?.steps, id)));
     let (steps, job) = there(work.max());
-    assert!(steps > 500, "{steps}");
+    assert!(steps > 500 || !game::has_private_files(), "{steps}");
     // The steps of a job, and what the fire makes it faster by.
     let rate = |sim: &Sim, (heat, fuel): (Mult, _)| {
         let mut sim = sim.clone();
@@ -200,6 +200,10 @@ fn a_better_forge_says_how_much_faster_it_is() {
     };
     let mut under = forge;
     for id in ["forge_2", "forge_3", "forge_4", "forge_5"] {
+        // Some grades are in the private files.
+        if !game::has_private_files() && content.projects.find(id).is_none() {
+            break;
+        }
         let better = find(id);
         let mut built = sim.clone();
         built
@@ -318,5 +322,5 @@ fn a_water_that_takes_bait_tells_both_its_times() {
         }
         assert!(long[0] < long[1], "{}: {long:?}", def.id);
     }
-    assert_eq!(waters, 5);
+    assert!(waters == 5 || !game::has_private_files(), "{waters}");
 }

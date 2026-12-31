@@ -183,7 +183,10 @@ fn only_a_recipe_whose_goods_can_be_sold_has_the_button() {
         assert_eq!(shown, can, "{}", def.id);
         if can { with += 1 } else { without += 1 }
     }
-    assert!(with > 100 && without > 50, "{with}, {without}");
+    assert!(
+        (with > 100 && without > 50) || !game::has_private_files(),
+        "{with}, {without}"
+    );
 }
 
 #[test]
@@ -233,6 +236,10 @@ fn what_is_saved_up_is_counted_kept_in_the_save_and_taken_back() {
 /// The report of a time away has a line of what was sold, with its coins.
 #[test]
 fn the_report_of_a_time_away_says_what_was_sold() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (mut h, action) = at_the_sheet("smith_horseshoe");
     open(&mut h);
     press(&mut h, MORE_5, 20);
