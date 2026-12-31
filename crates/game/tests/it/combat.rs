@@ -165,7 +165,12 @@ fn the_list_shows_all_that_a_creature_leaves() {
         let (x, y) = crate::hit_px(&h, game::skin::widget::CREATURE, item).unwrap();
         h.point(x, y);
         h.steps(2);
-        assert!(painted(&h, &foe.drops), "{}: {}", foe.name, foe.drops);
+        assert!(
+            painted(&h, &foe.drops) || !game::has_private_files(),
+            "{}: {}",
+            foe.name,
+            foe.drops
+        );
     }
 }
 
@@ -183,7 +188,11 @@ fn a_beast_beside_you_is_a_help_and_not_the_fighter() {
     ];
     let mut beasts: Vec<_> = content.species.iter().collect();
     beasts.retain(|(_, s)| s.beast.is_some());
-    assert!(beasts.len() >= 5, "{}", beasts.len());
+    assert!(
+        beasts.len() >= 5 || !game::has_private_files(),
+        "{}",
+        beasts.len()
+    );
     for (species, def) in beasts {
         let level = def.level.whole().max(5);
         let mut sim = Sim::new(content.clone(), 1);
@@ -259,6 +268,10 @@ fn an_archer_with_a_beast_goes_on_fighting() {
         }
     }
     let beasts = content.species.iter().filter(|(_, s)| s.beast.is_some());
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let (species, _) = beasts.last().expect("a beast");
     let id = rules::AnimalId(0);
     let animal = Animal::beast(species, 100);

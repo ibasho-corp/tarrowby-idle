@@ -626,7 +626,10 @@ fn every_need_by_a_tag_opens_a_list_of_all_that_fits() {
     }
     println!("{lists} lists of {} kinds: {seen:?}", seen.len());
     assert!(lists > 0);
-    assert!(alone.iter().all(|n| ONE_ALONE.contains(n)), "{alone:?}");
+    assert!(
+        alone.iter().all(|n| ONE_ALONE.contains(n)) || !game::has_private_files(),
+        "{alone:?}"
+    );
 }
 
 /// What a list of recipes says of one with something off: how many of its

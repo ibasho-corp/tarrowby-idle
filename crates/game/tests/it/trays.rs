@@ -241,6 +241,10 @@ fn a_tray_and_one_group_of_it_are_sold_and_what_is_kept_stays() {
     click(&mut h, Do::SellAll);
     yes(&mut h);
     assert_eq!(left(&h, tool), [10, 12, 55, 70], "one group");
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert!(coins(&h) > paid);
     // Sold out, that group's sheet goes; the tray whole.
     open_tray(&mut h, tool);
@@ -383,6 +387,10 @@ fn the_best_of_a_tray_is_upgraded_and_stays_picked() {
         other => panic!("{other:?}"),
     };
     let (of, can, why) = told(&h);
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert!(can, "{why}");
     assert_eq!(of, "7.00");
     press(&mut h, widget::BUTTON, 0);
@@ -404,6 +412,10 @@ fn the_best_of_a_tray_is_upgraded_and_stays_picked() {
 /// the button that uses it for all work.
 #[test]
 fn a_tray_of_another_tool_keeps_sell_all() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = bare();
     let used = dear_tool(&h);
     let kind = |def: &ItemDef| def.tool.as_ref().map(|t| t.kind);
@@ -426,6 +438,10 @@ fn a_tray_of_another_tool_keeps_sell_all() {
 /// those just like it, and the others by the best of them.
 #[test]
 fn the_upgrade_tab_counts_equal_copies() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = bare();
     let tool = dear_tool(&h);
     grant(&mut h, tool, &[10, 30, 60, 60]);
@@ -451,6 +467,10 @@ fn a_bank_full_of_stacks_still_takes_a_tool() {
             break;
         }
         world.grant(&content, item, 1, ql(50));
+    }
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
     }
     assert_eq!(world.bank.free(&content), 0);
     let tool = dear_tool(&h);

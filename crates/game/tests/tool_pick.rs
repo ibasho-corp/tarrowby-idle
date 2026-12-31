@@ -411,8 +411,13 @@ fn the_tools_page_has_every_kind_and_opens_the_window_for_each_work() {
     let new = Sim::new(content.clone(), 1);
     let view = kit(&ctx, &new, 0);
     let rows: BTreeSet<&str> = view.rows.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(rows, used);
-    assert_eq!(view.rows.len(), used.len());
+    if game::has_private_files() {
+        assert_eq!(rows, used);
+    } else {
+        // A kind whose tools are in the private files has its row.
+        assert!(rows.is_superset(&used), "{rows:?} {used:?}");
+    }
+    assert_eq!(view.rows.len(), rows.len());
     for row in &view.rows {
         assert!(!row.locked || row.ql.is_none(), "{row:?}");
         assert!(row.ql.is_some() || !row.line.is_empty(), "{row:?}");
@@ -500,7 +505,12 @@ fn every_place_that_shows_a_tool_says_what_its_metal_gives() {
         let kind = def.tool.as_ref().unwrap().kind;
         let name = content.tool_kinds.name(kind);
         let rows = kit(&ctx, &sim, 0).rows;
-        let row = rows.iter().position(|r| r.id == name).unwrap();
+        let row = rows.iter().position(|r| r.id == name);
+        // The work of some is in the private files.
+        if row.is_none() && !game::has_private_files() {
+            continue;
+        }
+        let row = row.unwrap();
         assert_eq!(rows[row].line, line, "{at}");
         let says = kit(&ctx, &sim, row).detail.unwrap().says;
         assert!(says[0].ends_with(&line), "{at}: {says:?}");

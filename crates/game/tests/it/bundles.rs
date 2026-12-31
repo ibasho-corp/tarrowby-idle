@@ -324,6 +324,10 @@ fn what_is_locked_is_not_bundled_and_a_rare_bundle_asks_before_its_sale() {
 
 #[test]
 fn a_mixed_stack_sells_its_dear_ones_and_says_what_stayed() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Bank);
     let common = |id| (id, Rarity::Common);
     let (poor, fine) = (Ql(50_000), Ql(980_000));
@@ -403,6 +407,10 @@ fn a_band_picked_is_bundled_alone() {
 
 #[test]
 fn a_band_of_a_mixed_stack_has_its_own_buttons() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Bank);
     let common = |id| (id, Rarity::Common);
     let (poor, fine) = (Ql(50_000), Ql(980_000));

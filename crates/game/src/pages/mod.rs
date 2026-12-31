@@ -1237,9 +1237,11 @@ mod tests {
         };
         assert_eq!(made("mine_iron"), "Mined / hr");
         assert_eq!(made("smith_nails"), "Forged / hr");
-        // One skill, and a word for each tab.
-        assert_eq!(made("make_salt"), "Milled / hr");
-        assert_eq!(made("make_nettle_tea"), "Brewed / hr");
+        // One skill, and a word for each tab: the private files' recipes.
+        if crate::has_private_files() {
+            assert_eq!(made("make_salt"), "Milled / hr");
+            assert_eq!(made("make_nettle_tea"), "Brewed / hr");
+        }
         assert_eq!(PlanLabels::of(&sim, None, &text).made, "Items / hr");
     }
 

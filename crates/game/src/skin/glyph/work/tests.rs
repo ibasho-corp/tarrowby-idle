@@ -156,7 +156,8 @@ fn what_is_picked_drops_into_the_middle_of_the_basket() {
             assert!((x - middle).abs() <= 1, "{:?}: {x}", work.motion);
         }
     });
-    assert!(baskets > 0);
+    // What is picked is in the private files.
+    assert!(baskets > 0 || !crate::has_private_files());
 }
 
 /// No card and no recipe shows the sign of a missing picture, whatever it
@@ -826,5 +827,6 @@ fn a_needles_thread_is_one_line() {
             }
         }
     }
-    assert!(seen > 0);
+    // What is sewn is in the private files.
+    assert!(seen > 0 || !crate::has_private_files());
 }

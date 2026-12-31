@@ -133,6 +133,10 @@ fn a_new_players_homestead_has_a_padlock_and_every_station_shows_later() {
 
 #[test]
 fn a_fuel_is_picked_and_put_out() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = home();
     pick(&mut h, "forge");
     let fire = there(detail(&h).fire);
@@ -342,7 +346,7 @@ fn every_grade_says_what_it_needs_and_what_there_is() {
                 seen += next.needs.len();
             }
         }
-        assert!(seen > 3, "{seen}");
+        assert!(seen > 3 || !game::has_private_files(), "{seen}");
     }
 }
 
@@ -398,6 +402,10 @@ fn a_kiln_takes_a_pot_at_a_time_and_bricks_by_the_load() {
 /// materials are had at, and what a grade gives never falls.
 #[test]
 fn a_station_not_there_yet_starts_with_its_first_grade() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = in_the_world();
     let sim = sim(&mut h);
     let masonry = there(sim.content.skills.find("masonry")).0;

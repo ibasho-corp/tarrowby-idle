@@ -279,6 +279,10 @@ fn an_upgrade_burns_only_the_fuel_of_its_steps() {
         }
     }
     assert!(all > 0);
+    // The other fuels are in the private files.
+    if !game::has_private_files() {
+        return;
+    }
     for id in ["charcoal", "tallow", "sand", "lump_iron"] {
         give(&mut sim, id, 500);
     }
@@ -365,6 +369,10 @@ fn every_grade_of_the_forge_needs_fuel() {
     give(&mut sim, "lump_iron", 50);
     let nails = action(&sim, "smith_nails");
     for grade in ["forge_2", "forge_3", "forge_4", "forge_5"] {
+        // Some grades are in the private files.
+        if !game::has_private_files() && content.projects.find(grade).is_none() {
+            continue;
+        }
         let better = there(content.projects.find(grade)).0;
         sim.world.projects.built.insert(better, Ql(50 * Ql::SCALE));
         let cold = there(sheet(&ctx, &sim, nails).fuel);

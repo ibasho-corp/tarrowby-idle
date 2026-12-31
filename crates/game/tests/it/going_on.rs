@@ -310,7 +310,9 @@ fn a_night_with_all_of_it_under_way_is_the_same_live_and_away() {
         away(&mut sim, 8 * 3_600);
         away(&mut parts, 5_000);
         away(&mut parts, 8 * 3_600 - 5_000);
-        assert!(!live.world.activity.is_idle(), "{work:?}");
+        // Some of the work needs the private files' things to last the night.
+        let goes_on = !live.world.activity.is_idle();
+        assert!(goes_on || !game::has_private_files(), "{work:?}");
         assert!(live.world == sim.world, "away: {work:?}");
         assert!(live.world == parts.world, "in parts: {work:?}");
     }

@@ -532,6 +532,10 @@ fn a_hint_for_what_is_not_there_says_where_to_get_it() {
 /// player's pot is of iron, and which one is used is said at the head.
 #[test]
 fn a_vessel_is_not_named_after_a_material() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = crate::gpu::on_page("click_sidebar_cooking__tab_5");
     h.steps(8);
     let view = kitchen(&mut h);

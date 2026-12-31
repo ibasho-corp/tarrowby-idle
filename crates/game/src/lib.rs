@@ -145,6 +145,17 @@ pub fn game() -> BasicGame<stages::Action, stages::Own> {
     }
 }
 
+/// Whether this build holds the private files, for the tests alone: what only
+/// those files have is passed over without them, as in the checks of a pull
+/// request that can't read them.
+pub fn has_private_files() -> bool {
+    #[cfg(not(feature = "packed"))]
+    return !PRIVATE.is_empty();
+    // A packed build's pack holds them.
+    #[cfg(feature = "packed")]
+    true
+}
+
 /// Runs [`game`] in a window, as `src/main.rs` does with `run_game`.
 ///
 /// The engine's loop is generic over the game's actions and data, so it is
@@ -255,6 +266,27 @@ mod tests {
             );
             assert!(bundle.is_private(&bundle.display_path(&path)), "{path}");
         }
+    }
+
+    /// Where the checkout holds files, no test passes by skipping what only they
+    /// have. That they are there is for the action that checks them out: in CI a
+    /// run of the repository's own fails without the key
+    /// (`.github/actions/private-files`).
+    #[test]
+    #[cfg(not(feature = "packed"))]
+    fn a_build_beside_the_private_files_says_it_has_them() {
+        let checkout = checkout();
+        // An edition with its own content root holds none.
+        if option_env!("SHUYI_CONTENT").is_some() || !checkout.is_dir() {
+            return;
+        }
+        let mut paths = Vec::new();
+        files_under(&checkout, "", &mut paths);
+        assert!(
+            paths.is_empty() || has_private_files(),
+            "private/files holds {} files and the build none of them",
+            paths.len()
+        );
     }
 
     #[test]

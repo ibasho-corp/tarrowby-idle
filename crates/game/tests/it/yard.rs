@@ -538,6 +538,10 @@ fn every_animal_stands_in_the_yard_as_what_it_is() {
     let mut h = yard(&[cheats::SKILL_50, cheats::RANCH_FULL]);
     let all = sim(&mut h).world.ranch.animals.clone();
     let penned = all.values().filter(|a| a.home != rules::ranch::DEN);
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert!(penned.clone().any(|a| !a.female));
     let herd = view(&h).yard.herd;
     assert!(
@@ -575,6 +579,10 @@ fn every_animal_stands_in_the_yard_as_what_it_is() {
 /// open: both come up when they can be seen.
 #[test]
 fn what_is_built_again_or_away_comes_up_too() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = yard(&[cheats::SKILL_50, cheats::HOMESTEAD_TOP]);
     let content = sim(&mut h).content.clone();
     let (kiln, def) = there(content.projects.find("kiln_4"));

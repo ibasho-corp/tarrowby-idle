@@ -257,7 +257,7 @@ fn upgrading_pays_a_fifth_of_making_at_most() {
         }
         dearest
     };
-    assert!(dearest(5).len() >= 3);
+    assert!(dearest(5).len() >= 3 || !game::has_private_files());
     let sold = |id: &str, q: u32, n| {
         let (item, _) = content.items.find(id).expect(id);
         bank_cmd::sale_value(&content, item, ql(q), n).0
@@ -340,7 +340,7 @@ fn a_night_away_takes_a_tenth_of_a_things_quality_at_most() {
     }
     nights.sort_unstable();
     nights.dedup_by_key(|(kind, ..)| *kind);
-    assert!(nights.len() > 8, "{nights:?}");
+    assert!(nights.len() > 8 || !game::has_private_files(), "{nights:?}");
     let off = Command::Setting(SettingCmd::Upkeep(false));
     let lost = |sim: &Sim| {
         for held in sim.world.bank.instances.values() {

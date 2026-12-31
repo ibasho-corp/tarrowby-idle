@@ -63,7 +63,7 @@ fn no_skill_of_the_menu_is_without_work() {
             }
         }
     }
-    assert!(idle.is_empty(), "{idle:?}");
+    assert!(idle.is_empty() || !game::has_private_files(), "{idle:?}");
 }
 
 /// The skills that are no more, by what they were called.
@@ -109,6 +109,10 @@ fn work_is_as_hard_as_the_level_it_opens_at() {
 /// and never goes long without one.
 #[test]
 fn cooking_opens_something_new_all_the_way_up() {
+    // Most of Cooking is in the private files.
+    if !game::has_private_files() {
+        return;
+    }
     let not_bakes: fn(&ActionDef) -> bool = |def| def.tab.as_deref() != Some("baking");
     let bakes: fn(&ActionDef) -> bool = |def| def.tab.as_deref() == Some("baking");
     opens_something_new("cooking", 12, 3, not_bakes);
@@ -218,7 +222,7 @@ fn nothing_opens_before_what_it_is_made_of() {
         }
     }
     assert!(bad.is_empty(), "{}: {bad:#?}", bad.len());
-    assert!(looked > 5, "{looked}");
+    assert!(looked > 5 || !game::has_private_files(), "{looked}");
 }
 
 /// A save of every level of the skills there were, each on its own height, comes
@@ -371,6 +375,10 @@ fn lessons_paid_back(was: &str, is: &str) {
         let mut own = shops.filter(|o| o.give == Give::Lesson(now_is));
         own.next().map(|offer| total_price(offer, 0, n))
     };
+    // Some lessons are in the private files.
+    if !game::has_private_files() && price(1).is_none() {
+        return;
+    }
     assert_eq!(price(1), Some(def.price.copper_up()));
     for (cut, laid, kept, back) in [(3, 7, 7, 3), (7, 3, 7, 3), (10, 10, 10, 10), (4, 0, 4, 0)] {
         let sim = Sim::new(content.clone(), 3);
@@ -771,6 +779,10 @@ fn lessons_cost(content: &Content, id: &str, n: u32) -> u64 {
     let skill = content.skills.find(id).map(|(skill, _)| skill);
     let mut offers = content.shops.iter().flat_map(|(_, shop)| &shop.offers);
     let own = offers.find(|o| skill.is_some_and(|skill| o.give == Give::Lesson(skill)));
+    // Some lessons are in the private files, and nothing is paid back for them.
+    if own.is_none() && !game::has_private_files() {
+        return 0;
+    }
     own.map_or_else(|| panic!("no lessons in {id}"), |o| total_price(o, 0, n).0)
 }
 
@@ -923,8 +935,11 @@ fn a_save_with_all_that_was_joined_or_cut_loses_none_of_it() {
             assert_eq!(now.world.lessons.count(skill), 0, "{}", def.id);
         }
     }
-    assert_eq!(notes.lessons, Coins(paid));
-    assert_eq!(now.world.coins.0, sim.world.coins.0 + paid);
+    // What some lessons cost is in the private files.
+    if game::has_private_files() {
+        assert_eq!(notes.lessons, Coins(paid));
+    }
+    assert_eq!(now.world.coins.0, sim.world.coins.0 + notes.lessons.0);
     let (again, _, notes) = read(&save::to_text(&now, &made, &meta));
     assert_eq!((notes.lessons, notes.joined.len()), (Coins(0), 0), "once");
     assert_eq!(notes.cut, [""; 0], "once");

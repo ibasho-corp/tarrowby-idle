@@ -81,6 +81,10 @@ fn typing_finds_a_recipe_and_a_click_reads_it() {
     h.type_text(&word);
     assert_eq!(filters(&h).search, word);
     let found = bench(&h);
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert!(found.count > 0 && found.count < 350, "{}", found.count);
     // A click on a row picks it, ends the typing and keeps the search.
     let row = u32::from(found.first) + 1;
@@ -318,6 +322,10 @@ fn the_guide_points_at_start_though_the_picks_row_is_out_of_sight() {
     go_to(&mut h, &place);
     h.screen_mut::<Shell>().unwrap().ui_mut().bench.search.query = "cooking".to_owned();
     h.steps(1);
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(bench(&h).selected, None);
     let note = shell(&h).view().guide.clone().unwrap();
     assert_eq!(note.id, "planks");

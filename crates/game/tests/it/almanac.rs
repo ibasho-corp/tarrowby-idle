@@ -111,6 +111,10 @@ fn a_page_is_found_scrolled_as_it_was_left_and_a_step_of_the_way_is_a_click() {
     shell(&mut h).ui_mut().scrolls.insert(PageRef::Almanac, 3);
     h.steps(2);
     let first = |h: &mut H| shell(h).view().scroll.first;
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(first(&mut h), 3);
     let hits = h.game().buffer().hits().to_vec();
     let link = hits.iter().find(|hit| hit.widget == widget::ALMANAC);

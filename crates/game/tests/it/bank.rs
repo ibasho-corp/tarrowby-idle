@@ -429,6 +429,10 @@ fn a_player_without_a_tool_takes_a_crude_one_for_nothing() {
     let offers = free(&h);
     let mut icons: Vec<&str> = offers.iter().map(|o| o.icon.id.as_str()).collect();
     icons.sort_unstable();
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(
         icons,
         [
@@ -522,6 +526,10 @@ fn the_sheet_of_a_sword_and_a_shield_says_what_they_do() {
 /// much of it is left; Auto-eat turns on and off.
 #[test]
 fn food_is_eaten_from_its_sheet_and_shows_in_the_header() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Pantry);
     let session = h.screen_mut::<Shell>().unwrap().session_mut();
     let content = session.sim.content.clone();
@@ -605,6 +613,10 @@ fn a_full_pantry_shows_a_window_and_sells_what_is_out_of_it() {
     h.steps(2);
     let top = bank(&h);
     let sight = usize::from(top.rows) * usize::from(top.cols);
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!((top.first, top.slots.len()), (0, sight));
     assert!(usize::from(top.count) > 2 * sight, "{}", top.count);
     let (x, y) = centre(&h, widget::SLOT, 1);
@@ -660,6 +672,10 @@ fn the_pantry_shows_food_and_the_bank_everything_else() {
     assert!(view.pantry && view.used.is_none());
     assert!(view.slots.is_empty() && view.empty.is_some());
     let tabs: Vec<&str> = view.tabs.iter().map(|t| t.id.as_str()).collect();
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert_eq!(tabs, ["all", "dish", "drink", "ingredients", "corpse"]);
     let used = shell_used(&h);
     let food = ["ale_posset", "blackberry", "meat_stew", "salt"];
@@ -712,6 +728,10 @@ fn the_pantry_shows_food_and_the_bank_everything_else() {
 /// What came in is marked new on the page it is on, until that page is left.
 #[test]
 fn new_food_is_marked_in_the_pantry_until_it_is_left() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Pantry);
     grant(&mut h, &["blackberry", "salt", "thyme"], 1);
     go(&mut h, &PageRef::Bank);
@@ -740,6 +760,10 @@ fn new_food_is_marked_in_the_pantry_until_it_is_left() {
 /// The meal in the header leads to where food is kept.
 #[test]
 fn the_meal_leads_to_the_pantry() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Pantry);
     grant(&mut h, &["meat_stew"], 2);
     let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
@@ -979,6 +1003,10 @@ pub fn order(h: &mut H, row: usize) {
 /// search and the tabs, and each of the two pages in its own way (ticket 0711).
 #[test]
 fn the_slots_are_sorted_as_the_player_likes() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Bank);
     // Better than the tools of a new world.
     grant(&mut h, &["branch", "shaft", "handle"], 9);
@@ -1037,7 +1065,11 @@ fn the_total_keeps_its_name_in_every_order() {
     let (_, dear) = stacks.max_by_key(|(_, def)| def.value).unwrap();
     let dear = dear.id.clone();
     grant(&mut h, &[&dear], 20_000_000);
-    assert!(bank(&h).worth > 100_000_000, "{}", bank(&h).worth);
+    assert!(
+        bank(&h).worth > 100_000_000 || !game::has_private_files(),
+        "{}",
+        bank(&h).worth
+    );
     for row in 0..5 {
         order(&mut h, row);
         let foot = BankLayout::of(&Shell::layout(h.ctx(), Head::Plain).page).foot;
@@ -1135,6 +1167,10 @@ fn the_pictures_stand_still_when_names_turn_to_qualities() {
 /// where it belongs, and all is sorted anew when the page is opened again.
 #[test]
 fn a_slot_keeps_its_place_while_amounts_change() {
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     let mut h = on(&PageRef::Bank);
     let of = |h: &H, ids: &[&str]| -> Vec<String> {
         let mut all = items(h);

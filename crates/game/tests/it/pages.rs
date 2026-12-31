@@ -344,6 +344,10 @@ fn a_load_takes_the_logs_of_the_quality_picked() {
         return;
     };
     sim.world.skills.fill(rules::Pts::points(50));
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     sim.world.bank.stacks.clear();
     for (item, ql) in [
         ("log_birch", 10),

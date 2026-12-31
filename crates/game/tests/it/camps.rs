@@ -289,6 +289,10 @@ fn a_chests_prize_is_a_card() {
     };
     let (_, things) = tab.opened.unwrap_or_else(|| panic!("nothing in it"));
     // The strongest camp's chest always has one.
+    // This needs the private files' things.
+    if !game::has_private_files() {
+        return;
+    }
     assert!(tab.prizes > 0);
     let find = shell(&mut h).view().find.clone();
     let find = find.unwrap_or_else(|| panic!("no card"));

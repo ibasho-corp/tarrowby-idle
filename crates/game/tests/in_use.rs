@@ -1311,7 +1311,10 @@ fn what_is_in_use_is_as_a_walk_over_the_bank_finds_it() {
             used += u32::from(taken > 0);
         }
     }
-    assert!(own > 5 && used > 100, "{own} {used}");
+    assert!(
+        (own > 5 && used > 100) || !game::has_private_files(),
+        "{own} {used}"
+    );
 }
 
 /// What a tray says it sells for, or in bundles, is what a walk over it finds and what
