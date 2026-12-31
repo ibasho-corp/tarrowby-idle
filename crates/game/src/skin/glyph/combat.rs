@@ -844,8 +844,8 @@ fn behind(view: &CombatView) -> String {
     format!("place.{id}")
 }
 
-/// The foe's patch over `r`: the creature the pointer is over; the foe
-/// standing; the rest; the fallen one while the next comes; the time left
+/// The foe's patch over `r`: the creature the pointer is over, which the view
+/// names only while no fight runs; the foe standing; the rest; the fallen one while the next comes; the time left
 /// while dead; or what to do.
 fn foe(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     if let Some(foe) = &view.preview {

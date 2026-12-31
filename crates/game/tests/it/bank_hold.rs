@@ -21,7 +21,12 @@ fn sim(h: &mut H) -> &mut Sim {
     &mut shell.session_mut().sim
 }
 
-/// The bank with ten kinds in its hold, and no slot free if it is `full`; the hold is
+/// How many kinds the bank's hold has here: some of the ten are in the private files.
+fn in_it() -> usize {
+    if game::has_private_files() { 10 } else { 4 }
+}
+
+/// The bank with [`in_it`] kinds in its hold, and no slot free if it is `full`; the hold is
 /// open.
 fn at_the_hold(full: bool) -> H {
     let mut h = on(&PageRef::Bank);
@@ -71,13 +76,17 @@ fn the_hold_has_a_button_only_while_something_is_in_it() {
     h.show_debug("cheat_hold");
     h.steps(1);
     let button = bank(&h).hold_button.unwrap();
-    assert_eq!(button.label, "Hold 10");
+    let some = in_it();
+    assert_eq!(button.label, format!("Hold {some}"));
     assert!(marked(&h));
     press(&mut h, HOLD);
     let all = kinds(&mut h);
     let page = bank(&h);
-    assert_eq!((page.used, page.slots.len()), (Some((10, 10)), 10));
-    assert_eq!(page.used_text, "10 of 10 kinds");
+    let used = page
+        .used
+        .map(|(used, of)| (usize::from(used), usize::from(of)));
+    assert_eq!((used, page.slots.len()), (Some((some, 10)), some));
+    assert_eq!(page.used_text, format!("{some} of 10 kinds"));
     // The slots are the hold's, and nothing of the bank's own is offered.
     for (slot, (key, _)) in page.slots.iter().zip(&all) {
         assert_eq!(slot.holding, rules::Holding::Stack(*key));
@@ -110,7 +119,7 @@ fn a_kind_is_taken_or_thrown_away() {
     press(&mut h, TAKE);
     let (key, count) = all[3];
     assert_eq!(sim(&mut h).world.bank.count(key), count);
-    assert_eq!(kinds(&mut h).len(), 9);
+    assert_eq!(kinds(&mut h).len(), in_it() - 1);
     assert_eq!(does(&h), [false, false, true, true], "it is gone");
     // Thrown away after one question, which says what and how many.
     click_hit(&mut h, widget::SLOT, 0);
@@ -123,10 +132,10 @@ fn a_kind_is_taken_or_thrown_away() {
     assert_eq!(ask.facts[0].label, name);
     assert_eq!(ask.facts[0].value.replace(',', ""), all[0].1.to_string());
     answer(&mut h, false);
-    assert_eq!(kinds(&mut h).len(), 9);
+    assert_eq!(kinds(&mut h).len(), in_it() - 1);
     press(&mut h, THROW);
     answer(&mut h, true);
-    assert_eq!(kinds(&mut h).len(), 8);
+    assert_eq!(kinds(&mut h).len(), in_it() - 2);
     assert_eq!(sim(&mut h).world.bank.count(all[0].0), 0);
 }
 
@@ -141,7 +150,8 @@ fn all_of_the_hold_is_taken_or_thrown_away_and_it_closes() {
             let ModalBody::Confirm(ask) = modal.body else {
                 panic!("{:?}", modal.body);
             };
-            assert_eq!(ask.facts.len(), 11, "each kind, and what they sell for");
+            let each = in_it() + 1;
+            assert_eq!(ask.facts.len(), each, "each kind, and what they sell for");
             answer(&mut h, true);
         }
         h.steps(2);
@@ -187,7 +197,7 @@ fn with_no_free_slot_nothing_is_taken_and_a_link_leads_to_the_shop() {
     assert_eq!(does(&h), [false, true, false, true]);
     assert_eq!(view(&h).why.as_deref(), Some("No free slot"));
     press(&mut h, TAKE);
-    assert_eq!(kinds(&mut h).len(), 10);
+    assert_eq!(kinds(&mut h).len(), in_it());
     // With one slot there is room for any one of them.
     sim(&mut h).world.bank.slots += 1;
     h.steps(1);

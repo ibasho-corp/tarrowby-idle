@@ -318,7 +318,8 @@ fn a_tray_is_turned_into_bundles() {
 fn a_tray_with_a_wishbone_has_no_fifth_row_of_buttons() {
     let mut h = bare();
     let weapon = some(&h, |content, id, def| {
-        let both = !cheap(content, (id, Rarity::Common), ql(90));
+        let both = !cheap(content, (id, Rarity::Common), ql(90))
+            && cheap(content, (id, Rarity::Common), ql(5));
         def.equip.is_some() && def.tool.is_none() && def.improve.is_some() && both
     });
     grant(&mut h, weapon, &[5; 40]);
@@ -326,7 +327,12 @@ fn a_tray_with_a_wishbone_has_no_fifth_row_of_buttons() {
     open_tray(&mut h, weapon);
     let sheet = bank(&h).detail.unwrap();
     assert!(sheet.wide.is_some() && sheet.buttons.len() < 8);
-    let bone = sim(&h).content.items.find("wishbone").unwrap().0;
+    let bone = sim(&h).content.items.find("wishbone");
+    // The wishbone is in the private files.
+    if bone.is_none() && !game::has_private_files() {
+        return;
+    }
+    let bone = bone.unwrap().0;
     let world = &mut sim_mut(&mut h).world;
     world.bank.put(bone, Rarity::Common, 1, ql(50));
     h.steps(1);

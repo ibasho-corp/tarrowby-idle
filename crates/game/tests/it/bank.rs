@@ -5,6 +5,7 @@
 //! never its cells. Key names here are the Harness's test-script names,
 //! input to a test.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use game::pages::bank::{BankLayout, BankView, Do, SHOW, Says, SlotMark, SlotView};
@@ -18,9 +19,15 @@ use game::shell::modal::hit;
 use game::skin::widget;
 use game::text::Text;
 use game::view::{ModalBody, PageView};
-use rules::Holding;
+use rules::cheat::CheatCmd;
+use rules::state::{Rarity, StackKey};
+use rules::{Command, Holding};
+use shuyi::assets::format::{AssetPath, DecodeCx, Formats};
+use shuyi::assets::image::Image;
+use shuyi::core::TurnRules;
+use shuyi::prelude::Rect;
 use shuyi::prelude::test::Harness;
-use shuyi::ui::frame::WidgetKey;
+use shuyi::ui::frame::{PxRect, WidgetKey};
 
 /// The game in the Harness.
 type H = Harness<game::Data>;
@@ -1161,6 +1168,277 @@ fn the_pictures_stand_still_when_names_turn_to_qualities() {
             assert!(before.1.len() >= bank(&h).slots.len().min(8), "{page:?}");
         }
     }
+}
+
+/// The game's sheets of pictures, each decoded once.
+#[derive(Default)]
+struct Sheets(BTreeMap<String, Image>);
+
+impl Sheets {
+    /// Whether the pixel at `(x, y)` of the sheet `path` is seen.
+    fn seen(&mut self, h: &H, path: &str, (x, y): (i32, i32)) -> bool {
+        let sheet = self.0.entry(path.to_owned()).or_insert_with(|| {
+            let bytes = h.ctx().game.bundle.bytes(path);
+            let bytes = bytes.unwrap_or_else(|| panic!("no {path}"));
+            let sheet = Formats::standard().decode(&AssetPath::new(path), &bytes, &DecodeCx::new());
+            sheet.unwrap_or_else(|e| panic!("{path}: {e:?}"))
+        });
+        let at = |n: i32| u32::try_from(n).unwrap_or(u32::MAX);
+        sheet.pixel(at(x), at(y)).is_some_and(|p| p[3] > 0)
+    }
+}
+
+/// How wide a tray's rim is.
+const RIM: i32 = 4;
+
+/// The icons on the page of `h` that lie in a tray, each with whether one of its pixels
+/// that are seen is on the tray's rim or past it.
+fn on_the_rim(h: &H, sheets: &mut Sheets) -> Vec<(PxRect, bool)> {
+    use game::skin::Piece;
+    let skin = game::skin::of(&h.ctx().game);
+    let art = skin.art().unwrap_or_else(|| panic!("no art"));
+    let rims = [
+        Piece::Tray,
+        Piece::TrayRare,
+        Piece::TrayMasterwork,
+        Piece::TrayFabled,
+        Piece::TrayLit,
+        Piece::TrayEmpty,
+    ];
+    let rims = rims.map(|rim| art.piece(rim).unwrap_or_else(|| panic!("no {rim:?}")));
+    let icons = skin.picture_of("item.hatchet");
+    let icons = icons.unwrap_or_else(|| panic!("no hatchet")).image;
+    let (mut from, mut trays, mut out) = ((0, 0), Vec::<PxRect>::new(), Vec::new());
+    for sprite in h.game().buffer().sprites() {
+        let (src, dest) = (sprite.src, sprite.dest);
+        // A tray is laid in parts, its first corner before its last.
+        for rim in rims.iter().filter(|rim| rim.image == sprite.image) {
+            let all = PxRect::from(rim.rect);
+            if (src.x, src.y) == (all.x, all.y) {
+                from = (dest.x, dest.y);
+            }
+            if (src.x + src.w, src.y + src.h) == (all.x + all.w, all.y + all.h) {
+                let (w, h) = (dest.x + dest.w - from.0, dest.y + dest.h - from.1);
+                trays.push(Rect::new(from.0, from.1, w, h));
+            }
+        }
+        if sprite.image != icons {
+            continue;
+        }
+        let middle = (dest.x + dest.w / 2, dest.y + dest.h / 2);
+        let Some(tray) = trays.iter().rfind(|t| t.contains(middle.0, middle.1)) else {
+            continue;
+        };
+        let inside = Rect::new(
+            tray.x + RIM,
+            tray.y + RIM,
+            tray.w - 2 * RIM,
+            tray.h - 2 * RIM,
+        );
+        let zoom = dest.w / src.w;
+        let dots = (0..src.h).flat_map(|y| (0..src.w).map(move |x| (x, y)));
+        let bleeds = dots.into_iter().any(|(x, y)| {
+            let (left, top) = (dest.x + x * zoom, dest.y + y * zoom);
+            let within =
+                inside.contains(left, top) && inside.contains(left + zoom - 1, top + zoom - 1);
+            !within && sheets.seen(h, sprite.image.path(), (src.x + x, src.y + y))
+        });
+        out.push((dest, bleeds));
+    }
+    out
+}
+
+/// No picture lies on the rim of its tray (ticket 0761): of every item there is, common
+/// and rare, in the bank and the pantry, with names and with qualities; and what is
+/// written under it is clear of it, but for the first of two lines, which has its plate.
+#[test]
+fn no_picture_lies_on_the_rim_of_its_tray() {
+    // The public files have no pictures.
+    if !game::has_private_files() {
+        return;
+    }
+    let mut h = on(&PageRef::Bank);
+    let session = h.screen_mut::<Shell>().expect("the shell").session_mut();
+    let content = session.sim.content.clone();
+    let rarities = [
+        Rarity::Common,
+        Rarity::Rare,
+        Rarity::Supreme,
+        Rarity::Fantastic,
+    ];
+    for (n, item) in content.items.names.ids().enumerate() {
+        let give = CheatCmd::Stock {
+            item,
+            rarity: rarities[n % 4],
+            count: 1,
+            ql: rules::Ql(500_000),
+            best: rules::Ql(500_000),
+        };
+        let _ = session.sim.apply(&Command::Cheat(give));
+        // Where rarity has no hold on it, or no slot is left.
+        session
+            .sim
+            .world
+            .grant(&content, item, 1, rules::Ql(500_000));
+    }
+    h.steps(1);
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let words = Text::over(&ctx, &content.text);
+    let (mut sheets, mut bad) = (Sheets::default(), BTreeSet::new());
+    for says in [Says::Name, Says::Quality] {
+        go(&mut h, &PageRef::Bank);
+        if bank(&h).says != says {
+            press(&mut h, widget::BUTTON, SHOW as usize);
+        }
+        let mut seen = BTreeSet::new();
+        for (item, def) in content.items.iter() {
+            if seen.contains(&def.id) {
+                continue;
+            }
+            let shell = h.screen_mut::<Shell>().expect("the shell");
+            let sim = shell.session().sim.clone();
+            let of = rarities.map(|rarity| StackKey {
+                rarity,
+                ..StackKey::common(item)
+            });
+            let held = of.into_iter().find(|key| sim.world.bank.count(*key) > 0);
+            let what = Holding::Stack(held.unwrap_or(of[0]));
+            game::pages::bank::show(shell.ui_mut(), &sim, what, 8, &words);
+            h.steps(1);
+            let icons = on_the_rim(&h, &mut sheets);
+            let view = bank(&h);
+            let slots: Vec<(u32, PxRect)> = h
+                .game()
+                .buffer()
+                .hits()
+                .iter()
+                .filter(|hit| hit.widget == widget::SLOT)
+                .map(|hit| (hit.item, hit.rect))
+                .collect();
+            for (n, tray) in slots {
+                let Some(slot) = u16::try_from(n).ok().and_then(|n| view.slot(n)) else {
+                    continue;
+                };
+                let own = icons
+                    .iter()
+                    .find(|(icon, _)| tray.contains(icon.x + icon.w / 2, icon.y + icon.h / 2));
+                let Some((icon, bleeds)) = own else {
+                    continue;
+                };
+                seen.insert(slot.item.clone());
+                if *bleeds {
+                    bad.insert(format!("{says:?}: {} on its rim", slot.item));
+                }
+                let text = match says {
+                    Says::Name => &slot.name,
+                    Says::Quality => &slot.ql,
+                };
+                let runs = h.game().buffer().texts().iter();
+                let mut under =
+                    runs.filter(|run| run.text == *text && tray.contains(run.rect.x, run.rect.y));
+                if under.any(|run| run.rect.y < icon.y + icon.h) {
+                    bad.insert(format!("{says:?}: {} under its words", slot.item));
+                }
+            }
+        }
+        assert!(seen.len() > 700, "{} items were seen", seen.len());
+    }
+    assert!(bad.is_empty(), "{}: {bad:#?}", bad.len());
+}
+
+/// The picture on an item's sheet is one size, whatever there is to say of the thing: 64
+/// pixels wide, and 48 for the few with no room for that (ticket 0762).
+#[test]
+fn the_picture_on_the_sheet_is_one_size() {
+    if !game::has_private_files() {
+        return;
+    }
+    let mut h = on(&PageRef::Bank);
+    // Many of each thing kept one by one, whose sheets have the most to say.
+    h.show_debug(game::shell::cheats::SPARES);
+    h.steps(1);
+    let session = h.screen_mut::<Shell>().expect("the shell").session_mut();
+    let content = session.sim.content.clone();
+    for item in content.items.names.ids() {
+        let world = &mut session.sim.world;
+        world.grant(&content, item, 1, rules::Ql(900_000));
+    }
+    let sim = session.sim.clone();
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let words = Text::over(&ctx, &content.text);
+    let icons = game::skin::of(&h.ctx().game);
+    let icons = icons.picture_of("item.hatchet").expect("a hatchet").image;
+    let (mut sizes, mut small) = (BTreeMap::<i32, u32>::new(), Vec::new());
+    for (item, def) in content.items.iter() {
+        let shell = h.screen_mut::<Shell>().expect("the shell");
+        let what = Holding::Stack(StackKey::common(item));
+        game::pages::bank::show(shell.ui_mut(), &sim, what, 8, &words);
+        h.steps(1);
+        let sheet = BankLayout::of(&Shell::layout(h.ctx(), Head::Plain).page).sheet;
+        let sprites = h.game().buffer().sprites();
+        let mut on_it = sprites
+            .iter()
+            .filter(|s| s.image == icons && s.dest.w >= 48 && sheet.contains(s.dest.x, s.dest.y));
+        let size = on_it.next().map_or(0, |s| s.dest.w);
+        *sizes.entry(size).or_default() += 1;
+        if size != 64 {
+            small.push(def.id.as_str());
+        }
+    }
+    assert!(
+        sizes.keys().all(|size| [48, 64].contains(size)),
+        "{sizes:?}: {small:?}"
+    );
+    assert!(
+        small.len() * 25 < usize::from(content.items.len()),
+        "{sizes:?}: {small:?}"
+    );
+    for id in ["crude_stone_chisel", "stone_chisel", "hatchet"] {
+        assert!(!small.contains(&id), "{id}");
+    }
+}
+
+/// The other trays whose rim says how rare a thing is, or that hold one item, in the
+/// pictures of the gallery that show them.
+#[test]
+fn no_picture_lies_on_the_rim_of_any_other_tray() {
+    if !game::has_private_files() {
+        return;
+    }
+    let names = [
+        "rare-bank",
+        "rare-tool",
+        "rare-strap",
+        "rare-home-make",
+        "rare-away",
+        "find-card-bank",
+        "find-masterwork",
+        "find-fabled",
+        "bank-hold",
+        "bank-hold-one",
+        "bank-hold-quality",
+        "pantry-full",
+        "pantry-quality",
+        "character",
+        "gear",
+        "upgrade-worn",
+        "collection-finds",
+        "combat-dressed",
+    ];
+    let mut sheets = Sheets::default();
+    let mut bad = Vec::new();
+    for [name, channels, _] in crate::fits::gallery() {
+        if !names.contains(&name) {
+            continue;
+        }
+        let mut h = crate::gpu::on_page(channels);
+        h.steps(30);
+        let icons = on_the_rim(&h, &mut sheets);
+        assert!(!icons.is_empty(), "{name}: no icon in a tray");
+        let over = icons.iter().filter(|(_, bleeds)| *bleeds);
+        bad.extend(over.map(|(icon, _)| format!("{name}: {icon:?}")));
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// Work that adds to a slot doesn't move it under the pointer; a new thing goes

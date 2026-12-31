@@ -37,17 +37,19 @@ use crate::view::{ButtonView, NumberView, ScrollView};
 /// A tray's width and height: a slot's 80 pixels without the gaps to the next ones.
 const TRAY: i32 = 76;
 const TALL: i32 = 74;
+/// How wide a tray's rim is: no picture lies on it.
+const RIM: i32 = 4;
 /// How far it begins before its slot, whose cells are where a board shuts it.
 const OUT: i32 = 2;
 /// The item menu's width.
 const MENU_W: i32 = 272;
 /// The item menu's name and close mark.
 const MENU_HEAD: i32 = 48;
-/// The picked item's tray, its icon at six times its size in it.
+/// The tray on the sheet of the whole bank, its icon at six times its size in it.
 const LARGE: i32 = 112;
-/// A food's: at four times its size.
+/// The picked item's: at four times its size.
 const SMALL: i32 = 72;
-/// One's with more to say of it: at three.
+/// One's with too much to say of it for that: at three.
 const TINY: i32 = 56;
 /// The closest its facts' lines come.
 const CLOSE: i32 = 19;
@@ -328,8 +330,9 @@ fn back(kit: &mut Kit<'_>, slot: &SlotView, at: PxRect) {
 /// for each tray if they were filled one by one.
 // check-text: not a data name, the view's words in the player's language
 fn fill_slots(kit: &mut Kit<'_>, slots: &[(&SlotView, PxRect)], quality: bool) {
-    // To the left, clear of the count; at one place whatever is written under it.
-    let icon = |at: PxRect| Rect::new(at.x + 8, at.y + 2, 48, 48);
+    // To the left, clear of the count, and inside the rim; at one place whatever is
+    // written under it.
+    let icon = |at: PxRect| Rect::new(at.x + 8, at.y + RIM, 48, 48);
     for (slot, at) in slots {
         kit.icon(&slot.icon.id, false, icon(*at));
     }
@@ -410,6 +413,16 @@ impl Head {
         }
     }
 
+    /// A tray `side` wide at the left, the name beside it, without the words if `brief`.
+    const fn beside(side: i32, brief: bool) -> Head {
+        Head {
+            side,
+            top: S3,
+            beside: true,
+            brief,
+        }
+    }
+
     /// The tray on the sheet `r`.
     fn tray(self, r: PxRect) -> PxRect {
         let x = if self.beside {
@@ -421,26 +434,20 @@ impl Head {
     }
 }
 
-/// The heads of a sheet, the first that leaves its facts room is taken: the tray under
-/// its ring, smaller and smaller, then without the ring, then beside the name, and last
-/// without the words about the thing, which say nothing to go by.
+/// The head of the whole bank's sheet, its tray under its ring.
+const LEDGER: Head = Head::over(LARGE, HUNG);
+
+/// The heads of an item's sheet, the first that leaves its facts room is taken. The
+/// picture is one size for all as far as there is room: the tray goes without its ring
+/// first, then beside the name; it is smaller before the words about the thing are left
+/// out, which say nothing to go by.
 const HEADS: [Head; 6] = [
-    Head::over(LARGE, HUNG),
     Head::over(SMALL, HUNG),
-    Head::over(TINY, HUNG),
-    Head::over(TINY, S3),
-    Head {
-        side: TINY,
-        top: S3,
-        beside: true,
-        brief: false,
-    },
-    Head {
-        side: TINY,
-        top: S3,
-        beside: true,
-        brief: true,
-    },
+    Head::over(SMALL, S3),
+    Head::beside(SMALL, false),
+    Head::beside(TINY, false),
+    Head::beside(SMALL, true),
+    Head::beside(TINY, true),
 ];
 
 /// The open crate a bundle stands in, over the foot of its picture, which is in `r`: two
@@ -626,8 +633,8 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
         lines => lines * line + S2,
     };
     let foot = buttons - S2 - if picked.kept.is_some() { LINE } else { 0 } - said_tall;
-    // Food says more, and has more buttons: its picture gives way as far as its
-    // facts need the room.
+    // Food says more, and has more buttons: its head gives way as far as its facts
+    // need the room.
     let said = fact_lines(kit, &picked.facts, r.w - 2 * PAD);
     let said: usize = said.iter().map(|(_, lines)| lines.len()).sum();
     let facts_tall = i32::try_from(said).unwrap_or(0) * CLOSE;
@@ -642,11 +649,10 @@ fn detail(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect) {
         picked.kind.as_str(),
         picked.about.as_str(),
     );
-    let from = usize::from(picked.buttons.len() > 4);
     let fits = |head: &&Head| head_height(kit, words, r, **head) <= room;
     // What a rare one's words say is found nowhere else.
-    let last = HEADS.len() - usize::from(picked.rarity > 0);
-    let heads = &HEADS[from..last];
+    let last = HEADS.len() - 2 * usize::from(picked.rarity > 0);
+    let heads = &HEADS[..last];
     let head = heads.iter().find(fits).or(heads.last());
     let head = head.copied().unwrap_or(HEADS[0]);
     let y = sheet_head(kit, icon, words, r, head);
@@ -769,7 +775,7 @@ fn bands(kit: &mut Kit<'_>, picked: &ItemDetailView, r: PxRect, y: i32) -> i32 {
 fn ledger(kit: &mut Kit<'_>, view: &LedgerView, r: PxRect) {
     let words = (view.name.as_str(), "", view.about.as_str());
     let icon = (view.icon.id.as_str(), Rim::Common);
-    let y = sheet_head(kit, icon, words, r, HEADS[0]);
+    let y = sheet_head(kit, icon, words, r, LEDGER);
     let y = facts(kit, &view.facts, r, y, r.y + r.h - KEY_H) + S2;
     key(kit, view, r, y);
 }

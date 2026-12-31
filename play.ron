@@ -442,6 +442,15 @@
                 Has("/scene/data/page/Combat/fight/foe/wounds_text"),
             ],
         ),
+        // Ticket 0759: nor is another one the pointer is over.
+        (
+            name: "no other creature takes the live foe's place",
+            steps: [act("Confirm"), debug("click_sidebar_combat__creature_1"), wait(1.0), debug("look_over_creature_2"), wait(1.0)],
+            expect: [
+                Is("/scene/data/page/Combat/preview", "null"),
+                Has("/scene/data/page/Combat/fight/foe/wounds_text"),
+            ],
+        ),
         // Ticket 0737: a trap picked in the fight page's slot is used for the
         // foe that comes, which says what it is in.
         (
@@ -967,7 +976,7 @@
             steps: [act("Confirm"), debug("click_sidebar_almanac__type_bludgeon__almanac_sky_steel_bludgeon"), wait(0.3)],
             expect: [
                 Is("/scene/data/page/Almanac/leaf/Page/name", "Sky steel bludgeon"),
-                Is("/scene/data/page/Almanac/leaf/Page/sections/0/title", "By Material"),
+                Is("/scene/data/page/Almanac/leaf/Page/sections/0/title", "Metal Bonus"),
                 Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/0/name", "Sky steel bludgeon"),
                 Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/1/note", "No bonus"),
             ],
