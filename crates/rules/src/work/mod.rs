@@ -1056,7 +1056,7 @@ fn spend(
 
 /// Step 8: what an attempt of `length` steps, a `success` or not, teaches; and
 /// what the rare units used up do.
-fn learn(
+pub(crate) fn learn(
     content: &Content,
     world: &mut World,
     plan: &Plan,

@@ -123,6 +123,9 @@ meanwhile and never waits:
   needs no passes ordered by hand (0738; filed in
   [ibasho-corp/shuyi-engine#1168](https://github.com/ibasho-corp/shuyi-engine/pull/1168);
   meanwhile the bank's trays are drawn in passes)
+- engine#4647 on Windows a game in full screen never shows an old frame when
+  an overlay opens over it (filed in
+  [ibasho-corp/shuyi-engine#1235](https://github.com/ibasho-corp/shuyi-engine/pull/1235))
 - Had since the pin of 2026-12-24 (ticket 0640): engine#2429, 2430, 2431, 3240, 3612,
   4050, 4052, 4054, 4055, 4133 and 4241.
 - Still only proposed (architecture §15): several English files on the

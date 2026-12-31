@@ -116,6 +116,34 @@ fn level_of(build: &ActionDef) -> u32 {
     needs.max().unwrap_or(0).max(1)
 }
 
+/// What upgrading `p` by `up` to `to`, or to the best there is, comes to for this very
+/// skill: pass by pass, what one teaches forgotten before the next.
+fn at_this_skill(sim: &Sim, (p, up): (ProjectId, ActionId), to: Option<Ql>) -> Forecast {
+    let mut sim = sim.clone();
+    let limit = improve::limit(&sim.content, &sim.world, up);
+    let goal = to.unwrap_or(limit).min(limit);
+    let one = Until::Count(u32::try_from(improve::steps(&sim, up, None).len()).unwrap_or(1));
+    let mut all = Forecast {
+        reaches: sim.world.projects.built[&p],
+        ..Forecast::default()
+    };
+    while all.reaches < goal {
+        let pass = there(improve::forecast(&sim, up, None, one));
+        assert!(pass.reaches > all.reaches && pass.runs_out.is_none());
+        sim.world.projects.built.insert(p, pass.reaches);
+        all.reaches = pass.reaches;
+        all.passes += pass.passes;
+        all.steps += pass.steps;
+        for (what, n) in pass.uses {
+            match all.uses.iter_mut().find(|(own, _)| *own == what) {
+                Some((_, units)) => *units += n,
+                None => all.uses.push((what, n)),
+            }
+        }
+    }
+    all
+}
+
 /// What `p` comes to at `skill`, upgraded from `from`, or from what it is built at there,
 /// to `to`, or to the best there is.
 fn row(
@@ -135,9 +163,8 @@ fn row(
     let time = pieces * u64::from(plan.steps) * u64::from(Chance::ONE.0);
     let laid = Ql(u32::midpoint(plan.ql.0.0, plan.ql.1.0));
     sim.world.projects.built.insert(p, from.unwrap_or(laid));
-    let until = Until::QlAtLeast(to.unwrap_or(Ql::MAX));
-    let far = there(improve::forecast(&sim, up, None, until));
     let steps = improve::steps(&sim, up, None);
+    let far = at_this_skill(&sim, (p, up), to);
     let whole: u64 = steps.iter().map(|p| u64::from(p.steps)).sum();
     let taught = steps
         .iter()

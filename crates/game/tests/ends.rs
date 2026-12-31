@@ -15,19 +15,26 @@ use game::shell::state::UiState;
 use game::skin::widget;
 use game::text::Text;
 use game::view::{HoverRef, ModalBody, PageView};
+use rules::away::cap_seconds;
 use rules::combat::FightCmd;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
 use rules::event::StopReason;
 use rules::farm::FarmCmd;
 use rules::grove::GroveCmd;
 use rules::hunt::uniques::Here;
+use rules::improve;
 use rules::projects::ProjectCmd;
 use rules::ranch::{Animal, RanchCmd};
 use rules::roads::Laid;
 use rules::state::{Activity, Rarity, Until};
 use rules::veins::Vein;
-use rules::work::ends::{ends, ends_now, is_round, load_ends};
-use rules::{ActionId, AnimalId, Coins, Command, Content, Event, ItemId, Pts, Ql, Sim};
+use rules::work::{
+    self,
+    ends::{ends, ends_now, is_round, load_ends},
+};
+use rules::{
+    ActionId, AnimalId, Coins, Command, Content, Event, InstanceId, ItemId, Pts, Ql, Refusal, Sim,
+};
 use shuyi::core::TurnRules;
 
 /// The seeds each piece of work is done with.
@@ -184,26 +191,39 @@ impl Told {
 
 /// Every piece of work begun with enough for `times` attempts, told and done.
 fn check(over: u32, times: u64) -> Told {
+    check_in((over, times), |_| {}, 1)
+}
+
+/// The same after `change` has been made to each game, for one piece of work of `each`;
+/// one that can't begin in it is passed over.
+fn check_in((over, times): (u32, u64), change: fn(&mut Sim), each: u32) -> Told {
     let content = content();
     let mut told = Told::default();
     for (action, def) in content.actions.iter() {
         if def.inputs.is_empty() && def.project.is_none() || def.kind == ActionKind::Burn {
             continue;
         }
-        let Some(sim) = ready(&content, action, over, times) else {
+        if u32::from(action.0) % each != 0 {
+            continue;
+        }
+        let Some(mut sim) = ready(&content, action, over, times) else {
             continue;
         };
+        change(&mut sim);
         let until = match def.project {
             Some(_) => Until::Due,
             None => Until::Forever,
-        };
-        let Some(says) = ends(&sim, (action, None, until), &[]) else {
-            continue;
         };
         let start = Command::Start {
             action,
             target: None,
             until,
+        };
+        let Some(says) = ends(&sim, (action, None, until), &[]) else {
+            // Improving has a target, and what a round of what is due does is no work here.
+            let begins = def.kind != ActionKind::Improve && sim.check(&start).is_ok();
+            assert!(!begins, "{} ends untold", def.id);
+            continue;
         };
         let (mut steps, mut attempts) = (0, 0);
         let mut done = 0;
@@ -839,5 +859,608 @@ fn the_report_of_a_time_away_says_when_and_what_comes_then() {
             away.summary
         );
         assert_eq!(away.summary[at + 1], THEN, "{}", def.id);
+    }
+}
+
+/// Fills the bank to its last slot, so that no new kind has room, and the hold with as
+/// many kinds as it takes.
+fn fill_up(sim: &mut Sim) {
+    let content = Arc::clone(&sim.content);
+    sim.world.bank.slots = 0;
+    let stacks = content.items.iter().filter(|(_, def)| def.stack);
+    // The dearest wait in the hold: what comes after them is thrown away first.
+    let mut stacks: Vec<ItemId> = stacks.map(|(item, _)| item).collect();
+    stacks.sort_by_key(|&item| content.items.get(item).value);
+    for item in stacks {
+        let bank = &mut sim.world.bank;
+        if bank.free(&content) > 0 {
+            bank.put(item, Rarity::Common, 1, ql(1));
+        } else if bank.hold.len() < usize::from(content.tuning.start.hold_kinds)
+            && bank.stacks_of(item).next().is_none()
+        {
+            let mut other = bank.clone();
+            other.stacks.clear();
+            other.put(item, Rarity::Common, 1_000, ql(90));
+            let kept = other.stacks_of(item).next();
+            let kept = kept.map(|(key, stack)| (key, stack.clone()));
+            bank.hold.extend(kept);
+        }
+    }
+    assert_eq!(sim.world.bank.free(&content), 0);
+}
+
+/// No gathering ends with a full bank, its hold full too: what it brings goes to the hold
+/// or is thrown away, or can't be begun where it waits in its place. So none may be told to
+/// (ticket 0764).
+#[test]
+fn a_full_bank_ends_no_gathering_and_none_is_told_to() {
+    if !game::has_private_files() {
+        return;
+    }
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let full = text.get("ends.bank_full");
+    let full = full.split('{').next().unwrap_or_default();
+    let (mut gone_on, mut refused) = (0, Vec::new());
+    for (action, def) in content.actions.iter().filter(|(_, def)| def.gathers()) {
+        let mut sim = set_up(&content, action);
+        fill_up(&mut sim);
+        let start = Command::Start {
+            action,
+            target: None,
+            until: Until::Forever,
+        };
+        if let Err(why) = sim.apply(&start) {
+            assert_eq!(why, Refusal::BankFull, "{}", def.id);
+            assert!(def.leaves(), "{}", def.id);
+            refused.push(def.id.as_str());
+            continue;
+        }
+        let says = ends_now(&sim);
+        assert!(says.is_none_or(|ends| ends.goes_on), "{}", def.id);
+        let mut ui = opened(&sim, action, &text);
+        let (page, bar) = told(&sim, &mut ui, &text, &fmt);
+        assert!(!page.contains(full) && !bar[0].contains(full), "{}", def.id);
+        let events = sim.apply(&Command::Advance { steps: HOUR });
+        let events = events.unwrap_or_else(|e| panic!("{}: {e:?}", def.id));
+        let stopped = events.iter().find(|e| matches!(e, Event::Stopped { .. }));
+        assert_eq!(stopped, None, "{}", def.id);
+        // An empty vein is left for its rock, and one that is found is mined.
+        let now = sim.world.activity.action().map(|a| content.actions.get(a));
+        assert!(now.is_some_and(ActionDef::gathers), "{}: {now:?}", def.id);
+        gone_on += 1;
+    }
+    println!("{gone_on} go on, {refused:?} wait for room");
+    assert!(gone_on > 30, "{gone_on}");
+}
+
+/// Making things ends when it is told to with a full bank as well.
+#[test]
+fn what_is_told_with_a_full_bank_is_what_the_work_takes() {
+    let mut told = check_in((20, 300), fill_up, 8);
+    let (mid, most) = told.spread("a full bank");
+    assert!(
+        mid <= 15 && most <= 45,
+        "half within {mid}, nine tenths within {most}"
+    );
+}
+
+/// How long what speeds gathering up lasts is told right, on the page and in the bar, and
+/// it goes on without it just then (ticket 0764).
+#[test]
+fn bait_runs_out_when_it_is_told_to() {
+    if !game::has_private_files() {
+        return;
+    }
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    for (action, def) in content.actions.iter().filter(|(_, d)| d.without.is_some()) {
+        for units in [30, 400] {
+            let id = &def.id;
+            let mut sim = ready(&content, action, 10, units).unwrap_or_else(|| panic!("{id}"));
+            let start = Command::Start {
+                action,
+                target: None,
+                until: Until::Forever,
+            };
+            let before = ends(&sim, (action, None, Until::Forever), &[]);
+            sim.apply(&start).unwrap_or_else(|e| panic!("{id}: {e:?}"));
+            let says = ends_now(&sim).unwrap_or_else(|| panic!("{id}: nothing told"));
+            assert!(says.goes_on, "{id}: {says:?}");
+            assert_eq!(before.as_ref(), Some(&says), "{id}");
+            let time = fmt.duration_steps(says.steps);
+            let mut ui = opened(&sim, action, &text);
+            let (page, [when, then]) = told(&sim, &mut ui, &text, &fmt);
+            assert!(
+                when.ends_with(&format!(" runs out in {time}")),
+                "{id}: {when}"
+            );
+            assert!(page.contains(&when), "{id}: {when}");
+            assert_eq!(then, "", "{id}");
+            let mut took = 0;
+            for seed in 0..SEEDS {
+                let mut sim = sim.clone();
+                sim.world.rng = Sim::new(Arc::clone(&content), 77 + seed).world.rng;
+                let (steps, _) = played(sim, says.steps).unwrap_or_else(|| panic!("{id}"));
+                took += steps;
+            }
+            let off = off(says.steps * SEEDS, took);
+            println!("{id} {units}: {off} thousandths, {says:?}");
+            assert!(
+                off.abs() <= if units < 100 { 120 } else { 60 },
+                "{id}: {off}"
+            );
+        }
+    }
+}
+
+/// The one of each way of upgrading there is: a thing of each kind of work and profile,
+/// and every station (for none).
+fn upgrades(content: &Arc<Content>) -> Vec<(ActionId, Option<ItemId>)> {
+    let mut out = Vec::new();
+    for (action, def) in content.actions.iter() {
+        if def.kind != ActionKind::Improve {
+            continue;
+        }
+        if def.upgrades.is_some() {
+            out.push((action, None));
+            continue;
+        }
+        let mut profiles = Vec::new();
+        for (item, _) in content.items.iter() {
+            let own = improve::action_for(content, item) == Some(action);
+            let profile = improve::profile(content, def, item).filter(|_| own);
+            if let Some(profile) = profile.filter(|p| !p.steps.is_empty())
+                && !profiles.contains(&profile)
+            {
+                profiles.push(profile);
+                out.push((action, Some(item)));
+            }
+        }
+    }
+    out
+}
+
+/// A character who can upgrade by `action`, with `units` of each material, the thing of
+/// `item` or the station of `action` at quality 20, and the nettles picked before.
+fn upgrader(
+    content: &Arc<Content>,
+    (action, item): (ActionId, Option<ItemId>),
+    units: u64,
+) -> (Sim, Option<InstanceId>) {
+    let mut sim = set_up(content, action);
+    let def = content.actions.get(action);
+    let asks = def.requires.iter().filter_map(|r| match r {
+        Req::Skill(_, at) => Some(at.0 / Pts::SCALE),
+        _ => None,
+    });
+    let level = asks.max().unwrap_or(0).clamp(50, 89) + 10;
+    for skill in &mut sim.world.skills {
+        *skill = Pts::points(level);
+    }
+    for (tool, own) in content.items.iter() {
+        if own.tool.is_some() && !tool_less(content, tool) {
+            give(&mut sim, tool, 1, ql(40));
+        }
+    }
+    sim.world.bank.stacks.clear();
+    for (stuff, own) in content.items.iter() {
+        if own.stack && units > 0 {
+            give(&mut sim, stuff, units, ql(50));
+        }
+    }
+    if let Some((station, _)) = def.upgrades {
+        sim.world.projects.built.insert(station, ql(20));
+    }
+    let thing = item.map(|item| {
+        let before: Vec<_> = sim
+            .world
+            .bank
+            .instances
+            .entries()
+            .map(|(id, ..)| id)
+            .collect();
+        give(&mut sim, item, 1, ql(20));
+        let mut now = sim.world.bank.instances.entries().map(|(id, ..)| id);
+        let new = now.find(|id| !before.contains(id));
+        new.unwrap_or_else(|| panic!("no {}", content.items.get(item).id))
+    });
+    (sim, thing)
+}
+
+/// The Upgrade tab on what `action` upgrades.
+fn upgrade_page(sim: &Sim, (action, thing): (ActionId, Option<InstanceId>)) -> UiState {
+    let mut ui = UiState::on(PageRef::Bank);
+    if let Some(thing) = thing {
+        upgrade::go(&mut ui, sim, thing);
+    } else {
+        let id = &sim.content.actions.get(action).id;
+        let place = source::place_of_work(sim, action);
+        guide::go_to(&mut ui, sim, &place.unwrap_or_else(|| panic!("{id}")));
+        ui.upgrade.station = Some(action);
+    }
+    ui
+}
+
+/// Upgrading, over all there is to upgrade: the page and the bar say the time it takes,
+/// live and away, and what comes after it, whether its aim, its limit or its material ends
+/// it (ticket 0764).
+#[test]
+fn what_is_told_of_an_upgrade_is_what_it_takes() {
+    if !game::has_private_files() {
+        return;
+    }
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let all = upgrades(&content);
+    let stations = all.iter().filter(|(_, item)| item.is_none()).count();
+    println!("{} ways to upgrade, {stations} of them stations", all.len());
+    assert!(stations > 5 && all.len() > stations + 5);
+    // With plenty, to each aim of the page; with little, till it is gone.
+    let cases = [
+        (100_000, upgrade::Aim::Five),
+        (100_000, upgrade::Aim::Limit),
+        (40, upgrade::Aim::On),
+    ];
+    let mut bad = Vec::new();
+    for (units, aim) in cases {
+        // The longest have enough luck of their own.
+        let seeds = if aim == upgrade::Aim::Limit { 1 } else { SEEDS };
+        let mut all_told = Told::default();
+        for (n, &(action, item)) in (0_u64..).zip(&all) {
+            let luck = 1_000 * (n + 1);
+            let (sim, thing) = upgrader(&content, (action, item), units);
+            let mut ui = upgrade_page(&sim, (action, thing));
+            ui.upgrade.aim = aim;
+            let id = item.map_or(&content.actions.get(action).id, |i| {
+                &content.items.get(i).id
+            });
+            let name = format!("{id} {aim:?}");
+            let mut look = |sim: &Sim| {
+                upgrade::settle(sim, &mut ui);
+                ui.ends.forget();
+                let PageView::Upgrade(page) = game::pages::ends::page(sim, &mut ui, &text, &fmt)
+                else {
+                    panic!("{name}: no Upgrade page");
+                };
+                let detail = page.detail.unwrap_or_else(|| panic!("{name}: no detail"));
+                (detail, told(sim, &mut ui, &text, &fmt).1)
+            };
+            let (detail, _) = look(&sim);
+            let start = detail.start.clone();
+            let Some(start @ Command::Start { until, .. }) = start else {
+                panic!("{name}: {:?}", detail.foot);
+            };
+            assert!(detail.foot.button.enabled, "{name}: {:?}", detail.foot);
+            let says = ends(&sim, (action, thing, until), &[]);
+            let says = says.unwrap_or_else(|| panic!("{name} ends untold"));
+            let time = fmt.duration_steps(says.steps);
+            let foot = &detail.foot;
+            let said = foot.first.contains(&time) || foot.second.contains(&time);
+            assert!(said, "{name}: {time}, {foot:?}");
+            assert_eq!(foot.then.as_deref(), Some(THEN), "{name}");
+
+            let mut begun = sim.clone();
+            begun
+                .apply(&start)
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+            let (detail, [when, then]) = look(&begun);
+            assert!(when.contains(&time), "{name}: {time}, {when}");
+            assert_eq!(
+                (then.as_str(), detail.foot.then.as_deref()),
+                (THEN, Some(THEN)),
+                "{name}"
+            );
+            let (mut steps, mut why) = (0, None);
+            for seed in 0..seeds {
+                let mut sim = begun.clone();
+                sim.world.rng = Sim::new(Arc::clone(&content), luck + seed).world.rng;
+                let (took, stopped) = till_gathering(sim, says.steps, (seed == 0, &name));
+                steps += took;
+                why = Some(stopped);
+            }
+            if why.as_ref() != Some(&says.why) {
+                bad.push(format!("{name}: told {:?}, was {why:?}", says.why));
+            }
+            let took = steps / seeds;
+            let name = format!("{name} {says:?}, took {took}");
+            all_told.off.push((off(says.steps, took), name));
+        }
+        let (mid, most) = all_told.spread(&format!("{units} units, {aim:?}"));
+        if mid > 15 || most > 45 {
+            bad.push(format!(
+                "{aim:?}: half within {mid}, nine tenths within {most}"
+            ));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// How long `sim` works till it gathers again, about `most`, and why it stopped; it must
+/// `away` too.
+fn till_gathering(sim: Sim, most: u64, (away, what): (bool, &str)) -> (u64, StopReason) {
+    let from = sim.world.now;
+    let gathers = |sim: &Sim| {
+        let doing = sim.world.activity.action();
+        doing.is_some_and(|a| sim.content.actions.get(a).id == GATHERING)
+    };
+    let step = u32::try_from((most / 200).clamp(1, 36_000)).unwrap_or(1);
+    let mut live = sim.clone();
+    let mut why = None;
+    while !gathers(&live) {
+        let took = live.world.now.0 - from.0;
+        assert!(took < most * 4 + 600, "{what}: told {most}, not over");
+        let events = live.apply(&Command::Advance { steps: step });
+        for event in events.unwrap_or_else(|e| panic!("{what}: {e:?}")) {
+            if let Event::Stopped { why: said } = event {
+                why = why.or(Some(said));
+            }
+        }
+    }
+    let took = live.world.now.0 - from.0;
+    let why = why.unwrap_or_else(|| panic!("{what}: no reason"));
+    if !away {
+        return (took, why);
+    }
+    let mut away = sim;
+    // As many times away as it takes: each has its most.
+    let mut left = took.div_ceil(60);
+    while left > 0 {
+        let seconds = left.min(cap_seconds(&away));
+        left -= seconds;
+        let steps = u32::try_from(seconds * 60).unwrap_or(u32::MAX);
+        for command in [Command::Away { seconds }, Command::CatchUp { steps }] {
+            let done = away.apply(&command);
+            done.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        }
+    }
+    assert!(gathers(&away), "{what}, away: {:?}", away.world.activity);
+    (took, why)
+}
+
+/// Whatever was gathered last, "Then back to" names what really comes after some other
+/// work, live and away: an empty vein's rock, a water without its bait (ticket 0764).
+#[test]
+fn what_is_said_to_come_then_is_what_comes() {
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let craft = content.actions.find("saw_plank_birch");
+    let (craft, made) = craft.unwrap_or_else(|| panic!("no planks"));
+    let start = |action, until| Command::Start {
+        action,
+        target: None,
+        until,
+    };
+    let mut looked = 0;
+    for (action, def) in content.actions.iter().filter(|(_, def)| def.gathers()) {
+        // As it is, and with what it uses gone and its vein empty.
+        for bare in [false, true] {
+            let what = format!("{} {}", def.id, if bare { "bare" } else { "whole" });
+            let mut sim = set_up(&content, action);
+            sim.apply(&start(action, Until::Forever))
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            sim.apply(&Command::Advance { steps: 600 })
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            for input in &made.inputs {
+                if let Input::Item { item, count, .. } = input {
+                    give(&mut sim, *item, u64::from(*count) * 40, ql(40));
+                }
+            }
+            if bare {
+                if let Some(vein) = sim.world.veins.open.get_mut(&action) {
+                    vein.left = 0;
+                }
+                let gone = |item| def.uses_up(&content, item);
+                sim.world.bank.stacks.retain(|key, _| !gone(key.item));
+            }
+            let before = work::then(&sim, Some((craft, Until::Count(2))));
+            sim.apply(&start(craft, Until::Count(2)))
+                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let during = work::then(&sim, None);
+            let mut away = sim.clone();
+            let mut seconds = 0;
+            while sim.world.activity.action() == Some(craft) {
+                assert!(seconds < 600, "{what}: never over");
+                sim.apply(&Command::Advance { steps: 60 })
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                seconds += 1;
+            }
+            let steps = seconds * 60;
+            let seconds = u64::from(seconds);
+            for command in [Command::Away { seconds }, Command::CatchUp { steps }] {
+                away.apply(&command)
+                    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            }
+            let name = |of: Option<ActionId>| of.map(|a| content.actions.get(a).id.as_str());
+            let came = name(sim.world.activity.action());
+            for (at, said) in [("before", before), ("at work", during)] {
+                let said = name(said.and_then(|next| next.action()));
+                assert_eq!(said, came, "{what}, {at}");
+            }
+            assert_eq!(name(away.world.activity.action()), came, "{what}, away");
+            looked += 1;
+        }
+    }
+    println!("{looked} ways back");
+    assert!(looked > 60, "{looked}");
+}
+
+/// The most passes one forecast may plan: each is dear, and a page waits for it.
+const MOST_RECKONED: u32 = 70;
+
+/// A forecast plans few passes however many it tells of (ticket 0764); that it is right is
+/// tested above.
+#[test]
+fn a_forecast_of_an_upgrade_plans_few_passes() {
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let (mut most, mut longest) = (0, 0);
+    for (action, item) in upgrades(&content) {
+        for (units, from) in [(100_000, 3), (100_000, 20), (300, 20), (300, 50)] {
+            let (mut sim, thing) = upgrader(&content, (action, item), units);
+            if let Some(thing) = thing.and_then(|id| sim.world.bank.instances.get_mut(&id)) {
+                (thing.ql, thing.best) = (ql(from), ql(from));
+            }
+            if let Some((station, _)) = content.actions.get(action).upgrades {
+                sim.world.projects.built.insert(station, ql(from));
+            }
+            let limit = improve::limit(&content, &sim.world, action);
+            for until in [Until::QlAtLeast(limit), Until::Forever] {
+                let Some(says) = improve::forecast(&sim, action, thing, until) else {
+                    continue;
+                };
+                let id = &content.actions.get(action).id;
+                assert!(says.reckoned <= MOST_RECKONED, "{id}: {says:?}");
+                assert!(says.reckoned <= says.passes, "{id}: {says:?}");
+                most = most.max(says.reckoned);
+                longest = longest.max(says.passes);
+            }
+        }
+    }
+    println!("at most {most} planned, for up to {longest} passes");
+    assert!(longest > 1_000, "{longest}");
+}
+
+/// The Upgrade tab and the bar work a forecast out when something it rests on changes, not
+/// in each frame (ticket 0764).
+#[test]
+fn a_forecast_is_not_worked_out_in_every_frame() {
+    if !game::has_private_files() {
+        return;
+    }
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    // A few of them: every frame builds the page.
+    for (action, item) in upgrades(&content).into_iter().step_by(4) {
+        let (mut sim, thing) = upgrader(&content, (action, item), 100_000);
+        let mut ui = upgrade_page(&sim, (action, thing));
+        let id = &content.actions.get(action).id;
+        let frames = |sim: &mut Sim, ui: &mut UiState, n: u32| {
+            let before = (ui.upgrade.worked_out, ui.ends.worked_out);
+            let done = sim.world.stats.completions;
+            for _ in 0..n {
+                sim.apply(&Command::Advance { steps: 3 })
+                    .unwrap_or_else(|e| panic!("{id}: {e:?}"));
+                upgrade::settle(sim, ui);
+                game::pages::ends::page(sim, ui, &text, &fmt);
+            }
+            (
+                ui.upgrade.worked_out - before.0,
+                ui.ends.worked_out - before.1,
+                u32::try_from(sim.world.stats.completions - done).unwrap_or(u32::MAX),
+            )
+        };
+        // The nettles are picked, which teaches a little, and the tab is only looked at.
+        let (tab, _, done) = frames(&mut sim, &mut ui, 100);
+        assert!(tab <= done + 2, "{id}: {tab} for {done} attempts");
+        ui.upgrade.aim = upgrade::Aim::On;
+        upgrade::settle(&sim, &mut ui);
+        let page = game::pages::ends::page(&sim, &mut ui, &text, &fmt);
+        let PageView::Upgrade(page) = page else {
+            panic!("{id}: no Upgrade page");
+        };
+        let start = page.detail.and_then(|detail| detail.start);
+        let start = start.unwrap_or_else(|| panic!("{id}: no start"));
+        sim.apply(&start)
+            .unwrap_or_else(|e| panic!("{id}: {start:?} {e:?}, {thing:?}"));
+        let (tab, bar, done) = frames(&mut sim, &mut ui, 500);
+        // Once for each attempt, which changes the pass and the skill; the bar each 20
+        // seconds, and with a level.
+        assert!(
+            tab <= done + 2 && done < 20,
+            "{id}: {tab} for {done} attempts"
+        );
+        assert!(bar <= 5, "{id}: {bar} in 500 frames");
+    }
+}
+
+/// Something that changes a game, and its name.
+type Change = (&'static str, fn(&mut Sim));
+
+/// What the Upgrade tab says is never old: after any change it is what a tab opened then
+/// says (ticket 0764).
+#[test]
+fn a_forecast_kept_is_never_an_old_one() {
+    if !game::has_private_files() {
+        return;
+    }
+    let ctx = game::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+    let content = content();
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let changes: [Change; 5] = [
+        ("better tools", |sim| {
+            let content = Arc::clone(&sim.content);
+            for (item, def) in content.items.iter().filter(|(_, d)| d.tool.is_some()) {
+                if def.value.0 > 0 {
+                    give(sim, item, 1, ql(80));
+                }
+            }
+        }),
+        ("a higher skill", |sim| {
+            for skill in &mut sim.world.skills {
+                *skill = Pts(skill.0 + 1);
+            }
+        }),
+        ("a level more", |sim| {
+            for skill in &mut sim.world.skills {
+                *skill = Pts(skill.0 + Pts::SCALE);
+            }
+        }),
+        ("better material", |sim| {
+            let content = Arc::clone(&sim.content);
+            for (item, _) in content.items.iter().filter(|(_, d)| d.stack) {
+                give(sim, item, 500, ql(90));
+            }
+        }),
+        ("little material", |sim| {
+            let content = Arc::clone(&sim.content);
+            sim.world.bank.stacks.clear();
+            for (item, _) in content.items.iter().filter(|(_, d)| d.stack) {
+                give(sim, item, 60, ql(50));
+            }
+        }),
+    ];
+    for (action, item) in upgrades(&content) {
+        let (mut sim, thing) = upgrader(&content, (action, item), 5_000);
+        let mut ui = upgrade_page(&sim, (action, thing));
+        let id = &content.actions.get(action).id;
+        let said = |sim: &Sim, ui: &mut UiState| {
+            upgrade::settle(sim, ui);
+            match game::pages::ends::page(sim, ui, &text, &fmt) {
+                PageView::Upgrade(page) => page.detail.map(|detail| detail.foot),
+                _ => None,
+            }
+        };
+        let look = |sim: &Sim, ui: &mut UiState, what: &str| {
+            let kept = said(sim, ui).unwrap_or_else(|| panic!("{id}: nothing said"));
+            let mut anew = upgrade_page(sim, (action, thing));
+            anew.upgrade.aim = ui.upgrade.aim;
+            assert_eq!(Some(&kept), said(sim, &mut anew).as_ref(), "{id}, {what}");
+            kept
+        };
+        let mut last = look(&sim, &mut ui, "at first");
+        for (what, change) in changes {
+            change(&mut sim);
+            let now = look(&sim, &mut ui, what);
+            assert!(
+                now != last || what == "a higher skill",
+                "{id}: {what} is nothing"
+            );
+            last = now;
+        }
+        for aim in [upgrade::Aim::Five, upgrade::Aim::Ten, upgrade::Aim::On] {
+            ui.upgrade.aim = aim;
+            let now = look(&sim, &mut ui, "another aim");
+            assert_ne!(now, last, "{id}: {aim:?}");
+            last = now;
+        }
     }
 }

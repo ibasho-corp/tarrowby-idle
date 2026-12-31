@@ -40,18 +40,18 @@ use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::content::kinds::improve::{ImproveDef, ImproveStepDef};
 use crate::content::kinds::tuning::CoreTuning;
-use crate::event::{Event, Sink, StopReason};
+use crate::event::{Discard, Event, Sink, StopReason};
 use crate::gear;
-use crate::ids::{ActionId, InstanceId, ItemId, ProjectId, Table, TagId};
+use crate::ids::{ActionId, InstanceId, ItemId, ProjectId, Table, TagId, ToolKind};
 use crate::projects::{self, ProjectEvent};
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
 use crate::units::{Chance, Mult, Pts, Ql, apply_mults, mul_div};
-use crate::work::check::{self, Parts};
+use crate::work::check::{self, Parts, ToolInHand};
 use crate::work::gain::{self, Gains, Lesson};
 use crate::work::plan::{Pace, Plan, Source, Take, an_hour, attempt, lacking_in, of_stack};
-use crate::work::{familiarity, use_up};
+use crate::work::{familiarity, learn, use_up};
 
 /// The text key of an upgrade refused for a thing the action doesn't work on, or
 /// can raise no further than its best.
@@ -63,8 +63,12 @@ pub const STOPPED_AT_LIMIT: &str = "stopped.at_limit";
 
 /// The tool quality a step with none takes its time as.
 const EVEN: Ql = Ql(50 * Ql::SCALE);
+/// Of the passes so far, and of the quality left to the limit, the part a forecast takes
+/// for passes that are all alike: it works out one of them.
+const PART: u32 = 10;
+const ROOM: u32 = 2;
 /// The most passes a forecast plays.
-const MOST_PASSES: u32 = 600;
+const MOST_PASSES: u32 = 2_000;
 
 /// The step of a pass an attempt is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,7 +101,7 @@ pub enum Stuff {
     Item(ItemId),
 }
 
-/// What an upgrade would come to, at the present skill.
+/// What an upgrade would come to, the skill it teaches on the way counted.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Forecast {
     /// The attempts that bring it back to its best first.
@@ -112,9 +116,24 @@ pub struct Forecast {
     pub runs_out: Option<Stuff>,
     /// The quality it gets to.
     pub reaches: Ql,
+    /// The passes that were planned for it: what it cost to work out.
+    pub reckoned: u32,
 }
 
 impl Forecast {
+    /// `n` attempts of `plan`, the step `up`, are done with the units of `bank`.
+    fn does(&mut self, plan: &Plan, up: UpgradePlan, n: u32, bank: &mut Bank) {
+        for take in &plan.takes {
+            take_from(bank, take, n);
+            let what = match up.uses {
+                ImproveStep::Material(tag) => Stuff::Kind(tag),
+                _ => Stuff::Item(take.item),
+            };
+            self.count(what, take.count.saturating_mul(n));
+        }
+        self.steps += u64::from(plan.steps) * u64::from(n);
+    }
+
     /// Counts `units` more of `what` used.
     fn count(&mut self, what: Stuff, units: u32) {
         let units = u64::from(units);
@@ -125,10 +144,10 @@ impl Forecast {
     }
 }
 
-/// Takes the units of `take` from `bank`, a forecast's copy.
-fn take_from(bank: &mut Bank, take: &Take) {
+/// Takes the units of `n` times `take` from `bank`, a forecast's copy.
+fn take_from(bank: &mut Bank, take: &Take, n: u32) {
     if let Source::Stack(key) = take.from {
-        bank.take_as(key, take.count.into(), take.way);
+        bank.take_as(key, u64::from(take.count) * u64::from(n), take.way);
     }
 }
 
@@ -357,7 +376,14 @@ pub(crate) fn plan(
             profile, ql, pass, ..
         }) = over(sim, action, None)
         {
-            let plan = step(sim, action, profile, (None, ql), pass.at, bank);
+            let plan = step(
+                sim,
+                action,
+                profile,
+                (None, ql),
+                (pass.at, bank),
+                &mut Known::default(),
+            );
             return barred(sim, def, limited(plan, ql));
         }
     }
@@ -379,7 +405,14 @@ pub(crate) fn plan(
         return refused(Refusal::Rule(REFUSED_NOT_UPGRADABLE));
     }
     let thing = (Some(held.item), held.ql);
-    let plan = step(sim, action, profile, thing, held.pass.at, bank);
+    let plan = step(
+        sim,
+        action,
+        profile,
+        thing,
+        (held.pass.at, bank),
+        &mut Known::default(),
+    );
     barred(sim, def, limited(plan, held.ql))
 }
 
@@ -483,12 +516,22 @@ pub fn steps(sim: &Sim, action: ActionId, target: Option<InstanceId>) -> Vec<Pla
     let (thing, profile) = ((over.item, over.best), over.profile);
     let barred = sim.barred(sim.content.actions.get(action));
     let all = (0u8..).zip(&profile.steps);
-    let all = all.map(|(at, _)| step(sim, action, profile, thing, at, bank));
+    let mut known = Known::default();
+    let all = all.map(|(at, _)| step(sim, action, profile, thing, (at, bank), &mut known));
     all.map(|plan| Plan {
         missing: barred.iter().cloned().chain(plan.missing).collect(),
         ..plan
     })
     .collect()
+}
+
+/// What the steps of a pass share: working it out is most of what a step costs.
+#[derive(Default)]
+struct Known {
+    /// The best tool of each kind, as long as the bank keeps its tools.
+    hands: Vec<(ToolKind, Option<ToolInHand>)>,
+    /// An attempt with each tool or none, for one skill and one quality of the thing.
+    plans: Vec<(Option<InstanceId>, Plan)>,
 }
 
 /// The step `at` of a pass by `profile` over an `item`, or a station, of quality `ql`,
@@ -498,8 +541,8 @@ fn step(
     action: ActionId,
     profile: &ImproveDef,
     (item, ql): (Option<ItemId>, Ql),
-    at: u8,
-    bank: &Bank,
+    (at, bank): (u8, &Bank),
+    known: &mut Known,
 ) -> Plan {
     let content = &*sim.content;
     let core = &content.tuning.core;
@@ -507,9 +550,18 @@ fn step(
     let ImproveStepDef { uses, .. } = &profile.steps[usize::from(at).min(last)];
     let (hand, take, missing) = match *uses {
         ImproveStep::Tool(kind) => {
-            let own = (kind, gear::Work::At(action));
-            let hand = gear::best_tool(content, &sim.world, bank, own);
-            let hand = hand.map(|(id, ql)| check::in_hand(content, bank, id, ql));
+            let all = known.hands.iter();
+            let hand = all
+                .clone()
+                .find(|(own, _)| *own == kind)
+                .map(|(_, hand)| *hand);
+            let hand = hand.unwrap_or_else(|| {
+                let own = (kind, gear::Work::At(action));
+                let hand = gear::best_tool(content, &sim.world, bank, own);
+                let hand = hand.map(|(id, ql)| check::in_hand(content, bank, id, ql));
+                known.hands.push((kind, hand));
+                hand
+            });
             (hand, None, Refusal::NoTool(kind))
         }
         ImproveStep::Material(tag) => {
@@ -539,8 +591,15 @@ fn step(
     let material = material.map_or(Pts::ZERO, |m| content.materials.get(m).improve_difficulty);
     let difficulty = core.upgrade_difficulty.at(i64::from(ql.0));
     let difficulty = Pts(difficulty.0.saturating_add(material.0));
-    let pace = Pace::Tool(hand.map_or(EVEN, |t| t.ql));
-    let plan = attempt(sim, action, hand, difficulty, pace);
+    let by = hand.map(|t| t.instance);
+    let plan = known.plans.iter().find(|(own, _)| *own == by);
+    let plan = plan.map(|(_, plan)| plan.clone());
+    let plan = plan.unwrap_or_else(|| {
+        let pace = Pace::Tool(hand.map_or(EVEN, |t| t.ql));
+        let plan = attempt(sim, action, hand, difficulty, pace);
+        known.plans.push((by, plan.clone()));
+        plan
+    });
     let limit = limit_of(core, &plan.parts);
     let of = u8::try_from(profile.steps.len()).unwrap_or(u8::MAX);
     Plan {
@@ -748,8 +807,171 @@ fn in_play(sim: &Sim, def: &ActionDef, profile: &ImproveDef) -> Bank {
     }
 }
 
+/// What the last two passes planned came to: the quality each brought and its steps.
+#[derive(Default)]
+struct Trend {
+    /// Which pass it was, and what it came to.
+    last: Option<(u32, (u64, u64))>,
+    /// How many passes before it the other was, and what that came to.
+    before: Option<(u32, (u64, u64))>,
+    /// Where the last took its units from: with others it says nothing of a change.
+    from: Vec<Source>,
+}
+
+impl Trend {
+    /// The pass `at`, planned as `plans`, came to `pass`.
+    fn sees(&mut self, at: u32, pass: (u64, u64), plans: &[Plan]) {
+        let from = plans.iter().flat_map(|plan| &plan.takes);
+        let from: Vec<Source> = from.map(|take| take.from.clone()).collect();
+        let same = self.last.filter(|_| from == self.from);
+        self.before = same.map(|(was, pass)| (at - was, pass));
+        self.last = Some((at, pass));
+        self.from = from;
+    }
+
+    /// What `n` passes after the last come to, if they go on changing as they did; no
+    /// more than half from what the last came to.
+    fn over(&self, n: u32) -> (u64, u64) {
+        let Some((_, last)) = self.last else {
+            return (0, 0);
+        };
+        let n = u64::from(n);
+        let (apart, before) = self.before.unwrap_or((1, last));
+        let apart = 2 * u64::from(apart);
+        let all = |last: u64, before: u64| {
+            let by = mul_div(last.abs_diff(before), n * (n + 1), apart).min(last * n / 2);
+            if last < before {
+                last * n - by
+            } else {
+                last * n + by
+            }
+        };
+        (all(last.0, before.0), all(last.1, before.1))
+    }
+}
+
+/// How many more passes like `pass`, whose units are taken, the stacks it took from hold.
+fn lasts(bank: &Bank, pass: &[Plan]) -> u32 {
+    let takes = || pass.iter().flat_map(|plan| &plan.takes);
+    let lasts = takes().map(|take| {
+        let Source::Stack(key) = &take.from else {
+            return 0;
+        };
+        let same = takes().filter(|other| other.from == take.from);
+        let each: u64 = same.map(|other| u64::from(other.count)).sum();
+        let held = bank.stack(*key).map_or(0, |s| s.count_of(take.way));
+        held / each.max(1)
+    });
+    let lasts = lasts.min().unwrap_or(u64::MAX);
+    u32::try_from(lasts).unwrap_or(u32::MAX)
+}
+
+/// The game a forecast plays its attempts in: what they teach raises the limit, the odds
+/// and the pace of the next.
+struct Ahead {
+    sim: Sim,
+    /// What it can use of the bank.
+    bank: Bank,
+    /// The part of a success not counted yet.
+    hit: u64,
+    /// The quality it is to get to, and the attempts it may still take.
+    goal: Ql,
+    left: u32,
+    trend: Trend,
+    out: Forecast,
+}
+
+impl Ahead {
+    /// `n` attempts of `plan` are over: as many of them work as its odds say.
+    fn learns(&mut self, plan: &Plan, n: u32) {
+        let one = u64::from(Chance::ONE.0);
+        self.hit += u64::from(plan.chance.0) * u64::from(n);
+        let hits = u32::try_from(self.hit / one).unwrap_or(n).min(n);
+        self.hit %= one;
+        let Sim { content, world, .. } = &mut self.sim;
+        for (success, n) in [(true, hits), (false, n - hits)] {
+            if n > 0 {
+                let length = plan.steps.saturating_mul(n);
+                learn(content, world, plan, (success, length), &mut Discard);
+            }
+        }
+        let known = world.familiarity.entry(plan.action).or_insert(0);
+        *known = known.saturating_add(n);
+    }
+
+    /// `n` attempts of `plan`, the step `up` of a pass, are done.
+    fn does(&mut self, plan: &Plan, up: UpgradePlan, n: u32) {
+        self.out.does(plan, up, n, &mut self.bank);
+        self.learns(plan, n);
+        self.left -= n;
+    }
+
+    /// The thing comes back towards its `best` first, `until` then. Whether the work goes
+    /// on after that.
+    fn restores(
+        &mut self,
+        (action, profile): (ActionId, &ImproveDef),
+        best: Ql,
+        until: Until,
+    ) -> bool {
+        while self.out.reaches < self.goal.min(best) && self.left > 0 {
+            let thing = (self.out.reaches, best);
+            let plan = restoring(&self.sim, action, profile, thing, &self.bank);
+            let (Some(take), Some(restore)) = (plan.takes.first(), plan.restore) else {
+                if goes_on(&self.sim, profile, thing, until) {
+                    return true;
+                }
+                self.out.runs_out = Some(Stuff::Kind(profile.restore));
+                return false;
+            };
+            take_from(&mut self.bank, take, 1);
+            self.out.count(Stuff::Kind(profile.restore), 1);
+            self.out.steps += u64::from(plan.steps);
+            self.out.restores += 1;
+            self.out.reaches = restore.to;
+            self.left -= 1;
+            self.learns(&plan, 1);
+        }
+        true
+    }
+
+    /// After `pass`, a whole one that brought `gained` under `limit`, as many more like it
+    /// as change little.
+    fn repeats(&mut self, core: &CoreTuning, pass: &[Plan], (gained, limit): (Ql, Ql)) {
+        let steps: u64 = pass.iter().map(|plan| u64::from(plan.steps)).sum();
+        self.trend
+            .sees(self.out.passes, (gained.0.into(), steps), pass);
+        let gained = gained.0.max(1);
+        let reaches = self.out.reaches.0;
+        let of = u32::try_from(pass.len()).unwrap_or(u32::MAX).max(1);
+        let more = [
+            self.out.passes / PART,
+            limit.0.saturating_sub(reaches) / ROOM / gained,
+            self.goal.0.saturating_sub(reaches).div_ceil(gained),
+            MOST_PASSES - self.out.passes,
+            self.left / of,
+            lasts(&self.bank, pass),
+        ];
+        let more = more.into_iter().min().unwrap_or(0);
+        if more == 0 {
+            return;
+        }
+        for plan in pass {
+            if let Some(up) = plan.upgrade {
+                self.does(plan, up, more);
+            }
+        }
+        // They go on changing as they did.
+        let (gained, took) = self.trend.over(more);
+        self.out.steps = (self.out.steps + took).saturating_sub(steps * u64::from(more));
+        let gained = Ql(u32::try_from(gained).unwrap_or(u32::MAX));
+        self.out.reaches = finished(core, self.out.reaches, limit, gained, false);
+        self.out.passes += more;
+    }
+}
+
 /// What upgrading `target`, or the station `action` is for, by it `until` then would come to with
-/// what the bank holds: the expected values at the present skill, drawing
+/// what the bank holds: the expected values, with what each attempt teaches, drawing
 /// nothing; at most [`MOST_PASSES`] passes. `None` for a thing it can't
 /// work on.
 #[must_use]
@@ -772,16 +994,23 @@ pub fn forecast(
         best,
         pass,
     } = over(sim, action, target)?;
-    let mut bank = in_play(sim, def, profile);
     let (goal, most) = match until {
         Until::QlAtLeast(ql) => (ql, u32::MAX),
         Until::Count(n) => (Ql::MAX, n),
         Until::Due => (Ql::MAX, 1),
         Until::Forever => (Ql::MAX, u32::MAX),
     };
-    let mut out = Forecast {
-        reaches: ql,
-        ..Forecast::default()
+    let mut ahead = Ahead {
+        sim: sim.clone(),
+        bank: in_play(sim, def, profile),
+        hit: 0,
+        goal,
+        left: most,
+        trend: Trend::default(),
+        out: Forecast {
+            reaches: ql,
+            ..Forecast::default()
+        },
     };
     let Pass { mut at, .. } = pass;
     // What the pass has on average so far, what it has if no step misses,
@@ -794,64 +1023,52 @@ pub fn forecast(
         Chance::ONE
     };
     let of = |x: u64, odds: Chance| mul_div(x, odds.0.into(), Chance::ONE.0.into());
-    let mut attempts = 0;
-    // First back to its best.
-    while out.reaches < goal.min(best) && attempts < most {
-        let thing = (out.reaches, best);
-        let plan = restoring(sim, action, profile, thing, &bank);
-        let (Some(take), Some(restore)) = (plan.takes.first(), plan.restore) else {
-            if goes_on(sim, profile, thing, until) {
-                break;
-            }
-            out.runs_out = Some(Stuff::Kind(profile.restore));
-            return Some(out);
-        };
-        take_from(&mut bank, take);
-        out.count(Stuff::Kind(profile.restore), 1);
-        out.steps += u64::from(plan.steps);
-        out.restores += 1;
-        out.reaches = restore.to;
-        attempts += 1;
+    if !ahead.restores((action, profile), best, until) {
+        return Some(ahead.out);
     }
     let raised = item.map_or_else(
         || sim.barred(def).is_empty(),
         |item| raises(sim, action, item),
     );
     if !raised {
-        return Some(out);
+        return Some(ahead.out);
     }
-    while out.passes < MOST_PASSES && out.reaches < goal && attempts < most {
-        let plan = step(sim, action, profile, (item, out.reaches), at, &bank);
+    // The steps of the pass that is played.
+    let mut played: Vec<Plan> = Vec::new();
+    let mut known = Known::default();
+    while ahead.out.passes < MOST_PASSES && ahead.out.reaches < goal && ahead.left > 0 {
+        let thing = (item, ahead.out.reaches);
+        let by = (at, &ahead.bank);
+        let plan = step(&ahead.sim, action, profile, thing, by, &mut known);
         let up = plan.upgrade?;
-        if out.reaches >= up.limit {
+        if ahead.out.reaches >= up.limit {
             break;
         }
         if let Some(why) = plan.missing.first() {
-            out.runs_out = out_of(why);
+            ahead.out.runs_out = out_of(why);
             break;
         }
-        for take in &plan.takes {
-            take_from(&mut bank, take);
-            let what = match up.uses {
-                ImproveStep::Material(tag) => Stuff::Kind(tag),
-                _ => Stuff::Item(take.item),
-            };
-            out.count(what, take.count);
-        }
-        out.steps += u64::from(plan.steps);
-        attempts += 1;
+        ahead.does(&plan, up, 1);
         mean += of(up.part.0.into(), plan.chance);
         whole += u64::from(up.part.0);
         odds = Chance(u32::try_from(of(odds.0.into(), plan.chance)).unwrap_or(0));
         at += 1;
+        played.push(plan);
         if at < up.of {
             continue;
         }
         let bonus = core.clean_bonus.apply(whole).saturating_sub(whole);
         let gained = Ql(u32::try_from(mean + of(bonus, odds)).unwrap_or(u32::MAX));
-        out.reaches = finished(core, out.reaches, up.limit, gained, false);
-        out.passes += 1;
+        ahead.out.reaches = finished(core, ahead.out.reaches, up.limit, gained, false);
+        ahead.out.passes += 1;
+        ahead.out.reckoned += 1;
         (at, mean, whole, odds) = (0, 0, 0, Chance::ONE);
+        known.plans.clear();
+        let pass = std::mem::take(&mut played);
+        // The first may have been begun before.
+        if pass.len() == usize::from(up.of) {
+            ahead.repeats(core, &pass, (gained, up.limit));
+        }
     }
-    Some(out)
+    Some(ahead.out)
 }

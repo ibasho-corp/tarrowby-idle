@@ -11,7 +11,7 @@ use rules::work::{
     self,
     ends::{self, Ends},
 };
-use rules::{ActionId, Command, Sim, StopReason};
+use rules::{ActionId, Command, InstanceId, Pts, Sim, StopReason};
 use serde::Serialize;
 
 use crate::fmt::Fmt;
@@ -48,6 +48,8 @@ pub fn then(sim: &Sim, job: Option<(ActionId, Until)>, text: &Text<'_>) -> Optio
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Told {
     job: (ActionId, Until),
+    /// What is worked on, and the whole level of the skill.
+    on: (Option<InstanceId>, u32),
     at: Steps,
     ends: Option<Ends>,
 }
@@ -61,6 +63,8 @@ pub struct EndsUi {
     sheet: Option<Told>,
     /// Of the station shown.
     loads: Option<Told>,
+    /// How many were worked out: each is dear, so a test counts them.
+    pub worked_out: u32,
 }
 
 /// Told again after this long at most, and sooner near the end, where a miss counts.
@@ -69,23 +73,34 @@ const AGAIN: u64 = 20 * Steps::PER_SECOND;
 /// `ends` of `job`, as `told` said it if that still holds, else worked out anew.
 fn ask(
     sim: &Sim,
-    told: &mut Option<Told>,
+    (told, worked_out): (&mut Option<Told>, &mut u32),
     job: (ActionId, Until),
     ends: impl FnOnce() -> Option<Ends>,
 ) -> Option<Ends> {
     let now = sim.world.now;
+    let target = match &sim.world.activity {
+        Activity::Working(work) if work.action == job.0 => work.target,
+        _ => None,
+    };
+    let skill = sim.content.actions.get(job.0).skill;
+    let level = sim.world.skills[usize::from(skill.0)].0 / Pts::SCALE;
+    let on = (target, level);
     let holds = |t: &Told| {
         let left = t.ends.as_ref().map_or(u64::MAX, |ends| ends.steps);
         let again = AGAIN.min((left / 20).max(Steps::PER_SECOND));
-        t.job == job && t.at <= now && now.0 - t.at.0 < again
+        t.job == job && t.on == on && t.at <= now && now.0 - t.at.0 < again
     };
     let told = match told {
         Some(told) if holds(told) => told,
-        told => told.insert(Told {
-            job,
-            at: now,
-            ends: ends(),
-        }),
+        told => {
+            *worked_out += 1;
+            told.insert(Told {
+                job,
+                on,
+                at: now,
+                ends: ends(),
+            })
+        }
     };
     told.ends.clone()
 }
@@ -93,15 +108,17 @@ fn ask(
 impl EndsUi {
     /// Something changed: all is worked out anew.
     pub fn forget(&mut self) {
-        *self = EndsUi::default();
+        *self = EndsUi {
+            worked_out: self.worked_out,
+            ..EndsUi::default()
+        };
     }
 
     /// Works out when the work under way stops, if anything that rests on has changed.
     pub fn settle(&mut self, sim: &Sim) {
         if let Activity::Working(work) = &sim.world.activity {
-            ask(sim, &mut self.now, (work.action, work.until), || {
-                ends::ends_now(sim)
-            });
+            let told = (&mut self.now, &mut self.worked_out);
+            ask(sim, told, (work.action, work.until), || ends::ends_now(sim));
         } else {
             self.now = None;
         }
@@ -146,7 +163,8 @@ impl EndsUi {
 
     /// When `action` would, begun to go on `until` then.
     fn of(&mut self, sim: &Sim, job: (ActionId, Until)) -> Option<Ends> {
-        ask(sim, &mut self.sheet, job, || {
+        let told = (&mut self.sheet, &mut self.worked_out);
+        ask(sim, told, job, || {
             ends::ends(sim, (job.0, None, job.1), &[])
         })
     }
@@ -154,7 +172,8 @@ impl EndsUi {
     /// When the station of `action`, which has a load in it, stands still.
     fn loads(&mut self, sim: &Sim, action: ActionId) -> Option<Ends> {
         let (told, now) = (&mut self.loads, sim.world.now.0);
-        let mut ends = ask(sim, told, (action, Until::Due), || {
+        let asked = (&mut *told, &mut self.worked_out);
+        let mut ends = ask(sim, asked, (action, Until::Due), || {
             ends::load_ends(sim, action)
         })?;
         let at = told.as_ref().map_or(now, |told| told.at.0);

@@ -25,7 +25,7 @@ use rules::state::{Activity, ImproveStep, Instance, Pass, Pick, StackKey, Until,
 use rules::units::{Ql, apply_mults};
 use rules::work::check::tool_bonus;
 use rules::work::plan::Plan;
-use rules::{ActionId, Command, Holding, Sim};
+use rules::{ActionId, Command, Holding, Pts, Sim};
 use serde::Serialize;
 use shuyi::ui::input::PointerInput;
 
@@ -239,6 +239,10 @@ struct Basis {
     pick: (Pick, u64),
     /// The units left of what brings it back to its best.
     restores: u64,
+    /// The skill now, and of each step what it teaches, worked or not, and the limit:
+    /// a forecast counts what is learned on the way.
+    learns: (Pts, Vec<[Pts; 4]>),
+    limit: Ql,
 }
 
 /// What the player asked of the Upgrade tabs.
@@ -257,6 +261,8 @@ pub struct UpgradeUi {
     pressed: Option<Subject>,
     /// What it would take, and what that was worked out from.
     forecast: Option<(Basis, Forecast)>,
+    /// How many forecasts were worked out: each is dear, so a test counts them.
+    pub worked_out: u32,
 }
 
 /// As many things all get their words, in sight or not.
@@ -664,9 +670,13 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
     let until = until(sim, &ui.upgrade, action, thing);
     let steps = improve::steps(sim, action, thing.target()).into_iter();
     let pick = sim.world.settings.pick(action);
+    let skill = sim.content.actions.get(action).skill;
     let mut sum = 0;
+    let mut teaches = Vec::new();
     let steps = steps.filter_map(|plan| {
         let up = plan.upgrade?;
+        let (worked, missed) = plan.pre_tool;
+        teaches.push([plan.gain, plan.gain_fail, worked, missed]);
         let left = match up.uses {
             ImproveStep::Material(tag) => {
                 let (left, quality) = stock(sim, (action, tag), pick);
@@ -687,6 +697,8 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         restores: (held.thing.as_ref())
             .and_then(|thing| improve::restores(&sim.content, thing.item))
             .map_or(0, |tag| units(sim, (action, tag), Pick::Best)),
+        learns: (sim.world.skills[usize::from(skill.0)], teaches),
+        limit: improve::limit(&sim.content, &sim.world, action),
         held,
     };
     if ui
@@ -698,6 +710,7 @@ pub fn settle(sim: &Sim, ui: &mut UiState) {
         return;
     }
     let forecast = improve::forecast(sim, action, thing.target(), until);
+    ui.upgrade.worked_out += 1;
     ui.upgrade.forecast = forecast.map(|f| (basis, f));
 }
 

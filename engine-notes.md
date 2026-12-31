@@ -425,3 +425,15 @@ game drops its workaround.
   game doesn't know on its command line is an error that names `cargo shuyi`.
 - **What the game does:** the first, in `main`
   (`crates/game/src/window_guard.rs`).
+
+## Full screen on Windows flickers when an overlay opens
+
+- **Engine version:** 0.1.0.
+- **Command:** the exported game in full screen on a laptop with an RTX 5090
+  and an Intel chip, Windows 11; then Win+Shift+S.
+- **Answer:** the picture flickers and shows frames from a moment before. The
+  likely cause, not proven: the driver takes an OpenGL window of exactly the
+  screen's size out of the desktop's composition, and the overlay forces it back.
+- **Expected:** an overlay changes nothing in how the game's frames are shown.
+- **What the game does:** nothing yet. Filed as engine#4647
+  (ibasho-corp/shuyi-engine#1235).
