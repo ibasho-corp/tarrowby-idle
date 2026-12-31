@@ -137,7 +137,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 | Wounds | taken by damage kind: blunt hits, cuts, stabs, bites, fire, frost (some creatures add venom over time) |
 | Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
 | Dressings (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and Healing; trains Healing |
-| Retreat line | **70** wounds: you step back, heal to 20, and go on by yourself |
+| Retreat line | **50, 70 or 90** wounds, as the player picks; 70 at first, and always against a great beast: you step back, heal to 20, and go on by yourself |
 | Healing in a rest | twice as fast; a meal's Protein adds up to three times more: 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
@@ -166,8 +166,18 @@ and on each item; all of it the agent's defaults, Nick's to change):
   pays twice. What they pay has no quality and no rarity.
 
 Going back by itself is what makes idle combat last: a fight you can't win
-turns into a slow loop of fight, retreat, heal, not a death spiral. **Not
-built:** a retreat line of your own choice.
+turns into a slow loop of fight, retreat, heal, not a death spiral.
+
+**The retreat line is the player's** (ticket 0757; Decided: 2026-12-30). The
+fight page has *Step Back at* with 50, 70 and 90 wounds. There is no "never".
+The rest goes down to 20 from each of them, and a fall is still at 100.
+Everything that goes by the line goes by the one picked: the fight, active and
+away; the skill an hour; the words Easy to Deadly; whether the character goes
+into a camp by itself. The page shows the new forecast at once. A camp's tries
+are counted as before. **A round with a great beast always ends at 70**,
+whatever was picked, and so do its chance and its word: at 90 a dragon that is
+an even fight would nearly always fall. Its fight says *Steps back at 70*.
+The bots of the balance checks keep 70.
 
 **Too hard a foe** (ticket 0330; a great beast has its own rule, §10). Beaten back three times with no kill between,
 the character goes for the first creature of that place; beaten by that one

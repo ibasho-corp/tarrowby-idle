@@ -34,6 +34,7 @@ use super::combat::{
 };
 use super::gear_facts;
 use super::need::{self, Gear, NeedView, Want};
+use super::step_back;
 use super::traps::{self, TrapsView};
 use super::wear_facts::in_fight;
 use super::{Place, page_of, shown_tab, tab_views, tabs};
@@ -822,7 +823,9 @@ pub fn input(view: &BeastsView, ui: &mut UiState, pointer: &PointerInput) -> Vec
     }
     let fought = view.fight.as_ref().and_then(|f| f.you.traps.as_ref());
     let traps = view.traps.as_ref().or(fought);
-    if let Some(asked) = traps::input(traps, ui, pointer) {
+    let line = view.fight.as_ref().map(|f| &f.you.step_back);
+    let asked = step_back::input(line, ui, pointer);
+    if let Some(asked) = asked.or_else(|| traps::input(traps, ui, pointer)) {
         return asked;
     }
     let pressed = pointer.clicked.filter(|hit| hit.widget == widget::BUTTON);

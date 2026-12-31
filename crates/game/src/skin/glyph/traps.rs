@@ -5,6 +5,7 @@ use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 
 use super::workbench::paint_menu;
+use crate::pages::step_back::{LINE, StepBackView};
 use crate::pages::traps::{CaughtView, KindMenu, KindRow, TrapsView, item};
 use crate::shell::modal::hit;
 use crate::skin::space::{GAP, S1, S2, S3, S4};
@@ -66,6 +67,23 @@ pub fn slot(kit: &mut Kit<'_>, view: &TrapsView, r: PxRect) {
     let y = kit.middle(face, from) - 1;
     kit.text(face, &words, from.x + S2, y, Ink::Tan);
     kit.buf.hit(from, widget::BUTTON, item::FROM);
+}
+
+/// The strap that says at how many wounds the character steps back, across the foot of
+/// its portrait `r`.
+// check-text: not a data name, the view's words in the player's language
+pub fn step_back(kit: &mut Kit<'_>, view: &StepBackView, r: PxRect) {
+    let at = Rect::new(r.x, r.y + r.h - TALL, r.w, TALL);
+    kit.tag(at, false);
+    let right = at.x + at.w - S4;
+    if view.open {
+        kit.arrow(Rect::new(right, at.y, S3 + S1, at.h), true, true);
+        kit.buf.hit(at, widget::BUTTON, LINE);
+    }
+    let faces = [Face::Note, Face::Small];
+    let (face, words) = kit.fitted_in(&faces, &view.words, right - at.x - S2);
+    let y = kit.middle(face, at) - 1;
+    kit.text(face, &words, at.x + S2, y, Ink::Parchment);
 }
 
 /// The menu of `view` that is open, over the fight in `r`.

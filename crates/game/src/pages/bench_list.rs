@@ -142,6 +142,8 @@ pub enum BenchMenu {
     Trap,
     /// For which foes one is.
     TrapFrom,
+    /// At how many wounds the character steps back ([`super::step_back`]).
+    StepBack,
 }
 
 /// What the player asked of the workbenches' lists.

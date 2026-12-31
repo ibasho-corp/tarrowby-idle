@@ -18,7 +18,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{Foe, health, pace, swing, trap};
+use super::{Foe, flees_from, health, pace, swing, trap};
 use crate::body;
 use crate::content::Content;
 use crate::gear;
@@ -165,7 +165,8 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>, traps: bool) -> Op
         u64::from(its.damage.0.0.midpoint(its.damage.1.0)),
         &its.mults,
     ) / 2;
-    let from = |wounds: Ql| u64::from(tuning.combat.flee_at.sub_floor(wounds).0) + past;
+    let from_line = flees_from(content, world, Some(creature));
+    let from = |wounds: Ql| u64::from(from_line.sub_floor(wounds).0) + past;
     let first = u128::from(from(world.body.wounds)) + kept;
     let line = u128::from(from(tuning.combat.return_at));
     let rounds = u128::from(rounds);

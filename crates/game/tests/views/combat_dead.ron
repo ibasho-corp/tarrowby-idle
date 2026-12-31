@@ -78,6 +78,11 @@
         wounds: 0,
         of: 1000000,
         flee_at: 700000,
+        step_back: (
+            words: "Step Back at 70",
+            open: true,
+            menu: None,
+        ),
         wounds_text: "0.00 / 100.00",
         weapon: Some((
             name: "Hatchet",
@@ -100,10 +105,6 @@
             (
                 label: "Speed",
                 value: "3.0s",
-            ),
-            (
-                label: "Rests at",
-                value: "70",
             ),
         ],
         swing: None,

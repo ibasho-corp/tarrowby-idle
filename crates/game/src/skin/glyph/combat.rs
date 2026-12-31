@@ -18,6 +18,7 @@ use shuyi::ui::frame::PxRect;
 use super::camps;
 use super::hunt::{PLACE, path};
 use super::traps;
+use super::workbench::paint_menu;
 use crate::pages::BarView;
 use crate::pages::combat::{
     self, AreaRow, BESIDE, BetterView, BlowKind, BlowView, CombatView, ElsewhereView, FactView,
@@ -172,6 +173,9 @@ pub fn panels(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
     }
     if let Some(slot) = &view.you.traps {
         traps::menus(kit, slot, r);
+    }
+    if let Some(menu) = &view.you.step_back.menu {
+        paint_menu(kit, menu, r);
     }
 }
 
@@ -750,10 +754,11 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         jolt(view, true),
         struck,
     );
+    let picture = Rect::new(at.0, at.1, PORTRAIT, PORTRAIT);
     if you.gear.is_some() {
-        let picture = Rect::new(at.0, at.1, PORTRAIT, PORTRAIT);
         kit.buf.hit(picture, widget::BUTTON, GEAR);
     }
+    traps::step_back(kit, &you.step_back, picture);
     let (x, right) = (at.0 + PORTRAIT + GAP, inside.x + inside.w);
     let mut y = at.1;
     if let Some(weapon) = &you.weapon {

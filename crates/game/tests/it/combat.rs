@@ -464,3 +464,46 @@ fn the_wounds_drawn_are_the_fights_wherever_the_pointer_rests() {
     h.point(x, y);
     assert!(told_as_it_is(&mut h, 1_350, "a camp") > 2);
 }
+
+/// The wounds the character steps back at are picked on the fight page, and what the
+/// page tells of each creature follows at once (ticket 0757).
+#[test]
+fn the_wounds_to_step_back_at_are_picked_by_mouse() {
+    use game::pages::combat::CombatView;
+    use game::pages::step_back::LINE;
+    use game::skin::widget;
+    use game::view::PageView;
+    fn page(h: &crate::H) -> &CombatView {
+        let shell = h.screen::<game::shell::Shell>().expect("the shell");
+        let PageView::Combat(page) = &shell.view().page else {
+            panic!("not combat");
+        };
+        page
+    }
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat");
+    h.steps(3);
+    assert_eq!(page(&h).you.step_back.words, "Step Back at 70");
+    let told = [(0, 50), (2, 90), (1, 70)].map(|(row, line)| {
+        crate::click_hit(&mut h, widget::BUTTON, LINE);
+        h.steps(2);
+        let menu = page(&h).you.step_back.menu.as_ref().expect("the menu");
+        assert_eq!(menu.rows.len(), 3);
+        crate::click_hit(&mut h, widget::MODAL, row);
+        h.steps(2);
+        let page = page(&h);
+        assert!(page.you.step_back.menu.is_none());
+        assert_eq!(page.you.step_back.words, format!("Step Back at {line}"));
+        assert_eq!(page.you.flee_at, line * 10_000);
+        let foes = page.place.foes.iter();
+        foes.map(|foe| foe.threat.clone()).collect::<Vec<_>>()
+    });
+    assert_ne!(told[0], told[1]);
+    // A click beside the open menu shuts it, and does nothing else.
+    crate::click_hit(&mut h, widget::BUTTON, LINE);
+    h.steps(2);
+    let foe = game::pages::combat::target(page(&h).row, 1);
+    crate::click_hit(&mut h, widget::CREATURE, foe);
+    h.steps(2);
+    assert!(page(&h).you.step_back.menu.is_none() && page(&h).fight.is_none());
+}

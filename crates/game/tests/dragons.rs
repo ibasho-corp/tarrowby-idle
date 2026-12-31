@@ -445,6 +445,38 @@ fn gear_decides_a_fight_with_a_great_beast() {
     assert!((20..=70).contains(&mean), "{poor:?}");
 }
 
+/// The wounds the player picks to step back at move nothing against a great beast: not
+/// the chance told, nor the time, nor what comes of the fight (ticket 0757).
+#[test]
+fn the_wounds_chosen_to_step_back_at_move_no_great_beast() {
+    let Some(content) = content() else {
+        return;
+    };
+    let same = each(&HUNTS, |&(id, from, armor, hands)| {
+        let beast = creature(&content, id);
+        let all = [None, Some(50), Some(70), Some(90)].map(|line| {
+            let ready = |seed| {
+                let mut sim = in_grade(&content, seed, from, (armor, hands), GRADES[1]);
+                turns_up(&mut sim, beast);
+                if let Some(line) = line {
+                    let chosen = sim.apply(&Command::Fight(FightCmd::StepBack(line)));
+                    assert!(chosen.is_ok(), "{chosen:?}");
+                }
+                sim
+            };
+            let sim = ready(0);
+            let told = (odds::odds(&sim, beast), pace::to_beat(&sim, beast));
+            let word = combat::threat::threat(&sim, beast, None);
+            let took: Vec<_> = (0..6).map(|seed| beats(ready(seed), beast)).collect();
+            (told, word, took)
+        });
+        all.iter().all(|one| *one == all[0])
+    });
+    for ((id, ..), same) in HUNTS.iter().zip(same) {
+        assert!(same, "{id}");
+    }
+}
+
 /// A tamed beast beside the character is in the chance told and in what comes of it:
 /// each kind of beast there is, against the grown dragons in ordinary gear.
 #[test]

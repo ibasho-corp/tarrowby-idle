@@ -63,6 +63,7 @@ pub mod sheet;
 pub mod shop;
 pub mod source;
 pub mod standing;
+pub mod step_back;
 pub mod tool_pick;
 pub mod traps;
 pub mod treasure;
