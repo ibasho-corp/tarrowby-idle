@@ -6,6 +6,7 @@
 mod almanac;
 mod auto_sell;
 mod bank;
+mod bank_hold;
 mod bench;
 mod bundles;
 mod camps;

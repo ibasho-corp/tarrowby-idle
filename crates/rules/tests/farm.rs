@@ -5,11 +5,13 @@
 use std::sync::Arc;
 
 use proptest::prelude::*;
+use std::collections::BTreeSet;
+
 use rules::content::fixtures::{self, FARM, TINY};
 use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
 use rules::farm::{self, Do, FarmCmd, FarmEvent, Growing, Plot, Seed};
-use rules::state::{Activity, Rarity, Until};
+use rules::state::{Activity, Lot, Rarity, Stack, StackKey, Until};
 use rules::units::{Chance, Ql};
 use rules::{
     ActionId, Command, CropId, Event, ItemId, Pts, Refusal, Sim, Steps, VecSink, save, work,
@@ -524,7 +526,7 @@ fn compost_is_worth_three_strokes_and_runs_out_quietly() {
 }
 
 #[test]
-fn a_harvest_without_room_waits_and_the_rest_goes_on() {
+fn a_harvest_without_room_goes_to_the_hold() {
     let mut sim = skilled();
     give(&mut sim, "flax", 2, 30);
     give(&mut sim, "oats", 4, 30);
@@ -534,21 +536,18 @@ fn a_harvest_without_room_waits_and_the_rest_goes_on() {
     pass(&mut sim, HOUR);
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
     let events = round(&mut sim);
-    let got: Vec<u8> = harvests(&events).iter().map(|h| h.0).collect();
-    assert_eq!(got, [1], "oats are food and take no slot");
+    let mut got: Vec<u8> = harvests(&events).iter().map(|h| h.0).collect();
+    got.sort_unstable();
+    assert_eq!(got, [0, 1]);
     let why = StopReason::BankFull;
-    assert!(
-        events.contains(&Event::Stopped { why }),
-        "it says what waits"
-    );
-    let plot = sim.world.farm.plots[0];
-    assert_eq!(plot.grows.unwrap().cared, 2);
-    assert_eq!(
-        farm::wants(&sim.content, &sim.world, &plot),
-        Err(Refusal::BankFull)
-    );
-    sim.world.bank.slots += 1;
-    assert_eq!(harvests(&round(&mut sim)).len(), 1);
+    assert!(!events.contains(&Event::Stopped { why }), "{events:?}");
+    // Oats are food and take no slot.
+    assert_eq!(held(&sim, "flax"), 0);
+    let hold = &sim.world.bank.hold;
+    let flax = sim.content.items.find("flax").unwrap().0;
+    assert_eq!((hold.len(), hold[0].0.item), (1, flax));
+    let waits = |e: &Event| matches!(e, Event::Held { item, .. } if *item == flax);
+    assert!(events.iter().any(waits));
 }
 
 #[test]
@@ -947,7 +946,7 @@ fn work_without_end_says_once_what_it_passes_by() {
     plan(&mut sim, 0, Some("flax")).unwrap();
     plan(&mut sim, 1, Some("flax")).unwrap();
     round(&mut sim);
-    // The third has no seed left, and nothing that comes in has room.
+    // The third has no seed left; what has no room goes to the hold.
     plan(&mut sim, 2, Some("bean")).unwrap();
     assert_eq!(held(&sim, "flax"), 0);
     sim.world.bank.slots = 0;
@@ -958,9 +957,13 @@ fn work_without_end_says_once_what_it_passes_by() {
     assert_eq!((due.no_seed, due.no_room), (1, 0));
     let mut away = sim.clone();
     let events = pass(&mut sim, 12 * HOUR);
-    assert_eq!(passed(&events), (2, 0), "each ripe field once");
+    assert_eq!(passed(&events).0, 0);
+    let fields: BTreeSet<u8> = harvests(&events).iter().map(|h| h.0).collect();
+    assert_eq!(fields, BTreeSet::from([0, 1]), "each ripe field");
     let due = farm::due(&sim.content, &sim.world, false);
-    assert_eq!((due.ripe, due.no_room, due.no_seed), (0, 2, 1));
+    assert_eq!((due.ripe, due.no_room), (0, 0));
+    let flax = sim.content.items.find("flax").unwrap().0;
+    assert!(sim.world.bank.hold.iter().any(|(key, _)| key.item == flax));
     assert!(matches!(sim.world.activity, Activity::Working(_)));
     run(
         &mut away,
@@ -970,19 +973,15 @@ fn work_without_end_says_once_what_it_passes_by() {
     );
     run(&mut away, &Command::CatchUp { steps: 12 * HOUR });
     assert_eq!(away.hash(), sim.hash());
-    // With room again the next job brings one in, and a later lack is news.
     let made = Made::new("tests", ContentHash(sim.content.fingerprint));
     let meta = save::SaveMeta::default();
     let text = save::to_text(&sim, &made, &meta);
     let (back, ..) = save::from_text(sim.content.clone(), &text).unwrap();
     assert_eq!(back.hash(), sim.hash());
-    sim.world.bank.slots = 60;
-    let events = pass(&mut sim, HOUR / 4);
-    assert_eq!(harvests(&events).len(), 2);
 }
 
 #[test]
-fn a_round_that_ends_for_want_of_room_says_so_by_itself() {
+fn a_round_with_no_room_ends_as_any_other() {
     let mut sim = skilled();
     give(&mut sim, "flax", 2, 30);
     plan(&mut sim, 0, Some("flax")).unwrap();
@@ -997,7 +996,8 @@ fn a_round_that_ends_for_want_of_room_says_so_by_itself() {
         let why = StopReason::BankFull;
         *e == Event::Stopped { why }
     };
-    assert!(events.iter().any(full), "{events:?}");
+    assert!(!events.iter().any(full), "{events:?}");
+    assert_eq!(harvests(&events).len(), 1);
 }
 
 #[test]
@@ -1017,4 +1017,64 @@ fn another_plan_without_seed_is_told_of_too() {
     assert_eq!(passed(&events), (0, 1));
     let told = Event::Farm(FarmEvent::NoSeed { plot: 1, crop });
     assert!(events.contains(&told));
+}
+
+/// Fills the hold with ten kinds of `filler`.
+fn hold_full(sim: &mut Sim, filler: ItemId) -> Vec<(StackKey, Stack)> {
+    let kinds = usize::from(sim.content.tuning.start.hold_kinds);
+    let kinds = (0..=u8::MAX).take(kinds).map(|tier| StackKey {
+        tier,
+        ..StackKey::common(filler)
+    });
+    let one = Lot::of(1, Ql(200_000));
+    let one = Stack::of_lots(one, &[one], Ql(200_000));
+    sim.world.bank.hold = kinds.map(|key| (key, one.clone())).collect();
+    sim.world.bank.hold.clone()
+}
+
+#[test]
+fn a_ripe_crop_waits_while_the_hold_is_full_too() {
+    let mut sim = skilled();
+    give(&mut sim, "flax", 2, 30);
+    give(&mut sim, "oats", 4, 30);
+    plan(&mut sim, 0, Some("flax")).unwrap();
+    plan(&mut sim, 1, Some("oats")).unwrap();
+    round(&mut sim);
+    pass(&mut sim, HOUR);
+    sim.world.bank.slots = sim.world.bank.used(&sim.content);
+    let bean = item(&sim, "bean");
+    let hold = hold_full(&mut sim, bean);
+    let mut endless = sim.clone();
+    let events = round(&mut sim);
+    let got: Vec<u8> = harvests(&events).iter().map(|h| h.0).collect();
+    assert_eq!(got, [1], "oats are food and take no slot");
+    let why = StopReason::BankFull;
+    assert!(events.contains(&Event::Stopped { why }), "{events:?}");
+    assert_eq!(sim.world.bank.hold, hold);
+    assert_eq!(farm::due(&sim.content, &sim.world, false).no_room, 1);
+    // Work without end tells once of the plot it passes by; away it is the same.
+    let begin = start(&endless, "work_fields", Until::Forever);
+    let mut events = run(&mut endless, &begin);
+    let mut away = endless.clone();
+    events.extend(pass(&mut endless, 6 * HOUR));
+    assert_eq!(passed(&events).0, 1, "{events:?}");
+    // What is found beside the work may push a kind out; the crop never does.
+    let flax = item(&endless, "flax");
+    let mut kinds = endless.world.bank.hold.iter();
+    assert!(kinds.all(|(key, _)| key.item != flax));
+    assert!(harvests(&events).iter().all(|h| h.0 != 0));
+    assert!(endless.world.farm.plots[0].grows.is_some());
+    let seconds = 6 * HOUR / 60;
+    run(
+        &mut away,
+        &Command::Away {
+            seconds: seconds.into(),
+        },
+    );
+    run(&mut away, &Command::CatchUp { steps: 6 * HOUR });
+    assert_eq!(away.hash(), endless.hash());
+    // With a kind less in the hold there is room.
+    sim.world.bank.hold.pop();
+    assert_eq!(harvests(&round(&mut sim)).len(), 1);
+    assert_eq!(sim.world.bank.hold.len(), hold.len());
 }

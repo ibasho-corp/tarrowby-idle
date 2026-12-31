@@ -8,11 +8,11 @@
 
 use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, HerdDef, Req};
-use crate::event::{Event, Sink};
+use crate::event::Sink;
+use crate::hold;
 use crate::ids::{ActionId, AnimalId, ItemId, SpeciesId};
-use crate::records;
 use crate::refusal::Refusal;
-use crate::state::{Rarity, StackKey, World};
+use crate::state::{StackKey, World};
 use crate::units::{Mult, Ql};
 use crate::work::check::Parts;
 use crate::work::{Plan, REFUSED_NOTHING_DUE, familiarity, quality};
@@ -114,15 +114,15 @@ fn work_of(content: &Content, world: &World, item: ItemId) -> Option<ActionId> {
     all.min_by_key(|&a| lacks(content.actions.get(a)))
 }
 
-/// Whether the bank has room for `item` in either tier a quality of `ql`
-/// falls in.
+/// Whether the bank or the hold has room for `item` in either tier a quality of
+/// `ql` falls in.
 fn room(content: &Content, world: &World, item: ItemId, ql: (Ql, Ql)) -> bool {
     [ql.0, ql.1].iter().all(|&q| {
         let key = StackKey {
             tier: world.bank.tier_of(item, q),
             ..StackKey::common(item)
         };
-        world.bank.has_room_for(content, key)
+        hold::takes(content, &world.bank, [key])
     })
 }
 
@@ -187,7 +187,7 @@ fn rounds(content: &Content, world: &World, herd: &HerdDef, plan: &mut Plan) {
 }
 
 /// The store the rounds empty next, the quality they aim at there and its
-/// spread: the fullest the bank has room for at the quality its own animal
+/// spread: the fullest there is room for at the quality its own animal
 /// gives.
 fn next_round(
     content: &Content,
@@ -241,11 +241,7 @@ pub(crate) fn done(
         };
         if let Some(next) = next {
             let units = herd::empty(content, world, next.animal, next.store);
-            let key = world.bank.put(next.item, Rarity::Common, units, ql);
-            world.stats.got = world.stats.got.saturating_add(units);
-            records::got(world, next.item, units, ql);
-            let count = units;
-            sink.push(Event::Got { key, count, ql });
+            hold::bring_in(content, world, (next.item, ql), units, sink);
         }
     }
     if herd.tends > 0 {

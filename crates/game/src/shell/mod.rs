@@ -38,7 +38,7 @@ pub mod scroll;
 pub mod state;
 pub mod toasts;
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use rules::away::AwayReport;
@@ -57,6 +57,7 @@ use crate::credits::CreditsScreen;
 use crate::fmt::Fmt;
 use crate::pages::almanac::left::LeftPage;
 use crate::pages::almanac::{Entry, book};
+use crate::pages::bank_hold::HoldUi;
 use crate::pages::in_use;
 use crate::pages::kit_list;
 use crate::pages::search::SearchBox;
@@ -87,7 +88,7 @@ use layout::{Head, Region, ShellLayout};
 use modal::ConfirmOpen;
 use pause::{Left, PauseChoice, PauseMenu};
 use prefs::Prefs;
-use state::{Shown, UiState};
+use state::{Lost, Shown, UiState};
 
 /// How many skills that were cut a line of the log names: as many as fit in it.
 const CUT_IN_LINE: usize = 4;
@@ -709,6 +710,7 @@ impl Shell {
                 | Intent::Upgrade(_)
                 | Intent::See(_)
                 | Intent::Bundles(_)
+                | Intent::Hold
                 | Intent::Thing(_)
                 | Intent::Kit(_)
                 | Intent::Road(_)
@@ -877,6 +879,7 @@ impl Shell {
                 self.ui.scrolls.remove(&page);
                 self.ui.selection.insert(page, row);
             }
+            Intent::Hold => self.show_hold(ctx),
             Intent::See(_) | Intent::Bundles(_) => {
                 let slot = match intent {
                     Intent::See(holding) => bank::SlotId::from(holding),
@@ -923,8 +926,15 @@ impl Shell {
         room.menu = None;
         room.sorting = false;
         room.choosing = None;
+        room.hold = HoldUi::default();
         room.laid = bank_sort::Laid::default();
         room.search.typing = None;
+    }
+
+    /// Shows the bank's hold; an empty one closes by itself.
+    fn show_hold(&mut self, ctx: &Ctx<Data>) {
+        self.travel(ctx, Intent::Open(intent::PageRef::Bank));
+        self.ui.bank.hold.open = true;
     }
 
     /// Lets go of what the pointer was over: another screen covers it.
@@ -1093,7 +1103,7 @@ impl Shell {
             ..
         } = self;
         let sim = &session.sim;
-        let events = &told_once(&mut ui.left_behind, events)[..];
+        let events = &told_once(&mut ui.thrown, sim, events)[..];
         let once = |e: &Event| matches!(e, Event::Learned { .. } | Event::Restored { .. });
         let learned = events.iter().any(once);
         for event in events {
@@ -1511,22 +1521,134 @@ impl Screen<Data> for Shell {
         Some(self)
     }
 }
-/// `events` without what was left behind for want of room that is `told`
-/// already. It is news again once some of it came in.
-fn told_once(told: &mut BTreeSet<ItemId>, events: &[Event]) -> Vec<Event> {
-    let news = events.iter().filter(|event| match event {
-        Event::LeftBehind { item, .. } => told.insert(*item),
-        Event::Got { key, .. } => {
-            told.remove(&key.item);
-            true
+/// So many units of a kind thrown away at once are a pile, told of as it goes.
+const PILE: u64 = 20;
+/// What goes a few at a time is told of this many steps after the last time: five
+/// minutes.
+const TELL_AGAIN: u64 = 5 * 60 * 60;
+
+/// `events`, telling of each kind in the hold not each time: of what went there only while
+/// it is new there; of what was thrown away a pile at once, and else now and then, with all
+/// that went since (`told` has it). Once the hold has room, all is told.
+fn told_once(told: &mut BTreeMap<ItemId, Lost>, sim: &Sim, events: &[Event]) -> Vec<Event> {
+    let (hold, now) = (&sim.world.bank.hold, sim.world.now.0);
+    let mut came: BTreeMap<ItemId, u64> = BTreeMap::new();
+    for event in events {
+        match event {
+            Event::Held { item, count } => *came.entry(*item).or_default() += count,
+            Event::ThrownAway { item, count } => {
+                let lost = told.entry(*item).or_default();
+                lost.untold = lost.untold.saturating_add(*count);
+                if *count >= PILE {
+                    lost.next = now;
+                }
+            }
+            _ => {}
         }
+    }
+    let there = |item: ItemId| {
+        let kinds = hold.iter().filter(|(key, _)| key.item == item);
+        kinds.map(|(_, units)| units.count).sum::<u64>()
+    };
+    let news = events.iter().filter(|event| match event {
+        Event::Held { item, .. } => came
+            .remove(item)
+            .is_some_and(|came| (1..=came).contains(&there(*item))),
+        Event::ThrownAway { .. } => false,
         _ => true,
     });
-    news.cloned().collect()
+    let mut news: Vec<Event> = news.cloned().collect();
+    let room = hold.len() < usize::from(sim.content.tuning.start.hold_kinds);
+    for (&item, lost) in told.iter_mut() {
+        if lost.untold > 0 && (room || now >= lost.next) {
+            let count = std::mem::take(&mut lost.untold);
+            lost.next = now.saturating_add(TELL_AGAIN);
+            news.push(Event::ThrownAway { item, count });
+        }
+    }
+    if room {
+        told.clear();
+    }
+    news
 }
 
 /// Quits the game, which the log says.
 fn quit(ctx: &mut Ctx<Data>) -> Transition<Data> {
     ended::log(ctx, ended::over(Run::Quit, None));
     Transition::Quit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rules::content::fixtures;
+    use rules::state::{Lot, Stack, StackKey};
+
+    /// `count` units of a kind.
+    fn units(count: u64) -> Stack {
+        let lot = Lot::of(count, rules::Ql(200_000));
+        Stack::of_lots(lot, &[lot], rules::Ql(200_000))
+    }
+
+    /// A new game with `kinds` in the hold, each of the first item, and two items.
+    fn holding(kinds: u16) -> (Sim, [ItemId; 2]) {
+        let mut sim = Sim::new(fixtures::tiny(), 1);
+        let items: Vec<ItemId> = sim.content.items.iter().map(|(id, _)| id).collect();
+        sim.world.bank.hold = vec![(StackKey::common(items[0]), units(5)); kinds.into()];
+        (sim, [items[0], items[1]])
+    }
+
+    /// A kind in the hold is told of as it comes, and not again until it is gone.
+    #[test]
+    fn a_kind_in_the_hold_is_told_of_once() {
+        let (mut sim, [one, _]) = holding(1);
+        let mut told = BTreeMap::new();
+        let held = |count| Event::Held { item: one, count };
+        let mut says = |sim: &Sim, events: &[Event]| told_once(&mut told, sim, events).len();
+        assert_eq!(says(&sim, &[held(2), held(3)]), 1, "it is new");
+        sim.world.bank.hold[0].1 = units(9);
+        assert_eq!(says(&sim, &[held(4)]), 0);
+        // Thrown away by the player, and it comes again.
+        sim.world.bank.hold[0].1 = units(4);
+        assert_eq!(says(&sim, &[held(4)]), 1);
+    }
+
+    /// A pile thrown away is told of at once, with what was lost untold before it. What
+    /// goes a few at a time is told of now and then, and in the end all of it.
+    #[test]
+    fn all_that_is_thrown_away_is_told_of_and_not_each_by_itself() {
+        const NONE: [u64; 0] = [];
+        let kinds = fixtures::tiny().tuning.start.hold_kinds;
+        let (mut sim, [_, two]) = holding(kinds);
+        let mut told = BTreeMap::new();
+        let gone = |count| Event::ThrownAway { item: two, count };
+        let mut says = |sim: &Sim, events: &[Event]| -> Vec<u64> {
+            let news = told_once(&mut told, sim, events);
+            let count = |event: &Event| match event {
+                Event::ThrownAway { item, count } if *item == two => *count,
+                other => panic!("{other:?}"),
+            };
+            news.iter().map(count).collect()
+        };
+        assert_eq!(says(&sim, &[gone(1), gone(1)]), [2]);
+        assert_eq!(says(&sim, &[gone(1)]), NONE, "a moment later");
+        assert_eq!(says(&sim, &[gone(500)]), [501]);
+        assert_eq!(says(&sim, &[gone(400)]), [400], "a smaller pile too");
+        // About an hour of one each six seconds.
+        let mut all = Vec::new();
+        for _ in 0..610 {
+            sim.world.now.0 += 360;
+            all.extend(says(&sim, &[gone(1)]));
+        }
+        assert!((6..=12).contains(&all.len()), "{all:?}");
+        // The rest is told with nothing more lost.
+        sim.world.now.0 += 60 * 60 * 60;
+        all.extend(says(&sim, &[]));
+        assert_eq!(all.iter().sum::<u64>(), 610);
+        assert_eq!(says(&sim, &[]), NONE);
+        // And at once when the hold has room again.
+        assert_eq!(says(&sim, &[gone(1)]), NONE);
+        sim.world.bank.hold.pop();
+        assert_eq!(says(&sim, &[]), [1]);
+    }
 }

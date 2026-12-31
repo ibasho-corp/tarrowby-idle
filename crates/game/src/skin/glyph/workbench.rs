@@ -1060,7 +1060,10 @@ fn paint_load(
     // What the thing made does, over the rest, which moves down for it.
     let (top, low) = match &d.food {
         Some(does) => {
-            let does = kit.fitted(Face::Note, does, right - x);
+            // Without room for both, what it does and not what the best there does.
+            let long = kit.width(Face::Note, does) > right - x;
+            let short = d.food_alone.as_ref().filter(|_| long);
+            let does = kit.fitted(Face::Note, short.unwrap_or(does), right - x);
             kit.text(Face::Note, &does, x, middle - 40, Ink::Moss);
             (middle - 20, middle + 8)
         }
@@ -1347,8 +1350,11 @@ fn paint_strap(
         Some(food) if low.is_empty() => (food.as_str(), Ink::Moss),
         _ => (low, ink),
     };
-    for line in kit.some_lines(Face::Note, low, right - x, 2) {
-        kit.text(Face::Note, &line, x, y, ink);
+    // Beside many trays the longest take the smaller letters before they are cut.
+    let whole = kit.lines(Face::Note, low, right - x).len() <= 2;
+    let face = if whole { Face::Note } else { Face::Small };
+    for line in kit.some_lines(face, low, right - x, 2) {
+        kit.text(face, &line, x, y, ink);
         y += step;
     }
 }

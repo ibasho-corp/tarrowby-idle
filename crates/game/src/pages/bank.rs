@@ -51,6 +51,7 @@ use shuyi::ui::input::PointerInput;
 
 use super::alike::{self, Alike, Sums};
 use super::bank_from::Sources;
+use super::bank_hold::{self, HoldUi, HoldView};
 use super::bank_select::{self, Choosing, SelectView};
 use super::bank_sort::{self, Laid, Order, Rank, Sort, SortView};
 use super::bundles::{self, Deal};
@@ -85,6 +86,8 @@ const SEARCH: i32 = 128;
 const SELECT_W: i32 = 64;
 /// How wide the one before that is, which says what the trays show.
 const SHOW_W: i32 = 110;
+/// The button of the hold's width.
+const HOLD_W: i32 = 84;
 /// Where on the drawer's foot the order's button is, and how wide it and the way
 /// round are.
 const SORT_X: i32 = 168;
@@ -121,7 +124,7 @@ pub enum Says {
 
 impl Says {
     /// What a click turns it into.
-    fn other(self) -> Says {
+    pub(super) fn other(self) -> Says {
         match self {
             Says::Name => Says::Quality,
             Says::Quality => Says::Name,
@@ -129,7 +132,7 @@ impl Says {
     }
 
     /// The button that says it, lit when it isn't what a new game has.
-    fn button(self, text: &Text<'_>) -> ButtonView {
+    pub(super) fn button(self, text: &Text<'_>) -> ButtonView {
         // check-text: not player text, text keys
         let (key, lit) = match self {
             Says::Name => ("bank.show.name", false),
@@ -259,6 +262,12 @@ impl Do {
         }
         all
     }
+
+    /// Whether `all` are so many that the one for bundles gets no row of its own on
+    /// the sheet: a fifth row would leave the facts no room.
+    const fn crowd(all: &[Do]) -> bool {
+        all.len() > 7
+    }
 }
 
 /// The bank page's own state in the shell; the pantry's has another.
@@ -288,6 +297,8 @@ pub struct BankUi {
     pub seen: Option<Seen>,
     /// What is chosen to be sold or bundled together, while the player selects.
     pub choosing: Option<Choosing>,
+    /// The hold; the pantry has none.
+    pub hold: HoldUi,
 }
 
 /// What of the bank the player has seen: each stack, and of single things, by item and
@@ -546,7 +557,8 @@ pub struct ItemDetailView {
     /// Whether it is of bundles.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub packed: bool,
-    /// Which button takes a row of its own: the one with the size of a bundle.
+    /// Which button takes a row of its own: the one with the size of a bundle, but
+    /// where there are too many for that.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wide: Option<u8>,
 }
@@ -626,6 +638,12 @@ pub struct BankView {
     /// What is chosen, while the player selects.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub select: Option<SelectView>,
+    /// The button that opens the hold or closes it, while something is in it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold_button: Option<ButtonView>,
+    /// The hold, while the page shows it in place of the bank.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hold: Option<HoldView>,
     /// The picked slot's detail.
     pub detail: Option<ItemDetailView>,
     /// An open item menu.
@@ -668,6 +686,13 @@ pub struct SaleWords {
 }
 
 impl BankView {
+    /// Whether a click on the button `item` does nothing now, while the page shows the
+    /// hold or the player selects.
+    pub fn off(&self, item: u32) -> Option<bool> {
+        let hold = self.hold.as_ref().map(|hold| hold.off(item));
+        hold.or_else(|| Some(self.select.as_ref()?.off(item)))
+    }
+
     /// The slot at place `index` of those kept, if it is in sight.
     pub fn slot(&self, index: u16) -> Option<&SlotView> {
         self.slots.get(usize::from(index.checked_sub(self.first)?))
@@ -696,6 +721,8 @@ pub struct BankLayout {
     pub foot: PxRect,
     /// Between them what the slots are ordered by, and which way round.
     pub sort: [PxRect; 2],
+    /// The button of the hold, over the end of the tabs' room.
+    pub hold: PxRect,
     /// The button that says what the trays show.
     pub show: PxRect,
     /// The button that begins to select, or ends it.
@@ -737,6 +764,7 @@ impl BankLayout {
             drawer,
             foot: line,
             sort: [by, way],
+            hold: Rect::new(show.x - S2 - HOLD_W, top, HOLD_W, TAB),
             show,
             select,
             grid: Region::new(grid, page.cell),
@@ -1202,6 +1230,7 @@ fn follow(sim: &Sim, room: &mut BankUi) {
 /// don't lie so yet. A page that isn't shown is laid out anew when it is.
 pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>) {
     follow(sim, &mut ui.bank);
+    bank_hold::settle(sim, &mut ui.bank.hold);
     let shown = ui.page.clone();
     for (page, room) in [
         (PageRef::Bank, &mut ui.bank),
@@ -1456,6 +1485,15 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
 /// The bank of `sim`'s world as the player looks at it, or on its page the
 /// pantry, laid out by `layout`.
 pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankLayout) -> BankView {
+    if ui.page != PageRef::Pantry && ui.bank.hold.open {
+        bank_hold::build(sim, ui, text, fmt, layout)
+    } else {
+        kept_view(sim, ui, text, fmt, layout)
+    }
+}
+
+/// [`build`] of what the bank or the pantry itself keeps.
+fn kept_view(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankLayout) -> BankView {
     let content = &sim.content;
     let bank_ui = ui.room();
     let pantry = ui.page == PageRef::Pantry;
@@ -1528,12 +1566,10 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
     // The free slots come after all that lies there.
     let free = u16::try_from(all.len()).unwrap_or(u16::MAX);
     let shut = free.saturating_add(sim.world.bank.free(content));
-    let hint = ["bank.search_hint", "pantry.search_hint"][usize::from(pantry)];
-    let search = bank_ui.search.words(|| text.get(hint));
     let filters = choosing.is_some_and(Choosing::filters);
     let empty = empty_key(pantry && all.is_empty(), query.is_empty(), filters);
     BankView {
-        search,
+        search: search_words(bank_ui, pantry, text),
         searching: bank_ui.search.typing.is_some(),
         search_clear: bank_ui.search.mark(|| text.get("modal.close")),
         sort: SortView::build(bank_ui.sort, bank_ui.sorting, text),
@@ -1558,6 +1594,8 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt, layout: &BankL
         empty: kept.is_empty().then(|| text.get(empty)),
         select_button: bank_select::button(choosing.is_some(), text),
         select,
+        hold_button: bank_hold::button(sim, text).filter(|_| !pantry && choosing.is_none()),
+        hold: None,
         ledger: ledger(sim, (pantry, &tabs), (all, total), text, fmt),
         detail,
         menu,
@@ -1572,6 +1610,12 @@ fn value(sim: &Sim, (own, pantry): (&Kept, bool), all: &[Held]) -> u64 {
     let sells = all.iter().zip(worths.iter());
     let worth = sells.filter(|(h, _)| sellable(sim, h)).map(|(_, w)| w.0);
     Worth(worth.fold(0, u64::saturating_add)).copper().0
+}
+
+/// The words in the search box.
+fn search_words(ui: &BankUi, pantry: bool, text: &Text<'_>) -> String {
+    let hint = ["bank.search_hint", "pantry.search_hint"][usize::from(pantry)];
+    ui.search.words(|| text.get(hint))
 }
 
 /// The tabs `shown`, by their places among all.
@@ -1731,7 +1775,7 @@ fn packed_count(sim: &Sim, key: StackKey, fmt: &Fmt) -> String {
 }
 
 /// The slot of `h`.
-fn slot_view(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> SlotView {
+pub(super) fn slot_view(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt: &Fmt) -> SlotView {
     let content = &sim.content;
     let bank_ui = ui.room();
     let def = content.items.get(h.item);
@@ -1945,12 +1989,15 @@ fn buttons(
     });
     let food = auto_eat(sim, h.item);
     let does = Do::of((sim, own), h);
+    let crowd = Do::crowd(&does);
     let offer = does.contains(&Do::Bundle);
     let offer = offer.then(|| h.offer(sim)).flatten();
     let fmt = Fmt::of(text.ctx());
     // What there is too little of says how much there is.
     let to_bundle = |offer: &bundle::Offer| {
-        let (key, size) = if offer.most() > 0 {
+        let (key, size) = if crowd {
+            ("bank.bundle_short", offer.size)
+        } else if offer.most() > 0 {
             ("bank.bundle_of", offer.size)
         } else {
             ("bank.bundle_few", offer.size)
@@ -2046,6 +2093,7 @@ fn detail(
     };
     let does = Do::of((sim, own), h);
     let wide = does.iter().position(|what| *what == Do::Bundle);
+    let wide = wide.filter(|_| !Do::crowd(&does));
     ItemDetailView {
         name: text.get(&format!("item.{}", def.id)),
         about: if h.bundles.is_some() {
@@ -2307,6 +2355,7 @@ pub fn show(ui: &mut UiState, sim: &Sim, slot: impl Into<SlotId>, cols: u8, text
     let room = ui.room_mut();
     room.follow.let_go();
     room.choosing = None;
+    room.hold = HoldUi::default();
     room.search = SearchBox::default();
     (room.picked, room.packed, room.band) = (Some(slot.holding), slot.packed, None);
     settle(sim, ui, text);
@@ -2408,6 +2457,9 @@ fn ask_many(view: &BankView, slot: &SlotView, what: Do) -> Option<QuantityOpen> 
 
 /// What the pointer asks of the bank this frame.
 pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Intent> {
+    if let Some(hold) = &view.hold {
+        return bank_hold::pointer(view, hold, ui, p);
+    }
     if p.clicked.is_some() {
         ui.room_mut().follow.rest();
     }
@@ -2466,6 +2518,7 @@ pub fn pointer(view: &BankView, ui: &mut UiState, p: &PointerInput) -> Vec<Inten
     {
         Some(SEARCH_BOX | CLEAR_SEARCH) | None => {}
         Some(SHOW) => ui.says = ui.says.other(),
+        Some(bank_hold::HOLD) => ui.bank.hold.open = view.hold_button.is_some(),
         Some(bank_sort::SORT) => ui.room_mut().sorting = true,
         Some(bank_sort::WAY) => {
             let Sort { by, back } = ui.room().sort;
@@ -2522,7 +2575,10 @@ fn press(view: &BankView, ui: &mut UiState, n: u32) -> Vec<Intent> {
 
 /// Opens the item menu of the slot `n` the pointer is on (a right-click).
 pub fn menu_at(view: &BankView, ui: &mut UiState, n: u16) {
-    if let Some(slot) = view.slot(n).filter(|_| view.select.is_none()) {
+    if let Some(slot) = view
+        .slot(n)
+        .filter(|_| view.select.is_none() && view.hold.is_none())
+    {
         see(ui, slot.seen());
         ui.room_mut().menu = Some(slot.id());
     }

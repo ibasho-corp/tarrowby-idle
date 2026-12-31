@@ -403,6 +403,12 @@ bank-select-sell|cheat_hoard,click_sidebar_bank__button_70__button_71__button_81
 bank-select-loose|cheat_hoard,click_sidebar_bank__button_70__button_74__modal_1__button_71__button_81__modal_0|0.5
 bank-select-bundles|cheat_hoard,click_sidebar_bank__button_70__button_71__button_82|0.2
 bank-select-pantry|cheat_mixed,click_sidebar_pantry__button_70__button_71|0.2
+bank-hold-button|cheat_hoard,cheat_hold,click_sidebar_bank|0.2
+bank-hold|cheat_no_room,cheat_hold,click_sidebar_bank__button_90|0.2
+bank-hold-one|cheat_no_room,cheat_hold,click_sidebar_bank__button_90__slot_3|0.2
+bank-hold-quality|cheat_hold,click_sidebar_bank__button_62__button_90__slot_5|0.2
+bank-hold-throw|cheat_hold,click_sidebar_bank__button_90__slot_3__button_92|0.2
+bank-hold-throw-all|cheat_hold,click_sidebar_bank__button_90__button_94|0.2
 bank-over|cheat_hoard,click_sidebar_bank__slot_4,look_over_slot_10|0.2
 bank-item-menu|cheat_kit_slice,click_sidebar_bank__right_slot_2|0.2
 ranch-fresh|cheat_ranch_new,click_sidebar_ranch|0.2

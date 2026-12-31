@@ -103,16 +103,39 @@ such as antlers and amber.
 
 | What | Proposed [tune] |
 |---|---|
-| Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools, weapons, gear and their single parts take **no slot** (ticket 0722) |
+| Model | one slot per item (per rarity, and per split if you split a stack); stacks are unlimited; tools, weapons, gear and their single parts take **no slot** (ticket 0722), nor do rare things (below) |
 | Start | **64 slots** |
 | Buy more | +8 slots from the Trader, **20c** for the first, ×1.5 each time, up to 20 times (192) |
 | Build more | homestead projects add slots: a storage shed +16 (Carpentry), a stone storehouse +32 (Masonry) |
 | Chests | an oak chest 4 slots, a cedar chest 8; the best eight owned count (`wood.md` §4) |
 | Food and ingredients | in the pantry, which takes no slots (below) |
-| Full bank | gathering takes what fits and leaves the rest behind, says so once and counts it in the away report; it stops with "Bank full" only when nothing it gives has room. Ore waits in its vein. Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
+| Full bank | gathering, mining, harvests and fights go on, and what has no room goes to the hold (below). Crafting and butchering stop, for they use things up. Adding to an existing stack never stops, nor does food |
 
 Built: search, sorting, tabs by kind, lock, sell one or all, sell worse, bundles, choosing many (below). Planned:
 tabs of the player's own, placeholders, splitting a stack, links to the Almanac.
+
+**Rare things take no slot.** Decided: 2026-12-30. A Rare, Masterwork or Fabled stack counts toward no slot,
+used or shown, so a full bank always takes one.
+
+**The hold.** Decided: 2026-12-30. What a full bank has no room for waits in the hold (ticket 0755):
+
+- It takes what is gathered, mined, harvested, felled or collected from animals, a foe's drops, and what
+  is found beside other work. Such work never stops for want of room. Auto-Sell comes first: what it sells never
+  gets there. A great beast's drops all come into the bank, room or not.
+- It has room for **10 kinds** [tune], any amount of each; a kind is what would take one slot. More of a
+  kind that is in it adds to it.
+- What can wait where it is never pushes a kind out: ore in its vein, a grown tree, a ripe crop and what an animal
+  gave wait there while the hold is full and has none of their kind. A notice says so once.
+- What is in it stays as long as the player likes, also while away and while the game is closed.
+- When one kind too many comes, the kind worth least as a whole, by what it would sell for, is thrown away, the new one
+  counted among them. Of two worth the same it is the older. A notice says so and the away report counts it. A
+  pile is told of at once. What goes a few at a time is told of every five minutes [tune], with all that went since.
+- Nothing in it is used by work, sold or bundled, and it counts as owned for nothing. The records count a
+  thing when it is taken into the bank.
+- The player takes one kind into the bank (with a free slot, or a stack of it there), takes all that fits, the oldest
+  first, throws one kind away, or throws all away. Only what the question showed is thrown away: what comes while it
+  is open stays.
+- Time away and time played fill it the same way.
 
 **Tools and gear** (ticket 0722) take no slot, so a full bank never refuses one and never stops the work that
 makes it. Plain copies of one item and rarity (not in use, not locked, never worn down or changed) lie in

@@ -139,6 +139,18 @@ pub fn line(sim: &Sim, def: &ItemDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> Opt
     })
 }
 
+/// What `def` of quality `ql` gives at home, as [`line`] says it with nothing there yet.
+pub fn alone(
+    content: &Content,
+    def: &ItemDef,
+    ql: Ql,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<String> {
+    let gives = at_home(content, def, (ql, Rarity::Common), text, fmt)?;
+    Some(text.ctx().text_with("home.line", &[("gives", &gives)]))
+}
+
 /// The bank's facts of `def` of quality `ql`: how it shoots, and what it gives at
 /// home, where one of quality `best.0` and rarity `best.1` counts.
 pub fn facts(

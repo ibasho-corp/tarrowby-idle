@@ -257,6 +257,9 @@ pub struct RawStart {
     /// Bank slots.
     #[serde(default)]
     pub bank_slots: Option<u16>,
+    /// Kinds the hold has room for.
+    #[serde(default)]
+    pub hold_kinds: Option<u16>,
 }
 
 /// What a new world starts with.
@@ -278,10 +281,15 @@ pub struct StartTuning {
     pub stations: Vec<ProjectId>,
     /// Bank slots.
     pub bank_slots: u16,
+    /// Kinds the hold has room for ([`crate::hold`]).
+    pub hold_kinds: u16,
 }
 
 /// Bank slots when the start part doesn't say.
 pub const BANK_SLOTS: u16 = 24;
+
+/// Kinds the hold has room for when the start part doesn't say.
+pub const HOLD_KINDS: u16 = 10;
 
 /// Builds `raw`.
 pub fn resolve_start(raw: &RawStart, at: &Origin, cx: &mut Cx) -> StartTuning {
@@ -314,6 +322,7 @@ pub fn resolve_start(raw: &RawStart, at: &Origin, cx: &mut Cx) -> StartTuning {
         coins: cx.whole(at, "coins", raw.coins.as_ref()),
         stations: raw.stations.iter().map(|p| cx.project(at, p)).collect(),
         bank_slots: raw.bank_slots.unwrap_or(BANK_SLOTS),
+        hold_kinds: raw.hold_kinds.unwrap_or(HOLD_KINDS),
     }
 }
 

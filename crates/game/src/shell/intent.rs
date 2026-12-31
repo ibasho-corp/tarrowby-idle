@@ -166,6 +166,8 @@ pub enum Intent {
     See(Holding),
     /// Show the bundles of an item in the bank or the pantry, picked.
     Bundles(StackKey),
+    /// Show the bank's hold.
+    Hold,
     /// Show where a thing in use is told of, else the thing in the bank.
     Thing(Holding),
     /// Show the row of the Tools page that tells of a tool in use.
@@ -235,6 +237,7 @@ impl Intent {
                 | Intent::Upgrade(_)
                 | Intent::See(_)
                 | Intent::Bundles(_)
+                | Intent::Hold
                 | Intent::Thing(_)
                 | Intent::Kit(_)
                 | Intent::Road(_)

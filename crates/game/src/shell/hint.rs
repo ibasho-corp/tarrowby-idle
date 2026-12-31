@@ -245,7 +245,9 @@ fn bank_button(item: u32, bank: &BankView, text: &Text<'_>) -> Option<String> {
 fn tray(item: u32, bank: &BankView, text: &Text<'_>) -> Option<String> {
     let slot = bank.slot(u16::try_from(item).ok()?)?;
     // check-text: not player text, text keys
-    let does = text.get(if slot.has(SlotMark::InUse) {
+    let does = text.get(if bank.hold.is_some() {
+        "hint.slot_hold"
+    } else if slot.has(SlotMark::InUse) {
         "hint.slot_used"
     } else {
         "hint.slot"

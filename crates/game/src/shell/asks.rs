@@ -44,6 +44,8 @@ pub enum Loss {
     Burnt,
     /// An animal.
     Animal,
+    /// What is in the hold, for nothing.
+    Thrown,
 }
 
 /// What went on for less than this, a game or a load, has nothing to lose yet
@@ -96,6 +98,12 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
         Command::Bank(BankCmd::SellBundles { key, .. }) => {
             (key.rarity != Rarity::Common).then_some(Loss::Rare)
         }
+        // One kind or all: whatever of it is there still.
+        Command::Bank(BankCmd::Throw(kinds)) => {
+            let there = |key: &StackKey| world.bank.hold.iter().any(|(held, _)| held == key);
+            let goes = kinds.iter().any(|(key, count)| *count > 0 && there(key));
+            goes.then_some(Loss::Thrown)
+        }
         // The bank offers it for what is poorer than the best of its kind, and it
         // leaves what is rare, locked or in use.
         Command::Bank(BankCmd::SellBelow { .. }) => None,
@@ -115,7 +123,9 @@ pub fn loss(sim: &Sim, command: &Command) -> Option<Loss> {
             | BankCmd::Bundle { .. }
             | BankCmd::BundleOf { .. }
             | BankCmd::BreakUp { .. }
-            | BankCmd::BundleMany(_),
+            | BankCmd::BundleMany(_)
+            | BankCmd::Take(_)
+            | BankCmd::TakeAll,
         )
         | Command::Body(BodyCmd::AutoEat { .. })
         | Command::Farm(

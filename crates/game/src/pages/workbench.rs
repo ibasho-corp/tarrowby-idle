@@ -248,6 +248,10 @@ pub struct RecipeDetail {
     /// do, for gear; what a cure does; what else a thing does, at home or as a
     /// bow.
     pub food: Option<String>,
+    /// What a thing loaded does at home, without what the best there does: for a sheet
+    /// with no room for both.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub food_alone: Option<String>,
     /// The project it builds, whose parts stand where others say what sets
     /// their quality.
     pub project: Option<ProjectView>,
@@ -1104,6 +1108,13 @@ fn detail(
             let said: Vec<String> = metal.into_iter().chain(line).collect();
             (!said.is_empty()).then(|| said.join(" · "))
         }),
+        food_alone: def
+            .outputs
+            .first()
+            .filter(|_| load.is_some())
+            .and_then(|o| {
+                super::goods::alone(content, content.items.get(o.item), plan.ql.1, text, fmt)
+            }),
         project,
         uses: uses(sim, def, text),
         pick: None,

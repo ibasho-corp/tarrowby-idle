@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rules::away::AwayReport;
-use rules::bank_cmd::BankCmd;
+use rules::bank_cmd::{self, BankCmd};
 use rules::cheat::CheatCmd;
 use rules::content::Content;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
@@ -21,7 +21,7 @@ use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ItemId, Table};
 use rules::in_use::{InUse, Role, Thing};
 use rules::projects::ProjectCmd;
-use rules::state::{ImproveStep, Rarity, StackKey, Until};
+use rules::state::{ImproveStep, Lot, Rarity, Stack, StackKey, Until};
 use rules::units::{Mult, Pts, Ql};
 use rules::{Command, Holding, InstanceId, Sim};
 
@@ -271,6 +271,9 @@ pub const HOMESTEAD_LIT: &str = "cheat_homestead_lit";
 /// No slot free in the bank.
 // check-text: not player text, a debug channel's id
 pub const FULL_BANK: &str = "cheat_no_room";
+/// The hold full, of kinds the bank has none of.
+// check-text: not player text, a debug channel's id
+pub const HOLD: &str = "cheat_hold";
 /// No log left in the bank: the forge's fire has nothing it burns unasked.
 // check-text: not player text, a debug channel's id
 pub const NO_LOGS: &str = "cheat_no_logs";
@@ -350,7 +353,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 71] = [
+pub const ALL: [&str; 72] = [
     LESSONS,
     LESSONS_LAST,
     LESSONS_ALL,
@@ -415,6 +418,7 @@ pub const ALL: [&str; 71] = [
     HOMESTEAD_RARE,
     HOMESTEAD_LIT,
     FULL_BANK,
+    HOLD,
     NO_LOGS,
     // After the levels that open the places.
     CAMP,
@@ -560,6 +564,27 @@ fn lot_of(item: ItemId, (ql, count): (u32, u32)) -> Command {
         ql: Ql(ql),
         best: Ql(ql),
     })
+}
+
+/// What [`HOLD`] does: two in three of the kinds it puts there are of quite another
+/// amount and quality.
+fn hold(sim: &mut Sim) {
+    let content = &sim.content;
+    let bank = &mut sim.world.bank;
+    let kinds = content.items.iter().filter(|(item, def)| {
+        let plain = def.stack && !content.in_pantry(*item);
+        plain && bank_cmd::sold(content, *item) && bank.plain(*item) == 0
+    });
+    // Far from one another in the list: not ten kinds of the same.
+    let kinds = kinds.step_by(9).zip(LOTS.into_iter().cycle());
+    let kinds = kinds.map(|((item, _), (ql, count))| {
+        let lot = Lot::of(count.into(), Ql(ql));
+        let units = Stack::of_lots(lot, &[lot], Ql(ql));
+        (StackKey::common(item), units)
+    });
+    let most = usize::from(content.tuning.start.hold_kinds);
+    let kinds: Vec<_> = kinds.take(most).collect();
+    bank.hold = kinds;
 }
 
 /// What [`FARM_SHORT`] does.
@@ -2091,6 +2116,10 @@ pub fn run(session: &mut Session, id: &str) {
     if id == FULL_BANK {
         let used = session.sim.world.bank.used(&session.sim.content);
         session.sim.world.bank.slots = used;
+        return;
+    }
+    if id == HOLD {
+        hold(&mut session.sim);
         return;
     }
     if id == INGREDIENTS {

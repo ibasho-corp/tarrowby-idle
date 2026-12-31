@@ -284,11 +284,12 @@ pub struct ModalView {
 impl AwayView {
     /// The lists told on the left: what came in and went out. The others, what was learned, are on the right.
     // check-text: not player text, the lists' ids
-    const THINGS: [&'static str; 10] = [
+    const THINGS: [&'static str; 11] = [
         "in_use",
         "pets",
         "came",
         "found",
+        "hold",
         "homestead",
         "roads",
         "upgraded",
@@ -521,6 +522,9 @@ pub struct AwayRow {
     /// A click goes there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lack: Option<NeedView>,
+    /// Whether a click goes to the bank's hold.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hold: bool,
 }
 
 /// A yes or no question: Yes, then No.

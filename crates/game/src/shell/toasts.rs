@@ -201,6 +201,8 @@ pub enum Part {
     OutOfCure(String),
     /// Something of the player's is out: the arrows. In words.
     Gone(String),
+    /// What went to the bank's hold or was thrown away, in words: a click goes there.
+    Hold(String),
     /// A command was refused: why, in words.
     Refused(String),
     /// Crops are ripe: their names, each once.
@@ -273,6 +275,7 @@ impl Part {
             | Part::MealOver(_)
             | Part::OutOfCure(_)
             | Part::Gone(_)
+            | Part::Hold(_)
             | Part::Told(..)
             | Part::Refused(_)
             | Part::Failed(..) => "page.log",
@@ -334,6 +337,7 @@ impl Part {
             | Part::MealOver(_)
             | Part::OutOfCure(_)
             | Part::Gone(_)
+            | Part::Hold(_)
             | Part::Failed(..) => ToastKind::Stopped,
             Part::Refused(_)
             | Part::CantRestore(..)
@@ -584,6 +588,7 @@ impl Tally {
             | Part::OutOfCure(_)
             | Part::TookOver(_)
             | Part::Gone(_)
+            | Part::Hold(_)
             | Part::Refused(_)
             | Part::Ripe(_)
             | Part::Built(_)
@@ -866,6 +871,7 @@ impl Toasts {
             }
             Part::TookOver(news) => return Some(Intent::Thing(news.what)),
             Part::Coat(.., species) => return Some(Intent::Coats(*species)),
+            Part::Hold(_) => return Some(Intent::Hold),
             _ => return None,
         };
         let place = &all.first()?.place;
@@ -1180,7 +1186,8 @@ fn event_icon(event: &Event, content: &rules::Content) -> Option<String> {
         | Event::Rarity { item, .. }
         | Event::NotPassed { item }
         | Event::RareLeft { item, .. }
-        | Event::LeftBehind { item, .. }
+        | Event::Held { item, .. }
+        | Event::ThrownAway { item, .. }
         | Event::WareUsed { item }
         | Event::Improved { item, .. }
         | Event::Restored { item, .. }
@@ -1514,6 +1521,20 @@ fn away_parts(
         };
         parts.push((part, def.icon.clone()));
     }
+    // In the words of the report's own rows.
+    let held = report.held.iter().map(|kind| ("away.held", kind));
+    let thrown = report.thrown_away.iter();
+    let thrown = thrown.map(|kind| ("away.thrown_away", kind));
+    for (what, (&id, count)) in held.chain(thrown) {
+        let (item, what) = (item_name(content, id, text), text.get(what));
+        let words = [
+            ("item", &item as _),
+            ("n", &count as _),
+            ("what", &what as _),
+        ];
+        let part = Part::Hold(text.ctx().text_with("toast.away_hold", &words));
+        parts.push((part, content.items.get(id).icon.clone()));
+    }
     for (&skill, (before, after)) in &report.skills {
         if after.whole() > before.whole() {
             let def = content.skills.get(skill);
@@ -1726,17 +1747,19 @@ fn homestead(news: &ProjectEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
 }
 
 /// What a toast or the log says of `event`, if it is about luck, rare
-/// things or what was left behind.
+/// things or what had no room.
 fn of_luck(event: &Event, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     let item = |id| text.get(&format!("item.{}", sim.content.items.get(id).id));
     Some(match event {
         Event::TookOver { role, from, to } => took_over(sim, role, (from, to), text),
-        Event::LeftBehind { item: id, .. } => {
+        Event::Held { item: id, .. } => {
             let item = item_in_line(&sim.content, *id, text);
-            let words = text
-                .ctx()
-                .text_with("toast.left_behind", &[("item", &item)]);
-            Part::Gone(words)
+            Part::Hold(text.ctx().text_with("toast.held", &[("item", &item)]))
+        }
+        Event::ThrownAway { item: id, count } => {
+            let item = item_in_line(&sim.content, *id, text);
+            let words = [("n", &count as _), ("item", &item as _)];
+            Part::Hold(text.ctx().text_with("toast.thrown_away", &words))
         }
         Event::AutoSold {
             item: id,
@@ -1925,6 +1948,7 @@ fn lines(part: &Part, text: &Text<'_>) -> Vec<String> {
         Part::Opened(all) => all,
         Part::Beast(_, at, _) => return vec![at.clone()],
         Part::Coat(_, under, _) => return vec![under.clone()],
+        Part::Hold(_) => return vec![text.get("page.bank")],
         Part::TookOver(news) => {
             let gives = news.gives.iter().cloned();
             return [news.instead.clone()].into_iter().chain(gives).collect();
@@ -2027,6 +2051,7 @@ pub fn words(part: &Part, text: &Text<'_>, fmt: &Fmt) -> String {
         | Part::Camp(words, ..)
         | Part::Treasure(words)
         | Part::Gone(words)
+        | Part::Hold(words)
         | Part::Told(words, _) => words.clone(),
         Part::Coins(delta) => {
             let coins = Fmt::purse(delta.unsigned_abs());

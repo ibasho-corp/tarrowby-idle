@@ -101,21 +101,22 @@ fn gathering_and_cooking_food_go_on_with_a_full_bank() {
     let events = work(&mut sim, "cook_stew", 9).unwrap();
     assert_eq!(stopped(&events), Some(&StopReason::UntilMet));
     assert_eq!(held(&sim, "stew"), 9);
-    // What the bank keeps is still refused.
-    assert_eq!(work(&mut sim, "fell_birch", 1), Err(Refusal::BankFull));
+    // What the bank keeps goes to the hold.
+    work(&mut sim, "fell_birch", 1).unwrap();
+    assert_eq!(held(&sim, "log_birch"), 0);
 }
 
 #[test]
-fn a_walk_with_a_full_bank_leaves_the_twigs_and_brings_the_herbs() {
+fn a_walk_with_a_full_bank_holds_the_twigs_and_brings_the_herbs() {
     let mut sim = full();
     let events = work(&mut sim, "forage", 999).unwrap();
     assert_eq!(stopped(&events), Some(&StopReason::UntilMet));
-    let left = |e: &&Event| matches!(e, Event::LeftBehind { .. });
+    let left = |e: &&Event| matches!(e, Event::Held { .. });
     assert!(events.iter().filter(left).count() > 100);
     let found = held(&sim, "thyme");
     assert!(found > 500, "{found}");
     assert_eq!(held(&sim, "twig"), 0);
-    // With a stack of twigs to add to, none is left.
+    // With a stack of twigs to add to, none goes there.
     let (twig, content) = (item(&sim, "twig"), sim.content.clone());
     sim.world.grant(&content, twig, 1, QL);
     let events = work(&mut sim, "forage", 200).unwrap();
@@ -140,7 +141,7 @@ fn a_full_bank_still_buys_food_and_no_more() {
 }
 
 #[test]
-fn a_fight_with_a_full_bank_leaves_behind_only_what_the_bank_keeps() {
+fn a_fight_with_a_full_bank_holds_only_what_the_bank_keeps() {
     let mut content = (*with_pantry()).clone();
     let (salt, _) = content.items.find("salt").unwrap();
     let rows = content.loot.iter().map(|(_, def)| {
@@ -166,7 +167,7 @@ fn a_fight_with_a_full_bank_leaves_behind_only_what_the_bank_keeps() {
         for _ in 0..600 {
             events.extend(sim.apply(&Command::Advance { steps: 60 }).unwrap());
         }
-        let left = |e: &&Event| matches!(e, Event::LeftBehind { .. });
+        let left = |e: &&Event| matches!(e, Event::Held { .. });
         assert_eq!(stopped(&events), None);
         (held(&sim, "salt"), events.iter().filter(left).count())
     };

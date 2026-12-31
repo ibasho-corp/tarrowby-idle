@@ -225,16 +225,16 @@ fn until_count_stops_after_that_many() {
 }
 
 #[test]
-fn a_full_bank_refuses_and_stops() {
+fn a_full_bank_stops_no_gathering() {
     let mut sim = sim();
     let fell = action(&sim, "fell_birch");
     sim.world.bank.slots = 0;
-    assert_eq!(sim.check(&start(fell)), Err(Refusal::BankFull));
+    assert_eq!(sim.check(&start(fell)), Ok(()));
     sim.world.bank.slots = 1;
     sim.apply(&start(fell)).unwrap();
     sim.apply(&Command::Advance { steps: 720 }).unwrap();
     assert!(matches!(sim.world.activity, Activity::Working(_)));
-    // The oak log's stack takes the last slot: the birch logs stop.
+    // The oak log's stack takes the last slot: the birch logs go to the hold.
     let oak = item(&sim, "log_oak");
     sim.world
         .bank
@@ -242,13 +242,11 @@ fn a_full_bank_refuses_and_stops() {
     sim.world
         .bank
         .take(StackKey::common(item(&sim, "log_birch")), 2);
-    let events = sim.apply(&Command::Advance { steps: 360 }).unwrap();
-    assert_eq!(
-        events,
-        vec![Event::Stopped {
-            why: StopReason::BankFull
-        }]
-    );
+    let events = sim.apply(&Command::Advance { steps: 3_600 }).unwrap();
+    let birch = item(&sim, "log_birch");
+    let held = |e: &Event| matches!(e, Event::Held { item, .. } if *item == birch);
+    assert!(events.iter().any(held), "{events:?}");
+    assert!(matches!(sim.world.activity, Activity::Working(_)));
 }
 
 #[cfg(feature = "cheats")]
@@ -260,7 +258,7 @@ fn a_cheat_gives_food_to_a_full_bank_and_nothing_else() {
     sim.world.bank.slots = sim.world.bank.used(&sim.content);
     for (name, fits) in [("salt", Ok(())), ("stone", Err(Refusal::BankFull))] {
         let item = item(&sim, name);
-        let (rarity, ql) = (rules::state::Rarity::Rare, Ql(200_000));
+        let (rarity, ql) = (rules::state::Rarity::Common, Ql(200_000));
         let grant = CheatCmd::Grant { item, count: 2, ql };
         let stock = CheatCmd::Stock {
             item,
@@ -273,6 +271,15 @@ fn a_cheat_gives_food_to_a_full_bank_and_nothing_else() {
             let done = sim.apply(&Command::Cheat(cheat)).map(|_| ());
             assert_eq!(done, fits, "{name}");
         }
+        // A rare one takes no slot.
+        let rare = CheatCmd::Stock {
+            item,
+            rarity: rules::state::Rarity::Rare,
+            count: 2,
+            ql,
+            best: ql,
+        };
+        assert!(sim.apply(&Command::Cheat(rare)).is_ok(), "{name}");
     }
 }
 

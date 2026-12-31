@@ -911,6 +911,12 @@ fn away_row(kit: &mut Kit<'_>, row: &AwayRow, r: PxRect) {
 /// What of `row`, small from `(x, y)` in `room`, and the coins it was sold for after it.
 fn told(kit: &mut Kit<'_>, row: &AwayRow, (x, y): (i32, i32), room: i32) {
     let (face, ink) = (Face::Note, Ink::ScriptDim);
+    if row.hold {
+        let end = kit.link(face, &row.value, (x, y), ink);
+        let tall = kit.line_height(face);
+        let at = Rect::new(x - 4, y - 2, end - x + 8, tall + 4);
+        return kit.link_to(at, (widget::MODAL, hit::HOLD));
+    }
     let Some(paid) = row.paid else {
         kit.need_line(row.lack.as_ref(), &row.value, (face, ink), (x, y), room);
         return;

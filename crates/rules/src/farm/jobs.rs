@@ -7,6 +7,7 @@ use crate::content::Content;
 use crate::content::kinds::action::{ActionDef, Input};
 use crate::event::{Event, Sink};
 use crate::gear;
+use crate::hold;
 use crate::ids::{ActionId, CropId, ItemId, ToolKind};
 use crate::improve;
 use crate::loot;
@@ -99,7 +100,8 @@ pub fn seed(content: &Content, world: &World, plot: &Plot, crop: CropId) -> Opti
     Some(Seed::Held(of_stack(&world.bank, key, def.seed, way)))
 }
 
-/// Whether what `crop` gives has room, whichever stack its quality puts it in.
+/// Whether what `crop` gives has room, in the bank or the hold, whichever stack its
+/// quality puts it in.
 fn room(content: &Content, bank: &Bank, crop: CropId) -> bool {
     let item = content.crops.get(crop).item;
     let tiers = 0..=u8::from(bank.splits.contains_key(&item));
@@ -107,7 +109,7 @@ fn room(content: &Content, bank: &Bank, crop: CropId) -> bool {
         tier,
         ..StackKey::common(item)
     });
-    keys.all(|key| bank.has_room_for(content, key))
+    keys.all(|key| hold::takes(content, bank, [key]))
 }
 
 /// What `plot` asks for once what grows there is looked after.
@@ -640,7 +642,7 @@ fn gather(
             tier: world.bank.tier_of(old.plant, old_ql),
             ..StackKey::common(old.plant)
         };
-        // The harvest was promised its place.
+        // The harvest comes before it.
         let bank = &world.bank;
         let harvest = StackKey {
             tier: bank.tier_of(def.item, ql),
@@ -670,14 +672,7 @@ fn gather(
     row.last = Some(crop);
     let put = if keeps { count - sown } else { count };
     if put > 0 {
-        let key = world.bank.put(def.item, Rarity::Common, put, ql);
-        world.stats.got = world.stats.got.saturating_add(put);
-        records::got(world, def.item, put, ql);
-        sink.push(Event::Got {
-            key,
-            count: put,
-            ql,
-        });
+        hold::bring_in(content, world, (def.item, ql), put, sink);
     }
     records::did(world, "harvest");
     sink.push(Event::Farm(FarmEvent::Harvest {

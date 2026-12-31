@@ -643,9 +643,9 @@ pub(crate) fn freed_by_load(sim: &Sim, action: ActionId) -> u64 {
     for (key, _, n) in bands {
         *taken.entry(key).or_default() += n;
     }
-    let slotted = taken
-        .iter()
-        .filter(|(key, n)| !sim.content.in_pantry(key.item) && sim.world.bank.count(**key) <= **n);
+    let slotted = taken.iter().filter(|(key, n)| {
+        Bank::takes_slot(&sim.content, **key) && sim.world.bank.count(**key) <= **n
+    });
     slotted.count() as u64
 }
 

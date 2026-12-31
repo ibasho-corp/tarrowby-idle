@@ -118,8 +118,8 @@ pub fn is(view: &ShellView, on: Hit) -> bool {
         }
         PageView::Almanac(page) => book::off(page, on.item),
         PageView::Bank(page) => {
-            if let Some(select) = &page.select {
-                return select.off(on.item);
+            if let Some(off) = page.off(on.item) {
+                return off;
             }
             let button = !matches!(on.item, bank::SEARCH_BOX | CLEAR_SEARCH);
             let detail = page.detail.as_ref().filter(|_| button);

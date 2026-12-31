@@ -473,7 +473,11 @@ pub fn build(
                 icon: IconRef::new(format!("page.{}", fixed.id())),
                 name: text.get(&format!("page.{}", fixed.id())),
                 current: page == fixed,
-                ready: *fixed == PageRef::Homestead && homestead::any_waits(sim),
+                ready: match fixed {
+                    PageRef::Bank => !sim.world.bank.hold.is_empty(),
+                    PageRef::Homestead => homestead::any_waits(sim),
+                    _ => false,
+                },
                 locked: closed::opens(sim, fixed, text),
                 ..SidebarRow::default()
             },

@@ -320,7 +320,9 @@ fn a_full_bank_still_takes_a_find_and_work_goes_on() {
     while found.is_empty() {
         found = finds(&lucky(&mut sim, 60));
     }
-    assert_eq!(sim.world.bank.used(&sim.content), sim.world.bank.slots + 1);
+    let rare = |key: &rules::state::StackKey| !key.is_plain();
+    assert!(sim.world.bank.stacks.keys().any(rare));
+    assert_eq!(sim.world.bank.used(&sim.content), sim.world.bank.slots);
     assert!(matches!(sim.world.activity, Activity::Working(_)));
 }
 

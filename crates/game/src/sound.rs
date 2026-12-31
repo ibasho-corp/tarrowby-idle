@@ -577,7 +577,8 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Whole { .. }
         | Event::Got { .. }
         | Event::Made { .. }
-        | Event::LeftBehind { .. }
+        | Event::Held { .. }
+        | Event::ThrownAway { .. }
         | Event::WareUsed { .. }
         | Event::Used { .. }
         | Event::Restored { .. }

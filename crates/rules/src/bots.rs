@@ -93,7 +93,7 @@ use crate::roads::RoadEvent;
 use crate::settings::SettingCmd;
 use crate::shop::ShopCmd;
 use crate::sim::Sim;
-use crate::state::{Activity, ImproveStep, Pick, Rarity, StackKey, Until};
+use crate::state::{Activity, Bank, ImproveStep, Pick, Rarity, StackKey, Until};
 use crate::trade;
 use crate::units::{Chance, Coins, Pts, Ql, Steps, Worth};
 use crate::veins;
@@ -1251,9 +1251,9 @@ impl Bot {
         }
         self.buy(|give| matches!(give, Give::BankSlots(_)))
             .or_else(|| {
-                // What the pantry keeps takes no slot: selling it frees none.
+                // What the pantry keeps or is rare takes no slot: selling it frees none.
                 let stacks = bank.stacks.iter();
-                let held = stacks.filter(|(key, _)| !content.in_pantry(key.item));
+                let held = stacks.filter(|(key, _)| Bank::takes_slot(content, **key));
                 let mut held: Vec<_> = held.map(|(key, s)| (Reverse(s.count), *key)).collect();
                 held.sort_unstable();
                 let goes = |key: &StackKey| self.sells_out(*key);

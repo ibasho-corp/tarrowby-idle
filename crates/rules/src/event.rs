@@ -73,11 +73,19 @@ pub enum Event {
         /// Its quality.
         ql: Ql,
     },
-    /// Something found, gathered or dropped had no room and was left behind.
-    LeftBehind {
+    /// Something found, gathered or dropped had no room in the bank and is in the
+    /// hold ([`crate::hold`]). `Got` says it again once it is taken.
+    Held {
         /// The item.
         item: ItemId,
-        /// How many.
+        /// How many came.
+        count: u64,
+    },
+    /// The hold had one kind too many: all of this one, worth the least, is gone.
+    ThrownAway {
+        /// The item.
+        item: ItemId,
+        /// How many there were.
         count: u64,
     },
     /// Items were used up by an action.

@@ -401,7 +401,7 @@ fn all_it_leaves_comes_in_with_no_room_for_it() {
     run(&mut sim, &command);
     let mut all = All::default();
     combat::struck(&mut sim, Ql(u32::MAX / 2), &mut all);
-    let left = |e: &Event| matches!(e, Event::LeftBehind { .. });
+    let left = |e: &Event| matches!(e, Event::Held { .. } | Event::ThrownAway { .. });
     assert!(!all.0.iter().any(left), "{:?}", all.0);
     let scale = content.items.names.get("scale").unwrap();
     let held = sim.world.bank.stacks_of(scale).map(|(_, s)| s.count);

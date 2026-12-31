@@ -34,6 +34,15 @@ use super::news::News;
 use super::scroll::Grab;
 use super::toasts::Toasts;
 
+/// What the full hold threw away of an item.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lost {
+    /// The units not told of yet.
+    pub untold: u64,
+    /// The step from which they are told of.
+    pub next: u64,
+}
+
 /// What the shell shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UiState {
@@ -124,9 +133,8 @@ pub struct UiState {
     pub stopped: Option<StopReason>,
     /// The pets that came and whose card is still to open, in order.
     pub pets: VecDeque<SkillId>,
-    /// What was left behind for want of room, told already: news again once
-    /// some of it came in.
-    pub left_behind: BTreeSet<ItemId>,
+    /// What the full hold threw away of each item, until it has room again.
+    pub thrown: BTreeMap<ItemId, Lost>,
     /// What is said in a box once nothing else is open.
     pub later: Option<String>,
     /// Another window has the game: this one holds still.
@@ -237,7 +245,7 @@ impl UiState {
             notice: None,
             stopped: None,
             pets: VecDeque::new(),
-            left_behind: BTreeSet::new(),
+            thrown: BTreeMap::new(),
             later: None,
             elsewhere: false,
             opened: None,

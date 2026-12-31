@@ -165,6 +165,7 @@ pub fn save(made: Made) -> SaveFile {
                 ..maxed_stacks(200)
             },
             bundles: Vec::new(),
+            hold: maxed_stacks(10),
         },
         equipped: (0..16)
             .map(|i| (format!("slot_{i:02}_left_hand"), u32::MAX - i))

@@ -296,6 +296,47 @@
                 Is("/scene/data/page/Bank/select/does/1/enabled", "false"),
             ],
         ),
+        // Ticket 0756: what is mined with a full bank waits in the hold, which has no room
+        // to give it to until slots are bought there.
+        (
+            name: "what a full bank has no room for waits in the hold",
+            steps: [
+                act("Confirm"), debug("cheat_no_room"), wait(0.1),
+                debug("click_sidebar_mining__card_0"), wait(12),
+                debug("click_sidebar_bank__button_90__slot_0"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/page/Bank/used/0", "1"),
+                Is("/scene/data/page/Bank/hold/does/0/enabled", "false"),
+                Is("/scene/data/page/Bank/hold/why", "No free slot"),
+            ],
+        ),
+        (
+            name: "with slots bought the kind in the hold is taken",
+            steps: [
+                act("Confirm"), debug("cheat_no_room"), wait(0.1),
+                debug("click_sidebar_mining__card_0"), wait(12),
+                debug("click_sidebar_bank__button_90__button_95__offer_1__modal_4"), wait(0.2),
+                debug("click_sidebar_bank__button_90__slot_0__button_91"), wait(0.2),
+            ],
+            expect: [
+                Exists("/scene/data/page/Bank/ledger"),
+                Is("/scene/data/sidebar/rows/0/id", "bank"),
+                Is("/scene/data/page/Bank/whole", "true"),
+            ],
+        ),
+        (
+            name: "a kind in the hold is thrown away after one question",
+            steps: [
+                act("Confirm"), debug("cheat_hold"), wait(0.1),
+                debug("click_sidebar_bank__button_90__slot_0__button_92__modal_0"), wait(0.2),
+            ],
+            expect: [
+                Is("/scene/data/page/Bank/used/0", "9"),
+                Is("/scene/data/page/Bank/hold/does/1/enabled", "false"),
+                Is("/scene/data/sidebar/rows/0/ready", "true"),
+            ],
+        ),
         // Ticket 0406: a click on an offer opens its picker, whose Buy (its
         // fifth button) buys one lot of bank slots.
         (

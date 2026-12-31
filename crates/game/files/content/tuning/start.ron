@@ -18,4 +18,6 @@
     coins: "50.00c",
     stations: ["forge", "anvil", "campfire", "charcoal_yard", "tanning_pit", "jar_shelf"],
     bank_slots: 64,
+    // What a full bank has no room for: so many kinds, any amount of each.
+    hold_kinds: 10,
 ))])
