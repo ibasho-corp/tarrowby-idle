@@ -10,8 +10,8 @@
 //! on a creature under it that one (`FightCmd::Engage`); on a style fights
 //! that way; Flee stops the fight (`FightCmd::Flee`). Every one is a hit the
 //! painter records (`PLACE`, `CREATURE`, `BUTTON`). What the pointer is over
-//! in the list is told of in the foe's place ([`CombatView::preview`]), unless
-//! it is fought: then the foe itself stands there.
+//! in the list is told of in the foe's place ([`CombatView::preview`]), but not
+//! while a fight runs: that place is the fight's then, whatever the pointer does.
 //!
 //! The world keeps no history of a fight, so the shell hands each frame's
 //! events to [`note`], which keeps in [`LootLine`] the last kill's drops,
@@ -611,7 +611,7 @@ pub struct CombatView {
     pub you: YouView,
     /// The fight.
     pub fight: Option<FightView>,
-    /// The creature of the list the pointer is over.
+    /// The creature of the list the pointer is over, while no fight runs.
     pub preview: Option<FoeView>,
     /// While dead: the time until the character is back.
     pub dead: Option<BarView>,
@@ -1250,13 +1250,12 @@ fn mark_best(foes: &mut [FoeRow], text: &Text<'_>) {
     }
 }
 
-/// Whether the fight under way, or the one a dead character goes back to, is the
-/// answer to a click on `creature` in `area`: its foe, or one that may come.
-fn is_fought(sim: &Sim, area: AreaId, creature: CreatureId) -> bool {
-    let (Activity::Fighting(fight)
-    | Activity::Dead {
+/// Whether the fight a dead character goes back to is the answer to a click on
+/// `creature` in `area`: its foe, or one that may come.
+fn goes_back_to(sim: &Sim, area: AreaId, creature: CreatureId) -> bool {
+    let Activity::Dead {
         fight: Some(fight), ..
-    }) = &sim.world.activity
+    } = &sim.world.activity
     else {
         return false;
     };
@@ -1264,9 +1263,9 @@ fn is_fought(sim: &Sim, area: AreaId, creature: CreatureId) -> bool {
     foe == Some(creature) || (fight.area == area && fight.pick.is_none_or(|pick| pick == creature))
 }
 
-/// The creature of `place`, at `row` of the path, the pointer is `over`: none that is
-/// fought, whose own wounds and swings the panel shows. The pointer rests on it after
-/// the click that began the fight.
+/// The creature of `place`, at `row` of the path, the pointer is `over`. None while a
+/// fight runs, its rests and waits among it: the panel shows that fight alone, with the
+/// foe's own wounds, wherever the pointer rests.
 fn preview(
     sim: &Sim,
     (row, place): (usize, &AreaRow),
@@ -1274,13 +1273,16 @@ fn preview(
     text: &Text<'_>,
     fmt: &Fmt,
 ) -> Option<FoeView> {
+    if matches!(sim.world.activity, Activity::Fighting(_)) {
+        return None;
+    }
     let over = over.filter(|h| h.widget == widget::CREATURE.0)?;
     let (at, slot) = untarget(over.item);
     let foe = place.foes.get(slot.checked_sub(1)?);
     let creature = CreatureId(foe.filter(|_| at == row)?.creature);
     // The one fought is shown whole on its own tab.
     if places::bout(sim).is_some_and(|here| here.creature == creature)
-        || is_fought(sim, AreaId(place.area), creature)
+        || goes_back_to(sim, AreaId(place.area), creature)
     {
         return None;
     }

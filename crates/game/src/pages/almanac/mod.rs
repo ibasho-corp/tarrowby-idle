@@ -913,14 +913,14 @@ impl Writer<'_> {
         }
         let lines = lines.into_iter();
         let lines = lines.map(|(of, line)| (Entry::Item(of), String::new(), line));
-        self.section("almanac.by_material", lines)
+        self.section("almanac.metal_bonus", lines)
     }
 
     /// On the page of a lump: what its metal gives tools, blades, hammers, armor and traps.
     /// Each leads to the first thing of the kind.
     // check-text: not a data name, text keys
     fn material_gives(&self, item: ItemId) -> Section {
-        let mut out = self.section("almanac.metal_gives", []);
+        let mut out = self.section("almanac.metal_bonus", []);
         let content = &self.sim.content;
         let def = content.items.get(item);
         let lump = def.tags.iter().any(|tag| content.tags.name(*tag) == "lump");

@@ -145,8 +145,10 @@ fn a_page_never_repeats_its_items_name() {
         for recipe in &page.recipes {
             assert_ne!(recipe.name, page.name);
         }
-        // Not even as a thing of itself, but where it is measured by the others.
-        let measured = |key| key == "almanac.by_material";
+        // Not even as a thing of itself, but where it is measured by the others: a lump
+        // isn't, whose list says what it gives other things.
+        let lump = is_lump(content, entry);
+        let measured = |key| key == METAL && !lump;
         for section in page.sections.iter().filter(|s| !measured(s.key)) {
             assert!(
                 section.rows.iter().all(|r| r.leads != entry),
@@ -652,6 +654,18 @@ fn related_items_go_together() {
     assert_eq!(tie("bandage", "nettle_mitts"), None);
 }
 
+/// The list of what each metal gives a thing, and on a lump's page what its metal gives.
+const METAL: &str = "almanac.metal_bonus";
+
+/// Whether `entry` is a lump of a metal.
+fn is_lump(content: &Content, entry: Entry) -> bool {
+    let Entry::Item(item) = entry else {
+        return false;
+    };
+    let mut tags = content.items.get(item).tags.iter();
+    tags.any(|tag| content.tags.name(*tag) == "lump")
+}
+
 /// What the rows of the list `key` of `page` lead to, and what each says.
 fn told(page: &Page, key: &str) -> Vec<(Entry, String)> {
     let all = page.sections.iter().filter(|s| s.key == key);
@@ -689,7 +703,7 @@ fn what_each_metal_gives_is_told() {
     let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
     let pages = pages(&ctx, &Almanac::of(content), &fresh(content));
     let id = |name: &str| content.items.names.get(name).unwrap();
-    let list = |name: &str| told(&pages[&Entry::Item(id(name))], "almanac.by_material");
+    let list = |name: &str| told(&pages[&Entry::Item(id(name))], METAL);
     let metals = ["iron", "bronze", "steel", "folded_steel", "sky_steel"];
 
     // A weapon and a piece of armor: against the iron one, by every number it has.
@@ -774,7 +788,13 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
     let pages = pages(&ctx, &Almanac::of(content), &fresh(content));
     let (mut lists, mut lumps, mut said) = (0, 0, BTreeMap::new());
     for (entry, page) in &pages {
-        let lines = told(page, "almanac.by_material");
+        // One list of it on a page, under one heading.
+        let headed = page.sections.iter().filter(|s| s.key == METAL).count();
+        assert!(headed <= 1, "{}: {headed}", page.name);
+        if is_lump(content, *entry) {
+            continue;
+        }
+        let lines = told(page, METAL);
         let Some((first, line)) = lines.first() else {
             continue;
         };
@@ -789,11 +809,8 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
         assert_eq!(twice, None, "{}", page.name);
         said.insert(*entry, line.clone());
     }
-    for (entry, page) in &pages {
-        let rows = page
-            .sections
-            .iter()
-            .filter(|s| s.key == "almanac.metal_gives");
+    for (entry, page) in pages.iter().filter(|(e, _)| is_lump(content, **e)) {
+        let rows = page.sections.iter().filter(|s| s.key == METAL);
         for row in rows.flat_map(|s| &s.rows) {
             lumps += 1;
             let (Entry::Item(lump), Entry::Item(first)) = (*entry, row.leads) else {
@@ -840,7 +857,7 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
     let id = |name: &str| Entry::Item(content.items.names.get(name).unwrap());
     let kinds = |name| -> Vec<&str> {
         let lists = pages[&id(name)].sections.iter();
-        let mut lists = lists.filter(|s| s.key == "almanac.metal_gives");
+        let mut lists = lists.filter(|s| s.key == METAL);
         lists
             .next()
             .map_or_default(|s| s.rows.iter().map(|r| &*r.name).collect())
@@ -852,7 +869,7 @@ fn a_metal_gives_the_same_wherever_it_is_told() {
     assert_eq!(kinds("lump_gold"), [""; 0]);
     // Of one material, or no stronger in any: a shield blocks the same in all metals.
     for one in ["nails", "hedge_bow", "leather_cap", "heater_steel"] {
-        assert_eq!(told(&pages[&id(one)], "almanac.by_material"), [], "{one}");
+        assert_eq!(told(&pages[&id(one)], METAL), [], "{one}");
     }
 }
 

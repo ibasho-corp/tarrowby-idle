@@ -445,6 +445,62 @@ fn the_places_tab_leads_to_the_fight_with_a_great_beast() {
     assert_eq!(running.map(|place| place.tab), Some(1));
 }
 
+/// The panel of a fight with a great beast tells of its wounds as they are, wherever the
+/// pointer rests, and on Places no creature takes the place of the way to it (ticket 0759).
+#[test]
+fn the_panel_is_the_great_beasts_wherever_the_pointer_rests() {
+    let Some((mut h, _)) = before_the_king() else {
+        return;
+    };
+    click_hit(&mut h, widget::CREATURE, 0);
+    until(&mut h, |sim| fights(sim, |f| f.foe.is_some()));
+    let hits = h.game().buffer().hits();
+    let mut spots: Vec<(i32, i32)> = hits
+        .iter()
+        .filter(|hit| [widget::CREATURE, widget::PLACE].contains(&hit.widget))
+        .map(|hit| (hit.rect.x + 4, hit.rect.y + 4))
+        .collect();
+    spots.push((2, 2));
+    let mut seen = std::collections::BTreeSet::new();
+    for n in 0..240 {
+        let (x, y) = spots[n / 20 % spots.len()];
+        h.point(x, y);
+        h.steps(4);
+        let sim = sim(&mut h);
+        sim.world.body.wounds = rules::Ql::ZERO;
+        let Activity::Fighting(fight) = &sim.world.activity else {
+            break;
+        };
+        let Some(foe) = fight.foe.clone() else {
+            continue;
+        };
+        let of = rules::combat::health(&sim.content, &foe);
+        let fmt = game::fmt::Fmt::from_text(|key| h.ctx().text(key).to_owned());
+        let parts = [foe.wounds, of].map(|w| fmt.ql(w.0));
+        let words = [("wounds", &parts[0] as _), ("of", &parts[1] as _)];
+        let words = h.ctx().text_with("combat.wounds", &words);
+        let runs = h.game().buffer().texts();
+        let all: String = runs.iter().flat_map(|run| [&*run.text, " "]).collect();
+        assert!(all.contains(&words), "the pointer at {x}, {y}: {words}");
+        assert!(bout(&h).preview.is_none());
+        seen.insert(foe.wounds);
+    }
+    assert!(seen.len() > 2, "{} blows were seen", seen.len());
+    // The other tab, the pointer on a creature that isn't fought.
+    click_hit(&mut h, widget::TAB, 0);
+    let PageView::Combat(view) = page(&h) else {
+        panic!("not Places")
+    };
+    let row = combat::target(view.row, 1);
+    let (x, y) = crate::hit_px(&h, widget::CREATURE, row).expect("a row");
+    h.point(x, y);
+    h.steps(2);
+    let PageView::Combat(view) = page(&h) else {
+        panic!("not Places")
+    };
+    assert!(view.elsewhere.is_some() && view.preview.is_none());
+}
+
 /// A win and the last round lost both bring the sheet back and the character to the
 /// work it left; dead, it stays the fight's.
 #[test]

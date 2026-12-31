@@ -465,6 +465,61 @@ fn the_wounds_drawn_are_the_fights_wherever_the_pointer_rests() {
     assert!(told_as_it_is(&mut h, 1_350, "a camp") > 2);
 }
 
+/// Whether the page of `h` tells of the creature under the pointer in the foe's place.
+fn tells_of_another(h: &crate::H) -> bool {
+    let shell = h.screen::<game::shell::Shell>();
+    let shell = shell.unwrap_or_else(|| panic!("no shell"));
+    let game::view::PageView::Combat(view) = &shell.view().page else {
+        panic!("not combat");
+    };
+    view.preview.is_some()
+}
+
+/// While a fight runs its panel is the fight's, wherever the pointer rests: on the row
+/// that is fought, on another creature's and off the list; between two foes and at rest
+/// too (ticket 0759).
+#[test]
+fn the_panel_is_the_live_foes_wherever_the_pointer_rests() {
+    use game::skin::widget;
+    let row = |slot| game::pages::combat::target(0, slot);
+    // Nothing is fought: the pointer tells of the creature under it.
+    let mut h = crate::in_the_world();
+    h.show_debug("click_sidebar_combat");
+    h.steps(3);
+    let (x, y) = crate::hit_px(&h, widget::CREATURE, row(2)).expect("its row");
+    h.point(x, y);
+    h.steps(2);
+    assert!(tells_of_another(&h), "no word of what might be fought");
+
+    for rests in [Some(1), Some(2), Some(3), None] {
+        let mut h = crate::in_the_world();
+        h.show_debug("click_sidebar_combat");
+        h.steps(3);
+        crate::click_hit(&mut h, widget::CREATURE, row(1));
+        let at = rests.map(|slot| crate::hit_px(&h, widget::CREATURE, row(slot)));
+        let (x, y) = at.map_or((2, 2), |at| at.expect("its row"));
+        h.point(x, y);
+        h.steps(2);
+        let what = format!("the pointer on {rests:?}");
+        let seen = told_as_it_is(&mut h, 1_350, &what);
+        assert!(seen > 2, "{what}: {seen} blows were seen");
+        // Its waits and its rest are the fight's as well.
+        for wounds in [Ql::ZERO, Ql(95 * Ql::SCALE)] {
+            let shell = h.screen_mut::<game::shell::Shell>().expect("the shell");
+            let world = &mut shell.session_mut().sim.world;
+            let Activity::Fighting(fight) = &mut world.activity else {
+                panic!("{what}: no fight");
+            };
+            fight.foe = None;
+            world.body.wounds = wounds;
+            for _ in 0..30 {
+                h.steps(1);
+                assert!(!tells_of_another(&h), "{what}: not the fight");
+            }
+        }
+    }
+}
+
 /// The wounds the character steps back at are picked on the fight page, and what the
 /// page tells of each creature follows at once (ticket 0757).
 #[test]
