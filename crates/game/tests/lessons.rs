@@ -252,6 +252,55 @@ fn the_skill_an_hour_told_is_what_a_fight_brings() {
     assert!(off.is_empty(), "{off:#?}");
 }
 
+/// The skill an hour told holds for who steps back at 50 or at 90 wounds, within the same
+/// margin (ticket 0757). One beaten back too often is sent back, so that its rests count.
+#[test]
+fn the_skill_an_hour_told_holds_at_every_line() {
+    let Some(content) = fighter::content() else {
+        return;
+    };
+    let fighting = skill(&content, "fighting");
+    let mut off = Vec::new();
+    for (who, line) in FIGHTERS.iter().flat_map(|who| [(who, 50), (who, 90)]) {
+        let place = content.areas.find(who.1);
+        let (_, place) = place.unwrap_or_else(|| panic!("no {}", who.1));
+        for &(creature, _) in &place.foes {
+            let (mut told, mut came) = (0, 0);
+            for seed in 0..4 {
+                let mut sim = armed(&content, who, seed);
+                let chosen = sim.apply(&Command::Fight(FightCmd::StepBack(line)));
+                assert!(chosen.is_ok(), "{chosen:?}");
+                if rules::combat::cost(&sim, creature, None).is_none_or(|c| c >= 100) {
+                    continue;
+                }
+                let hour = pace::an_hour(&sim, &[(creature, None, 1)]);
+                let hour = hour.unwrap_or_else(|| panic!("no weapon")).0;
+                let (skills, chars) = (sim.world.skills.clone(), sim.world.chars.clone());
+                for _ in 0..180 {
+                    let on = match &sim.world.activity {
+                        Activity::Fighting(fight) => fight.pick == Some(creature),
+                        Activity::Dead { .. } => true,
+                        _ => false,
+                    };
+                    assert!(on || fight(&mut sim, creature, 0));
+                    let minute = Command::Advance { steps: HOUR / 60 };
+                    assert_eq!(sim.apply_to(&minute, &mut Discard), Ok(()));
+                    told += hour / 60;
+                    came += sim.world.skill(fighting).0 - skills[usize::from(fighting.0)].0;
+                    sim.world.skills.clone_from(&skills);
+                    sim.world.chars.clone_from(&chars);
+                }
+            }
+            let share = u64::from(told) * 100 / u64::from(came.max(1));
+            if told > 0 && !(75..=133).contains(&share) {
+                let id = &content.creatures.get(creature).id;
+                off.push(format!("at {}, {id}, from {line}: {share}% told", who.0));
+            }
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
 /// Every piece of work far below a good hand teaches it far less an hour than the best
 /// it may do: whatever the skill and the kind of work, and however it was tuned. Left
 /// out is what doesn't go by a level of its own: upgrades, which go by the thing's

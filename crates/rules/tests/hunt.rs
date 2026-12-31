@@ -1199,3 +1199,155 @@ fn the_time_to_beat_a_great_beast_is_about_right() {
         }
     }
 }
+
+/// The line of `sim` put at `wounds`.
+fn step_back_at(sim: &mut Sim, wounds: u8) {
+    run(sim, &Command::Fight(FightCmd::StepBack(wounds)));
+}
+
+/// The character leaves a foe at the wounds the player chose, never before, and rests to
+/// 20 as always; played live, away or in pieces the night is the same (ticket 0757).
+#[test]
+fn the_character_steps_back_at_the_wounds_chosen() {
+    for line in combat::LINES {
+        let least = Ql(u32::from(line) * Ql::SCALE);
+        let mut live = fighting(6, 5, Some("boar"));
+        step_back_at(&mut live, line);
+        let mut away = live.clone();
+        let (mut left, mut most) = (0, Ql::ZERO);
+        for _ in 0..4 * HOUR {
+            let fought = fight_or_none(&live).is_some_and(|f| f.foe.is_some());
+            let events = advance(&mut live, 1);
+            let now = live.world.body.wounds;
+            if count(&events, |c| matches!(c, CombatEvent::Fled)) > 0 {
+                assert!(now >= least, "{line}: left at {now:?}");
+                left += 1;
+            } else if fought && fight_or_none(&live).is_some_and(|f| f.foe.is_some()) {
+                most = most.max(now);
+            }
+            if count(&events, |c| matches!(c, CombatEvent::Rested)) > 0 {
+                assert!(now <= live.content.tuning.combat.return_at, "{line}");
+            }
+        }
+        assert!(left > 2, "{line}: left {left} times");
+        // It stays up to there: it fought on with nearly as many wounds.
+        assert!(
+            most < least && most.0 + 100_000 > least.0,
+            "{line}: {most:?}"
+        );
+        away.apply(&Command::Away { seconds: 4 * 3_600 }).unwrap();
+        for steps in [1, 100_001, 4 * HOUR] {
+            away = saved(&away);
+            away.apply(&Command::CatchUp { steps }).unwrap();
+        }
+        assert_eq!(away.hash(), live.hash(), "{line}");
+    }
+    let mut sim = at(12, 5);
+    let odd = sim.apply(&Command::Fight(FightCmd::StepBack(60)));
+    assert_eq!(odd.unwrap_err(), Refusal::Unknown);
+}
+
+fn fight_or_none(sim: &Sim) -> Option<&combat::Fight> {
+    match &sim.world.activity {
+        Activity::Fighting(fight) => Some(fight),
+        _ => None,
+    }
+}
+
+/// What a kill costs is told against the line chosen; 70 is as if nothing was chosen. A
+/// great beast's chance and time stay as they are.
+#[test]
+fn every_forecast_goes_by_the_line_chosen() {
+    let told = |line: Option<u8>| {
+        let mut sim = beast_here(20, 0);
+        if let Some(line) = line {
+            step_back_at(&mut sim, line);
+        }
+        let [boar, old] = ["boar", "old_boar"].map(|c| creature(&sim, c));
+        let cost = combat::cost(&sim, boar, None).unwrap();
+        (
+            cost,
+            combat::pace::to_beat(&sim, old),
+            combat::odds::odds(&sim, old).unwrap(),
+        )
+    };
+    let [early, usual, late] = combat::LINES.map(|line| told(Some(line)));
+    assert_eq!(told(None), usual);
+    assert!(
+        early.0 > usual.0 && usual.0 > late.0,
+        "{early:?} {usual:?} {late:?}"
+    );
+    assert!(
+        early.0.abs_diff(usual.0 * 70 / 50) <= 2,
+        "{early:?} {usual:?}"
+    );
+    assert!(
+        early.1 == usual.1 && usual.1 == late.1,
+        "{early:?} {usual:?} {late:?}"
+    );
+    assert!(
+        early.2 == usual.2 && usual.2 == late.2,
+        "{early:?} {usual:?} {late:?}"
+    );
+}
+
+/// A round with a great beast ends at 70 wounds whatever was chosen, and none begins
+/// with more: one gone after in the middle of a hunt waits for a rest.
+#[test]
+fn a_round_with_a_great_beast_ends_at_70_whatever_was_chosen() {
+    let line = Ql(700_000);
+    for chosen in combat::LINES {
+        let mut sim = beast_here(12, 3);
+        step_back_at(&mut sim, chosen);
+        let command = engage(&sim, Some("old_boar"));
+        sim.apply(&command).unwrap();
+        let mut rounds = 0;
+        while rounds < 2 {
+            let events = advance(&mut sim, 1);
+            let wounds = sim.world.body.wounds;
+            if count(&events, |c| matches!(c, CombatEvent::Fled)) > 0 {
+                assert!(wounds >= line, "{chosen}: {wounds:?}");
+                rounds += 1;
+            } else if fight(&sim).foe.is_some() {
+                assert!(wounds < line, "{chosen}: {wounds:?}");
+            }
+        }
+    }
+    // Hurt past 70 in a hunt that goes on to 90, between two foes.
+    let mut sim = beast_here(20, 3);
+    step_back_at(&mut sim, 90);
+    let hunt = engage(&sim, Some("hare"));
+    sim.apply(&hunt).unwrap();
+    while fight(&sim).foe.is_some() {
+        advance(&mut sim, 1);
+    }
+    sim.world.body.wounds = Ql(850_000);
+    let command = engage(&sim, Some("old_boar"));
+    sim.apply(&command).unwrap();
+    while fight(&sim).foe.is_none() {
+        advance(&mut sim, 1);
+    }
+    assert!(sim.world.body.wounds <= Ql(200_000));
+    assert_eq!(hunt::rounds(&sim.world, creature(&sim, "old_boar")), 0);
+}
+
+#[test]
+fn a_save_from_before_the_line_was_a_choice_steps_back_at_70() {
+    let mut sim = at(20, 1);
+    let new = save_text(&sim);
+    assert!(!new.contains("step_back"), "{new}");
+    step_back_at(&mut sim, 90);
+    let with = save_text(&sim);
+    assert_eq!(loaded(&with).world, sim.world);
+    let line = |text: &str| {
+        let back = loaded(text);
+        combat::flee_at(&back.content, &back.world)
+    };
+    assert_eq!(line(&with), Ql(900_000));
+    let old = with.replacen("step_back:Some(90),", "", 1);
+    assert_ne!(old, with);
+    assert_eq!(line(&old), Ql(700_000));
+    // One that nobody could choose is none.
+    let odd = with.replacen("step_back:Some(90),", "step_back:Some(100),", 1);
+    assert_eq!(line(&odd), Ql(700_000));
+}

@@ -15,7 +15,7 @@
 
 use shuyi_core::timer::Countdown;
 
-use super::{Fight, Foe, health, swing, trap};
+use super::{Fight, Foe, flees_from, health, swing, trap};
 use crate::body;
 use crate::butchery;
 use crate::content::Content;
@@ -228,7 +228,11 @@ fn bouts(
     // What a step of a swing does.
     let hurts = dealt(content, mine) / u128::from(mine.steps.max(1)) + beside(content, world, foe);
     let tuning = &content.tuning.combat;
-    let line = u128::from(tuning.flee_at.0.saturating_sub(tuning.return_at.0)) * FINE;
+    let line = u128::from(
+        flees_from(content, world, Some(foe.creature))
+            .sub_floor(tuning.return_at)
+            .0,
+    ) * FINE;
     let bout = (line + kept) / hurt.max(1);
     let whole = left.saturating_sub(spikes) * FINE / hurts.max(1);
     if whole <= bout {

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::combat::threat::Threat;
 use crate::combat::trap::Traps;
-use crate::combat::{Fight, FightMode};
+use crate::combat::{Fight, FightMode, LINES};
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::Sink;
@@ -40,6 +40,9 @@ pub struct Hunt {
     pub beasts: BTreeMap<CreatureId, Beast>,
     /// How the character fights.
     pub style: FightMode,
+    /// The wounds the player said to step back at (`combat::flee_at`).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub step_back: Option<u8>,
     /// The trap set, and for which foes.
     #[serde(default, skip_serializing_if = "is_default")]
     pub traps: Traps,
@@ -167,6 +170,9 @@ pub struct HuntDto {
     pub beasts: BTreeMap<String, BeastDto>,
     /// The fighting style's name; empty for the first.
     pub style: String,
+    /// The wounds the player said to step back at.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step_back: Option<u8>,
     /// The trap set, by item id; empty for none.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub trap: String,
@@ -209,6 +215,7 @@ impl SavePart for Hunt {
             } else {
                 style.name().to_owned()
             },
+            step_back: self.step_back,
             trap: (self.traps.item)
                 .map_or_default(|item| content.items.names.name(item).to_owned()),
             trap_from: if self.traps.from == Threat::default() {
@@ -230,6 +237,7 @@ impl SavePart for Hunt {
         Hunt {
             beasts: uniques::beasts_from(dto.beasts, load),
             style: FightMode::of(&dto.style).unwrap_or_default(),
+            step_back: dto.step_back.filter(|at| LINES.contains(at)),
             traps: Traps {
                 item: item.filter(|&item| load.content.items.get(item).trap.is_some()),
                 from: Threat::named(&dto.trap_from).unwrap_or_default(),

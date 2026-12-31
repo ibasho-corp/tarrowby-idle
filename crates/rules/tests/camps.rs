@@ -768,3 +768,20 @@ proptest! {
         }
     }
 }
+
+/// Whether the character goes into a camp by itself goes by the wounds it steps back at.
+#[test]
+fn a_camp_is_dared_by_the_line_chosen() {
+    let mut sim = hunting(6, 9, Some("hare"));
+    soon(&mut sim);
+    let mut costs = combat::LINES.map(|line| {
+        let chosen = Command::Fight(FightCmd::StepBack(line));
+        assert!(sim.apply(&chosen).is_ok());
+        let chief = camp(&sim).chief().unwrap();
+        let cost = combat::cost(&sim, chief, Some(camp(&sim).grade)).unwrap();
+        assert_eq!(camps::dares(&sim), cost <= camps::DARES, "{line}: {cost}");
+        cost
+    });
+    costs.reverse();
+    assert!(costs.is_sorted() && costs[0] < costs[2], "{costs:?}");
+}

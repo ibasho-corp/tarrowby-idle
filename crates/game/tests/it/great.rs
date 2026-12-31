@@ -5,6 +5,7 @@
 use game::fmt::Fmt;
 use game::pages::combat::{self, CombatView};
 use game::pages::hunt::{self, BeastsView};
+use game::pages::step_back;
 use game::pages::traps;
 use game::shell::Shell;
 use game::shell::modal;
@@ -342,6 +343,9 @@ fn a_great_beast_is_fought_on_its_own_tab() {
     // Its panels answer there.
     click_hit(&mut h, widget::BUTTON, combat::STYLE + 1);
     assert!(bout(&h).you.styles[1].lit);
+    // When to step back from a great beast is no choice.
+    assert_eq!(bout(&h).you.step_back.words, "Steps back at 70");
+    assert!(crate::hit_px(&h, widget::BUTTON, step_back::LINE).is_none());
     // So does the slot of traps, and its menu.
     click_hit(&mut h, widget::BUTTON, traps::item::FROM);
     h.steps(2);

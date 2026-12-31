@@ -2,7 +2,7 @@
 //! the character leaves the foe, heals, and goes on by itself.
 //!
 //! ```text
-//! 70 wounds  the foe leaves, `Fight::resting`
+//! 70 wounds  (or the player's 50 or 90, `super::flee_at`) the foe leaves, `Fight::resting`
 //!            pieces of `Fight::between`: a corpse is cut if one can be
 //!            (`crate::butchery`), else a wait for the next healing
 //! 20 wounds  the next foe comes at once

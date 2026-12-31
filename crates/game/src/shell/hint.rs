@@ -555,6 +555,7 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
     use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, SHOW, STYLE, THREAT};
+    use crate::pages::step_back::LINE;
     use crate::pages::traps::item;
     if over.widget == widget::PLACE.0 {
         let place = page.path.get(usize::try_from(over.item).ok()?)?;
@@ -600,6 +601,7 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         }
         GEAR => "hint.gear",
         FOOD => "hint.fight_food",
+        LINE => "hint.step_back",
         item::KIND | item::FROM => return traps(over, page.you.traps.as_ref()?, text),
         STYLE => "hint.style.footwork",
         n if n == STYLE + 1 => "hint.style.onslaught",

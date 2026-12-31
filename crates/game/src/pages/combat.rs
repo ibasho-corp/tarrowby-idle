@@ -49,6 +49,7 @@ use super::gear_facts;
 use super::hunt::{self as places, PlaceView};
 use super::need::{self, NeedView, Want};
 use super::ranch::{self, RanchUi};
+use super::step_back::{self, StepBackView};
 use super::traps::{self, CaughtView, TrapsView};
 use super::{BarView, Place, action_name, item_name};
 use crate::fmt::Fmt;
@@ -316,6 +317,8 @@ pub struct YouView {
     pub of: u32,
     /// The wounds at which the character flees.
     pub flee_at: u32,
+    /// The choice of those.
+    pub step_back: StepBackView,
     /// The wounds as text.
     pub wounds_text: String,
     /// The weapon swung, if there is one.
@@ -333,7 +336,7 @@ pub struct YouView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gear: Option<String>,
     /// How often it hits the foe standing and how hard, its swing's
-    /// length, how often it blocks, and the wounds it flees at.
+    /// length, and how often it blocks.
     pub facts: Vec<FactView>,
     /// The character's swing, while a foe stands.
     pub swing: Option<BarView>,
@@ -1405,13 +1408,17 @@ fn drops_text(sim: &Sim, creature: CreatureId, text: &Text<'_>) -> String {
 /// How a fight goes, for who has fought none: the icon and the words of
 /// each line.
 // check-text: not player text, icon ids and text keys
-fn tips(text: &Text<'_>) -> Vec<(IconRef, String)> {
+fn tips(sim: &Sim, text: &Text<'_>) -> Vec<(IconRef, String)> {
+    let at = combat::flee_at(&sim.content, &sim.world).0 / Ql::SCALE;
     [
         ("skill.fighting", "combat.tip.swings"),
         ("char.endurance", "combat.tip.flees"),
         ("item.pelt", "combat.tip.spoils"),
     ]
-    .map(|(icon, key)| (IconRef::new(icon.to_owned()), text.get(key)))
+    .map(|(icon, key)| {
+        let words = text.ctx().text_with(key, &[("n", &at)]);
+        (IconRef::new(icon.to_owned()), words)
+    })
     .into()
 }
 
@@ -1515,21 +1522,17 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
     let foe = standing.and_then(|f| f.foe.as_ref());
     let taken = foe.map(|f| content.creatures.get(f.creature).kind);
     let taken = taken.map(|kind| rules::gear::armour(content, world, kind));
-    // There is room for five; the wounds' bar has a mark where it rests.
-    if facts.len() < 5 {
-        if let Some(taken) = taken.filter(|t| t.0 > 0) {
-            let by = gear_facts::percent(taken.0.into(), fmt);
-            facts.push(fact("combat.fact.armour", by, text));
-        } else {
-            let flee_at = fmt.count(i64::from(content.tuning.combat.flee_at.0 / Ql::SCALE));
-            facts.push(fact("combat.fact.flees", flee_at, text));
-        }
+    // There is room for five.
+    if let Some(taken) = taken.filter(|t| t.0 > 0 && facts.len() < 5) {
+        let by = gear_facts::percent(taken.0.into(), fmt);
+        facts.push(fact("combat.fact.armour", by, text));
     }
     YouView {
         title: text.get("combat.you"),
         wounds: world.body.wounds.0,
         of: Ql::MAX.0,
-        flee_at: content.tuning.combat.flee_at.0,
+        flee_at: combat::flees_from(content, world, against(sim)).0,
+        step_back: StepBackView::default(),
         wounds_text: wounds_text(world.body.wounds.into(), Ql::MAX.into(), text, fmt),
         weapon: weapon_view(sim, text, fmt),
         no_weapon: text.get(combat::REFUSED_NO_WEAPON),
@@ -1653,10 +1656,18 @@ fn cutting(sim: &Sim, fight: &combat::Fight, line: &LootLine) -> Option<ActionId
     (at >= began).then_some(action)
 }
 
+/// The creature the character fights now, or goes on with after a rest.
+fn against(sim: &Sim) -> Option<CreatureId> {
+    let fight = fight_of(&sim.world.activity)?;
+    let foe = fight.foe.as_ref().map(|foe| foe.creature);
+    foe.or(fight.pick)
+}
+
 /// The wounds a rest has healed of those it heals, and its time left.
 fn rest_bar(sim: &Sim, fmt: &Fmt) -> BarView {
     let (body, tuning) = (&sim.world.body, &sim.content.tuning);
-    let (from, to) = (tuning.combat.flee_at.0, tuning.combat.return_at.0);
+    let flee_at = combat::flees_from(&sim.content, &sim.world, against(sim));
+    let (from, to) = (flee_at.0, tuning.combat.return_at.0);
     let left = body.wounds.0.saturating_sub(to);
     let heals = left.div_ceil(tuning.body.heal_by.0.max(1));
     let every = rules::body::heal_every(&sim.content, &sim.world);
@@ -1915,13 +1926,14 @@ pub fn panels(
     };
     CombatView {
         tips: if fight.is_none() && loot.blows.is_empty() && loot.creature.is_none() {
-            tips(text)
+            tips(sim, text)
         } else {
             Vec::new()
         },
         slain: text.get("combat.slain"),
         you: YouView {
             traps: traps::build(sim, ui, text, fmt),
+            step_back: step_back::build(sim, ui, against(sim), text),
             ..you(sim, text, fmt)
         },
         fight: fight.map(|f| fight_view(sim, f, loot, text, fmt)),
@@ -2052,7 +2064,8 @@ pub fn input(view: &CombatView, ui: &mut UiState, pointer: &PointerInput) -> Vec
         ui.place = u16::try_from(row).ok();
         return Vec::new();
     }
-    if let Some(asked) = traps::input(view.you.traps.as_ref(), ui, pointer) {
+    let asked = step_back::input(Some(&view.you.step_back), ui, pointer);
+    if let Some(asked) = asked.or_else(|| traps::input(view.you.traps.as_ref(), ui, pointer)) {
         return asked;
     }
     let Some(hit) = pointer.clicked else {

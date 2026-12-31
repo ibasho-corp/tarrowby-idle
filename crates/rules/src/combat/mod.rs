@@ -84,6 +84,27 @@ pub const REFUSED_NOT_FIGHTING: &str = "refused.not_fighting";
 /// in the area.
 pub const REFUSED_NOT_IN_AREA: &str = "refused.not_in_area";
 
+/// The wounds the player may have the character step back at.
+pub const LINES: [u8; 3] = [50, 70, 90];
+
+/// The wounds at which the character steps back from an ordinary foe: what the player
+/// chose, else the tuning's.
+#[must_use]
+pub fn flee_at(content: &Content, world: &World) -> Ql {
+    let chosen = world.hunt.step_back.map(|at| Ql(u32::from(at) * Ql::SCALE));
+    chosen.unwrap_or(content.tuning.combat.flee_at)
+}
+
+/// [`flee_at`] from `creature`: a round with a great beast always ends at the tuning's,
+/// or its odds would be the player's to choose.
+#[must_use]
+pub fn flees_from(content: &Content, world: &World, creature: Option<CreatureId>) -> Ql {
+    if creature.is_some_and(|c| hunt::uniques::home(content, c).is_some()) {
+        return content.tuning.combat.flee_at;
+    }
+    flee_at(content, world)
+}
+
 /// What the player asks of the fight.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FightCmd {
@@ -104,6 +125,8 @@ pub enum FightCmd {
     Trap(Option<ItemId>),
     /// Sets one only for a foe at least this strong.
     TrapFrom(threat::Threat),
+    /// The wounds to step back at from now on: one of [`LINES`].
+    StepBack(u8),
 }
 
 /// How the character fights: what each style gives, trains and asks for is
@@ -498,8 +521,8 @@ pub struct CombatTuning {
 impl CombatTuning {
     /// Fighting's divisor when content doesn't say.
     pub const FIGHTING_DIVISOR: u32 = 10;
-    /// The flee line when content doesn't say: 70 wounds (design
-    /// `combat.md` §7).
+    /// The flee line until the player chooses one ([`flee_at`]), when content
+    /// doesn't say: 70 wounds (design `combat.md` §7).
     pub const FLEE_AT: Ql = Ql(70 * Ql::SCALE);
     /// The wounds a rest heals down to when content doesn't say: 20.
     pub const RETURN_AT: Ql = Ql(20 * Ql::SCALE);
@@ -651,6 +674,13 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
             sim.world.hunt.traps.from = from;
             Ok(())
         }
+        FightCmd::StepBack(at) => {
+            if !LINES.contains(&at) {
+                return Err(Refusal::Unknown);
+            }
+            sim.world.hunt.step_back = Some(at);
+            Ok(())
+        }
     }
 }
 
@@ -719,7 +749,7 @@ fn cost_in(
         let hits = u64::from(s.hit.0) * u64::from(through) / u64::from(Chance::ONE.0);
         u128::from(hits) * (of(s.damage.0) + of(s.damage.1))
     };
-    let line = u128::from(content.tuning.combat.flee_at.0);
+    let line = u128::from(flees_from(content, world, Some(creature)).0);
     let steps = u128::from(roles::slowed(content, &mine, &its, &foe));
     let cost = health * dealt(&its) * steps * 100;
     // What a healer behind it gives it back is taken off, in the same parts.
@@ -815,7 +845,7 @@ pub(crate) fn begin(
     }
     leave(&content, &mut sim.world, sink);
     let wait = Steps(sim.world.next_foe.0.saturating_sub(sim.world.now.0));
-    if sim.world.body.wounds >= content.tuning.combat.flee_at {
+    if sim.world.body.wounds >= flees_from(&content, &sim.world, fight.pick) {
         rest::begin(sim, &mut fight, sink);
     } else if wait.0 > 0 {
         fight.between = Countdown::new(wait.clamp_u32().max(1));
@@ -962,6 +992,12 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
             rest::go_on(sim, fight, sink);
             return After::On;
         }
+        // With more wounds than a round with a great beast may begin with.
+        let line = flees_from(&content, &sim.world, fight.pick);
+        if !fight.resting && sim.world.body.wounds >= line {
+            rest::begin(sim, fight, sink);
+            return After::On;
+        }
         let rested = std::mem::take(&mut fight.resting);
         if rested {
             sink.push(Event::Combat(CombatEvent::Rested));
@@ -1002,7 +1038,8 @@ fn step(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) -> After {
     }
     medicine::tend(&content, &mut sim.world, Moment::Blow, sink);
     let wounds = sim.world.body.wounds;
-    if wounds < tuning.flee_at {
+    let from = fight.foe.as_ref().map(|foe| foe.creature);
+    if wounds < flees_from(&content, &sim.world, from) {
         return After::On;
     }
     let Some(foe) = fight.foe.take() else {
