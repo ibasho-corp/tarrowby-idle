@@ -13,14 +13,15 @@ use game::text::Text;
 use rules::combat::{FightCmd, FightMode};
 use rules::content::givers::Giver;
 use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::shop::Give;
 use rules::content::kinds::skill::SkillKind;
 use rules::content::opens::{self, Opener};
 use rules::content::{Content, RenameKind};
 use rules::save::{self, SaveFile, SaveMeta};
 use rules::shop::total_price;
-use rules::state::Rarity;
-use rules::{Coins, Command, Pts, Ql, Sim};
+use rules::state::{Activity, Rarity, Until};
+use rules::{Coins, Command, Pts, Ql, Sim, SkillId};
 use shuyi::core::TurnRules;
 use shuyi::core::made::{ContentHash, Made};
 
@@ -1238,4 +1239,172 @@ fn no_skill_goes_long_without_something_new() {
     let has = |&&(id, at, _): &&(&str, u32, &str)| long.contains(&(id.to_owned(), at));
     let gone = LONG_ONES.iter().find(|one| !has(one));
     assert_eq!(gone, None, "is long no more: take it out");
+}
+
+/// Recipes that a gathering skill locks still (ticket 0771), and why each may: nothing opens
+/// before its parts, and the trade has no level of its own to put in the place of that one.
+const GATHERED: [(&str, &str); 33] = [
+    ("boil_nettle_salve", FIRST_WORK),
+    ("burn_charcoal_pit", FIRST_WORK),
+    ("cut_stone_block", FIRST_WORK),
+    ("kiln_brick", FIRST_WORK),
+    ("make_barley_flatbread", FIRST_WORK),
+    ("make_barley_flour", FIRST_WORK),
+    ("mix_daub", FIRST_WORK),
+    ("raise_kiln_1", FIRST_WORK),
+    ("see_grazed_knee", FIRST_WORK),
+    ("shape_brick", FIRST_WORK),
+    ("spin_nettle", FIRST_WORK),
+    ("smelt_tin", IN_THE_GUIDE),
+    ("split_kindling", FIRST_WORK),
+    ("twist_string", FIRST_WORK),
+    ("twist_string_flax", FIRST_WORK),
+    ("alloy_rose_gold", LATE_STEP),
+    ("alloy_sky_steel", LATE_STEP),
+    ("smelt_gold", LATE_STEP),
+    ("smelt_skyiron", LATE_STEP),
+    ("cut_bandages", EARLY_STEP),
+    ("kiln_clay_bowl", EARLY_STEP),
+    ("make_oatcakes", EARLY_STEP),
+    ("make_oatmeal", EARLY_STEP),
+    ("make_sage_dressing", EARLY_STEP),
+    ("see_cut_hand", EARLY_STEP),
+    ("see_sore_hands", EARLY_STEP),
+    ("sew_nettle_cap", EARLY_STEP),
+    ("sew_nettle_mitts", EARLY_STEP),
+    ("stitch_leather_boots", EARLY_STEP),
+    ("stitch_leather_bracers", EARLY_STEP),
+    ("stitch_leather_cap", EARLY_STEP),
+    ("tan_leather", EARLY_STEP),
+    ("weave_nettle", EARLY_STEP),
+];
+const FIRST_WORK: &str = "at the first level of its trade or tab, which needs work there";
+const EARLY_STEP: &str = "an early step of its ladder, which would have a gap without it";
+const IN_THE_GUIDE: &str = "a step of the guide, which its own level would hold up";
+const LATE_STEP: &str = "its trade would go too long without something new, were it later";
+
+/// The same for the stand-in of a recipe in the private files.
+const GATHERED_STAND_IN: &str = "raise_forge_2";
+
+/// The skills of the pages of gathering, and of those of the fields and the animals.
+fn gathered(content: &Content) -> BTreeSet<SkillId> {
+    let pages = content.pages.iter().map(|(_, page)| page);
+    let of = |p: &PageDef| content.groups.get(p.group).id.as_str();
+    let pages = pages.filter(|p| matches!(of(p), "gathering" | "husbandry"));
+    pages
+        .flat_map(|p| p.hosts.iter().chain(p.tabs.iter().flat_map(|t| &t.skills)))
+        .copied()
+        .collect()
+}
+
+/// A craft is locked by crafts (ticket 0771): a gathering skill says where a material can be
+/// had, not whether one that was bought or found may be worked.
+#[test]
+fn no_recipe_is_locked_by_a_gathering_skill() {
+    let content = content();
+    let gathering = gathered(&content);
+    let id = |skill: SkillId| content.skills.get(skill).id.as_str();
+    let names: BTreeSet<&str> = gathering.iter().map(|&s| id(s)).collect();
+    assert!(names.contains("woodcutting") && names.contains("farming"));
+    assert!(!names.contains("carpentry") && !names.contains("smithing"));
+    let benches = content.pages.iter().map(|(_, page)| page);
+    let benches =
+        benches.filter(|p| matches!(p.layout, PageLayout::Workbench | PageLayout::Kitchen));
+    let crafts: BTreeSet<SkillId> = benches
+        .flat_map(|p| p.hosts.iter().chain(p.tabs.iter().flat_map(|t| &t.skills)))
+        .copied()
+        .filter(|skill| !gathering.contains(skill))
+        .collect();
+    let (mut bad, mut known) = (Vec::new(), BTreeSet::new());
+    for (_, def) in content.actions.iter() {
+        // An upgrade asks for just what building its station does (above).
+        if !crafts.contains(&def.skill) || def.upgrades.is_some() {
+            continue;
+        }
+        for req in &def.requires {
+            let Req::Skill(skill, level) = req else {
+                continue;
+            };
+            if !gathering.contains(skill) {
+                continue;
+            }
+            let stand_in = def.id == GATHERED_STAND_IN && !game::has_private_files();
+            if stand_in || GATHERED.iter().any(|(id, _)| *id == def.id) {
+                known.insert(def.id.as_str());
+            } else {
+                let level = level.0 / Pts::SCALE;
+                bad.push(format!("{}: {} {level}", def.id, id(*skill)));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "locked by a gathering skill: {bad:#?}");
+    if game::has_private_files() {
+        let gone = GATHERED.iter().find(|(id, _)| !known.contains(id));
+        assert_eq!(gone, None, "is locked so no more: take it out");
+    }
+}
+
+/// A save from when Woodcutting opened oak planks, with too little Carpentry for them now:
+/// the board in work is finished, then the character goes back to the trees, and nothing
+/// is lost.
+#[test]
+fn a_save_that_saws_oak_with_too_little_carpentry_goes_back_to_the_trees() {
+    let content = content();
+    let (carpentry, _) = content
+        .skills
+        .find("carpentry")
+        .unwrap_or_else(|| panic!("no carpentry"));
+    let (oak, _) = content
+        .actions
+        .find("saw_plank_oak")
+        .unwrap_or_else(|| panic!("no saw_plank_oak"));
+    let (fell, _) = content
+        .actions
+        .find("fell_oak")
+        .unwrap_or_else(|| panic!("no fell_oak"));
+    let (log, _) = content
+        .items
+        .find("log_oak")
+        .unwrap_or_else(|| panic!("no log_oak"));
+    let made = Made::new("tests", ContentHash(content.fingerprint));
+    let begin = |action| Command::Start {
+        action,
+        target: None,
+        until: Until::Forever,
+    };
+    for away in [false, true] {
+        let mut sim = Sim::new(content.clone(), 5);
+        sim.world.skills.fill(Pts::points(20));
+        sim.world.grant(&content, log, 50, Ql(30 * Ql::SCALE));
+        for command in [begin(fell), begin(oak)] {
+            assert_eq!(sim.apply(&command).err(), None, "{command:?}");
+        }
+        sim.world.skills[usize::from(carpentry.0)] = Pts::points(8);
+        let text = save::to_text(&sim, &made, &SaveMeta::default());
+        let (mut now, ..) = save::from_text(content.clone(), &text).unwrap();
+        let logs = |sim: &Sim| {
+            let held = sim.world.bank.stacks.keys().filter(|key| key.item == log);
+            held.map(|key| sim.world.bank.count(*key)).sum::<u64>()
+        };
+        let working = |sim: &Sim| match &sim.world.activity {
+            Activity::Working(work) => Some(work.action),
+            _ => None,
+        };
+        assert_eq!(working(&now), Some(oak), "the save opens as it was left");
+        let before = logs(&now);
+        let steps = 60 * 600;
+        let on = if away {
+            now.apply(&Command::Away { seconds: 600 }).unwrap();
+            Command::CatchUp { steps }
+        } else {
+            Command::Advance { steps }
+        };
+        now.apply(&on).unwrap();
+        assert_eq!(working(&now), Some(fell), "away: {away}");
+        assert!(logs(&now) + 1 >= before, "at most the one log in work");
+        assert!(now.apply(&begin(oak)).is_err());
+        // It opens again at its level.
+        now.world.skills[usize::from(carpentry.0)] = Pts::points(15);
+        assert_eq!(now.apply(&begin(oak)).err(), None);
+    }
 }

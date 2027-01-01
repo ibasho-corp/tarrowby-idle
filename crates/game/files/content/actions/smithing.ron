@@ -3,9 +3,15 @@
 // (Blacksmithing), and improve metal goods. The slice's forge and anvil are
 // given by `tuning/start.ron`, not built. Stand-in numbers, invented.
 (actions: [
-    (id: "smelt_{m}", over: ["iron", "tin", "copper"], skill: "smithing", kind: Make, tab: "smelt",
+    (id: "smelt_{m}", over: ["iron", "copper"], skill: "smithing", kind: Make, tab: "smelt",
      time: "8s", min_time: "3s", difficulty: "{m.difficulty}", base_gain: "0.04", station: "forge",
-     requires: [Skill("mining", "{m.tier_req}")],
+     requires: [Skill("smithing", "{m.tier_req}")],
+     inputs: [Item(item: "ore_{m}", count: 1), Tag(tag: "fuel", count: 1)],
+     outputs: [(item: "lump_{m}", count: (1, 1))], rarity: true),
+    // The guide has tin smelted early, before Smithing 5. Its own level keeps it below iron in the list.
+    (id: "smelt_{m}", over: ["tin"], skill: "smithing", kind: Make, tab: "smelt",
+     time: "8s", min_time: "3s", difficulty: "{m.difficulty}", base_gain: "0.04", station: "forge",
+     requires: [Skill("mining", "{m.tier_req}"), Skill("smithing", "1")],
      inputs: [Item(item: "ore_{m}", count: 1), Tag(tag: "fuel", count: 1)],
      outputs: [(item: "lump_{m}", count: (1, 1))], rarity: true),
     (id: "smith_nails", skill: "blacksmithing", kind: Make, tab: "blacksmithing",

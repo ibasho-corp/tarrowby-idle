@@ -70,7 +70,7 @@ fn bare(content: &Arc<Content>) -> Sim {
     sim.world.bank.slots = 5_000;
     let burns = |item| fires::fuel(content, item).is_some();
     sim.world.bank.stacks.retain(|key, _| !burns(key.item));
-    done(sim.apply(&Command::Advance { steps: 0 }));
+    sim.world.gather();
     sim
 }
 
@@ -293,7 +293,7 @@ fn an_upgrade_burns_only_the_fuel_of_its_steps() {
     done(sim.apply(&allow(fuel, what)));
     let pickaxe = item(&sim, "pickaxe");
     give(&mut sim, "pickaxe", 1);
-    done(sim.apply(&Command::Advance { steps: 0 }));
+    sim.world.gather();
     // Plain ones are counted, and the number of theirs is what a click asks for.
     let id = {
         let mut rows = sim.world.bank.instances.rows();

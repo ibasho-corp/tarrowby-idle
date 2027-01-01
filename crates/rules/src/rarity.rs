@@ -24,6 +24,7 @@
 
 pub mod gives;
 pub mod pass;
+pub mod sure;
 
 use std::collections::BTreeMap;
 
@@ -98,6 +99,10 @@ pub struct RarityTuning {
     pub pass_material: Dec<Chance>,
     /// The same for a job that fits parts together.
     pub pass_fitted: Dec<Chance>,
+    /// The chance of a Masterwork from a sure material ([`sure`]), whatever the job.
+    pub sure_masterwork: Dec<Chance>,
+    /// The chance of a Fabled from one.
+    pub sure_fabled: Dec<Chance>,
     /// The rarest a wishbone makes a thing.
     pub raise_to: Rarity,
     /// The most levels one job's rare units teach.
@@ -123,6 +128,8 @@ impl Default for RarityTuning {
             again_ql: Dec(Ql(2 * Ql::SCALE)),
             pass_material: Dec(Chance(200_000_000)),
             pass_fitted: Dec(Chance(800_000_000)),
+            sure_masterwork: Dec(Chance(31_250_000)),
+            sure_fabled: Dec(Chance(2_500_000)),
             raise_to: Rarity::Supreme,
             lesson_most: Dec(Pts::points(10)),
             rare,

@@ -128,6 +128,31 @@ fn everything_has_a_page_and_no_row_leads_nowhere() {
     );
 }
 
+/// A button isn't built from a cough: its page says who brings it (ticket 0770).
+#[test]
+fn what_patients_pay_in_has_sources_and_what_is_made_is_built() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let almanac = Almanac::of(content);
+    let sim = learned(content);
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    for (id, title, ways) in [
+        ("carved_button", "almanac.sources", 7),
+        ("wooden_comb", "almanac.sources", 4),
+        ("pewter_mug", "almanac.sources", 5),
+        ("silver_thimble", "almanac.sources", 2),
+        ("bandage", "almanac.builds_from", 1),
+    ] {
+        let Some((item, _)) = content.items.find(id) else {
+            assert!(!game::has_private_files(), "no {id}");
+            continue;
+        };
+        let page = almanac.page(&sim, Entry::Item(item), &text, &fmt).unwrap();
+        assert_eq!(page.recipes_title, text.get(title), "{id}");
+        assert_eq!(page.recipes.len(), ways, "{id}");
+    }
+}
+
 #[test]
 fn a_page_never_repeats_its_items_name() {
     let ctx = game();

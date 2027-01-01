@@ -226,6 +226,12 @@ tool, its station, and what those need in turn. Compared are:
 The same work in a better material opens no earlier. The content's check names each breach with both
 levels (`content/opens.rs`), so a build with one fails.
 
+**A craft is locked by crafts** (ticket 0771). A gathering skill says where a material can be had,
+not whether one that was bought or found may be worked: oak is felled from Woodcutting 15 and sawn
+from Carpentry 15, copper is mined from Mining 8 and smelted from Smithing 8. Some recipes
+ask for a gathering skill still, mostly the first steps of a trade, which needs work at its first level;
+they are listed with a reason in `crates/game/tests/ladders.rs`, which fails on a new one.
+
 **Nor does it open far too late** (ticket 0763). Reckoned the same way, what is made opens at most 50
 levels after the last of its parts (a secret dish 75), and no skill goes more than 12 levels with
 nothing new of its own. The few that do are listed with a reason in `crates/game/tests/ladders.rs`,

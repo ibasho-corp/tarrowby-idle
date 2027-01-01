@@ -150,6 +150,53 @@ fn a_new_dish_has_room_for_what_its_ware_adds() {
     fits::check_as_it_is(&mut h, &view.cost);
 }
 
+/// Every ingredient of a dish to find has room for its name under its slot, whichever
+/// dish the scene above comes to.
+#[test]
+fn every_ingredient_has_room_for_its_name_under_its_slot() {
+    let Some(mut h) = world() else { return };
+    sim(&mut h).world.kitchen.learned.clear();
+    h.show_debug(cheats::INGREDIENTS);
+    h.steps(2);
+    let now = sim(&mut h).clone();
+    let content = &now.content;
+    let items: Vec<_> = rules::kitchen::wanted_items(&now).into_iter().collect();
+    assert!(items.len() > 50, "{}", items.len());
+    let tab = content.pages.iter().find(|(_, p)| p.id == "cooking");
+    let tab = tab.and_then(|(_, page)| kitchen::tab(&now, page));
+    shell(&mut h).ui_mut().page = PageRef::Page("cooking".to_owned());
+    h.steps(1);
+    click_hit(&mut h, widget::TAB, tab.map_or(0, u32::from));
+    let mut cut = Vec::new();
+    for some in items.chunks(rules::kitchen::SLOTS) {
+        shell(&mut h).ui_mut().kitchen.slots = some.to_vec();
+        h.steps(2);
+        let PageView::Kitchen(view) = shell(&mut h).view().page.clone() else {
+            panic!("not on Discover");
+        };
+        assert_eq!(view.slots.len(), some.len());
+        laid::watch();
+        h.steps(1);
+        let drawn = laid::taken().into_iter().filter_map(|one| match one.what {
+            What::Words(words) => Some(words),
+            _ => None,
+        });
+        let drawn: Vec<_> = drawn.collect();
+        for slot in &view.slots {
+            // On one line, or on two broken at a space.
+            let own = |words: &String| slot.name.starts_with(words.as_str());
+            let whole = drawn.iter().filter(|words| own(words)).any(|first| {
+                let rest = slot.name[first.len()..].trim_start();
+                rest.is_empty() || drawn.iter().any(|words| words == rest)
+            });
+            if !whole {
+                cut.push(slot.name.clone());
+            }
+        }
+    }
+    assert!(cut.is_empty(), "{cut:?}");
+}
+
 /// The notice of the first use is read whole.
 #[test]
 fn the_notice_of_the_first_use_is_not_cut_short() {

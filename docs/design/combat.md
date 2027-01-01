@@ -135,10 +135,10 @@ Passive moves at Fighting thresholds (our names) [tune]:
 |---|---|
 | Health | 100 (+0.3% per Might point above 10) |
 | Wounds | taken by damage kind: blunt hits, cuts, stabs, bites, fire, frost (some creatures add venom over time) |
-| Natural healing | 4 wounds a minute when not in a fight; a trickle between fights |
+| Natural healing | 4 wounds a minute, in a fight too. **Worse wounds heal slower** (ticket 0773): up to 50 wounds 15% faster than that, from 50 to 70 15% slower, over 70 40% slower |
 | Dressings (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and Healing; trains Healing |
-| Retreat line | **50, 70 or 90** wounds, as the player picks; 70 at first, and always against a great beast: you step back, heal to 20, and go on by yourself |
-| Healing in a rest | twice as fast; a meal's Protein adds up to three times more: 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
+| Retreat line | **30 to 99** wounds, as the player picks, with 50, 70 and 90 suggested; 70 at first, and always against a great beast: you step back, heal to 20, and go on by yourself |
+| Healing in a rest | twice as fast; a meal's Protein adds up to three times more: about 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
 | Food | does **not** heal at once (Wurm); a meal high in Protein adds damage and heals wounds faster (`food-and-cooking.md`) |
 
 **The medicine bag** (built in ticket 0342; numbers in `tuning/medicine.ron`
@@ -160,23 +160,45 @@ and on each item; all of it the agent's defaults, Nick's to change):
   stack is never used. When the last is gone the game says so once, and the
   fight goes on.
 - Dressings and salves teach Healing. So do **callers**, people who come with a
-  hurt and take a dressing or a salve. Five of the eighteen bring eggs, wool or
-  other goods in return; the rest pay coins (ticket 0697): more for a better
-  cure, and with a bonus to prices, as goods sell for more. A lucky second one
-  pays twice. What they pay has no quality and no rarity.
+  hurt and take a dressing or a salve. All eighteen pay in small things that are
+  only for selling (ticket 0770): carved buttons, wooden combs, pewter mugs and,
+  the last two, silver thimbles. The first three sell in bundles at quality 50.
+  A better cure brings a better one, which sells for more, however low the
+  healer's skill (ticket 0772): were it held to the skill, a good cure given by a
+  beginner would sell for less than it cost. **Treating always pays**: at the level
+  a patient comes, 15 later and at 99, what they give sells for at least 1.3
+  times what an attempt uses, misses counted. With the time for making the cures,
+  an hour of it stays in the band of all made goods. A lucky second one
+  pays twice. What they pay in has a quality and no rarity.
 
 Going back by itself is what makes idle combat last: a fight you can't win
 turns into a slow loop of fight, retreat, heal, not a death spiral.
 
-**The retreat line is the player's** (ticket 0757; Decided: 2026-12-30). The
-fight page has *Step Back at* with 50, 70 and 90 wounds. There is no "never".
-The rest goes down to 20 from each of them, and a fall is still at 100.
+**The retreat line is the player's** (tickets 0757 and 0773; Decided: 2026-12-30 and
+2026-12-31). The fight page has *Rest at* with three suggestions, and a number the player
+can type, from 30 to 99. What is typed beyond those goes to the nearest. Under 30 a rest,
+which ends at 20, would begin after every blow or two. There is no "never": at 100 the
+character falls. The rest goes down to 20 from each of them.
+
+| Rest at | Suits |
+|---|---|
+| 50 | easy and fair foes, and skill against any foe |
+| 70 | hard foes: at 50 they often send the character off to an easier one |
+| 90 | foes almost too strong, which 70 still loses now and then |
+
+That holds because worse wounds heal slower: a rest from 70 to 20 takes what it would at
+one pace, one from 50 is 13% shorter and one from 90 to 20 takes two thirds longer than
+from 70. The bar shows the three bands under the wounds. `crates/game/tests/rests.rs` plays
+nights against foes of every strength and keeps the order; 99, where the character falls
+again and again, is never the best for long. A late rest also has the character go into
+more camps by itself.
+
 Everything that goes by the line goes by the one picked: the fight, active and
 away; the skill an hour; the words Easy to Deadly; whether the character goes
 into a camp by itself. The page shows the new forecast at once. A camp's tries
 are counted as before. **A round with a great beast always ends at 70**,
 whatever was picked, and so do its chance and its word: at 90 a dragon that is
-an even fight would nearly always fall. Its fight says *Steps back at 70*.
+an even fight would nearly always fall. Its fight says *Rests at 70*.
 The bots of the balance checks keep 70.
 
 **Too hard a foe** (ticket 0330; a great beast has its own rule, §10). Beaten back three times with no kill between,
@@ -187,8 +209,9 @@ Protein is eaten first.
 
 ## 8. Death (D04)
 
-- At 100 wounds you fall. You wake at the homestead **60 seconds** later at
-  half health.
+- At 100 wounds you fall. You wake at the homestead **60 seconds** later with
+  90 wounds, and rest them off as any others, so that a fall is no quick way to heal
+  (ticket 0773).
 - **Every worn item and your weapon wear as by an hour of use** (`quality.md` §6). No items, coins or
   skill are lost.
 - You go back to the fight by yourself, and rest first. A fall counts as being

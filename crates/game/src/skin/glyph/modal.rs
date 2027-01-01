@@ -319,6 +319,8 @@ fn allow_head(view: &AllowView) -> i32 {
 const ALLOWS: usize = 9;
 /// A row's switch.
 const SWITCH: i32 = 56;
+/// What a padlock and the gap after it take.
+const LOCK: i32 = 20;
 /// How tall a row's switch and its "Only this" are.
 const SMALL_BUTTON: i32 = 24;
 
@@ -409,6 +411,18 @@ fn allow_list(
             kit.quality_in(Face::Note, *band, ql, (right, top), ink);
             right -= GAP;
         }
+        // The level stands beside the name, and the line under both has all the room.
+        let low = right;
+        if let Some(level) = &row.level {
+            right -= kit.width(Face::Note, &level.words);
+            let ink = if level.shut { Ink::Tan } else { Ink::Dim };
+            kit.text(Face::Note, &level.words, right, r.y + 4, ink);
+            if level.shut {
+                right -= LOCK;
+                kit.padlock(right, r.y + 2, 1);
+            }
+            right -= GAP;
+        }
         let x = tray.x + TRAY + GAP;
         let name = kit.fitted(Face::Body, &row.name, right - x);
         let ink = if bright { Ink::Parchment } else { Ink::Dim };
@@ -419,7 +433,7 @@ fn allow_list(
             &row.need.full
         };
         let ink = (Face::Note, Ink::Tan);
-        kit.need_line(Some(&row.need), words, ink, (x, r.y + 21), right - x);
+        kit.need_line(Some(&row.need), words, ink, (x, r.y + 21), low - x);
         y += ROW;
     }
 }

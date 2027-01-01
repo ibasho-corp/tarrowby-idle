@@ -2,14 +2,15 @@
 //! the character leaves the foe, heals, and goes on by itself.
 //!
 //! ```text
-//! 70 wounds  (or the player's 50 or 90, `super::flee_at`) the foe leaves, `Fight::resting`
+//! 70 wounds  (or the player's own, `super::flee_at`) the foe leaves, `Fight::resting`
 //!            pieces of `Fight::between`: a corpse is cut if one can be
 //!            (`crate::butchery`), else a wait for the next healing
 //! 20 wounds  the next foe comes at once
 //! ```
 //!
-//! Wounds heal faster in a rest, and faster still on a meal with protein
-//! (`body::heal_every`). A foe too much for the character is given up:
+//! Wounds heal faster in a rest, and faster still on a meal with protein, but
+//! the slower the more there are (`body::heal_every`), so that a late rest is a
+//! long one. A fall comes back with 90 of them, which is no quick way out of it. A foe too much for the character is given up:
 //! [`TRIES`] times beaten back without a kill, it goes for the area's first
 //! creature, beaten back by that one for the first of the place before it,
 //! and beaten back by the very first of all it stops. A great beast keeps its

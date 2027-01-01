@@ -97,18 +97,138 @@ fn patient(h: &mut H, id: &str) -> game::pages::workbench::RecipeDetail {
     *there(bench(h).detail)
 }
 
+/// The things that patients pay in, by the bundle of quality 50.
+const THANKS: [(&str, u64); 4] = [
+    ("carved_button", 25),
+    ("wooden_comb", 7),
+    ("pewter_mug", 3),
+    ("silver_thimble", 1),
+];
+
+/// What a patient pays is on their card, goes in the bank with the cure's quality and is
+/// in the report of a time away; no coins come of it (ticket 0770).
+#[test]
+fn what_a_patient_pays_in_is_said_and_goes_in_the_bank() {
+    let Some(mut h) = world() else { return };
+    give(&mut h, "honey", 500, 40);
+    give(&mut h, "sage", 900, 40);
+    open(&mut h, "alchemy", "healing");
+    let cough = patient(&mut h, "see_cough");
+    let [gives] = &cough.makes[..] else {
+        panic!("{:?}", cough.makes);
+    };
+    assert!(gives.starts_with("Gives ") && gives.ends_with("Carved button"));
+    assert_eq!(bench(&h).bounds, "Quality comes from");
+    assert!(cough.plan.ql.is_some(), "a button has a quality");
+    assert_ne!(bench(&h).labels.made, "Coins / hr");
+    let had = there(h.screen::<Shell>()).session().sim.world.coins;
+    click_hit(&mut h, widget::BUTTON, 0);
+    for _ in 0..900 {
+        h.wait(2.0);
+        if held(&h, "carved_button") > 0 {
+            break;
+        }
+    }
+    assert!(held(&h, "carved_button") > 0);
+    // An hour away.
+    let mut sim = there(h.screen::<Shell>()).session().sim.clone();
+    let button = there(item(&h, "carved_button"));
+    let count = |sim: &rules::Sim| -> u64 {
+        let stacks = sim.world.bank.stacks_of(button);
+        stacks.map(|(_, s)| s.count).sum()
+    };
+    let before = count(&sim);
+    let mut report = rules::away::AwayReport::default();
+    let hour = Command::Advance { steps: 216_000 };
+    let done = sim.apply_to(&hour, &mut report);
+    done.unwrap_or_else(|why| panic!("{why:?}"));
+    assert!(count(&sim) > before);
+    assert_eq!(sim.world.coins, had);
+    let text = game::text::Text::over(h.ctx(), &sim.content.text);
+    let fmt = game::fmt::Fmt::of(h.ctx());
+    let away = game::shell::modal::away_view(&report, &sim, &text, &fmt);
+    let rows = || away.sections.iter().flat_map(|s| &s.rows);
+    assert!(rows().any(|r| r.name == "Carved button"));
+    assert!(!rows().any(|r| r.name == "Earned from healing"));
+}
+
+/// All eighteen patients pay in one of the four things, which are for nothing but selling,
+/// come from the page of Healing and sell in bundles (ticket 0770).
+#[test]
+fn every_patient_pays_in_a_thing_that_is_only_for_selling() {
+    use rules::bank_cmd::BankCmd;
+    use rules::bundle;
+    use rules::command::Holding;
+
+    let Some(mut h) = world() else { return };
+    let content = there(h.screen::<Shell>()).session().sim.content.clone();
+    let healing = there(content.skills.find("healing")).0;
+    let patients = content.actions.iter().filter(|(_, d)| d.skill == healing);
+    let mut paid: Vec<&str> = Vec::new();
+    for (_, def) in patients {
+        assert_eq!(def.pays, None, "{}", def.id);
+        let [thanks] = &def.outputs[..] else {
+            panic!("{}: {:?}", def.id, def.outputs);
+        };
+        paid.push(&content.items.get(thanks.item).id);
+    }
+    assert_eq!(paid.len(), 18);
+    for (id, size) in THANKS {
+        assert!(paid.contains(&id), "nobody brings {id}");
+        let (item, _) = there(content.items.find(id));
+        assert!(content.only_sold.contains(&item), "{id}");
+        assert!(!content.gone.contains_key(id), "{id}");
+        let count = u32::try_from(size * 4).unwrap_or(0);
+        give(&mut h, id, count, 50);
+        let sim = &mut there(h.screen_mut::<Shell>()).session_mut().sim;
+        let key = there(sim.world.bank.stacks_of(item).next()).0;
+        let what = Holding::Stack(key);
+        let had = sim.world.coins.0;
+        if size == 1 {
+            let count = u64::MAX;
+            run(&mut h, &Command::Bank(BankCmd::Sell { what, count }));
+        } else {
+            let offer = there(bundle::offer(sim, what));
+            assert_eq!((offer.size, offer.most()), (size, 4), "{id}");
+            run(&mut h, &Command::Bank(BankCmd::Bundle { what, count: 4 }));
+            let count = 4;
+            run(&mut h, &Command::Bank(BankCmd::SellBundles { key, count }));
+        }
+        let sim = &there(h.screen::<Shell>()).session().sim;
+        assert!(sim.world.coins.0 >= had + 4, "{id}");
+        assert_eq!(held(&h, id), 0, "{id}");
+    }
+    assert!(paid.iter().all(|id| THANKS.iter().any(|(t, _)| t == id)));
+}
+
+/// `content` with a cough that is paid for in coins. The game has no such patient since
+/// ticket 0770, but the reports of old saves have, and the rules know them.
+fn paid_in_coins(content: &rules::Content) -> rules::Content {
+    use rules::units::Worth;
+    let mut content = content.clone();
+    let rows = content.actions.iter().map(|(_, def)| {
+        let mut def = def.clone();
+        if def.id == "see_cough" {
+            def.outputs.clear();
+            def.pays = Some((Worth(4), Worth(16)));
+        }
+        (def.id.clone(), def)
+    });
+    let rows: Vec<_> = rows.collect();
+    content.actions = rules::ids::Table::new(rows);
+    content
+}
+
 /// What a patient pays is on their card, in the notice, the log and the report of
-/// a time away; one who gives a thing still says so (ticket 0697).
+/// a time away, for work that is paid in coins (ticket 0697).
 #[test]
 fn a_patient_who_pays_says_so_everywhere() {
     let Some(mut h) = world() else { return };
     give(&mut h, "honey", 500, 40);
     give(&mut h, "sage", 900, 40);
-    give(&mut h, "bandage", 500, 40);
+    let sim = &mut there(h.screen_mut::<Shell>()).session_mut().sim;
+    sim.content = std::sync::Arc::new(paid_in_coins(&sim.content));
     open(&mut h, "alchemy", "healing");
-    let ankle = patient(&mut h, "see_twisted_ankle");
-    assert!(ankle.makes[0].contains("Egg"), "{:?}", ankle.makes);
-    assert_eq!(bench(&h).bounds, "Quality comes from");
     let cough = patient(&mut h, "see_cough");
     let [pays] = &cough.makes[..] else {
         panic!("{:?}", cough.makes);
@@ -165,31 +285,6 @@ fn a_patient_who_pays_says_so_everywhere() {
     let rows = away.sections.iter().flat_map(|s| &s.rows);
     let mut rows = rows.filter(|r| r.name == "Earned from healing");
     assert_eq!(rows.next().map(|r| &r.note), Some(&coins));
-}
-
-/// Nothing gives, asks for or lists what patients gave before they paid, and a
-/// save that has some is paid for it.
-#[test]
-fn what_patients_gave_before_is_paid_for() {
-    let Some(h) = world() else { return };
-    let sim = &there(h.screen::<Shell>()).session().sim;
-    let content = &sim.content;
-    let gifts = [
-        "carved_button",
-        "wooden_comb",
-        "pewter_mug",
-        "silver_thimble",
-    ];
-    for id in gifts {
-        assert!(content.items.find(id).is_none(), "{id}");
-        assert!(content.gone.contains_key(id), "{id}");
-        assert!(content.text.contains_key(&format!("gone.{id}")), "{id}");
-    }
-    let healing = there(content.skills.find("healing")).0;
-    let patients = content.actions.iter().filter(|(_, d)| d.skill == healing);
-    let (pay, give): (Vec<_>, Vec<_>) = patients.partition(|(_, d)| d.pays.is_some());
-    assert_eq!((pay.len(), give.len()), (13, 5));
-    assert!(give.iter().all(|(_, d)| d.outputs.len() == 1));
 }
 
 fn loads(h: &H) -> Box<game::pages::loads::LoadsView> {

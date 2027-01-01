@@ -18,7 +18,7 @@
 
 use rules::allow::Taker;
 use rules::content::Content;
-use rules::content::kinds::action::{ActionDef, ActionKind, Input, Req};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, QlBy, Req};
 use rules::ids::{MaterialId, ProjectId, SkillId, TagId};
 use rules::projects::{self, ProjectCmd};
 use rules::rarity::{Picked, RareCmd};
@@ -63,13 +63,13 @@ use crate::view::{ButtonView, IconRef, ScrollView, StackChip, TabView};
 pub struct RecipeRow {
     /// The action's id.
     pub action: String,
-    /// Its name.
+    /// Its name, or that of the entry it is one of.
     pub name: String,
-    /// Its icon.
+    /// Its icon; of an entry that of the one that runs.
     pub icon: IconRef,
     /// Whether it can't start now.
     pub locked: bool,
-    /// Whether it is the action running.
+    /// Whether it is the action running, or shares an entry with it.
     pub active: bool,
     /// Whether it is the recipe picked.
     pub selected: bool,
@@ -399,14 +399,18 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
     let id = |action: ActionId| &content.actions.get(action).id;
     let picked = ui.bench.picked.get(&bench_list::place(ui));
     let picked = actions.iter().copied().find(|&a| Some(id(a)) == picked);
-    let picked = picked.or_else(|| actions.first().copied());
+    let picked = picked.or_else(|| {
+        let own = bench_list::members(content, actions, *actions.first()?);
+        bench_list::shown_of(sim, &own, &ui.bench)
+    });
     let selected = kept.iter().position(|&a| Some(a) == picked);
     let small = |n: usize| u16::try_from(n).unwrap_or(u16::MAX);
 
-    let long = actions.len() > LONG;
+    let entries = bench_list::entries(content, actions);
+    let long = entries > LONG;
     let order = bench_list::order(content, actions, &ui.bench);
     let window = if long {
-        let shown = bench_list::shown_at_once(actions.len(), list_cells(text));
+        let shown = bench_list::shown_at_once(entries, list_cells(text));
         let scroll = ScrollView::new(ui.scroll(), shown, kept.len());
         let first = usize::from(scroll.first);
         first..(first + shown).min(kept.len())
@@ -433,6 +437,15 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>) -> WorkbenchView {
             let asked = projects::inputs(content, &sim.world, def).len();
             let own = by_level.then_some(def.skill);
             long_row(&mut row, asked, &plan, own, (content, text));
+            if def.one_of.is_some() {
+                // The entry is open from its first on, whichever its sheet shows.
+                let all = bench_list::members(content, actions, action);
+                let first = content.actions.get(all.first().copied().unwrap_or(action));
+                row.much = Some(super::needs_level(first).whole().max(1).to_string());
+                if all.iter().any(|&a| sim.unlocked(a)) {
+                    row.level = None;
+                }
+            }
         }
         Some(row)
     });
@@ -492,19 +505,26 @@ fn butcher(sim: &Sim, text: &Text<'_>) -> ButcherView {
 /// The row of recipe `id`, whose plan is `plan`.
 fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> RecipeRow {
     let def = sim.content.actions.get(id);
-    let run = running(sim).filter(|(a, _)| *a == id);
+    let own = |a| bench_list::same_entry(&sim.content, a, id);
+    let run = running(sim).filter(|(a, _)| own(*a));
     // What burns in a station is the recipe running there.
     let burns = sim.world.projects.rooms.values();
     let burns = burns
         .flat_map(|r| r.loads.iter().flatten())
-        .filter(|l| l.action == id && !l.done);
+        .filter(|l| own(l.action) && !l.done);
     let burns = burns.min_by_key(|l| l.left.remaining());
-    let run = run.or_else(|| burns.map(|l| (id, (l.left.elapsed(), l.left.length()))));
+    let run = run.or_else(|| burns.map(|l| (l.action, (l.left.elapsed(), l.left.length()))));
     let why = plan.missing.first();
     RecipeRow {
         action: def.id.clone(),
-        name: action_name(def, text),
-        icon: action_icon(&sim.content, def),
+        name: match &def.one_of {
+            Some(entry) => text.get(&format!("entry.{entry}")),
+            None => action_name(def, text),
+        },
+        icon: action_icon(
+            &sim.content,
+            run.map_or(def, |(a, _)| sim.content.actions.get(a)),
+        ),
         locked: why.is_some(),
         active: run.is_some(),
         progress: run.map(|(_, p)| p),
@@ -570,7 +590,8 @@ fn called(
     text: &Text<'_>,
 ) -> (String, &'static str, &'static str) {
     let ctx = text.ctx();
-    let counted = |key| ctx.text_with(key, &[("shown", &shown), ("all", &actions.len())]);
+    let all = bench_list::entries(content, actions);
+    let counted = |key| ctx.text_with(key, &[("shown", &shown), ("all", &all)]);
     let first = actions.first().map(|&a| content.actions.get(a));
     if first.is_some_and(|a| treats(content, a)) {
         // Nick, 2026-12-25: those healed are patients.
@@ -606,6 +627,21 @@ fn metal_lock(
     });
     let last = waits.max_by_key(|&(_, level)| level).filter(|_| shut);
     last.map(|last| super::level_text(sim, last, text))
+}
+
+/// How many recipes a list in `order` has of how many: `shown` of `all`.
+fn listed_words(order: Order, (shown, all): (usize, usize), text: &Text<'_>, fmt: &Fmt) -> String {
+    let ctx = text.ctx();
+    let mut count = ctx.text_with("bench.count", &[("shown", &shown), ("all", &all)]);
+    if order == Order::Nourishment {
+        // The better the dish, the more nourishing: they are compared alike.
+        let ql = fmt.count(i64::from(bench_list::FAIR.0 / Ql::SCALE));
+        count = ctx.text_with(
+            "bench.count_at",
+            &[("shown", &shown), ("all", &all), ("ql", &ql)],
+        );
+    }
+    count
 }
 
 /// What stands round the long list of a tab's `actions`, `shown` of them
@@ -674,15 +710,8 @@ fn filters(
         BenchMenu::Quality | BenchMenu::Trap | BenchMenu::TrapFrom | BenchMenu::StepBack => None,
     });
     let ctx = text.ctx();
-    let mut count = ctx.text_with("bench.count", &[("shown", &shown), ("all", &actions.len())]);
-    if order == Order::Nourishment {
-        // The better the dish, the more nourishing: they are compared alike.
-        let ql = fmt.count(i64::from(bench_list::FAIR.0 / Ql::SCALE));
-        count = ctx.text_with(
-            "bench.count_at",
-            &[("shown", &shown), ("all", &actions.len()), ("ql", &ql)],
-        );
-    }
+    let all = bench_list::entries(content, actions);
+    let count = listed_words(order, (shown, all), text, fmt);
     let (count, hint, none) = called(content, actions, shown, count, text);
     FiltersView {
         search: ui.search.words(|| text.get(hint)),
@@ -855,6 +884,25 @@ pub fn inputs(
         .collect()
 }
 
+/// The [`inputs`] on the sheet of `def`: a click on what work of an entry is done on
+/// opens the list to pick another from, where each leads to where it is had.
+fn sheet_inputs(
+    sim: &Sim,
+    def: &ActionDef,
+    plan: &Plan,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Vec<InputLine> {
+    let mut lines = inputs(sim, def, plan, text, fmt);
+    if let Some(line) = lines.first_mut().filter(|_| def.one_of.is_some()) {
+        line.need = need::plain(sim, Want::OneOf(plan.action), line.missing, text);
+        let held = [("held", &line.held_text as _)];
+        // check-text: not player text, a text key
+        line.held_text = text.ctx().text_with("one_of.change", &held);
+    }
+    lines
+}
+
 /// What bounds the quality `plan` aims at: what the skill allows, then
 /// the inputs and the tool's term (making) or the source's cap
 /// (gathering).
@@ -872,7 +920,9 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             parts.push(part("bench.ql_source", cap));
         }
     } else {
-        parts.push(part("bench.ql_skill", core.ql_cap_make.at(eff)));
+        if def.ql_by == QlBy::Skill || plan.takes.is_empty() {
+            parts.push(part("bench.ql_skill", core.ql_cap_make.at(eff)));
+        }
         let units: u64 = plan.takes.iter().map(|t| u64::from(t.count)).sum();
         let sum: u64 = plan
             .takes
@@ -1086,7 +1136,7 @@ fn detail(
         name: own_name,
         icon: links::work_icon(sim, id),
         bounds: bounds(sim, def, plan, text, fmt),
-        inputs: inputs(sim, def, plan, text, fmt),
+        inputs: sheet_inputs(sim, def, plan, text, fmt),
         fuel: super::fuel::line(sim, def, plan, text, fmt),
         ware: ware::of(sim, def, plan, text, fmt),
         plan: plan_view,

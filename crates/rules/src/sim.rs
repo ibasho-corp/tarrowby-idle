@@ -104,9 +104,17 @@ impl Sim {
         let mut trial = self.clone();
         trial.run(command, sink)?;
         self.tell_uses(command, &mut trial, sink);
-        trial.world.gather();
+        trial.settle(command);
         self.world = trial.world;
         Ok(())
+    }
+
+    /// Counts the plain copies after `command`. The time loop did after each of its
+    /// passes: `Advance` leaves it to it, so that advancing by nothing changes nothing.
+    fn settle(&mut self, command: &Command) {
+        if !matches!(command, Command::Advance { .. }) {
+            self.world.gather();
+        }
     }
 
     /// Says what is used in the place of something else after `command`, which
@@ -207,7 +215,7 @@ impl TurnRules for Sim {
         let mut sink = VecSink::new(VecSink::LIVE_CAP);
         trial.run(command, &mut sink)?;
         self.tell_uses(command, &mut trial, &mut sink);
-        trial.world.gather();
+        trial.settle(command);
         self.world = trial.world;
         Ok(sink.events)
     }

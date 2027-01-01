@@ -84,8 +84,11 @@ pub const REFUSED_NOT_FIGHTING: &str = "refused.not_fighting";
 /// in the area.
 pub const REFUSED_NOT_IN_AREA: &str = "refused.not_in_area";
 
-/// The wounds the player may have the character step back at.
+/// The wounds suggested to the player to have the character rest at.
 pub const LINES: [u8; 3] = [50, 70, 90];
+/// The fewest and the most it may rest at (ticket 0773). A rest ends at 20: from fewer
+/// than 30 on every blow or two would begin one. At 100 it falls, which is no rest.
+pub const LINE: std::ops::RangeInclusive<u8> = 30..=99;
 
 /// The wounds at which the character steps back from an ordinary foe: what the player
 /// chose, else the tuning's.
@@ -125,7 +128,7 @@ pub enum FightCmd {
     Trap(Option<ItemId>),
     /// Sets one only for a foe at least this strong.
     TrapFrom(threat::Threat),
-    /// The wounds to step back at from now on: one of [`LINES`].
+    /// The wounds to step back at from now on, within [`LINE`].
     StepBack(u8),
 }
 
@@ -563,7 +566,7 @@ impl Default for CombatTuning {
             styles: Vec::new(),
             death: Self::DEATH,
             death_wear: Self::DEATH_WEAR,
-            wounds_after_death: Ql(50 * Ql::SCALE),
+            wounds_after_death: Ql(90 * Ql::SCALE),
             plain_weight: 60,
             drop_ql: Ql(20 * Ql::SCALE),
             sets: Vec::new(),
@@ -675,7 +678,7 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &FightCmd, sink: &mut dyn Sink) -> Resul
             Ok(())
         }
         FightCmd::StepBack(at) => {
-            if !LINES.contains(&at) {
+            if !LINE.contains(&at) {
                 return Err(Refusal::Unknown);
             }
             sim.world.hunt.step_back = Some(at);

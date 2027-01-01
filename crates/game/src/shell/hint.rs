@@ -554,7 +554,9 @@ fn homestead(over: HoverRef, page: &HomesteadView, text: &Text<'_>) -> Option<St
 /// needs, what stands in the way of its creatures, what a way to fight changes,
 /// where the picture leads.
 fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> {
-    use crate::pages::combat::{BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, SHOW, STYLE, THREAT};
+    use crate::pages::combat::{
+        BESIDE, BETTER, CONDITION, FLEE, FOOD, GEAR, HEALING, SHOW, STYLE, THREAT,
+    };
     use crate::pages::step_back::LINE;
     use crate::pages::traps::item;
     if over.widget == widget::PLACE.0 {
@@ -584,6 +586,7 @@ fn combat(over: HoverRef, page: &CombatView, text: &Text<'_>) -> Option<String> 
         camps::item::SEE => "hint.camp_see",
         BESIDE => return Some(page.you.beside.as_ref()?.words.clone()),
         FLEE => return None,
+        HEALING => return Some(page.you.healing.clone()).filter(|words| !words.is_empty()),
         SHOW => "hint.beast_tab",
         BETTER => {
             let foe = page.fight.as_ref()?.foe.as_ref()?;
@@ -793,6 +796,12 @@ fn long_list(over: HoverRef, bench: &WorkbenchView, text: &Text<'_>) -> Option<S
     };
     if over.widget == widget::BUTTON.0 && workbench::off(bench, over.item) && over.item != 0 {
         return Some(String::new());
+    }
+    if over.widget == widget::FIND.0
+        && let Some(n) = over.item.checked_sub(super::finds::hit::PICK)
+    {
+        let strap = bench.detail.as_ref()?.rare.as_ref()?;
+        return Some(strap.trays.get(usize::try_from(n).ok()?)?.says.clone());
     }
     if over.widget == widget::BUTTON.0 && matches!(over.item, BUTCHER | BUTCHER_ALL) {
         // check-text: not player text, text keys

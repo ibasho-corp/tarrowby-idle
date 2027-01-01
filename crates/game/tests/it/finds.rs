@@ -14,9 +14,10 @@ use game::view::sidebar::RowKind;
 use game::view::{ModalBody, PageView, ShellView};
 use rules::rarity::How;
 use rules::state::Rarity;
+use rules::units::Ql;
 use rules::{Command, Event, Holding};
 
-use crate::{H, click_hit, in_the_world};
+use crate::{H, click_hit, hit_px, in_the_world};
 
 fn shell(h: &H) -> &Shell {
     h.screen::<Shell>().unwrap_or_else(|| panic!("no shell"))
@@ -233,6 +234,7 @@ fn the_trays_choose_how_many_and_another_recipe_clears_them() {
     let first = strap(&h);
     assert!(first.trays.len() >= 2, "{first:?}");
     assert!(first.picked.is_empty() && first.gains.is_empty());
+    assert_eq!(first.odds, "Click to use a rare material");
     assert_eq!(detail(&h).button.label, h.ctx().text("pages.start"));
     let best = first.trays[0].clone();
     assert_eq!(best.rarity, 2, "the best first");
@@ -249,6 +251,30 @@ fn the_trays_choose_how_many_and_another_recipe_clears_them() {
     click_hit(&mut h, widget::RECIPE, other);
     click_hit(&mut h, widget::RECIPE, at);
     assert!(strap(&h).picked.is_empty(), "another recipe clears it");
+}
+
+/// The strap names the one thing there is, and so does the hint over its tray, which
+/// says too when a click takes it out.
+#[test]
+fn the_strap_says_what_a_click_uses() {
+    let mut h = in_the_world();
+    let sim = &mut h.screen_mut::<Shell>().unwrap().session_mut().sim;
+    let (log, _) = sim.content.items.find("log_birch").unwrap();
+    sim.world.bank.put(log, Rarity::Rare, 1, Ql(400_000));
+    open(&mut h, "carpentry");
+    let strap = |h: &H| detail(h).rare.clone().unwrap();
+    let says = "Click to use 1 × rare birch log";
+    assert_eq!(strap(&h).odds, says);
+    let hint = |h: &mut H| {
+        let (x, y) = hit_px(h, widget::FIND, hit::PICK).unwrap();
+        h.point(x, y);
+        h.steps(2);
+        view(h).hint.clone()
+    };
+    assert_eq!(hint(&mut h), says);
+    click_hit(&mut h, widget::FIND, hit::PICK);
+    assert!(strap(&h).odds.starts_with("Rare "), "{}", strap(&h).odds);
+    assert_eq!(hint(&mut h), "Click to take out the rare birch log");
 }
 
 #[test]

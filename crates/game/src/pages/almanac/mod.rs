@@ -842,7 +842,15 @@ impl Writer<'_> {
                 copper: None,
             });
         }
-        page.recipes_title = self.text.get("almanac.builds_from");
+        // Patients aren't what a thing is made of: they bring it.
+        let mut made = from.iter().filter_map(|gift| makes_it(gift.at));
+        let healed = |a| super::workbench::treats(content, content.actions.get(a));
+        let brought = !page.recipes.is_empty() && made.all(healed);
+        page.recipes_title = self.text.get(if brought {
+            "almanac.sources"
+        } else {
+            "almanac.builds_from"
+        });
         let others = from.iter().filter(|gift| makes_it(gift.at).is_none());
         // A shop doesn't show what nothing uses yet.
         let wanted = super::has_use(content, item);

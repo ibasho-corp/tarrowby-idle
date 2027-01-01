@@ -327,6 +327,7 @@ impl Content {
                 self.children.entry(parent).or_default().push(id);
             }
         }
+        self.only_sold = taken::only_sold(self);
         self.givers = givers::of(self);
         self.pantry = pantry::of(self);
         self.kitchen = crate::kitchen::Book::of(self);
@@ -337,7 +338,6 @@ impl Content {
         self.cuts = cuts.map(|(id, _)| id).collect();
         self.uses = Uses::of(self);
         self.tool_work = crate::gear::samples(self);
-        self.only_sold = taken::only_sold(self);
     }
 
     /// The road `action` lays, and which of its grades.

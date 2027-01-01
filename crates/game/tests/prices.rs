@@ -94,6 +94,9 @@ fn bundles_of_quality_50_are_as_large_as_was_decided() {
         ("wool", 32, 1),
         ("garnet", 12, 1),
         ("hatchet", 3, 1),
+        ("carved_button", 25, 1),
+        ("wooden_comb", 7, 1),
+        ("pewter_mug", 3, 1),
     ] {
         let found = content.items.find(id);
         // Some of them are in the private files.

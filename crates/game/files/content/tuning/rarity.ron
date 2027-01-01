@@ -13,6 +13,9 @@
     // the rare units' share of all of them; the second when it fits parts.
     // What rare units teach stops at so many levels a job.
     pass_material: "20%", pass_fitted: "80%", lesson_most: "10",
+    // What is made with a sure material (an item with `sure_for`) is a Fabled 1 in
+    // 400, a Masterwork 1 in 32, else a Rare, however hard the job.
+    sure_masterwork: "3.125%", sure_fabled: "0.25%",
     rare: (
         tool_speed: "5%", tool_ql: "3", damage: "6%", block: "3%", armour: "3%", rested: "25%", home: 1,
         meal: "1.5", meal_lasts: "6h", lesson: "15m", lesson_ql: "10", sells_stack: 50, sells_single: 10,

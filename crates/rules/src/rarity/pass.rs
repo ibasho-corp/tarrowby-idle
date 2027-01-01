@@ -15,6 +15,8 @@
 //!
 //! Whatever comes out, the job teaches more and turns out better by its rare
 //! units ([`help`]).
+//!
+//! One unit of a sure material ([`super::sure`]) makes the chance a certainty.
 
 use serde::{Deserialize, Serialize};
 
@@ -32,7 +34,7 @@ use crate::units::{Chance, Pts, Ql, mul_div};
 use crate::work::gain::{self, Basis, Gains, Lesson};
 use crate::work::{self, Plan, check};
 
-use super::{gives_rare, place};
+use super::{gives_rare, place, sure};
 
 /// Units of rare things picked for a job.
 pub type Picked = Vec<(Holding, u32)>;
@@ -41,7 +43,7 @@ pub type Picked = Vec<(Holding, u32)>;
 pub const REFUSED_NO_PLACE: &str = "refused.no_place_for_rare";
 /// The tag of what is burnt: it makes no part of a thing.
 // check-text: not player text, a tag
-const FUEL: &str = "fuel";
+pub(crate) const FUEL: &str = "fuel";
 /// The steps of a lesson taught at the skill it starts at: five minutes.
 const SLICE: u32 = 5 * 60 * 60;
 
@@ -188,7 +190,13 @@ const fn count(input: &Input) -> u32 {
     }
 }
 
-/// Whether `what` can be one of the units of `input`.
+/// Whether `what` is a sure material.
+fn is_sure(content: &Content, bank: &Bank, what: Holding) -> bool {
+    item_of(bank, what).is_some_and(|item| sure::is_sure(content, item))
+}
+
+/// Whether `what` can be one of the units of `input`; a sure material, in the place of
+/// one.
 fn fits(content: &Content, bank: &Bank, input: &Input, what: Holding) -> bool {
     let Some(item) = item_of(bank, what) else {
         return false;
@@ -202,6 +210,11 @@ fn fits(content: &Content, bank: &Bank, input: &Input, what: Holding) -> bool {
             item: own, min_ql, ..
         } => (*own == item, min_ql),
         Input::Tag { tag, min_ql, .. } => (content.items.get(item).tags.contains(tag), min_ql),
+    };
+    let kind = if sure::is_sure(content, item) {
+        sure::stands_for(content, item, input)
+    } else {
+        kind
     };
     kind && !is_fuel(content, input) && least.is_none_or(|least| ql >= least)
 }
@@ -225,11 +238,17 @@ pub fn most(content: &Content, bank: &Bank, def: &ActionDef, what: Holding) -> u
     };
     let inputs = def.inputs.iter();
     let inputs = inputs.filter(|i| fits(content, bank, i, what)).map(count);
-    inputs.fold(0, u32::saturating_add).min(held)
+    let room = inputs.fold(0, u32::saturating_add).min(held);
+    if is_sure(content, bank, what) {
+        room.min(u32::from(sure::makes_one(content, def)))
+    } else {
+        room
+    }
 }
 
 /// Which of `with` each input of `def` takes: an input fills up with what
-/// fits before the next one looks. `None` when some have no place.
+/// fits before the next one looks. `None` when some have no place, which is so
+/// for a second unit of sure material, and for any where the job makes no single thing.
 #[must_use]
 pub fn places(
     content: &Content,
@@ -244,6 +263,13 @@ pub fn places(
         return None;
     }
     let mut left: Picked = with.to_vec();
+    let of_sure = with.iter().filter(|(w, _)| is_sure(content, bank, *w));
+    let sures = of_sure.fold(0u32, |all, (_, n)| all.saturating_add(*n));
+    if sures > u32::from(sure::makes_one(content, def)) {
+        return None;
+    }
+    // It may have more than one place, so it takes what the others leave.
+    left.sort_by_key(|(what, _)| is_sure(content, bank, *what));
     // An input that names one item first: what goes there goes nowhere else.
     let mut order: Vec<usize> = (0..def.inputs.len()).collect();
     order.sort_by_key(|&i| matches!(def.inputs[i], Input::Tag { .. }));
@@ -312,17 +338,26 @@ pub fn help(content: &Content, bank: &Bank, def: &ActionDef, with: &[(Holding, u
     let units = parts.map(count).fold(0, u32::saturating_add);
     let mut rares = [0u32; 3];
     let (mut lesson, mut ql) = (0u32, 0u64);
+    let mut certain = false;
     for &(what, n) in with {
         let tier = tier_of(bank, what);
         let (Some(at), Some(gives)) = (place(tier), super::gives::of(content, tier)) else {
             continue;
         };
-        rares[at] = rares[at].saturating_add(n);
+        if is_sure(content, bank, what) {
+            certain = true;
+        } else {
+            rares[at] = rares[at].saturating_add(n);
+        }
         lesson = lesson.saturating_add(gives.lesson.0.clamp_u32().saturating_mul(n));
         ql += u64::from(gives.lesson_ql.0.0) * u64::from(n);
     }
+    let mut passes = passes(content, rares, units, fitted(content, def));
+    if certain {
+        passes = sure::odds(content, passes);
+    }
     Help {
-        passes: passes(content, rares, units, fitted(content, def)),
+        passes,
         lesson,
         ql: Ql(u32::try_from(ql / u64::from(units.max(1))).unwrap_or(u32::MAX)),
     }

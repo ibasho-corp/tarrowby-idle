@@ -682,7 +682,7 @@ impl Click {
                 if let Some(tool) = tool.filter(|need| need.want == kind) {
                     return Some(tool.hit);
                 }
-                // Any of a kind a recipe takes, by its tag.
+                // Any of a kind a recipe takes, by its tag, or one thing by its id.
                 let PageView::Workbench(bench) = &view.page else {
                     return None;
                 };
@@ -697,8 +697,10 @@ impl Click {
                     return Some(fuel.need.hit);
                 }
                 let own = format!("tag.{}", self.item);
+                let one = format!("item.{}", self.item);
                 let mut inputs = detail.inputs.iter();
-                return Some(inputs.find(|input| input.need.want == own)?.need.hit);
+                let asked = inputs.find(|input| [&own, &one].contains(&&input.need.want));
+                return Some(asked?.need.hit);
             }
             let mut rows = view.sidebar.rows.iter();
             let row = rows.position(|r| r.kind != RowKind::Group && r.id == self.item)?;

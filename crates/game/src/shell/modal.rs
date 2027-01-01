@@ -427,6 +427,7 @@ pub fn build(open: &ModalOpen, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> ModalVi
             body: ModalBody::Uses(uses_view(sim, *holding, text, fmt)),
         },
         ModalOpen::Allow(by, tag) => pages::allow::view(sim, (*by, *tag), close, text, fmt),
+        ModalOpen::OneOf(action) => pages::one_of::view(sim, *action, close, text, fmt),
         ModalOpen::Fuel(p) => pages::fuel::view(sim, *p, close, text, fmt),
         ModalOpen::AutoSell(action) => pages::auto_sell::view(sim, *action, close, text, fmt),
         ModalOpen::Tool(open) => pages::tool_pick::view(sim, *open, close, text, fmt),
@@ -1574,6 +1575,13 @@ pub fn pointer(view: &ModalView, ui: &mut UiState, pointer: &PointerInput) -> Ve
     }
     if let (ModalBody::Allow(allow), Some(row)) = (&view.body, hit.item.checked_sub(hit::ROW)) {
         let nth = |n: u32| usize::try_from(n).unwrap_or(usize::MAX);
+        if let Some(picked) = allow.sheets.get(nth(row)) {
+            // One alone is picked: its sheet is seen at once.
+            let place = pages::bench_list::place(ui);
+            ui.bench.picked.insert(place, picked.clone());
+            ui.bench.rare = None;
+            return vec![Intent::Close];
+        }
         let act = match hit.item.checked_sub(hit::ONLY).map(nth) {
             Some(n) => {
                 let only = allow.rows.get(n).and_then(|row| row.only.as_ref());

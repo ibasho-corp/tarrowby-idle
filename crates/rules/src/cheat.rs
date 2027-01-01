@@ -247,6 +247,7 @@ fn stock(
     let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
     let world = &mut sim.world;
     if sim.content.items.get(item).stack {
+        let rarity = crate::rarity::sure::lies_as(&sim.content, item, rarity);
         let tier = world.bank.tier_of(item, ql);
         if !world
             .bank

@@ -2,7 +2,11 @@
 // fight, the character's defense, crits, stepping back and healing, death
 // (D04: gear wears, nothing is lost) and drops. The game's own numbers; no
 // private file replaces them today.
-(tuning: [Combat((
+(tuning: [Body((
+    // The worse the wounds, the slower they heal: up to 50, 50 to 70, over 70. From 70 to
+    // 20 takes what it would at one pace, within a hundredth.
+    heal_bands: [("50", "115%"), ("70", "85%"), ("100", "60%")],
+)), Combat((
     // Every swing trains the weapon's skill and Fighting; Fighting / 10 helps
     // the character's aim.
     fighting: "fighting", fighting_divisor: 10,
@@ -35,9 +39,9 @@
     // comes every few minutes at first.
     block: [("0", "6.7%"), ("20", "10%"), ("90", "35%"), ("110", "40%")], block_gain: "0.6",
     // Step back at 70 wounds, heal twice as fast (five times on a meal of
-    // nothing but protein) and go on at 20. Dead for a minute, back with 50;
+    // nothing but protein) and go on at 20. Dead for a minute, back with 90;
     // each weapon and worn item wears as by an hour of use.
-    flee_at: "70", return_at: "20", rest_heal: "2", food_heal: "3", death: "1m", death_wear: "1h", wounds_after_death: "50",
+    flee_at: "70", return_at: "20", rest_heal: "2", food_heal: "3", death: "1m", death_wear: "1h", wounds_after_death: "90",
     // A foe comes plain at weight 600 against its prefixes'; a drop with no
     // quality of its own is QL 20.
     plain_weight: 600, drop_ql: "20",

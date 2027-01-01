@@ -18,7 +18,6 @@ use shuyi::ui::frame::PxRect;
 use super::camps;
 use super::hunt::{PLACE, path};
 use super::traps;
-use super::workbench::paint_menu;
 use crate::pages::BarView;
 use crate::pages::combat::{
     self, AreaRow, BESIDE, BetterView, BlowKind, BlowView, CombatView, ElsewhereView, FactView,
@@ -175,7 +174,7 @@ pub fn panels(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         traps::menus(kit, slot, r);
     }
     if let Some(menu) = &view.you.step_back.menu {
-        paint_menu(kit, menu, r);
+        traps::rest_menu(kit, menu, r);
     }
 }
 
@@ -640,6 +639,8 @@ struct Wounds<'a> {
     fresh: Option<&'a BlowView>,
     /// Where the character flees.
     flee_at: Option<u32>,
+    /// The wounds up to which they heal at one pace.
+    bands: &'a [u32],
 }
 
 /// The wounds' line and bar under a portrait, over `r`, and the swing's
@@ -676,6 +677,24 @@ fn bars(
             inside.h,
         );
         kit.fill(pale, Ink::HeatTip);
+    }
+    // Under the bar: where they heal fast, slower and slowest.
+    let mut from = 0;
+    for (band, ink) in wounds
+        .bands
+        .iter()
+        .zip([Ink::Moss, Ink::Ochre, Ink::Danger])
+    {
+        let to = along(*band);
+        kit.fill(
+            Rect::new(inside.x + from, bar.y + bar.h + 2, to - from - 2, 2),
+            ink,
+        );
+        from = to;
+    }
+    if !wounds.bands.is_empty() {
+        let all = Rect::new(r.x, r.y, r.w, 22 + BAR + S1);
+        kit.buf.hit(all, widget::BUTTON, combat::HEALING);
     }
     if let Some(flee) = wounds.flee_at {
         let x = inside.x + along(flee);
@@ -818,6 +837,7 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         text: &you.wounds_text,
         fresh: latest(view, false, FRESH_TICKS),
         flee_at: Some(you.flee_at),
+        bands: &you.bands,
     };
     let swing = you.swing.as_ref().map(|s| (s, Tone::Work));
     let low = under(inside, at.1);
@@ -964,6 +984,7 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
         text: &foe.wounds_text,
         fresh: latest(view, true, FRESH_TICKS).filter(|_| here),
         flee_at: None,
+        bands: &[],
     };
     let low = under(inside, at.1);
     let swing = foe.swing.as_ref().map(|s| (s, Tone::Flat(Ink::Iron)));

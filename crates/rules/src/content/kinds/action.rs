@@ -13,6 +13,17 @@ use crate::ids::{
 };
 use crate::units::{Chance, Dec, Mult, Pts, Ql, Steps, Worth};
 
+/// What sets a limit to the quality of what a `Make` brings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+pub enum QlBy {
+    /// The skill, and what it uses.
+    #[default]
+    Skill,
+    /// What it uses alone, however low the skill: a patient's thanks
+    /// (`docs/design/combat.md` §6).
+    Inputs,
+}
+
 /// What an action does.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 pub enum ActionKind {
@@ -336,6 +347,10 @@ pub struct RawAction {
     /// The item it is better with, which it keeps ([`crate::work::ware`]).
     #[serde(default)]
     pub ware: Option<String>,
+    /// The entry of the page's list it shares with the same work on other
+    /// materials (`planks`): the player says there which one.
+    #[serde(default)]
+    pub one_of: Option<String>,
     /// The share of the inputs a failure consumes, each floored (if not
     /// written, half for a `Make` and all for the others).
     #[serde(default)]
@@ -357,6 +372,9 @@ pub struct RawAction {
     /// not written).
     #[serde(default)]
     pub ql_spread: Option<(Dec<Mult>, Dec<Mult>)>,
+    /// What sets a limit to the quality made (the skill and the inputs, if not written).
+    #[serde(default)]
+    pub ql_by: QlBy,
     /// Skill gained per ten seconds of attempt.
     pub base_gain: Dec<Pts>,
     /// The share of gain a failure gives, over the skill's.
@@ -431,6 +449,9 @@ pub struct ActionDef {
     pub without: Option<Mult>,
     /// The item it is better with, which it keeps ([`crate::work::ware`]).
     pub ware: Option<ItemId>,
+    /// The entry of the page's list it shares with the same work on other
+    /// materials (`planks`). No rule asks for it.
+    pub one_of: Option<String>,
     /// The share of the inputs a failure consumes.
     pub fail_consumes: Mult,
     /// What it makes.
@@ -443,6 +464,8 @@ pub struct ActionDef {
     pub source_cap: Option<Ql>,
     /// The spread of quality made, as shares of the target.
     pub ql_spread: (Mult, Mult),
+    /// What sets a limit to the quality made.
+    pub ql_by: QlBy,
     /// Skill gained per ten seconds of attempt.
     pub base_gain: Pts,
     /// The share of gain a failure gives, over the skill's.
@@ -625,6 +648,16 @@ fn check_kind(raw: &RawAction, at: &Origin, cx: &mut Cx) {
             ),
         );
     }
+    if raw.ql_by == QlBy::Inputs && (raw.kind != ActionKind::Make || raw.inputs.is_empty()) {
+        cx.error(
+            at,
+            Some("ql_by"),
+            format!(
+                "action `{}` has the quality of its inputs: it must be a `Make` with some",
+                raw.id
+            ),
+        );
+    }
     if raw.seeks.is_some() != (raw.kind == ActionKind::Prospect) {
         cx.error(
             at,
@@ -760,11 +793,13 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         inputs,
         without: without(raw, at, cx),
         ware: cx.opt(at, raw.ware.as_ref(), Cx::item),
+        one_of: raw.one_of.clone(),
         fail_consumes: Cx::or(raw.fail_consumes.as_ref(), lost),
         outputs,
         extra: cx.opt(at, raw.extra.as_ref(), Cx::loot),
         source_cap: raw.source_cap.map(|q| q.0),
         ql_spread: cx.range(at, "ql_spread", spread),
+        ql_by: raw.ql_by,
         base_gain: raw.base_gain.0,
         fail_gain: raw.fail_gain.map(|m| m.0),
         rarity: raw.rarity,

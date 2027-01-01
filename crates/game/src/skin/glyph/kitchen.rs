@@ -27,10 +27,10 @@ const HEAD_ROWS: i32 = 2;
 const TRAY_ROWS: i32 = 4;
 /// A tray, and from one to the next.
 const TRAY: (i32, i32) = (60, 64);
-/// A slot, and from one to the next.
-const SLOT: (i32, i32) = (68, 80);
-/// The dish's tray.
-const DISH: i32 = 92;
+/// A slot, and from one to the next: room for the longest word of an ingredient's name.
+const SLOT: (i32, i32) = (60, 96);
+/// The dish's tray, its foot level with the slots', over the last one's name.
+const DISH: i32 = 72;
 /// Something to cook in.
 const VESSEL_H: i32 = 44;
 /// The sheet's height.
@@ -162,7 +162,7 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &KitchenView, r: PxRect, look: &Look) {
         }
     }
 
-    let y = r.y + 116;
+    let y = r.y + 120;
     for n in 0..rules::kitchen::SLOTS {
         let place = i32::try_from(n).unwrap_or(0);
         let at = Rect::new(x + place * SLOT.1, y, SLOT.0, SLOT.0);
@@ -191,7 +191,11 @@ fn paint_sheet(kit: &mut Kit<'_>, view: &KitchenView, r: PxRect, look: &Look) {
             kit.tray(at, Rim::Empty);
         }
     }
-    paint_dish(kit, view, Rect::new(right - DISH, y - 6, DISH, DISH));
+    paint_dish(
+        kit,
+        view,
+        Rect::new(right - DISH, y + SLOT.0 - DISH, DISH, DISH),
+    );
 
     let y = y + SLOT.0 + 2 * NAME + GAP;
     kit.fill(Rect::new(x, y, right - x, 2), Ink::ScriptRule);

@@ -511,3 +511,75 @@ fn nothing_opens_before_what_it_needs() {
     assert_problem(&errors, 6, "opens at 6, before its `cut_blade`, had from 9");
     assert!(with_options(&blade_and_saw(&six, &six), &strict).is_ok());
 }
+
+#[test]
+fn a_sure_material_that_could_not_work_is_refused() {
+    let bad = |item: &str, more: &str| {
+        let row = format!(
+            "(items: [\n(id: \"fine\", weight: \"1kg\", value: \"1.00c\", icon: \"log\", {item}),\n\
+             (id: \"club\", weight: \"1kg\", value: \"1.00c\", icon: \"log\")],\n\
+             actions: [(id: \"cut\", skill: \"carpentry\", kind: Make, tab: \"saw\", time: \"4s\", \
+             difficulty: \"3\", base_gain: \"0.05\", inputs: [Tag(tag: \"plank\", count: 2)], \
+             outputs: [(item: \"club\")])],\n{more}\n\
+             text: {{\"item.fine\": \"Fine\", \"item.fine.about\": \"Fine.\", \"item.club\": \"Club\", \
+             \"item.club.about\": \"Club.\", \"action.cut\": \"Cut\"}})"
+        );
+        with(&row)
+    };
+    assert!(bad("stack: true, sure_for: [\"plank\"]", "").is_ok());
+    for (item, more, words) in [
+        ("sure_for: [\"plank\"]", "", "must stack"),
+        (
+            "stack: true, tags: [\"plank\"], sure_for: [\"plank\"]",
+            "",
+            "can't be a `plank` itself",
+        ),
+        // Only planks are sawn of logs, and they stack.
+        ("stack: true, sure_for: [\"log\"]", "", "made of `log`"),
+        ("stack: true, sure_for: [\"plonk\"]", "", "plonk"),
+        (
+            "stack: true, sure_for: [\"plank\"]",
+            "loot: [(id: \"some\", entries: [], always: [(item: \"fine\")])],",
+            "no work, crop or table can give it",
+        ),
+    ] {
+        let errors = bad(item, more).err().unwrap_or_default();
+        assert_problem(&errors, 2, words);
+    }
+}
+
+/// Work of one entry of a page's list is alike but for its material (ticket 0768).
+#[test]
+fn the_work_of_one_entry_is_alike_and_has_its_words() {
+    let bad = |inputs: &str, outputs: &str, tab: &str, words: &str| {
+        let head = r#"kind: Make, time: "4s", difficulty: "3", base_gain: "0.03", one_of: "saws","#;
+        let birch = r#"inputs: [Item(item: "log_birch")], outputs: [(item: "plank_birch")]"#;
+        format!(
+            "(\n    actions: [\n(id: \"one\", skill: \"carpentry\", tab: \"saw\", {head} {birch}),\n\
+             (id: \"two\", skill: \"carpentry\", tab: \"{tab}\", {head} inputs: [{inputs}], \
+             outputs: [{outputs}]),\n],\n    text: {{\"action.one\": \"One\", \"action.two\": \"Two\", \
+             {words}}},\n)"
+        )
+    };
+    let oak = r#"Item(item: "log_oak")"#;
+    let plank = r#"(item: "plank_oak")"#;
+    let said = r#""entry.saws": "Saws", "entry.saws.pick": "Which log""#;
+    with(&bad(oak, plank, "saw", said)).unwrap_or_else(|e| panic!("{e:#?}"));
+    for (content, what) in [
+        (bad(oak, plank, "trees", said), "another skill or tab"),
+        (
+            bad(r#"Tag(tag: "log")"#, plank, "saw", said),
+            "must be an `Item`",
+        ),
+        (
+            bad(oak, &format!("{plank}, {plank}"), "saw", said),
+            "must make one thing",
+        ),
+        (
+            bad(oak, plank, "saw", r#""entry.saws": "Saws""#),
+            "no text `entry.saws.pick`",
+        ),
+    ] {
+        assert_problem(&errors(&content), 4, what);
+    }
+}

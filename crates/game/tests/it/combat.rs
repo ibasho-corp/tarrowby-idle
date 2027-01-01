@@ -538,7 +538,7 @@ fn the_wounds_to_step_back_at_are_picked_by_mouse() {
     let mut h = crate::in_the_world();
     h.show_debug("click_sidebar_combat");
     h.steps(3);
-    assert_eq!(page(&h).you.step_back.words, "Step Back at 70");
+    assert_eq!(page(&h).you.step_back.words, "Rest at 70");
     let told = [(0, 50), (2, 90), (1, 70)].map(|(row, line)| {
         crate::click_hit(&mut h, widget::BUTTON, LINE);
         h.steps(2);
@@ -548,12 +548,32 @@ fn the_wounds_to_step_back_at_are_picked_by_mouse() {
         h.steps(2);
         let page = page(&h);
         assert!(page.you.step_back.menu.is_none());
-        assert_eq!(page.you.step_back.words, format!("Step Back at {line}"));
+        assert_eq!(page.you.step_back.words, format!("Rest at {line}"));
         assert_eq!(page.you.flee_at, line * 10_000);
         let foes = page.place.foes.iter();
         foes.map(|foe| foe.threat.clone()).collect::<Vec<_>>()
     });
     assert_ne!(told[0], told[1]);
+    // Any other number is typed: the nearest there may be counts, once it is done.
+    crate::click_hit(&mut h, widget::BUTTON, LINE);
+    h.steps(2);
+    for (typed, words, rests) in [("63", "63", 63), ("250", "99", 99), ("7", "7", 30)] {
+        crate::click_hit(&mut h, widget::MODAL, game::shell::modal::hit::NUMBER);
+        h.steps(2);
+        h.type_text(typed);
+        h.steps(2);
+        let menu = page(&h).you.step_back.menu.as_ref().expect("the menu");
+        assert!(menu.number.typing && menu.number.words == words, "{menu:?}");
+        h.keys("Enter");
+        h.steps(2);
+        assert_eq!(page(&h).you.step_back.words, format!("Rest at {rests}"));
+        let menu = page(&h).you.step_back.menu.as_ref().expect("the menu");
+        assert!(menu.rows.iter().all(|(row, _)| !row.lit));
+    }
+    crate::click_hit(&mut h, widget::MODAL, 1);
+    h.steps(2);
+    assert_eq!(page(&h).you.step_back.words, "Rest at 70");
+    assert_eq!(page(&h).you.bands, [500_000, 700_000, 1_000_000]);
     // A click beside the open menu shuts it, and does nothing else.
     crate::click_hit(&mut h, widget::BUTTON, LINE);
     h.steps(2);

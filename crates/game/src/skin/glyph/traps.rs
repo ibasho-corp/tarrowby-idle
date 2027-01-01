@@ -4,8 +4,9 @@
 use shuyi::prelude::Rect;
 use shuyi::ui::frame::PxRect;
 
+use super::bank;
 use super::workbench::paint_menu;
-use crate::pages::step_back::{LINE, StepBackView};
+use crate::pages::step_back::{LINE, RestMenu, StepBackView};
 use crate::pages::traps::{CaughtView, KindMenu, KindRow, TrapsView, item};
 use crate::shell::modal::hit;
 use crate::skin::space::{GAP, S1, S2, S3, S4};
@@ -84,6 +85,64 @@ pub fn step_back(kit: &mut Kit<'_>, view: &StepBackView, r: PxRect) {
     let (face, words) = kit.fitted_in(&faces, &view.words, right - at.x - S2);
     let y = kit.middle(face, at) - 1;
     kit.text(face, &words, at.x + S2, y, Ink::Parchment);
+}
+
+/// The menu of the wounds to rest at, under its strap in `r`: the suggestions with what
+/// each suits, then the number to type.
+// check-text: not a data name, the view's words in the player's language
+pub fn rest_menu(kit: &mut Kit<'_>, menu: &RestMenu, r: PxRect) {
+    let hits = kit.buf.hits().iter();
+    let mut under = hits.filter(|h| (h.widget, h.item) == (widget::BUTTON, LINE));
+    let Some(under) = under.next_back().map(|h| h.rect) else {
+        return;
+    };
+    let tall = MENU.1;
+    let wounds = menu
+        .rows
+        .iter()
+        .map(|row| kit.width(Face::Action, &row.0.label));
+    let wounds = wounds.max().unwrap_or(0) + GAP;
+    let suits = menu.rows.iter().map(|row| kit.width(Face::Note, &row.1));
+    let suits = suits.max().unwrap_or(0);
+    let number = bank::number_width(kit, Face::Action, menu.number.most);
+    let own = kit.width(Face::Note, &menu.own) + GAP + number;
+    let wide = (wounds + suits).max(own) + 4 * GAP;
+    // The title, the suggestions, the number.
+    let rows = i32::try_from(menu.rows.len()).unwrap_or(0) + 2;
+    // On whole cells, which are what is cleared under it.
+    let high = (rows * tall + S1 + 2 * GAP + S3 - 1) / S3 * S3;
+    let below = (under.y + under.h + S1 + S3 - 1) / S3 * S3;
+    let at = Rect::new(under.x.min(r.x + r.w - wide), below, wide, high);
+    kit.clear(at);
+    kit.patch(at, Patch::Plain);
+    kit.buf.hit(at, widget::MODAL, hit::BOX);
+    let mut line = Rect::new(at.x + GAP, at.y + GAP, at.w - 2 * GAP, tall);
+    let y = kit.middle(Face::Note, line) - 1;
+    kit.text(Face::Note, &menu.title, line.x + GAP, y, Ink::Dim);
+    for (item, (row, suits)) in (0..).zip(&menu.rows) {
+        line.y += tall;
+        if row.lit {
+            kit.tag(line, true);
+        }
+        let ink = if row.lit { Ink::Parchment } else { Ink::Text };
+        let y = kit.middle(Face::Action, line) - 1;
+        kit.text(Face::Action, &row.label, line.x + GAP, y, ink);
+        let y = kit.middle(Face::Note, line) - 1;
+        kit.text(Face::Note, suits, line.x + GAP + wounds, y, Ink::Tan);
+        kit.buf.hit(line, widget::MODAL, item);
+    }
+    line.y += tall + S1;
+    let y = kit.middle(Face::Note, line) - 1;
+    kit.text(Face::Note, &menu.own, line.x + GAP, y, Ink::Tan);
+    let field = Rect::new(line.x + line.w - GAP - number, line.y, number, tall);
+    let own = (widget::MODAL, hit::NUMBER);
+    bank::number(
+        kit,
+        (&menu.number, None),
+        (Face::Action, Ink::Parchment),
+        field,
+        own,
+    );
 }
 
 /// The menu of `view` that is open, over the fight in `r`.

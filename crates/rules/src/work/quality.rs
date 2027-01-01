@@ -4,6 +4,7 @@
 //! Gather:  target = min(source_cap, ql_from_skill(eff))
 //! Make (and a piece built, a unit burnt, a corpse cut):
 //!          target = min(ql_cap_make(eff), weighted input QL + tool term(tool QL))
+//!          without the first where `ql_by: Inputs`: a patient's thanks
 //! spread:  lo = max(ql_spread.0, fam_floor(level)), hi = ql_spread.1
 //! ql     = clamp(target x span(d[1], lo, hi), 1, 100)            one floor
 //!        + a rare tool's bonus, at most 100                      `Plan::made`
@@ -13,7 +14,7 @@
 //! QL 100 is +10 QL): design `quality.md` §3's "tool bonus". A new item
 //! starts below its potential on purpose; improving raises it.
 
-use crate::content::kinds::action::{ActionDef, ActionKind};
+use crate::content::kinds::action::{ActionDef, ActionKind, QlBy};
 use crate::content::kinds::tuning::CoreTuning;
 use crate::luck::span;
 use crate::units::{Mult, Pts, Ql};
@@ -39,7 +40,12 @@ pub fn target(core: &CoreTuning, def: &ActionDef, eff: Pts, inputs: Option<Ql>, 
     if from_inputs || def.project.is_some() {
         let allowed = core.ql_cap_make.at(eff);
         return inputs.map_or(allowed, |q| {
-            allowed.min(q.add_capped(tool_term(core, tool_ql)))
+            let given = q.add_capped(tool_term(core, tool_ql));
+            if def.ql_by == QlBy::Inputs {
+                given
+            } else {
+                allowed.min(given)
+            }
         });
     }
     let allowed = core.ql_from_skill.at(eff);

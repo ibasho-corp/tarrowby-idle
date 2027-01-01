@@ -60,3 +60,24 @@ proptest! {
         prop_assert_eq!(steps.hash(), whole.hash());
     }
 }
+
+/// Advancing by nothing changes nothing, not even in a world no command has touched
+/// yet, whose tools are not counted as plain copies (ticket 0766).
+#[test]
+fn no_steps_change_nothing() {
+    // The found case, whose start is refused, and one with things put in since.
+    for logs in [0, 3] {
+        let before = working(0, logs, 2);
+        let mut after = before.clone();
+        assert_eq!(after.apply(&Command::Advance { steps: 0 }), Ok(Vec::new()));
+        assert_eq!(after.hash(), before.hash(), "{logs}");
+        assert_eq!(after.world, before.world, "{logs}");
+        after
+            .apply_to(&Command::Advance { steps: 0 }, &mut rules::event::Discard)
+            .unwrap();
+        assert_eq!(after.hash(), before.hash(), "{logs}");
+        // The first step counts them.
+        after.apply(&Command::Advance { steps: 1 }).unwrap();
+        assert!(after.world.bank.instances.own().is_empty(), "{logs}");
+    }
+}

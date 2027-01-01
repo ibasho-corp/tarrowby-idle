@@ -128,6 +128,8 @@ pub enum ModalOpen {
     Uses(Holding),
     /// What may be used of a kind, by who takes any of it.
     Allow(Taker, TagId),
+    /// Which work of an entry its sheet shows, by the one it shows now.
+    OneOf(ActionId),
     /// What a station that needs a fire burns.
     Fuel(ProjectId),
     /// What a recipe sells as it is made.

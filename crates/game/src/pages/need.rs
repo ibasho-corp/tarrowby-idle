@@ -22,12 +22,12 @@ use rules::medicine::MedicineEvent;
 use rules::projects::{self, ProjectEvent};
 use rules::refusal::Refusal;
 use rules::state::{Pick, Rarity, StackKey};
-use rules::{Holding, Sim, body};
+use rules::{ActionId, Holding, Sim, body};
 use serde::Serialize;
 
 use super::{
-    Place, allow, collection, homestead, in_use, item_name, kit_list, locked_away, picks, plainest,
-    source, tool_name, tool_pick, ware,
+    Place, allow, collection, homestead, in_use, item_name, kit_list, locked_away, one_of, picks,
+    plainest, source, tool_name, tool_pick, ware,
 };
 use crate::fmt::Fmt;
 use crate::shell::intent::{Intent, ModalOpen, PageRef};
@@ -66,6 +66,9 @@ pub enum Want {
     /// Another tool of a kind for the work of a skill, of those held; and which
     /// of its work this is, by how the metals help it (`rules::gear::Samples`).
     Pick(ToolKind, SkillId, u8),
+    /// What this work is done on, which the player picks of its entry
+    /// ([`super::one_of`]).
+    OneOf(ActionId),
     /// Something to burn at a station that needs a fire: any log, or what is
     /// picked for it.
     Fuel(ProjectId),
@@ -146,6 +149,7 @@ impl Want {
                 (9, kind)
             }
             Want::Fuel(p) => (10, p.0),
+            Want::OneOf(action) => (11, action.0),
         };
         kind * Self::EACH + u32::from(id)
     }
@@ -191,6 +195,7 @@ impl Want {
                 Want::Pick(ToolKind(id >> 8 & 0x3f), SkillId(id & 0xff), nth)
             }
             10 => Want::Fuel(ProjectId(id)),
+            11 => Want::OneOf(ActionId(id)),
             kind => {
                 let tag = kind.checked_sub(Self::TAGS);
                 let tag = u16::try_from(tag.filter(|tag| *tag < Self::MOST_TAGS)?).ok()?;
@@ -286,6 +291,7 @@ impl Want {
     pub fn items(self, content: &Content) -> Vec<ItemId> {
         match self {
             Want::Item(item) => vec![item],
+            Want::OneOf(action) => one_of::material(content, action).into_iter().collect(),
             Want::Tag(tag, _) => rules::allow::fits(content, tag).to_vec(),
             Want::Tool(kind) | Want::Pick(kind, ..) => {
                 let all = content.items.iter();
@@ -339,6 +345,8 @@ impl Want {
             Want::Food => "need.food".to_owned(),
             Want::Weapon => "need.weapon".to_owned(),
             Want::Fuel(_) => "need.fuel".to_owned(),
+            Want::OneOf(action) => one_of::material(content, action)
+                .map_or_default(|item| Want::Item(item).id(content)),
             Want::Better(Gear::Armor) => "need.better_armor".to_owned(),
             Want::Better(Gear::Weapon) => "need.better_weapon".to_owned(),
             Want::Better(Gear::Shield) => "need.better_shield".to_owned(),
@@ -350,6 +358,8 @@ impl Want {
     pub fn name(self, content: &Content, text: &Text<'_>) -> String {
         match self {
             Want::Item(item) => item_name(content, item, text),
+            Want::OneOf(action) => one_of::material(content, action)
+                .map_or_default(|item| item_name(content, item, text)),
             Want::Tool(kind) | Want::Pick(kind, ..) => tool_name(content, kind, text),
             _ => text.get(&self.id(content)),
         }
@@ -486,6 +496,7 @@ impl Want {
                 }
                 source(sim, &items)
             }
+            Want::OneOf(action) => Want::Item(one_of::material(&sim.content, action)?).source(sim),
             Want::Food => source::meal(sim).or_else(|| source(sim, &self.items(&sim.content))),
             Want::Tool(_) | Want::Pick(..) | Want::Cure(_) | Want::Weapon | Want::Fuel(_) => {
                 source(sim, &self.items(&sim.content))
@@ -633,7 +644,7 @@ pub fn plain(sim: &Sim, want: Want, short: bool, text: &Text<'_>) -> NeedView {
         full,
         from,
         source,
-        choice: want.choice(sim).is_some() || matches!(want, Want::Fuel(_)),
+        choice: want.choice(sim).is_some() || matches!(want, Want::Fuel(_) | Want::OneOf(_)),
         chosen: want.chosen(sim),
         hit: want.hit(),
     }
@@ -735,6 +746,9 @@ pub fn way(sim: &Sim, want: Want) -> Option<Intent> {
     if let Want::Fuel(p) = want {
         return Some(Intent::Modal(ModalOpen::Fuel(p)));
     }
+    if let Want::OneOf(action) = want {
+        return Some(Intent::Modal(ModalOpen::OneOf(action)));
+    }
     if let Some((by, tag)) = want.choice(sim) {
         return Some(Intent::Modal(ModalOpen::Allow(by, tag)));
     }
@@ -768,6 +782,10 @@ pub fn hint(sim: &Sim, hit: u32, text: &Text<'_>) -> Option<String> {
     }
     if matches!(want, Want::Fuel(_)) {
         return Some(text.get("hint.fuel"));
+    }
+    if matches!(want, Want::OneOf(_)) {
+        let name = want.name(&sim.content, text);
+        return Some(text.ctx().text_with("hint.one_of", &[("what", &name)]));
     }
     if want.choice(sim).is_some() {
         let name = want.name(&sim.content, text);
@@ -833,6 +851,7 @@ mod tests {
             Want::Better(Gear::Shield),
             Want::Pick(ToolKind(25), SkillId(130), 3),
             Want::Fuel(ProjectId(60)),
+            Want::OneOf(ActionId(700)),
             Want::Thing(Holding::Instance(InstanceId(70_000))),
             Want::Kit(InstanceId(70_000)),
             Want::Thing(Holding::Stack(StackKey {

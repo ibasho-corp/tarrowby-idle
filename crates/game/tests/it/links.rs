@@ -344,6 +344,7 @@ fn a_window_has_the_book_of_its_kind_and_is_open_again_after_it() {
     let content = shell(&mut h).session().sim.content.clone();
     let log = rules::fires::basic(&content);
     let tool = content.tool_kinds.ids().next();
+    let planks = content.actions.iter().find(|(_, def)| def.one_of.is_some());
     let windows = [
         log.map(|tag| (ModalOpen::Allow(Taker::Hearth, tag), Entry::Kind(tag))),
         tool.map(|kind| {
@@ -355,6 +356,7 @@ fn a_window_has_the_book_of_its_kind_and_is_open_again_after_it() {
             };
             (ModalOpen::Tool(open), Entry::Tool(kind))
         }),
+        planks.map(|(id, _)| (ModalOpen::OneOf(id), Entry::Recipe(id))),
     ];
     for (window, entry) in windows.into_iter().flatten() {
         shell(&mut h).ui_mut().open(window.clone());

@@ -51,6 +51,7 @@ pub mod kit_list;
 pub mod kitchen;
 pub mod loads;
 pub mod need;
+pub mod one_of;
 pub mod picks;
 pub mod plots;
 pub mod ranch;

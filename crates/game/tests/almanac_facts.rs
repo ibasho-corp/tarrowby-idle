@@ -37,7 +37,7 @@ fn skilled(content: &Arc<Content>) -> Sim {
     let dishes = content.kitchen.hidden.iter().copied();
     sim.world.kitchen.learned.extend(dishes);
     sim.world.bank.slots = 5_000;
-    done(sim.apply(&Command::Advance { steps: 0 }));
+    sim.world.gather();
     sim
 }
 

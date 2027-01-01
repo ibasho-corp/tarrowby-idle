@@ -923,6 +923,7 @@ gear modifiers (Wurm: tool bonuses don't carry to the parent). Characteristics r
 ```
 Gather:  target = min(source_cap, ql_from_skill(eff)) + rarity_ql_bonus(tool)
 Make:    target = min(ql_cap_make(eff), weighted_input_ql + tool_term(tool QL))
+         where `ql_by: Inputs` (a patient's thanks), the second alone
 spread:  lo = max(ql_spread.0, fam_floor(level)), hi = ql_spread.1
 ql     = clamp(target x span(d[1], lo, hi), Ql::MIN_MADE, Ql::MAX)       one floor
 ```

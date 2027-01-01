@@ -1095,9 +1095,21 @@ pub fn target(guide: &GuideUi, sim: &Sim, page: &str, view: &ShellView) -> Optio
                 let ready = !d.active && d.button.enabled;
                 return ready.then(|| on(widget::BUTTON, 0)).flatten();
             }
+            let entry = |id: &str| sim.content.actions.find(id)?.1.one_of.as_ref();
+            let alike = |id: &str| entry(id).is_some() && entry(id) == entry(action);
+            if let Some(d) = view.detail.as_ref().filter(|d| alike(&d.action)) {
+                // Another of its entry is: the way to the list of them.
+                let line = d.inputs.first()?;
+                return Some(HoverRef {
+                    widget: widget::NEED.0,
+                    item: line.need.hit,
+                });
+            }
             // Not picked and out of sight in a long list, there is nothing
             // to point at.
-            let row = usize::from(view.place(action)?);
+            let own = || view.recipes.iter().find(|row| alike(&row.action));
+            let row = view.place(action);
+            let row = usize::from(row.or_else(|| view.place(&own()?.action))?);
             let idle = !view.recipe(row)?.active;
             idle.then(|| on(widget::RECIPE, row)).flatten()
         }
