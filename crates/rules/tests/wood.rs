@@ -13,7 +13,7 @@ use rules::grove::{self, GroveCmd, GroveEvent, Job, Stage};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Stack, StackKey, Until};
 use rules::units::{Pts, Ql, Steps};
-use rules::{ActionId, Command, Event, ItemId, Refusal, Sim, VecSink, save, work};
+use rules::{ActionId, Command, Event, ItemId, Refusal, Sim, VecSink, records, save, work};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -204,6 +204,7 @@ fn a_grove_is_planted_tended_and_felled_and_planted_again() {
     // made up before the birch falls, and another is planted.
     pass(&mut sim, 200);
     let logs = held(&sim, "log_birch");
+    assert_eq!(records::times(&sim.world, records::GROVE_FELLED), 0);
     let events = see_to(&mut sim);
     let felled = events.iter().find_map(|e| match e {
         Event::Grove(GroveEvent::Felled { old, logs, ql, .. }) => Some((*old, *logs, *ql)),
@@ -223,6 +224,14 @@ fn a_grove_is_planted_tended_and_felled_and_planted_again() {
         sim.world.grove.places[1].tree.is_some(),
         "the oak waits to be old"
     );
+    assert_eq!(records::times(&sim.world, records::GROVE_FELLED), 1);
+    // A tree of the woods is none of the grove's.
+    let wild = start(&sim, "fell_birch", Until::Forever);
+    run(&mut sim, &wild);
+    let logs = held(&sim, "log_birch");
+    pass(&mut sim, 60);
+    assert!(held(&sim, "log_birch") > logs);
+    assert_eq!(records::times(&sim.world, records::GROVE_FELLED), 1);
 }
 
 #[test]

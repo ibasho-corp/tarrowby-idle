@@ -7,7 +7,9 @@ use rules::event::{Discard, StopReason};
 use rules::ranch::{self, DEN, FINENESS, RanchCmd, RanchEvent, VIGOR, YIELD, breed, herd};
 use rules::state::{Activity, Lot, Stack, StackKey, Until};
 use rules::units::{Coins, Mult, Pts, Ql};
-use rules::{ActionId, AnimalId, AreaId, Command, Event, ItemId, Refusal, Sim, SpeciesId, save};
+use rules::{
+    ActionId, AnimalId, AreaId, Command, Event, ItemId, Refusal, Sim, SpeciesId, records, save,
+};
 use shuyi_core::TurnRules;
 use shuyi_core::made::{ContentHash, Made};
 
@@ -397,7 +399,10 @@ fn young_come_after_their_time_and_grow_up() {
     run(&mut sim, RanchCmd::Sell { animal: father }).sure();
     let due = 10 * HOUR * 37 / 40;
     assert_eq!(born(&pass(&mut sim, due - 1)), []);
+    assert_eq!(records::times(&sim.world, records::BORN), 0, "none bought");
     let young = born(&pass(&mut sim, 1));
+    let count = records::times(&sim.world, records::BORN);
+    assert_eq!(usize::try_from(count).sure(), young.len());
     assert!((2..=3).contains(&young.len()));
     let limit = 35;
     for id in &young {
@@ -548,6 +553,7 @@ fn trust_brings_a_beast_home_once_there_is_room() {
     pass(&mut sim, 2 * 360);
     let horse = species(&sim, "horse");
     assert_eq!(ranch::holds(&sim.world, 0), Some(horse));
+    assert_eq!(records::times(&sim.world, records::BORN), 0, "none tamed");
 }
 
 /// A world fighting with a dog beside, `with` it or not.
@@ -623,12 +629,26 @@ fn a_ranch_saves_and_loads_as_it_was() {
     let text = save::to_text(&sim, &made, &save::SaveMeta::default());
     let (back, ..) = save::from_text(sim.content.clone(), &text).sure();
     assert_eq!(back.hash(), sim.hash());
-    let (mut a, mut b) = (sim, back);
+    let (mut a, mut b, mut away) = (sim, back.clone(), back);
     a.apply_to(&Command::Advance { steps: 40 * HOUR }, &mut Discard)
         .sure();
     b.apply_to(&Command::Advance { steps: 40 * HOUR }, &mut Discard)
         .sure();
     assert_eq!(a.hash(), b.hash());
+    // The young born meanwhile are counted, the same while the player is away, a night
+    // at a time.
+    for _ in 0..4 {
+        let seconds = 10 * 3_600;
+        away.apply_to(&Command::Away { seconds }, &mut Discard)
+            .sure();
+        while away.world.away.is_some() {
+            away.apply_to(&Command::CatchUp { steps: HOUR + 1 }, &mut Discard)
+                .sure();
+        }
+    }
+    assert!(records::times(&a.world, records::BORN) > 0);
+    assert_eq!(away.world.records, a.world.records);
+    assert_eq!(away.hash(), a.hash());
 }
 
 /// Two sheep on their way to a third, in the second pen.

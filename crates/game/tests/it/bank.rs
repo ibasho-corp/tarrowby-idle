@@ -985,7 +985,7 @@ fn a_sheet_says_what_a_thing_takes_and_what_cant_be_sold() {
         }
     };
     let bone = sheet(Holding::Stack(key.expect("one")));
-    assert_eq!(bone.kept.as_deref(), Some("It can't be sold"));
+    assert_eq!(bone.kept.as_deref(), Some("Can't be sold"));
     assert!(bone.facts.iter().all(|f| f.coins.is_none()), "{bone:?}");
     // Counted by now: the tray of its item and rarity.
     let jacket = sheet(Holding::Stack(rules::state::StackKey::common(jacket)));

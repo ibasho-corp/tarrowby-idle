@@ -7,7 +7,7 @@ use rules::combat::threat::Threat;
 use rules::combat::trap::{self, Caught};
 use rules::content::Content;
 use rules::content::kinds::item::TrapDef;
-use rules::ids::ItemId;
+use rules::ids::{CreatureId, ItemId, PrefixId};
 use rules::units::Ql;
 use rules::{Command, Sim};
 use serde::Serialize;
@@ -110,7 +110,9 @@ fn number(def: TrapDef, fmt: &Fmt) -> String {
     match def {
         TrapDef::Wounds(ql) => fmt.ql(ql.0),
         // Whole ones: a tenth of a percent is seen by nobody.
-        TrapDef::Slows(share) => gear_facts::share(i64::from(share.0.div_ceil(100) * 100), fmt),
+        TrapDef::Takes(share) | TrapDef::Slows(share) => {
+            gear_facts::share(i64::from(share.0.div_ceil(100) * 100), fmt)
+        }
         TrapDef::Misses(n) => fmt.count(i64::from(n)),
     }
 }
@@ -119,6 +121,8 @@ fn number(def: TrapDef, fmt: &Fmt) -> String {
 /// of the trap for those that say it.
 fn say(def: TrapDef, keys: [&str; 4], name: &str, text: &Text<'_>, fmt: &Fmt) -> String {
     let key = match def {
+        // What it does to one foe is always wounds.
+        TrapDef::Takes(_) => "trap.takes",
         TrapDef::Wounds(_) => keys[0],
         TrapDef::Slows(_) => keys[1],
         TrapDef::Misses(1) => keys[3],
@@ -130,15 +134,20 @@ fn say(def: TrapDef, keys: [&str; 4], name: &str, text: &Text<'_>, fmt: &Fmt) ->
 }
 
 /// What a trap that does `def` does at quality `ql`, in a few words.
-// check-text: not a data name, text keys
 pub fn does(def: TrapDef, ql: Ql, text: &Text<'_>, fmt: &Fmt) -> String {
+    said(trap::does(def, ql), text, fmt)
+}
+
+/// `does` in a few words.
+// check-text: not a data name, text keys
+fn said(does: TrapDef, text: &Text<'_>, fmt: &Fmt) -> String {
     let keys = [
         "trap.wounds",
         "trap.slows",
         "trap.misses",
         "trap.misses.one",
     ];
-    say(trap::does(def, ql), keys, "", text, fmt)
+    say(does, keys, "", text, fmt)
 }
 
 /// The trap `caught` a foe is in; none for a net that is torn.
@@ -185,8 +194,15 @@ const fn from_key(from: Threat) -> &'static str {
     }
 }
 
-/// The trap slot of `sim`'s fighter; none in a game without traps.
-pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Option<TrapsView> {
+/// The trap slot of `sim`'s fighter, and what each trap does to `foe`, the creature in
+/// view; none in a game without traps.
+pub fn build(
+    sim: &Sim,
+    ui: &UiState,
+    foe: Option<(CreatureId, Option<PrefixId>)>,
+    text: &Text<'_>,
+    fmt: &Fmt,
+) -> Option<TrapsView> {
     let (content, world) = (&sim.content, &sim.world);
     let want = Want::traps(content)?;
     let set = world.hunt.traps;
@@ -198,6 +214,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Option<Trap
     // A kind after the other, the best metal last.
     let mut kinds: Vec<_> = kinds.collect();
     kinds.sort_by_key(|(_, def, _)| match *def {
+        TrapDef::Takes(share) => (0, share.0),
         TrapDef::Wounds(ql) => (0, ql.0),
         TrapDef::Slows(share) => (1, share.0),
         TrapDef::Misses(n) => (2, n),
@@ -206,7 +223,14 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> Option<Trap
         item: Some(id),
         icon: Some(IconRef::new(content.items.get(id).icon.clone())),
         name: item_name(content, id, text),
-        does: ql.map_or_default(|ql| does(def, ql, text, fmt)),
+        does: ql.map_or_default(|ql| {
+            let does = trap::does(def, ql);
+            said(
+                foe.map_or(does, |foe| trap::to(content, does, foe)),
+                text,
+                fmt,
+            )
+        }),
         ql: ql.map(|ql| (fmt.ql(ql.0), ql_band(ql.0))),
         count: count(trap::many(world, id)),
         lit: set.item == Some(id),

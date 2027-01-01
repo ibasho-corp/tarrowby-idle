@@ -83,7 +83,7 @@ fn a_dragon_beaten_has_a_box_of_its_own() {
     let box_of = won(&h).unwrap_or_else(|| panic!("no box"));
     assert_eq!(box_of.name, "Cinder Dragon");
     assert_eq!(box_of.coins, 200);
-    assert_eq!(box_of.line, "First win: +2.00 defense, for good");
+    assert_eq!(box_of.line, "Permanent +2.00 defense");
     let goods: Vec<&str> = box_of
         .goods
         .iter()
@@ -135,7 +135,7 @@ fn a_dragon_beaten_leads_what_a_time_away_found() {
     let section = |id: &str| view.sections.iter().find(|s| s.id == id);
     let found = section("found").unwrap_or_else(|| panic!("{view:?}"));
     assert_eq!(found.rows[0].name, "Cinder Dragon");
-    assert_eq!(found.rows[0].value, "+2.00 defense, for good");
+    assert_eq!(found.rows[0].value, "Permanent +2.00 defense");
     let scale = found.rows.iter().find(|r| r.name == "Dragon scale");
     let scale = scale.unwrap_or_else(|| panic!("{found:?}"));
     assert_eq!(scale.value, "From Cinder Dragon");
@@ -204,7 +204,7 @@ fn the_page_tells_the_chance_to_win_and_what_would_help() {
     assert!(told.iter().all(|f| f.label != "Time to beat"), "{told:?}");
     let told = here(&sim);
     assert_eq!(told.helps.len(), 3, "{:?}", told.helps);
-    assert_eq!(told.helps_label, "Would help:");
+    assert_eq!(told.helps_label, "Better with:");
     // Rounds lost to it count.
     let known = sim.world.hunt.beasts.entry(beast).or_default();
     (known.rounds, known.left_at) = (4, sim.world.now);
@@ -344,7 +344,7 @@ fn a_great_beast_is_fought_on_its_own_tab() {
     click_hit(&mut h, widget::BUTTON, combat::STYLE + 1);
     assert!(bout(&h).you.styles[1].lit);
     // When to step back from a great beast is no choice.
-    assert_eq!(bout(&h).you.step_back.words, "Rests at 70");
+    assert_eq!(bout(&h).you.step_back.words, "Rests at 70 wounds");
     assert!(crate::hit_px(&h, widget::BUTTON, step_back::LINE).is_none());
     // So does the slot of traps, and its menu.
     click_hit(&mut h, widget::BUTTON, traps::item::FROM);

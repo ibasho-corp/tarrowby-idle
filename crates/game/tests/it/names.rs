@@ -272,3 +272,76 @@ fn a_british_word_is_found_and_an_american_one_is_not() {
     assert_eq!(british("The Grey Matriarch's gray pelt"), [""; 0]);
     assert_eq!(british("Armor, spelt bread, minced garlic"), [""; 0]);
 }
+
+/// Words the game no longer says, each with the word it says instead
+/// (`docs/design/naming.md` §5, ticket 0776): whole words, in lower case.
+const DROPPED: [(&str, &str); 27] = [
+    ("for good", "permanent"),
+    ("loot", "drops"),
+    ("lantern cart", "trader"),
+    ("footwork", "balanced"),
+    ("onslaught", "aggressive"),
+    ("fineness", "goods quality"),
+    ("vigor", "growth"),
+    ("foe", "creature"),
+    ("foes", "creature"),
+    ("blow", "hit"),
+    ("blows", "hit"),
+    ("swing", "attack"),
+    ("swings", "attack"),
+    ("aim", "accuracy"),
+    ("defeated", "killed"),
+    ("by itself", "automatically"),
+    ("by themselves", "automatically"),
+    ("fell", "chop"),
+    ("felled", "chop"),
+    ("felling", "chop"),
+    ("fetches", "sells for"),
+    ("let go", "set free"),
+    ("raw brick", "unfired brick"),
+    ("raw bricks", "unfired brick"),
+    ("offline time", "offline progress"),
+    ("do the rounds", "what the button does"),
+    ("skill rises", "skill gain"),
+];
+
+/// What of [`DROPPED`] is in `text`, each with the word to say.
+fn dropped(text: &str) -> Vec<(&'static str, &'static str)> {
+    let low = text.to_lowercase();
+    // What is in braces is a value's name, which nobody reads.
+    let read = low
+        .split('{')
+        .map(|t| t.split_once('}').map_or(t, |(_, after)| after));
+    let read = read.collect::<Vec<_>>().join(" | ");
+    let words = read.split(|c: char| !(c.is_alphabetic() || c == '|'));
+    let words: Vec<&str> = words.filter(|w| !w.is_empty()).collect();
+    let text = format!(" {} ", words.join(" "));
+    let all = DROPPED.into_iter();
+    all.filter(|(said, _)| text.contains(&format!(" {said} ")))
+        .collect()
+}
+
+/// One word for one thing, in every text of the game.
+#[test]
+fn no_text_says_a_dropped_word() {
+    let content = game::content_files::build(&shipped()).unwrap_or_else(|e| panic!("{e:?}"));
+    let texts = own_words().into_iter().chain(content.text.clone());
+    let mut found = Vec::new();
+    for (key, text) in texts {
+        // What a skill of an old save was called then.
+        if key.starts_with("was.") {
+            continue;
+        }
+        for (said, say) in dropped(&text) {
+            found.push(format!("{key}: \"{text}\" says {said:?}: {say}"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn a_dropped_word_is_found_whole_and_outside_braces() {
+    assert_eq!(dropped("+5%, for good."), [("for good", "permanent")]);
+    assert_eq!(dropped("Loot"), [("loot", "drops")]);
+    assert_eq!(dropped("{blow}, Foewatch, sells for {loot}"), [("", ""); 0]);
+}

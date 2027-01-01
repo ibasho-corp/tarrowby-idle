@@ -173,7 +173,7 @@
             ],
             expect: [
                 Is("/scene/data/header/active/name", "Chalk stream"),
-                Is("/scene/data/page/Cards/cards/3/speeds/1", "No bait: it goes on without."),
+                Is("/scene/data/page/Cards/cards/3/speeds/1", "No bait: work goes on at normal speed."),
             ],
         ),
         (
@@ -207,7 +207,7 @@
             steps: [act("Confirm"), debug("cheat_kit_slice"), wait(0.1), debug("click_sidebar_bank__tab_1__right_slot_0"), wait(0.2)],
             expect: [
                 Is("/scene/data/header/page", "bank"),
-                Is("/scene/data/page/Bank/used/0", "228"),
+                Is("/scene/data/page/Bank/used/0", "229"),
                 Is("/scene/data/page/Bank/menu/slot", "0"),
                 Is("/scene/data/page/Bank/menu/rows/0/enabled", "true"),
             ],
@@ -222,8 +222,8 @@
                 debug("click_right_slot_0__modal_1"), wait(0.2),
             ],
             expect: [
-                Is("/scene/data/page/Bank/used/0", "227"),
-                Is("/scene/data/header/bank/0", "227"),
+                Is("/scene/data/page/Bank/used/0", "228"),
+                Is("/scene/data/header/bank/0", "228"),
                 Is("/scene/data/header/coins", "55c"),
             ],
         ),

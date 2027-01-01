@@ -73,7 +73,7 @@
     "item.handle": "Handle",
     "item.handle.about": "Used to make smaller tools, swords and shields.",
     "item.small_crate": "Small crate",
-    "item.small_crate.about": "Made from planks and nails. Fetches a good price.",
+    "item.small_crate.about": "Made from planks and nails. Good to sell.",
 
     // Stone and metal goods.
     "item.rock_shard": "Rock shards",
@@ -106,11 +106,11 @@
 
     // Tools.
     "item.hatchet": "Iron hatchet",
-    "item.hatchet.about": "For felling trees. Also works as a weapon.",
+    "item.hatchet.about": "For chopping trees. Also works as a weapon.",
     "item.pickaxe": "Iron pickaxe",
     "item.pickaxe.about": "Mines rock and ore.",
     "item.crude_hatchet": "Stone hatchet",
-    "item.crude_hatchet.about": "For felling trees. Also works as a weapon.",
+    "item.crude_hatchet.about": "For chopping trees. Also works as a weapon.",
     "item.crude_pickaxe": "Stone pickaxe",
     "item.crude_pickaxe.about": "Mines rock and ore.",
     "item.crude_hammer": "Stone hammer",
@@ -256,17 +256,17 @@
 
     // Stations and the trader.
     "project.forge": "Forge",
-    "project.forge.about": "Metal is worked here.",
+    "project.forge.about": "Work metal here.",
     "project.anvil": "Anvil",
     "project.campfire": "Campfire",
-    "project.campfire.about": "Food is cooked here.",
+    "project.campfire.about": "Cook food here.",
     "project.charcoal_yard": "Charcoal yard",
     "project.charcoal_yard.about": "Turns logs into charcoal while you do other work.",
     "project.tanning_pit": "Tanning pit",
     "project.tanning_pit.about": "Turns hides into leather while you do other work.",
     "project.jar_shelf": "Jar shelf",
-    "project.jar_shelf.about": "Tonics steep here while you do other work.",
-    "shop.trader": "The lantern cart",
+    "project.jar_shelf.about": "Steep tonics here while you do other work.",
+    "shop.trader": "Trader",
     "shop.lessons": "Lessons",
 
     // The woodland.

@@ -325,7 +325,7 @@ fn the_hint_row_says_from_when_a_style_opens_and_why_a_creature_waits() {
         game::shell::hint::of(&view, &game::text::Text::of(&ctx))
     };
     let styles = &content.tuning.combat.styles;
-    assert_eq!(names, ["Footwork", "Onslaught", "Guard"]);
+    assert_eq!(names, ["Balanced", "Aggressive", "Defensive"]);
     assert_eq!(styles.len(), names.len());
     for ((n, style), name) in (STYLE..).zip(styles).zip(&names) {
         let words = hint((widget::BUTTON.0, n), None);
@@ -375,7 +375,7 @@ fn the_word_of_a_foes_condition_tells_what_it_changes() {
         ("frenzied", "Frenzied: attacks 20% faster, 10% less defense"),
         (
             "alpha",
-            "Alpha: 50% more health, 50% more damage, 10% more defense, twice the loot",
+            "Alpha: 50% more health, 50% more damage, 10% more defense, twice the drops",
         ),
     ];
     for (id, words) in words {
@@ -538,7 +538,7 @@ fn the_wounds_to_step_back_at_are_picked_by_mouse() {
     let mut h = crate::in_the_world();
     h.show_debug("click_sidebar_combat");
     h.steps(3);
-    assert_eq!(page(&h).you.step_back.words, "Rest at 70");
+    assert_eq!(page(&h).you.step_back.words, "Rest at 70 wounds");
     let told = [(0, 50), (2, 90), (1, 70)].map(|(row, line)| {
         crate::click_hit(&mut h, widget::BUTTON, LINE);
         h.steps(2);
@@ -548,7 +548,7 @@ fn the_wounds_to_step_back_at_are_picked_by_mouse() {
         h.steps(2);
         let page = page(&h);
         assert!(page.you.step_back.menu.is_none());
-        assert_eq!(page.you.step_back.words, format!("Rest at {line}"));
+        assert_eq!(page.you.step_back.words, format!("Rest at {line} wounds"));
         assert_eq!(page.you.flee_at, line * 10_000);
         let foes = page.place.foes.iter();
         foes.map(|foe| foe.threat.clone()).collect::<Vec<_>>()
@@ -566,18 +566,39 @@ fn the_wounds_to_step_back_at_are_picked_by_mouse() {
         assert!(menu.number.typing && menu.number.words == words, "{menu:?}");
         h.keys("Enter");
         h.steps(2);
-        assert_eq!(page(&h).you.step_back.words, format!("Rest at {rests}"));
+        assert_eq!(
+            page(&h).you.step_back.words,
+            format!("Rest at {rests} wounds")
+        );
         let menu = page(&h).you.step_back.menu.as_ref().expect("the menu");
         assert!(menu.rows.iter().all(|(row, _)| !row.lit));
     }
     crate::click_hit(&mut h, widget::MODAL, 1);
     h.steps(2);
-    assert_eq!(page(&h).you.step_back.words, "Rest at 70");
+    let foe = game::pages::combat::target(page(&h).row, 1);
+    // An emptied field keeps the old number, by Enter and by a click elsewhere.
+    for enter in [true, false] {
+        crate::click_hit(&mut h, widget::BUTTON, LINE);
+        h.steps(2);
+        crate::click_hit(&mut h, widget::MODAL, game::shell::modal::hit::NUMBER);
+        h.steps(2);
+        h.keys("Backspace");
+        h.steps(2);
+        let menu = page(&h).you.step_back.menu.as_ref().expect("the menu");
+        assert!(menu.number.typing && menu.number.words.is_empty());
+        if enter {
+            h.keys("Enter");
+            h.steps(2);
+        }
+        crate::click_hit(&mut h, widget::CREATURE, foe);
+        h.steps(2);
+        assert!(page(&h).you.step_back.menu.is_none());
+        assert_eq!(page(&h).you.step_back.words, "Rest at 70 wounds");
+    }
     assert_eq!(page(&h).you.bands, [500_000, 700_000, 1_000_000]);
     // A click beside the open menu shuts it, and does nothing else.
     crate::click_hit(&mut h, widget::BUTTON, LINE);
     h.steps(2);
-    let foe = game::pages::combat::target(page(&h).row, 1);
     crate::click_hit(&mut h, widget::CREATURE, foe);
     h.steps(2);
     assert!(page(&h).you.step_back.menu.is_none() && page(&h).fight.is_none());

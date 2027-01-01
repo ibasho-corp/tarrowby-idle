@@ -504,6 +504,8 @@ fn an_opened_casket_pays_and_a_full_bank_keeps_it_shut() {
         sim.world.veins.caskets.held[&silver], 1,
         "it is still there"
     );
+    assert_eq!(sim.world.records.opened, [(silver, 1)].into());
+    assert!(sim.world.records.trails.is_empty());
 }
 
 /// A world on the trail of a wooden casket's map.
@@ -535,6 +537,10 @@ fn a_trail_is_work_the_player_can_do_and_ends_in_a_better_casket() {
         }
         assert_eq!(sim.world.veins.caskets.trail, None, "{trail:?}");
         assert_eq!(sim.world.veins.caskets.held[&silver], 1);
+        assert_eq!(
+            sim.world.records.trails,
+            [(casket(&sim, "wooden"), 1)].into()
+        );
     }
 }
 
@@ -550,6 +556,7 @@ fn other_work_neither_counts_nor_is_held_up_and_a_second_map_waits() {
     start(&mut sim, other, Until::Forever).unwrap();
     advance(&mut sim, 900);
     assert_eq!(sim.world.veins.caskets.trail, Some(trail));
+    assert!(sim.world.records.trails.is_empty());
     let wooden = casket(&sim, "wooden");
     while sim.world.veins.caskets.maps.is_empty() {
         open(&mut sim, wooden).unwrap();
@@ -574,6 +581,57 @@ fn a_save_keeps_veins_caskets_and_the_trail() {
     assert_eq!(notes, save::LoadNotes::default());
     assert_eq!(back.world.veins, sim.world.veins);
     assert_eq!(back.hash(), sim.hash());
+}
+
+/// A trail that ends while the player is away, with a save on the way, counts as it
+/// does live.
+#[test]
+fn a_trail_finished_away_counts_as_one_finished_live() {
+    let (mut live, trail) = on_a_trail(3);
+    let made = Made::new("tests", ContentHash(live.content.fingerprint));
+    let mut away = live.clone();
+    for step in &trail.steps {
+        let name = live.content.actions.names.name(step.action).to_owned();
+        start(&mut live, &name, Until::Count(200)).unwrap();
+        advance(&mut live, 1_300);
+        start(&mut away, &name, Until::Count(200)).unwrap();
+        away.apply(&Command::Away { seconds: 1_300 }).unwrap();
+        while away.world.away.is_some() {
+            away.apply(&Command::CatchUp { steps: 7_001 }).unwrap();
+            let text = save::to_text(&away, &made, &save::SaveMeta::default());
+            away = save::from_text(content(), &text).unwrap().0;
+        }
+    }
+    let wooden = casket(&live, "wooden");
+    assert_eq!(live.world.records.trails, [(wooden, 1)].into());
+    assert_eq!(away.world.records, live.world.records);
+    assert_eq!(away.hash(), live.hash());
+}
+
+/// What the save counts of caskets and things that this content lacks is kept aside,
+/// and is there again with them.
+#[test]
+fn counts_of_what_the_content_forgot_come_back() {
+    let mut sim = sim(4);
+    let (wooden, silver) = (casket(&sim, "wooden"), casket(&sim, "silver"));
+    let crown = sim.content.items.names.get("crown").unwrap();
+    sim.world.records.opened = [(wooden, 7), (silver, 2)].into();
+    sim.world.records.trails = [(wooden, 3)].into();
+    let gem = sim.content.items.names.get("gem").unwrap();
+    sim.world.records.upgraded = [(crown, Ql(612_345)), (gem, Ql(7))].into();
+    let had = rules::records::Had {
+        count: 3,
+        best: Ql(9),
+    };
+    sim.world.records.things = [(gem, had)].into();
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let tiny = rules::content::fixtures::tiny();
+    let (lost, meta, _) = save::from_text(tiny, &text).unwrap();
+    assert_eq!(lost.world.records, rules::records::Records::default());
+    let again = save::to_text(&lost, &made, &meta);
+    let (back, ..) = save::from_text(content(), &again).unwrap();
+    assert_eq!(back.world.records, sim.world.records);
 }
 
 /// Fills the bank to its last slot: with crowns, and no more slots than are used.

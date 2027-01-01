@@ -396,6 +396,8 @@ pub struct RawRanch {
     pub names_of: (Vec<u8>, Vec<u8>),
     /// The share of a grown animal's price a sale gives, by a gene sum of 50.
     pub sale: Dec<Mult>,
+    /// What the sale of a well-bred animal is multiplied by, by Ranching.
+    pub bred: Curve<Pts, Mult>,
     /// What a hundredth of a percent in harness is.
     pub harness: Vec<RawModifier>,
     /// A strike's Ranching gained per ten seconds.
@@ -459,6 +461,9 @@ pub struct RanchTuning {
     pub names_of: (Vec<u8>, Vec<u8>),
     /// The share of a grown animal's price a sale gives, by a gene sum of 50.
     pub sale: Mult,
+    /// What the sale of a well-bred animal is multiplied by, by Ranching
+    /// ([`bred_price`]).
+    pub bred: Curve<Pts, Mult>,
     /// What a hundredth of a percent in harness is.
     pub harness: Vec<Modifier>,
     /// A strike's Ranching gained per ten seconds.
@@ -530,6 +535,7 @@ pub fn resolve_tuning(raw: &RawRanch, at: &Origin, cx: &mut Cx) -> RanchTuning {
         names: raw.names.max(1),
         names_of: raw.names_of.clone(),
         sale: raw.sale.0,
+        bred: raw.bred.clone(),
         harness: cx.mods(at, &raw.harness),
         strike_gain: raw.strike_gain.0,
         bond: raw.bond.clone(),
@@ -636,9 +642,29 @@ fn rounded(worth: Worth) -> Coins {
     Coins(worth.copper_up().0.div_ceil(5) * 5)
 }
 
+/// How far over the best numbers of a bought animal the sum of an animal's own
+/// has to be for all that Ranching adds to its price: an average of 50, where
+/// the best bought has 35.
+const WELL_BRED: u64 = 45;
+
+/// What Ranching multiplies the sale of `animal` by: all of the tuning's for a
+/// well-bred one, nothing for one with the numbers of a bought one, and a part
+/// between. So no level makes it pay to buy an animal and sell it again.
+#[must_use]
+pub fn bred_price(content: &Content, world: &World, animal: &Animal) -> Mult {
+    let t = &content.tuning.ranch;
+    let sum: u64 = animal.genes.iter().map(|&g| u64::from(g)).sum();
+    let bought = 3 * u64::from(t.genes[0].1);
+    let over = sum.saturating_sub(bought).min(WELL_BRED);
+    let most = t.bred.at(i64::from(world.skill(t.skill).0));
+    let more = u64::from(most.0.saturating_sub(Mult::SCALE)) * over / WELL_BRED;
+    Mult(Mult::SCALE.saturating_add(u32::try_from(more).unwrap_or(u32::MAX)))
+}
+
 /// What `animal` sells for, however many were sold before: a share of its
-/// kind's price by its numbers and its coat, half of it while it is young. A
-/// beast is let go for nothing.
+/// kind's price by its numbers and its coat, more by Ranching if it is well
+/// bred ([`bred_price`]), half of it while it is young. A beast is let go for
+/// nothing.
 #[must_use]
 pub fn sale(content: &Content, world: &World, animal: &Animal) -> Coins {
     let (f, m) = kind(content, animal).price;
@@ -648,6 +674,7 @@ pub fn sale(content: &Content, world: &World, animal: &Animal) -> Coins {
     let share = share.unwrap_or(content.tuning.ranch.sale);
     let coat = coats::price(content, animal.coat);
     let whole = coat.apply(share.apply(base.0 * (50 + sum)) / 100);
+    let whole = bred_price(content, world, animal).apply(whole);
     let worth = Worth(if herd::is_grown(world, animal) {
         whole
     } else {

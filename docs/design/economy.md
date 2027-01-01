@@ -82,12 +82,45 @@ the same hands, is worth about the same in every craft of a level, at quality
 |---|---|---|---|---|---|---|---|---|
 | Hundredths of a copper a minute [tune] | 60 | 70 | 80 | 100 | 160 | 290 | 510 | 920 |
 
-Sold to the Trader at the quality of its level, an hour of work brings about 3c at level
-1, 9c at 20, 23c at 35, 57c at 50, 1s 70c at 70 and 5s at 90. Breeding
-animals to sell is good money on top of that work: a perfect ranch of one kind earns about as much
-as a second job of the same level, and about twice that with the rarest coats (`ranch.md` §5). An
-animal's price never falls, however many are sold, and buying one to sell again never gains. The
-road to the trader raises the price of goods, not of animals.
+This only finds a price that is off. What a player really earns is measured apart, below.
+
+**What an hour really earns** (ticket 0778). The best work of each level, sold to the Trader, with the time
+to gather and make all it uses, and every skill, tool and material at that level
+(`--example worth -- spread` prints the whole ranking):
+
+| Level | 10 | 20 | 30 | 45 | 60 | 75 | 90 |
+|---|---|---|---|---|---|---|---|
+| Best work, an hour | 5c | 14c | 27c | 94c | 3s 49c | 9s 40c | 28s 54c |
+| Best gathering, an hour | 3c | 7c | 12c | 38c | 1s 26c | 3s 15c | 10s 40c |
+
+**No work earns far more than the next** (decided 2026-12-31). Of the best action of each skill, at each of those
+levels, the limits are:
+
+| Compared | At most |
+|---|---|
+| The best to the second | 1.2 times |
+| The second to the third | 1.15 times |
+| The best to the fifth | 1.6 times |
+| The best to the tenth | 2.2 times |
+| The best to the best gathering | 3 times |
+| The best to any skill | 10 times, but for those on a list with a reason |
+
+- These are the most there may be, not aims. The best work should change with the level.
+- A great beast pays, prize and loot together, half to twice an hour of the best work of its level. It is rare, so
+  it may stand outside the steps above; so do rare finds.
+- The best foe of a place brings about a third of the best work or more by its plain drops. That is played out by
+  hand when foes or drops change, not in the test. The crags don't reach it yet.
+- Searching for star sapphires and cutting them each earn a third to a half of the best work at 80, where they open.
+- Healing always pays, somewhere in the middle, with no limit of its own.
+- The limits and the list are in `balance/targets.ron` (`spread`), and the test `crates/game/tests/prices.rs` fails
+  past one, naming the two works and the level. Pets, lessons, meals, practice with a recipe, the farm, the ranch and what
+  burns by itself aren't counted.
+
+Breeding animals to sell is good money on top of work: from level 50 a perfect ranch of plain coats adds about a
+third of what the best work of its level earns, measured as above, and about twice that with the rarest coats
+(`ranch.md` §5, ticket 0780). An animal's price never falls,
+however many are sold, and buying one to sell again never gains. The road to the trader raises the price of goods,
+not of animals.
 
 A bowl, jar, jug or crucible is never used up (`quality.md` §4), so it adds no minutes. `--example worth`
 marks what is over its band only with one of quality 100.
@@ -348,8 +381,8 @@ a skill, which is 20%.
   padlock and says what it needs. At 100 there is nothing more to learn.
 - The first costs 5s and each next 1.35 times the last: 5s, 6s 75c, 9s 12c, up to 74s 47c. All ten cost
   2g 72s 99c.
-- At 5s an hour, what a player at 90 earns by selling all they make (an estimate), one skill takes about 55 hours
-  of selling and ten about 550. At 1s 70c, at level 70, one takes about 160.
+- At 28s 54c an hour, the best work at 90, one skill takes about 10 hours of selling and ten about 96. At 6s 45c, the
+  best at 70, one takes about 42.
 - All ten take a sixth off the hours a skill needs. From 50 to 90 a skill takes 66 hours of its best work (mean of 30
   skills, Farming left out), 55 with all ten from the start, and 60 when each is bought as soon as the skill's own
   work could have paid for it. From 90 to 99: 172, 143 and 144.

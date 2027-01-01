@@ -529,7 +529,9 @@ fn row(sim: &Sim, id: ActionId, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Reci
         active: run.is_some(),
         progress: run.map(|(_, p)| p),
         best: (!def.outputs.is_empty() || def.project.is_some())
-            .then(|| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
+            .then_some(())
+            .filter(|()| !super::ql_unknown(def, plan))
+            .map(|()| (fmt.ql(plan.ql.1.0), ql_band(plan.ql.1.0))),
         toward: why.and_then(|r| toward(sim, r)),
         selected: false,
         note: match (def.kind, why, def.inputs.first()) {
@@ -920,8 +922,14 @@ fn bounds(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -
             parts.push(part("bench.ql_source", cap));
         }
     } else {
-        if def.ql_by == QlBy::Skill || plan.takes.is_empty() {
+        if def.ql_by == QlBy::Skill {
             parts.push(part("bench.ql_skill", core.ql_cap_make.at(eff)));
+        }
+        if super::ql_unknown(def, plan) {
+            parts.push(BoundView {
+                label: text.get("bench.ql_inputs"),
+                ql: text.get("bench.missing"),
+            });
         }
         let units: u64 = plan.takes.iter().map(|t| u64::from(t.count)).sum();
         let sum: u64 = plan

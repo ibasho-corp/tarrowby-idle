@@ -10,7 +10,7 @@ Status: Proposed by the agent, 2026-12-19; Nick to confirm
 carving knife. Ticket 0219: §9, *What a new player holds*. The numbers are the
 agent's.)
 
-Nick decided on 2026-12-25 that the three styles, Onslaught, Footwork and Guard, stay but have
+Nick decided on 2026-12-25 that the three styles (Balanced, Aggressive and Defensive since ticket 0776) stay but have
 no levels, and that Fighting may raise defense. (Ticket 0716: §2 and §3.)
 
 The rest of this file is an agent proposal. The cost of death is design
@@ -22,8 +22,8 @@ Idle auto-combat like Melvor (pick an area, pick a creature, the swings
 happen on timers), shaped by Wurm:
 
 - **Your weapon's skill** does the hitting, helped by **Fighting** (which
-  also keeps you from being hit) and by a **style** (Footwork, Onslaught or
-  Guard), which has no level of its own.
+  also keeps you from being hit) and by a **style** (Balanced, Aggressive or
+  Defensive), which has no level of its own.
 - A **stance** aims at a creature's weak zone.
 - You take **wounds**, not hit points. Food doesn't heal; **natural healing
   and Healing** do. You **retreat** on your own before it goes badly.
@@ -80,15 +80,15 @@ Critical hits: **7%** base. The weak zone's **+10%** waits for stances.
 
 ## 3. Fighting styles
 
-| Style | Opens | Aim | Damage | Defense | Characteristics |
+| Style | Opens | Accuracy | Damage | Defense | Characteristics |
 |---|---|---|---|---|---|
-| Footwork | from the start | 0 | 0 | 0 | Quickness, a little Finesse |
-| Onslaught | Fighting 5 | +5 | +20% | −10 | Might, a little Quickness |
-| Guard | Fighting 15 | −3 | −20% | +10 | Endurance, a little Resolve |
+| Balanced | from the start | 0 | 0 | 0 | Quickness, a little Finesse |
+| Aggressive | Fighting 5 | +5 | +20% | −10 | Might, a little Quickness |
+| Defensive | Fighting 15 | −3 | −20% | +10 | Endurance, a little Resolve |
 
 Three buttons under your side of the page. The choice is kept, and can change
-in a fight: it counts from the next swing. Onslaught fells more Hard foes,
-Guard takes fewer wounds from Easy ones; neither is best everywhere.
+in a fight: it counts from the next attack. Aggressive kills more Hard foes,
+Defensive takes fewer wounds from Easy ones; neither is best everywhere.
 
 A style has no level (Nick, ticket 0716): each stands on Fighting, so a fighter who changes
 to one never used is as good in it at once. The characteristics it trains are beside those of
@@ -373,7 +373,7 @@ far what you have is below your level. The words Easy to Deadly go by it for a g
 **The fight is on that tab** (ticket 0706; Nick, 2026-12-25), so a fight with a great beast
 never has to be run from two tabs, Places and Great beasts.
 From Fight until it ends the tab has the panels Places has of any other fight: the two
-fighters, styles, food, Flee, loot and log. Beside them stand the chance to win, the
+fighters, styles, food, Flee, drops and log. Beside them stand the chance to win, the
 rounds left, how long the beast stays, what it pays and what would help. Between rounds
 it says which round comes next, how long the rest takes, whether corpses are butchered
 meanwhile, and what the character goes back to after a win or the last round. Places
@@ -384,7 +384,8 @@ Better gear also makes every other creature cost less at every level, which a te
 checks over all of them.
 
 Beaten, it leaves its trophy (locked, so it isn't sold by accident) and a great
-corpse, and pays 15c to 12s. The first win over each gives **2% more damage for
+corpse, and pays 15c to 12s. All of it together is worth half to twice an hour of the best work of
+its level (`economy.md` §2). The first win over each gives **2% more damage for
 good**, dragons defense in its place.
 
 **Dragons** (ticket 0334) are six of the eleven: three young ones, the whelps, and
@@ -451,7 +452,7 @@ tells what it changes [tune].
 The average foe is as strong as with the first three alone, within 3%, so no
 place got harder. Great beasts come in no condition.
 
-## 11. Loot and butchering
+## 11. Drops and butchering
 
 Built in ticket 0330.
 
@@ -588,11 +589,29 @@ three kinds, each in iron, steel and sky steel:
 
 | Kind | What it does as the creature comes |
 | ---- | ---------------------------------- |
-| Spike trap | Wounds it, by at most a quarter of its health: it never kills. |
+| Spike trap | Takes a share of its health, at most 30%: it never kills. |
 | Jaw trap | Makes each of its attacks take longer, for the whole fight. |
 | Net trap | Makes its first attacks miss. |
 
 - **Quality**: a trap does 50% plus its quality of what it does at quality 50, as cures do.
+- **A share, not a number** (ticket 0777; Decided: 2026-12-31): spikes that took so many wounds did next to nothing to a
+  strong creature. At quality 50 they take 18% in iron, 21% in steel and 24% in sky steel. **Of a great beast they
+  take a tenth as much**: its health is many times larger, and it meets a trap a round. The menu says the wounds for the creature in
+  view (the one that is fought, or the great beast that is there), else the share, as the item and the Almanac do.
+- **Each is the best at something**: a net keeps off the most wounds in a short fight, jaws in a long and hard one, and
+  spikes make a long one the shortest. Jaws make attacks 19%, 26% and 38% slower. A trap of the player's level takes a
+  tenth off what a kill of a Fair or a Hard creature costs, in time or in wounds; an iron net in a long fight, 9%.
+  What each takes off a kill in `tests/traps.rs`, in time / in wounds:
+
+  | Fighter, metal | Creature | Spikes | Jaws | Net |
+  | -------------- | -------- | ------ | ---- | --- |
+  | 12, iron | Fair | 12% / 12% | 8% / 13% | 11% / 15% |
+  | 38, steel | Fair | 18% / 19% | 17% / 20% | 34% / 40% |
+  | 78, sky steel | Fair | 33% / 33% | 31% / 38% | 34% / 41% |
+  | 12, iron | Hard | 13% / 14% | 12% / 14% | 7% / 9% |
+  | 38, steel | Hard | 22% / 22% | 20% / 23% | 15% / 19% |
+  | 78, sky steel | Hard | 34% / 34% | 29% / 37% | 14% / 18% |
+
 - **The slot** holds one kind, or none. Each creature that comes uses up one, the best of the stack first, before any
   arrow flies. A locked stack and a rare trap are never used. When the last is gone the fights go on, and the kind
   stays picked for when there are more.
@@ -610,9 +629,9 @@ three kinds, each in iron, steel and sky steel:
   player has to deal, and less wounds mean less rest. Where the trap changes the word, the trap's picture is beside it and
   its hint says what it is without (`Hard without a trap`). The setting alone goes by the word without a trap, or it would
   switch itself off.
-- **Great beasts** of the player's level fall in 80% of the time with jaw traps, 94% with nets and 96% with spikes: a
+- **Great beasts** of the player's level fall in 70% of the time with jaw traps, 93% with nets and 92% with spikes: a
   trap that lasts is worth the most in a long fight.
-- **Balance**: over the fighters of `tests/traps.rs` a trap of the player's level takes a fifth to a quarter off what a kill
+- **Balance**: over the fighters of `tests/traps.rs` a trap of the player's level takes 19% (nets) to 28% (jaws) off what a kill
   of a hard creature costs. A Deadly one stays Hard at least.
 - Traps have no limit but how many there are.
 

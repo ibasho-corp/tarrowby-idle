@@ -775,8 +775,8 @@ fn what_each_metal_gives_is_told() {
 
     // A trap: by what it does, of whatever quality.
     for (kind, steel, sky) in [
-        ("spike_trap", "71% stronger", "186% stronger"),
-        ("jaw_trap", "21% stronger", "43% stronger"),
+        ("spike_trap", "17% stronger", "33% stronger"),
+        ("jaw_trap", "37% stronger", "100% stronger"),
         ("net_trap", "20% stronger", "40% stronger"),
     ] {
         let of = |metal: &str| Entry::Item(id(&format!("{kind}_{metal}")));

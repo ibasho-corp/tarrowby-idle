@@ -214,7 +214,7 @@ fn a_locked_page_says_what_opens_it_and_its_button_goes_there() {
     h.click(x, y);
     let page = closed(&h);
     assert_eq!(page.name, "Roadbuilding");
-    assert_eq!(page.about, "Lay roads that make work faster for good.");
+    assert_eq!(page.about, "Lay roads that make work faster permanently.");
     assert_eq!(page.opens, "Opens at Digging 5");
     assert_eq!(page.ways.len(), 1);
     assert_eq!(page.ways[0].words, "Digging 5. You are at 1.00.");
@@ -570,7 +570,7 @@ fn the_shop_tells_of_every_lesson_and_teaches_it_on_a_second_click() {
     assert_eq!(coins(&h), has, "one click buys nothing");
     let pick = |h: &H| there(shop(h).pick);
     assert_eq!(pick(&h).max, 10);
-    let says = |h: &H, by: &str| format!("{} skill rises {by} faster, for good.", pick(h).name);
+    let says = |h: &H, by: &str| format!("Permanent +{by} {} skill gain", pick(h).name);
     assert_eq!(pick(&h).about, says(&h, "2%"));
     // No amount beyond what is left, and what is picked says what it comes to.
     let counts = pick(&h).buttons[..3].to_vec();
@@ -590,15 +590,15 @@ fn the_shop_tells_of_every_lesson_and_teaches_it_on_a_second_click() {
     let first = shop(&h).offers[0].clone();
     assert_eq!(first.stock.as_deref(), Some("1 of 10 learned"));
     assert_eq!(first.copper, 675);
-    let words = format!(
-        "{} skill rises 2% faster. The next makes it 4%.",
-        first.name
-    );
+    let words = format!("Permanent +2% {} skill gain. Next: +4%.", first.name);
     assert_eq!(first.about, words);
     h.show_debug("cheat_lessons_all");
     h.steps(2);
     let last = shop(&h).offers[0].clone();
-    assert_eq!(last.about, format!("{} skill rises 20% faster.", last.name));
+    assert_eq!(
+        last.about,
+        format!("Permanent +20% {} skill gain", last.name)
+    );
     assert_eq!(
         (last.copper, last.price.as_str()),
         (0, "Nothing more to learn")

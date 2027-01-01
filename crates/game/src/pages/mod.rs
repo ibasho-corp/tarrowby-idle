@@ -80,7 +80,7 @@ use std::collections::BTreeSet;
 use rules::Sim;
 use rules::allow::Taker;
 use rules::content::Content;
-use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, Req};
+use rules::content::kinds::action::{ActionDef, ActionKind, Input, Need, QlBy, Req};
 use rules::content::kinds::page::{PageDef, PageLayout};
 use rules::content::kinds::tuning::CoreTuning;
 use rules::ids::{ActionId, ItemId, PageId, SkillId, TagId, ToolKind};
@@ -931,6 +931,12 @@ pub fn next_words((level, steps): (u8, u64), text: &Text<'_>, fmt: &Fmt) -> Stri
     text.ctx().text_with("shell.next_level", &words)
 }
 
+/// Whether the quality of what `def` gives can't be told: it goes by what is used alone, and
+/// `plan` has none of that (a patient, with no cure held; ticket 0772).
+fn ql_unknown(def: &ActionDef, plan: &Plan) -> bool {
+    def.ql_by == QlBy::Inputs && plan.takes.is_empty()
+}
+
 /// The numbers of `plan`, an attempt of `def`, as the player reads them.
 pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> PlanView {
     let content = &sim.content;
@@ -940,7 +946,8 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
     let tenths = u64::from(plan.steps) * 10 / STEPS_PER_SECOND;
     let makes = !def.outputs.is_empty() || def.only_finds();
     // A piece of a project has its quality, and is no thing of its own.
-    let ql = (makes || def.project.is_some()).then_some((plan.ql.0.0, plan.ql.1.0));
+    let ql = (makes || def.project.is_some()) && !ql_unknown(def, plan);
+    let ql = ql.then_some((plan.ql.0.0, plan.ql.1.0));
     let ql_text = ql.map_or_else(String::new, |(lo, hi)| {
         let (lo, hi) = (fmt.ql(lo), fmt.ql(hi));
         ctx.text_with("pages.ql_range", &[("lo", &lo), ("hi", &hi)])
@@ -952,7 +959,7 @@ pub fn plan_view(sim: &Sim, def: &ActionDef, plan: &Plan, text: &Text<'_>, fmt: 
         let n = Fmt::purse(coins.0);
         let words = ctx.text_with("pages.per_hour", &[("n", &n)]);
         (n, words)
-    } else if ql.is_none() && def.project.is_none() {
+    } else if !makes && def.project.is_none() {
         (String::new(), String::new())
     } else {
         let n = fmt.an_hour(if def.project.is_some() {

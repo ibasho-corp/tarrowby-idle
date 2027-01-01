@@ -97,6 +97,32 @@ fn patient(h: &mut H, id: &str) -> game::pages::workbench::RecipeDetail {
     *there(bench(h).detail)
 }
 
+/// With no cure held, a patient's sheet shows no quality and doesn't name the skill as its
+/// limit: it goes by the cure, which is missing (ticket 0772).
+#[test]
+fn the_quality_of_a_patients_pay_waits_for_the_cure() {
+    let Some(mut h) = world() else { return };
+    open(&mut h, "alchemy", "healing");
+    let bounds = |of: &game::pages::workbench::RecipeDetail| -> Vec<(String, String)> {
+        let own = of.bounds.iter();
+        own.map(|b| (b.label.clone(), b.ql.clone())).collect()
+    };
+    let best = |h: &H| {
+        let rows = bench(h).recipes;
+        there(rows.into_iter().find(|r| r.action == "see_cough")).best
+    };
+    let is = |ql: &str| [("Material quality".to_owned(), ql.to_owned())];
+    let cough = patient(&mut h, "see_cough");
+    assert_eq!(bounds(&cough), is("Missing"));
+    assert_eq!((cough.plan.ql, best(&h)), (None, None));
+    assert!(!cough.plan.made.is_empty(), "how many is known");
+    give(&mut h, "honey", 5, 40);
+    give(&mut h, "sage", 10, 40);
+    let cough = patient(&mut h, "see_cough");
+    assert_eq!(bounds(&cough), is("40.00"));
+    assert!(cough.plan.ql.is_some() && best(&h).is_some());
+}
+
 /// The things that patients pay in, by the bundle of quality 50.
 const THANKS: [(&str, u64); 4] = [
     ("carved_button", 25),
@@ -118,7 +144,7 @@ fn what_a_patient_pays_in_is_said_and_goes_in_the_bank() {
         panic!("{:?}", cough.makes);
     };
     assert!(gives.starts_with("Gives ") && gives.ends_with("Carved button"));
-    assert_eq!(bench(&h).bounds, "Quality comes from");
+    assert_eq!(bench(&h).bounds, "Quality factors");
     assert!(cough.plan.ql.is_some(), "a button has a quality");
     assert_ne!(bench(&h).labels.made, "Coins / hr");
     let had = there(h.screen::<Shell>()).session().sim.world.coins;
@@ -235,7 +261,7 @@ fn a_patient_who_pays_says_so_everywhere() {
     };
     let copper = game::fmt::COIN_MARKS[2];
     assert!(pays.starts_with("Pays ") && pays.contains(copper), "{pays}");
-    assert_eq!(bench(&h).bounds, "Pay depends on");
+    assert_eq!(bench(&h).bounds, "Pay factors");
     assert!(!cough.bounds.is_empty(), "the cure's quality counts");
     assert_eq!(cough.plan.ql, None, "coins have no quality");
     assert_eq!(bench(&h).labels.made, "Coins / hr");
@@ -426,11 +452,11 @@ fn what_is_worn_and_what_cures_say_what_they_do() {
         game::pages::wear_facts::short(sim, item, Ql(50 * Ql::SCALE), &text, &fmt).unwrap()
     };
     assert_eq!(of("oiled_smock"), "3.0% faster · Fishing");
-    assert_eq!(of("mint_tonic"), "4.0% faster swings");
-    assert_eq!(of("sage_tonic"), "+3.00 attack");
+    assert_eq!(of("mint_tonic"), "4.0% faster attacks");
+    assert_eq!(of("sage_tonic"), "+3.00 accuracy");
     // A trap says what it does to the creature, of each of the three kinds.
-    assert_eq!(of("spike_trap_iron"), "Wounds the creature for 7.00");
-    assert_eq!(of("jaw_trap_iron"), "The creature attacks 14% slower");
+    assert_eq!(of("spike_trap_iron"), "Takes 18% of the creature's health");
+    assert_eq!(of("jaw_trap_iron"), "The creature attacks 19% slower");
     let misses = "The creature's first 5 attacks miss";
     assert_eq!(of("net_trap_iron"), misses);
 }
@@ -525,7 +551,7 @@ fn work_clothes_say_where_they_are_worn_and_that_they_are_used() {
         .map(|f| (&*f.label, &*f.value))
         .collect();
     assert!(facts.contains(&("Worn on", "Body")), "{facts:?}");
-    let wear = there(detail.buttons.iter().find(|b| b.label == "Wear or hold"));
+    let wear = there(detail.buttons.iter().find(|b| b.label == "Equip"));
     assert!(!wear.enabled, "it puts itself on");
 }
 

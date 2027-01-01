@@ -7,7 +7,7 @@ are in §10.
 ## 1. The idea
 
 Animals fill up with eggs, milk and wool while you do anything else, live or
-away. A visit takes a minute: do the rounds, fill the troughs, look at who was
+away. A visit takes a minute: collect all, fill the troughs, look at who was
 born, choose the next pair. The rest of the time the ranch is work like any other.
 
 It is one skill, **Ranching**, on one page with four tabs: Pens, Herd, Milking and
@@ -43,10 +43,11 @@ average hen or goat as it was bought, less for the kinds that would earn too muc
 
 ## 3. An animal
 
-- **Yield**: how much it gives, 0.6 times the table at 0, twice at 100.
-- **Fineness**: the best quality what it gives can have:
-  25 + 0.6 x fineness + 0.15 x condition.
-- **Vigor**: its young are born and grown up to 30% sooner; for a beast, its strength.
+- **Amount**: how much it gives, 0.6 times the table at 0, twice at 100.
+- **Goods quality**: the best quality what it gives can have:
+  25 + 0.6 x goods quality + 0.15 x condition.
+- **Growth**: its young are born and grown up to 30% sooner. A tamed creature has
+  **Strength** in its place.
 - **Condition** falls by one in 96 minutes, never under 40. The care of each kind
   brings it back. Both of a pair need 50.
 - A **store** holds 24 hours of what it gives. Fed animals give 50% more. A trough
@@ -107,28 +108,47 @@ away report has both. Where a pair is
 chosen, every color never owned is named with its chance, and a button opens the book. The
 Collection page has nothing of it, and an animal doesn't open that page.
 
-**Breeding is good money** (ticket 0633), on top of whatever else the character does. A perfect
-ranch of one kind earns about as much as a second full-time job of the same level, and about twice
-that with the rarest coat. A price never falls: the tenth animal sold brings as much as the first,
+**Breeding is good money** (tickets 0633 and 0780), on top of whatever else the character does. A perfect
+ranch of plain coats adds about a third of what the best craft of its level earns, from level 50 on,
+and about twice that with the rarest coat. A price never falls: the tenth animal sold brings as much as the first,
 so a day, a week and a year earn at the same pace. The trader's road raises the price of goods, not of
 animals. Buying to sell again never gains, on average and for the rarest coat alone.
+
+**Ranching raises the price of well-bred animals** (ticket 0780): the sale is multiplied by 1 up to level 50,
+1.2 at 60, 1.78 at 70, 2.5 at 75, 3.7 at 80, 6.9 at 90 and 8.2 at 100, and evenly between (`bred` in
+`tuning/ranch.ron`). An animal whose three numbers average 50 or more gets all of it, one with at most 35, the
+most a bought one has, nothing, and one between a part. The sale says how much it adds. So buying to sell again gains
+nothing at any level, and a ranch of lesser numbers, coats or pens keeps its share of a perfect one. What it
+earns an hour, with the best kind open and plain coats:
+
+| Level | 50 | 60 | 70 | 80 | 90 |
+|---|---|---|---|---|---|
+| Before | 51c | 96c | 1s 21c | 1s 33c | 1s 38c |
+| Now | 51c | 1s 15c | 2s 15c | 4s 90c | 9s 52c |
+| The best craft | 1s 42c | 3s 49c | 6s 45c | 14s 88c | 28s 70c |
+| Share of it now | 36% | 33% | 33% | 33% | 33% |
+
+It needs no hay, as feed does nothing for the young. What the animals give is small beside it: at most
+23c an hour from bison and 58c from pigs at level 90.
+
+In the table below a job is that third: 57c an hour at 50, 1s 15c at 60, 2s 15c at 70, 4s 95c at 80, 9s 50c at 90.
 
 A perfect ranch has every pen wide and full, the highest numbers its Ranching allows, the traits
 that bring more young and grow them sooner, and every female paired again at once. What the animals
 give is not counted. Each kind is measured at the level where it does best against work: hens at 12, goats, geese and
-sheep at 20, cows at 30, pigs at 33, horses at 48, bison at 60. For the rarest coat that is 20 for hens and 13 for geese. Well bred
-means all three numbers at 95, the limit of Ranching 80.
+sheep at 20, cows at 30, pigs at 33, horses at 48, bison at 86. For the rarest coat that is 20 for hens and 13 for geese. Well bred
+means all three numbers at 95, the limit of Ranching 80, and sold at that level.
 
 | Kind | Share of its price | Plain coat, times a job | Rarest coat, times a job | A female costs | An average one bought sells for | A well-bred one | A well-bred one of the rarest coat |
 |---|---|---|---|---|---|---|---|
-| Hen | 23% | 0.70 | 1.35 | 4c | 1c | 3c | 6c |
-| Goat | 19% | 0.99 | 1.88 | 18c | 4c | 11c | 23c |
-| Goose | 5.6% | 1.02 | 1.85 | 24c | 2c | 5c | 9c |
-| Sheep | 10% | 0.96 | 1.81 | 36c | 5c | 12c | 24c |
-| Cow | 6.8% | 0.96 | 1.85 | 1s 20c | 11c | 27c | 55c |
-| Pig | 2.4% | 1.02 | 1.86 | 1s 30c | 4c | 10c | 21c |
-| Horse | 5.2% | 0.98 | 1.85 | 4s | 28c | 70c | 1s 39c |
-| Bison | 6.2% | 0.97 | 1.84 | not sold | 51c | 1s 25c | 2s 49c |
+| Hen | 23% | 0.70 | 1.35 | 4c | 1c | 11c | 23c |
+| Goat | 19% | 0.99 | 1.88 | 18c | 4c | 42c | 85c |
+| Goose | 5.6% | 1.02 | 1.85 | 24c | 2c | 17c | 33c |
+| Sheep | 10% | 0.96 | 1.81 | 36c | 5c | 45c | 89c |
+| Cow | 6.8% | 0.96 | 1.85 | 1s 20c | 11c | 1s 1c | 2s 2c |
+| Pig | 2.4% | 1.02 | 1.86 | 1s 30c | 4c | 39c | 77c |
+| Horse | 5.2% | 0.98 | 1.85 | 4s | 28c | 2s 58c | 5s 16c |
+| Bison | 6.2% | 1.05 | 1.98 | not sold | 51c | 4s 61c | 9s 22c |
 
 Hens bring less on purpose: they are the first kind and cost next to nothing. For the others the
 share is set so that plain coats earn 0.8 to 1.1 times a job. A ranch played by the rules for two
@@ -136,14 +156,15 @@ weeks brings about the same: a horse ranch 0.90 in each week, a sheep ranch 0.99
 shows most for the cheap kinds: a hen ranch brings 0.94 when played, a goat or a goose ranch 0.82.
 
 `crates/game/tests/coats.rs` holds both bands for every kind, from below and from above: 0.8 to 1.1
-for plain coats and 1.5 to 2.1 for the rarest, seven tenths of the lowest for hens. It works the numbers
+for plain coats and 1.5 to 2.1 for the rarest, seven tenths of the lowest for hens. It also holds the third of
+the best craft, measured by the game's own rules, at every fifth level from 50. It works the numbers
 out and also plays two weeks of each. A new kind that earns too little or too much fails it: set its
 `sale`. It also checks that nothing bought sells at a gain, that each coat has a picture, a name
 and a price, and each kind a set.
 
-## 6. The rounds
+## 6. Collect all
 
-*Do the rounds* walks the pens, about six seconds a store, the fullest first, and
+*Collect all* walks the pens, about six seconds a store, the fullest first, and
 brings in all that holds an hour or more, then goes back to the work or fight it took
 the place of. It brings in whatever an animal gives from the day it is owned; milking,
 shearing or gathering by hand asks for its own level. What the bank has no room for stays in its store. Milking, shearing and
@@ -153,7 +174,7 @@ store as well.
 ## 7. The harness
 
 One grown horse in harness makes woodcutting, mining, digging, farming and
-roadbuilding 2% faster, and up to 8% by its vigor; 10% with Steady.
+roadbuilding 2% faster, and up to 8% by its growth; 10% with Steady.
 
 ## 8. Taming
 
@@ -183,7 +204,7 @@ truffles to the kitchen or the Trader, manure to the fields as compost.
 
 ## 10. Questions for Nick (built as the default)
 
-1. Does an animal ever go to the butcher? **No.** Meat stays with the hunt.
+1. Does an animal ever go to the butcher? **No.** Meat stays with the hunt, which has wild bison too (ticket 0774).
 2. What happens to animals that aren't fed? **Nothing bad.**
 3. Is one skill right for pens, milking and taming? **Yes.**
 4. Can a tamed beast be hurt? **No.**

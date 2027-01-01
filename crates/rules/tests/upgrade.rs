@@ -234,12 +234,15 @@ fn a_pass_goes_step_by_step_and_the_quality_rises_once() {
             if step == 0 {
                 assert_eq!(held(&sim, SAW).pass.at, 1);
                 assert!(!events.iter().any(|e| matches!(e, Event::Improved { .. })));
+                assert!(sim.world.records.upgraded.is_empty());
                 continue;
             }
             let core = &sim.content.tuning.core;
             let now = finished(core, ql(20), up.limit, Ql(gained), good);
             assert_eq!(held(&sim, SAW).ql, now);
             assert_eq!(held(&sim, SAW).pass, Pass::default());
+            let kind = held(&sim, SAW).item;
+            assert_eq!(sim.world.records.upgraded, [(kind, now)].into());
             assert!(events.contains(&Event::Improved {
                 instance: SAW,
                 item: held(&sim, SAW).item,
@@ -414,6 +417,7 @@ fn a_worn_thing_gets_back_to_its_best_with_no_skill_and_never_past_it() {
     assert!(matches!(stopped(&events), Some(StopReason::Rule(_))));
     let improve = action(&sim, "improve_wood");
     assert_eq!(sim.world.familiarity.get(&improve), None, "no practice");
+    assert!(sim.world.records.upgraded.is_empty(), "only brought back");
 }
 
 #[test]
@@ -443,6 +447,10 @@ fn a_worn_thing_is_caught_up_first_then_upgraded_in_one_go() {
     }
     assert!(there_is(&sim).ql >= ql(24));
     assert_eq!(stopped(&events), Some(StopReason::UntilMet));
+    // Worn or sold later, it was brought there; a plainer one lowers nothing.
+    let saw = there_is(&sim).item;
+    assert_eq!(sim.world.records.upgraded, [(saw, best)].into());
+    assert_eq!(loaded(&saved(&sim), &sim).world.records, sim.world.records);
     // Every pass started from its best.
     for event in &events {
         if let Event::Improved { from, .. } = event {

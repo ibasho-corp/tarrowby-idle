@@ -1129,6 +1129,9 @@ fn kill(sim: &mut Sim, fight: &mut Fight, sink: &mut dyn Sink) {
     let beast = fight.is_beast(&content, foe.creature);
     world.stats.kills = world.stats.kills.saturating_add(1);
     records::killed(world, foe.creature);
+    if world.body.wounds >= records::HURT {
+        records::did(world, records::WON_HURT);
+    }
     sink.push(Event::Combat(CombatEvent::Killed {
         creature: foe.creature,
         prefix: foe.prefix,

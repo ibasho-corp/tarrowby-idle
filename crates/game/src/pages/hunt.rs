@@ -600,7 +600,7 @@ pub fn build(sim: &Sim, ui: &UiState, text: &Text<'_>, fmt: &Fmt) -> BeastsView 
         }),
         traps: here
             .filter(|_| bout.is_none())
-            .and_then(|_| traps::build(sim, ui, text, fmt)),
+            .and_then(|here| traps::build(sim, ui, Some((here.creature, None)), text, fmt)),
         after: bout.map_or_default(|here| after_text(sim, &here, text)),
         here: here.map(|here| here_view(sim, &here, text, fmt)),
         none: if here.is_some() { String::new() } else { none },

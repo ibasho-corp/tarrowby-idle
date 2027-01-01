@@ -145,6 +145,9 @@ tool's level plus its step.
 | Cooking pot | 3 | 14 | in one |
 | Scythe | 3 | 17 | blade, shaft, handle |
 
+A dredge (ticket 0774) is one tool, in steel alone: three lumps, two planks and six tarred cords, at
+Blacksmithing 70. It digs the lake bed, from a coaster.
+
 - **A tool's value** is the metal's `worth` (bronze 30, steel 70, hard silver 130, black bronze
   360, sky steel 720) three times for one lump, five times for two, eight for a pot, nine for a
   scythe; two times for a needle, a file and a chisel, and four for a pan, which take little work. No shop sells one.

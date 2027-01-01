@@ -1355,3 +1355,38 @@ fn a_save_from_before_the_line_was_a_choice_steps_back_at_70() {
     let odd = with.replacen("step_back:Some(90),", "step_back:Some(100),", 1);
     assert_eq!(line(&odd), Ql(700_000));
 }
+
+/// A fight won counts as won hurt from 85 wounds on, and not with one less.
+#[test]
+fn a_fight_won_with_85_wounds_or_more_is_counted() {
+    use rules::records::{HURT, WON_HURT, times};
+    for (wounds, won) in [(Ql(HURT.0 - 1), 0), (HURT, 1), (Ql(990_000), 1)] {
+        let mut sim = fighting(20, 7, Some("hare"));
+        sim.world.body.wounds = wounds;
+        combat::struck(&mut sim, Ql(1), &mut All::default());
+        assert_eq!(times(&sim.world, WON_HURT), 0, "it stands");
+        combat::struck(&mut sim, Ql(1_000_000), &mut All::default());
+        assert_eq!(sim.world.stats.kills, 1);
+        assert_eq!(times(&sim.world, WON_HURT), won, "{wounds:?}");
+    }
+}
+
+#[test]
+fn fights_won_hurt_are_counted_the_same_away() {
+    use rules::records::{WON_HURT, times};
+    let mut live = at(20, 7);
+    live.apply(&Command::Fight(FightCmd::StepBack(99))).unwrap();
+    live.world.body.wounds = Ql(900_000);
+    let command = engage(&live, Some("hare"));
+    live.apply(&command).unwrap();
+    let mut away = live.clone();
+    advance(&mut live, HOUR);
+    away.apply(&Command::Away { seconds: 3_600 }).unwrap();
+    while away.world.away.is_some() {
+        away = saved(&away);
+        away.apply(&Command::CatchUp { steps: 50_001 }).unwrap();
+    }
+    let won = u64::from(times(&live.world, WON_HURT));
+    assert!((1..=live.world.stats.kills).contains(&won), "{won}");
+    assert_eq!(away.world.records, live.world.records);
+}

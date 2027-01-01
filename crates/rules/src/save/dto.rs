@@ -1501,6 +1501,8 @@ impl WorldDto {
             "char" => into(&mut self.chars),
             "familiarity" => into(&mut self.familiarity),
             "lesson" => into(&mut self.lessons),
+            "opened" => into(&mut self.records.opened),
+            "followed" => into(&mut self.records.trails),
             "learned" => {
                 self.kitchen.learned.insert(id.to_owned());
                 true

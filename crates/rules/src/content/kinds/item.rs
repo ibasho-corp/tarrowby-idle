@@ -96,8 +96,8 @@ pub struct ShootsDef {
 /// What a trap does to the foe it is set for, as content writes it: at quality 50.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum RawTrap {
-    /// Wounds it.
-    Wounds(Dec<Ql>),
+    /// Wounds it by this share of its health.
+    Takes(Dec<Mult>),
     /// Makes each of its swings take this share longer.
     Slows(Dec<Mult>),
     /// Makes so many of its first swings miss.
@@ -107,7 +107,9 @@ pub enum RawTrap {
 /// What a trap does (`crate::combat::trap`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrapDef {
-    /// Wounds the foe.
+    /// Wounds the foe by this share of its health.
+    Takes(Mult),
+    /// What that comes to for one foe: no item's, but what one did.
     Wounds(Ql),
     /// Makes each of its swings take this share longer.
     Slows(Mult),
@@ -628,7 +630,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             draw: s.draw.map(|d| d.0.clamp_u32().max(1)),
         }),
         trap: raw.trap.as_ref().map(|trap| match trap {
-            RawTrap::Wounds(by) => TrapDef::Wounds(by.0),
+            RawTrap::Takes(share) => TrapDef::Takes(share.0),
             RawTrap::Slows(share) => TrapDef::Slows(share.0),
             RawTrap::Misses(n) => TrapDef::Misses(*n),
         }),

@@ -11,6 +11,9 @@ use rules::state::{Instance, Rarity, StackKey};
 use rules::{Command, Content, Holding, ItemId, Ql, Sim, bundle, mods, trade};
 use shuyi::core::TurnRules;
 
+#[allow(dead_code)]
+mod earnings;
+
 const Q50: Ql = Ql(50 * Ql::SCALE);
 
 fn content() -> Arc<Content> {
@@ -97,6 +100,7 @@ fn bundles_of_quality_50_are_as_large_as_was_decided() {
         ("carved_button", 25, 1),
         ("wooden_comb", 7, 1),
         ("pewter_mug", 3, 1),
+        ("small_crate", 3, 1),
     ] {
         let found = content.items.find(id);
         // Some of them are in the private files.
@@ -183,4 +187,42 @@ fn a_price_never_falls_as_quality_rises() {
             }
         }
     }
+}
+
+/// Star sapphires are the last work of Prospecting and of cutting stones: at the level that
+/// opens them, each earns a third to a half of the best work.
+#[test]
+fn a_star_sapphire_is_worth_finding() {
+    let content = content();
+    if content.actions.find("search_star_sapphire").is_none() && !game::has_private_files() {
+        return;
+    }
+    let at = earnings::measure(&content, 80);
+    let best = there(at.best.first()).copper;
+    for id in ["search_star_sapphire", "cut_star_sapphire"] {
+        let own = there(at.all.iter().find(|e| e.action == id));
+        let share = own.copper / best;
+        assert!(
+            (0.33..=0.5).contains(&share),
+            "{id}: {share:.2} of {best:.0}c"
+        );
+    }
+}
+
+/// The rule of `docs/design/economy.md` §2, by the limits in `balance/targets.ron`.
+/// `--example worth -- spread` prints the whole ranking.
+#[test]
+fn no_work_earns_far_more_than_the_next() {
+    // The public files alone have too few skills to compare.
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let limits = earnings::limits();
+    let levels = earnings::levels(&content, &limits);
+    assert!(levels.iter().all(|l| l.best.len() >= 10));
+    let beasts = earnings::beasts(&content);
+    assert!(beasts.len() > 5);
+    let faults = earnings::faults(&limits, &levels, &beasts);
+    assert!(faults.is_empty(), "\n{}", faults.join("\n"));
 }

@@ -509,11 +509,19 @@ fn paint_sheet(
     list(skin, &sheet.rows, scroll, &spots.list, look, buf);
 }
 
+/// The room of a number's label, before its bar.
+const GENE_LABEL: i32 = 102;
+
 /// One of an animal's numbers over `line`, its limit marked on its bar.
 fn gene_line(kit: &mut Kit<'_>, gene: &GeneView, line: PxRect) {
     let at = kit.middle(Face::Note, line);
     kit.text(Face::Note, &gene.label, line.x, at, Ink::ScriptDim);
-    let bar = Rect::new(line.x + 74, line.y + 5, line.w - 74 - 34, METER);
+    let bar = Rect::new(
+        line.x + GENE_LABEL,
+        line.y + 5,
+        line.w - GENE_LABEL - 34,
+        METER,
+    );
     kit.bar(bar, gene.value.into(), 100, Tone::Kept);
     if gene.limit > 0 {
         let mark = bar.x + bar.w * i32::from(gene.limit) / 100 / 2 * 2;

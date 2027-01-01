@@ -90,6 +90,22 @@ fn a_rare_coat_sells_for_more_and_costs_the_same() {
 }
 
 #[test]
+fn ranching_raises_the_price_of_a_well_bred_animal_alone() {
+    let mut sim = yard();
+    let skill = usize::from(sim.content.tuning.ranch.skill.0);
+    let mut sale = |level, gene| {
+        sim.world.skills[skill] = rules::Pts::points(level);
+        let mut one = sheep(&sim, true, 0);
+        one.genes = [gene; 3];
+        ranch::sale(&sim.content, &sim.world, &one).0
+    };
+    // 10c x 20% x (50 + 150) / 100 is 4c, three times that at 100.
+    assert_eq!([0, 60, 80, 100].map(|level| sale(level, 50)), [4, 4, 8, 12]);
+    // The best numbers bought, 35, gain nothing: 10c x 20% x 155 / 100.
+    assert_eq!([0, 60, 80, 100].map(|level| sale(level, 35)), [3; 4]);
+}
+
+#[test]
 fn the_first_of_each_coat_is_told_of_once() {
     let mut sim = Sim::new(with_ranch(), 3);
     sim.world.coins = Coins(1_000_000_000);

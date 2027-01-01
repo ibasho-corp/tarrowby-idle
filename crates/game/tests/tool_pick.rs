@@ -593,7 +593,7 @@ fn a_head_says_what_the_metal_does_for_its_own_work() {
                 let marked = row.contains("not for this work");
                 assert_eq!(marked, some && !gives, "{}: {row}", def.id);
                 *(if gives { &mut helped } else { &mut not }) += 1;
-                faster += u32::from(hint.contains("In all, work is"));
+                faster += u32::from(hint.contains("In all: "));
             }
         }
     }
@@ -621,7 +621,7 @@ fn the_hint_of_a_metal_tool_adds_up_to_the_work() {
     let (iron, _) = content.items.find("hatchet").unwrap();
     let ((slow, _), (quick, hint)) = (steps(0, iron), steps(40 * Ql::SCALE, steel));
     let real = (f64::from(slow) / f64::from(quick) - 1.0) * 100.0;
-    let said = hint.split("work is ").nth(1).unwrap();
+    let said = hint.split("In all: ").nth(1).unwrap();
     let said: f64 = said.split('%').next().unwrap().parse().unwrap();
     // Words drop what is under a percent, and work takes whole steps.
     assert!((said - real).abs() < 1.5, "{hint}: really {real}");

@@ -146,18 +146,18 @@ fn the_foe_in_a_trap_says_so_and_the_log_tells_of_it() {
     for (id, on, told) in [
         (
             "spike_trap_iron",
-            "Spiked: 7.84 wounds",
-            "Iron spike trap wounds it for 7.84",
+            "Spiked: 17.33 wounds",
+            "Iron spike trap: 17.33 wounds",
         ),
         (
             "jaw_trap_iron",
-            "Snared: 10% slower",
-            "Iron jaw trap: 10% slower attacks",
+            "Snared: 14% slower",
+            "Iron jaw trap: 14% slower attacks",
         ),
         (
             "net_trap_iron",
-            "Netted: next 4 miss",
-            "Iron net trap: 4 attacks will miss",
+            "Next 4 attacks miss",
+            "Iron net trap: next 4 attacks miss",
         ),
     ] {
         let Some(mut h) = with_traps("cheat_traps,cheat_skill_50,click_sidebar_combat__place_0")
@@ -180,6 +180,11 @@ fn the_foe_in_a_trap_says_so_and_the_log_tells_of_it() {
         let log: Vec<&str> = view.blows.iter().map(|b| b.words.as_str()).collect();
         assert!(log.contains(&told), "{log:?}");
         assert_eq!(slot(&h).left.as_deref(), Some(&*(had - 1).to_string()));
+        // Of spikes the slot says the wounds for this creature.
+        if id == "spike_trap_iron" {
+            let does = "Iron spike trap: Wounds the creature for 17.33";
+            assert_eq!(slot(&h).does, does);
+        }
     }
 }
 
@@ -276,7 +281,8 @@ fn every_sheet_says_what_a_trap_does_in_the_same_words() {
         let sheet = game::pages::wear_facts::facts(sim, id, ql, &text, &fmt);
         assert!(sheet.iter().any(|fact| fact.value == words), "{}", def.id);
         let kind = match trap {
-            TrapDef::Wounds(_) => "Wounds the creature for",
+            TrapDef::Takes(_) => "of the creature's health",
+            TrapDef::Wounds(_) => panic!("{} says wounds", def.id),
             TrapDef::Slows(_) => "slower",
             TrapDef::Misses(_) => "miss",
         };

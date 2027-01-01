@@ -850,7 +850,12 @@ fn the_mark_can_be_typed() {
     press(&mut h, NUMBER);
     h.type_text("300");
     assert_eq!(mark(&h), is("100", 100));
+    // An emptied field keeps the old number (ticket 0773); a 0 that is typed counts.
     h.keys("Backspace Backspace Backspace Enter");
+    assert_eq!(mark(&h), is("59", 59));
+    press(&mut h, NUMBER);
+    h.type_text("0");
+    h.keys("Enter");
     assert_eq!(mark(&h), is("0", 0));
     assert!(items(&h).is_empty(), "nothing is below it");
     press(&mut h, STEP + 2);

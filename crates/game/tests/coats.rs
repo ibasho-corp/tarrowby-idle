@@ -15,6 +15,9 @@ use rules::ranch::{self, Animal, Pen, breed, coats};
 use rules::units::{Coins, Mult, Pts};
 use rules::{Content, Sim, SpeciesId};
 
+#[allow(dead_code)]
+mod earnings;
+
 /// The game's content, the private files' rows included where there are any.
 fn content() -> Arc<Content> {
     let built = game::content_files::build(&game::game().bundle());
@@ -150,16 +153,18 @@ fn nothing_bought_sells_at_a_gain_with_any_coat() {
     }
 }
 
-/// What an hour of work sells for by its level, in copper
-/// (`docs/design/economy.md` §2).
-const WORK: [(u32, f64); 7] = [
+/// What an hour of a job beside other work is worth by its level, in copper
+/// (`docs/design/ranch.md` §5): from 60 on, a third of the best craft.
+const WORK: [(u32, f64); 9] = [
     (1, 3.0),
     (20, 9.0),
     (35, 23.0),
     (50, 57.0),
-    (70, 170.0),
-    (90, 500.0),
-    (100, 500.0),
+    (60, 115.0),
+    (70, 215.0),
+    (80, 495.0),
+    (90, 950.0),
+    (100, 1160.0),
 ];
 
 fn work(level: u32) -> f64 {
@@ -249,6 +254,59 @@ fn best_level(content: &Arc<Content>, species: SpeciesId, coat: u8) -> (u32, f64
         (level, breeding(&sim, species, coat).brings / work(level))
     });
     shares.fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
+}
+
+/// What the perfect ranch of the best kind for `level` brings, of plain coats.
+fn best_ranch(content: &Arc<Content>, level: u32) -> f64 {
+    let sim = world(content, level);
+    let open = penned(content).into_iter();
+    let open = open.filter(|&s| content.species.get(s).level <= Pts::points(level));
+    open.map(|s| breeding(&sim, s, 0).brings)
+        .fold(0.0, f64::max)
+}
+
+/// Beside other work, the best ranch adds about a third of what the best craft
+/// of its level earns, and never less at a higher level (ticket 0780).
+#[test]
+fn a_perfect_ranch_adds_a_third_of_the_best_craft() {
+    // The public files alone have neither animals nor enough crafts.
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    for level in [50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100] {
+        let craft = earnings::measure(&content, level).best[0].copper;
+        let ranch = best_ranch(&content, level);
+        let share = ranch / craft;
+        println!("{level}: {ranch:.0} of {craft:.0}, {share:.2}");
+        assert!((0.3..=0.37).contains(&share), "level {level}: {share:.2}");
+    }
+    let all: Vec<f64> = (1..=100).map(|l| best_ranch(&content, l)).collect();
+    assert!(all.is_sorted(), "{all:.0?}");
+}
+
+/// A ranch of animals with lesser numbers keeps its share of a perfect one,
+/// whatever Ranching adds, as long as they are well bred.
+#[test]
+fn ranching_adds_as_much_to_every_well_bred_animal() {
+    let content = content();
+    for species in penned(&content) {
+        for level in [50, 70, 90] {
+            let sim = world(&content, level);
+            let most = content
+                .tuning
+                .ranch
+                .bred
+                .at(i64::from(Pts::points(level).0));
+            let of = |gene| {
+                let one = animal(species, true, 0, gene);
+                ranch::bred_price(&content, &sim.world, &one)
+            };
+            assert_eq!([50, 75, 100].map(of), [most; 3], "at {level}");
+            assert_eq!(of(content.tuning.ranch.genes[0].1), Mult::ONE);
+            assert!((1..=100).map(of).is_sorted());
+        }
+    }
 }
 
 /// What is wrong with a ranch of `id` that brings `share` of what work does.

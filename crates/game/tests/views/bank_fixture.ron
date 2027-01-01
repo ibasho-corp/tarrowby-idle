@@ -52,8 +52,8 @@
                 InUse,
             ],
             ask: Some((
-                titles: ("Sell it?", "Sell it?"),
-                question: "This is your only hatchet. Work that needs one will stop.",
+                titles: ("Sell this item?", "Sell this item?"),
+                question: "This is your only hatchet. Work that needs one stops.",
                 copper: (0, 0),
             )),
             auto_eat: None,
@@ -144,8 +144,8 @@
                 InUse,
             ],
             ask: Some((
-                titles: ("Sell it?", "Sell it?"),
-                question: "This is your only saw. Work that needs one will stop.",
+                titles: ("Sell this item?", "Sell this item?"),
+                question: "This is your only saw. Work that needs one stops.",
                 copper: (0, 0),
             )),
             auto_eat: None,
@@ -179,8 +179,8 @@
             InUse,
         ],
         ask: Some((
-            titles: ("Sell it?", "Sell it?"),
-            question: "This is your only saw. Work that needs one will stop.",
+            titles: ("Sell this item?", "Sell this item?"),
+            question: "This is your only saw. Work that needs one stops.",
             copper: (0, 0),
         )),
         auto_eat: None,
@@ -291,7 +291,7 @@
                 lit: true,
             ),
             (
-                label: "Sell lower",
+                label: "Sell lower quality",
                 enabled: false,
                 lit: false,
             ),
@@ -307,7 +307,7 @@
     ask: (
         yes: "Sell",
         no: "Keep it",
-        eat: "Eat it now?",
+        eat: "Eat this meal now?",
         eat_yes: "Eat",
         eat_no: "Not now",
         bundles: ("How many bundles?", "Sell how many bundles?", "Break up how many bundles?"),

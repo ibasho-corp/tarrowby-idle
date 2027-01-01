@@ -44,6 +44,7 @@ use crate::event::{Discard, Event, Sink, StopReason};
 use crate::gear;
 use crate::ids::{ActionId, InstanceId, ItemId, ProjectId, Table, TagId, ToolKind};
 use crate::projects::{self, ProjectEvent};
+use crate::records;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::{Bank, ImproveStep, Instance, Pass, Pick, Until, Work, World};
@@ -674,10 +675,11 @@ pub(crate) fn apply(
     let up = plan.upgrade?;
     let (from, clean) = advance(core, up, (&mut held.ql, &mut held.pass), success)?;
     held.best = held.best.max(held.ql);
-    let ql = held.ql;
+    let (item, ql) = (held.item, held.ql);
+    records::upgraded(world, item, ql);
     sink.push(Event::Improved {
         instance,
-        item: held.item,
+        item,
         from,
         ql,
         clean,

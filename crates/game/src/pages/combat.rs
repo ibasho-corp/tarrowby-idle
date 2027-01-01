@@ -1966,7 +1966,11 @@ pub fn panels(
         },
         slain: text.get("combat.slain"),
         you: YouView {
-            traps: traps::build(sim, ui, text, fmt),
+            traps: {
+                let foe = fight.and_then(|fight| fight.foe.as_ref());
+                let foe = foe.map(|foe| (foe.creature, foe.prefix));
+                traps::build(sim, ui, foe, text, fmt)
+            },
             step_back: step_back::build(sim, ui, against(sim), text),
             ..you(sim, text, fmt)
         },

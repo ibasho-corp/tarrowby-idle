@@ -18,13 +18,21 @@ use super::Made;
 
 /// A record of every item of a late game.
 fn many_records() -> rules::records::RecordsDto {
-    let had = rules::records::HadDto {
+    // A quarter of them can be upgraded.
+    let had = |i: u32| rules::records::HadDto {
         count: u64::MAX / 1_000_000,
         best: 1_000_000,
+        upgraded: if i < 470 { 1_000_000 } else { 0 },
     };
-    let things = (0..1_800).map(|i| (format!("item_{i:04}_lump_of_silver"), had));
+    let things = (0..1_800).map(|i| (format!("item_{i:04}_lump_of_silver"), had(i)));
     rules::records::RecordsDto {
         things: things.collect(),
+        opened: (0..25)
+            .map(|i| (format!("casket_{i:02}_of_a_camp"), u32::MAX))
+            .collect(),
+        trails: (0..25)
+            .map(|i| (format!("casket_{i:02}_of_a_camp"), u32::MAX))
+            .collect(),
         ..rules::records::RecordsDto::default()
     }
 }

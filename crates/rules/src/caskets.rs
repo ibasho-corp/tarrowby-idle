@@ -26,6 +26,7 @@ use crate::hunt::camps::CampEvent;
 use crate::ids::{ActionId, CasketId, SkillId};
 use crate::loot;
 use crate::luck::{pick_weighted, ppb_hit, span};
+use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
@@ -171,6 +172,7 @@ fn follow(sim: &mut Sim, action: ActionId, sink: &mut dyn Sink) {
     if let Some(next) = next {
         take_one(&mut caskets.maps, next);
     }
+    records::followed(&mut sim.world, casket);
     if let Some(ends) = sim.content.caskets.get(casket).ends {
         hold(&mut sim.world, ends, true, sink);
     }
@@ -288,6 +290,7 @@ pub(crate) fn open(sim: &mut Sim, casket: CasketId, sink: &mut dyn Sink) -> Resu
     let caskets = &mut sim.world.veins.caskets;
     take_one(&mut caskets.held, casket);
     caskets.opened = caskets.opened.saturating_add(1);
+    records::opened(&mut sim.world, casket);
     let def = content.caskets.get(casket);
     let world = &mut sim.world;
     let (coins, map) = (world.rng.world.next_u32(), world.rng.world.next_u32());

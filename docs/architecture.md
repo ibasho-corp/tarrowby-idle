@@ -1191,7 +1191,8 @@ takes are as before; a block awards the shield's skill `block_gain`.
   told an hour with them. State: `World.lessons.learned` by skill, not by the shop's places.
 - **Worn things** (`gear.rs`): `worn_mods` counts each as its `counts` says, and `armour` is the
   share of a blow the six body slots take, at most 60%.
-- **Records** (`records.rs`): `got`, `killed`, `did`.
+- **Records** (`records.rs`): `got`, `killed`, `did`; for diaries to come (ticket 0779) also `opened` and
+  `followed` by casket, `upgraded` by item, and the deeds `WON_HURT`, `GROVE_FELLED` and `BORN`.
 - **Roads** (`roads.rs`, content `roads`, ticket 0227): a road has grades, each with stretches and the
   `Build` action that lays it. A success lays `load x (1 + quality / 100)` hundredths of a yard; each
   `length` of it is a stretch, which counts the road's `gives` once in `mods::lasting`. State:

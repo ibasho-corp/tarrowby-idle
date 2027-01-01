@@ -36,6 +36,7 @@ use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
 use crate::hold;
 use crate::ids::{ActionId, ItemId};
+use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
@@ -483,6 +484,7 @@ pub(crate) fn work(
             let old = stage(content, now, tree).0 == Stage::Old;
             let y = gives(content, tree, old, (plan.eff, f));
             here.tree = None;
+            records::did(world, records::GROVE_FELLED);
             let ql = quality::roll(y.ql, SPREAD, x);
             sink.push(Event::Grove(GroveEvent::Felled {
                 wood,

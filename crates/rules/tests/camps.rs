@@ -673,6 +673,7 @@ fn chests_are_opened_one_or_all_and_a_full_bank_loses_nothing() {
     run(&mut sim, &Command::Camp(CampCmd::OpenAll));
     assert_eq!(camps::chests(&sim), []);
     assert_eq!(sim.world.veins.caskets.opened, 6);
+    assert_eq!(sim.world.records.opened, ids.map(|id| (id, 3)).into());
 }
 
 #[test]

@@ -760,6 +760,28 @@ fn a_save_of_another_build_is_never_marked_edited() {
     assert_eq!(edited(Some(&later)), Ok(false));
 }
 
+/// A save from before caskets were counted by kind (ticket 0779) keeps its count of them
+/// all, and starts at none of each.
+#[test]
+fn a_save_from_before_the_new_counts_starts_them_at_none() {
+    let mut sim = mid_gather();
+    sim.world.veins.caskets.opened = 5;
+    rules::records::did(&mut sim.world, "harvest");
+    let text = save(&sim);
+    for word in ["trails", "upgraded", "won_hurt", "grove_felled"] {
+        assert!(
+            !text.contains(word),
+            "{word}: a world without it saves none"
+        );
+    }
+    let (back, _, notes) = load(&fixtures::tiny(), &text);
+    assert_eq!(notes, LoadNotes::default());
+    assert_eq!(back.world.veins.caskets.opened, 5);
+    assert!(back.world.records.opened.is_empty());
+    assert_eq!(rules::records::times(&back.world, "harvest"), 1);
+    assert_eq!(back.hash(), sim.hash());
+}
+
 /// ADR-0021: under a fifth of what a stored save may unpack to (`session/pack.rs`). What is
 /// stored of it is judged by the game's own test of the same save.
 #[test]

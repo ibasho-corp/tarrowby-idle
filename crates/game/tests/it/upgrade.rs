@@ -442,7 +442,7 @@ fn at_the_limit_it_says_what_to_raise() {
     on_smithing(&mut h, "Iron hatchet");
     let d = detail(&h);
     assert!(!d.foot.button.enabled);
-    assert!(d.foot.first.ends_with("the best you can do now"));
+    assert!(d.foot.first.ends_with("is your limit now"));
     assert_eq!(d.foot.second, "Raise Blacksmithing to go higher.");
     assert_eq!(d.effect, "", "no better than it is");
     let row = view(&h).things.into_iter().find(|t| t.selected).unwrap();
@@ -513,7 +513,7 @@ fn one_forecast_covers_the_way_back_and_the_way_up() {
     assert_eq!(d.goal, 15 * Ql::SCALE, "five over its best");
     assert!(d.foot.second.starts_with("Uses 2 lumps, "), "{:?}", d.foot);
     assert!(
-        d.pass.contains("repaired to quality 10.00 first"),
+        d.pass.contains("Repairs to quality 10.00 first"),
         "{}",
         d.pass
     );
@@ -536,7 +536,7 @@ fn a_crude_tool_gets_back_to_its_best_and_no_better() {
     on_smithing(&mut h, "Stone saw");
     let d = detail(&h);
     assert!(d.steps.is_empty() && d.aims.is_empty() && d.start.is_none());
-    assert_eq!(d.foot.first, "It can't get any better than this");
+    assert_eq!(d.foot.first, "Best quality reached");
     assert_eq!((d.goal, d.effect.as_str()), (50_000, ""));
     wear(&mut h, "crude_saw", 3);
     h.steps(1);

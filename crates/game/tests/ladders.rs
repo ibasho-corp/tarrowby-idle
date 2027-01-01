@@ -1199,16 +1199,15 @@ const LONG: u32 = 12;
 
 /// The longer stretches there are: the skill, the level of its last new thing before, and
 /// why it may.
-const LONG_ONES: [(&str, u32, &str); 9] = [
-    ("archery", 86, "the fights go on"),
-    ("boatbuilding", 60, "few boats, and each is big"),
-    ("boatbuilding", 74, "few boats, and each is big"),
-    ("bowcraft", 50, "a bow for each wood, and none is between"),
+const LONG_ONES: [(&str, u32, &str); 4] = [
+    (
+        "boatbuilding",
+        60,
+        "the parts of a larger ship come after 1.0",
+    ),
+    ("boatbuilding", 74, "a larger ship comes after 1.0"),
     ("butchering", 1, "it cuts up whatever a fight leaves"),
-    ("digging", 84, "the last ground"),
-    ("mining", 56, "an ore for each metal, and none is between"),
-    ("prospecting", 60, "its finds open with Mining"),
-    ("roadbuilding", 83, "the last road"),
+    ("prospecting", 80, "waits for the pure seams, at 92"),
 ];
 
 /// No skill goes long with nothing new.
@@ -1239,6 +1238,85 @@ fn no_skill_goes_long_without_something_new() {
     let has = |&&(id, at, _): &&(&str, u32, &str)| long.contains(&(id.to_owned(), at));
     let gone = LONG_ONES.iter().find(|one| !has(one));
     assert_eq!(gone, None, "is long no more: take it out");
+}
+
+/// Work, the levels it asks for, and what it may give.
+type Filled = (
+    &'static str,
+    &'static [(&'static str, u32)],
+    &'static [&'static str],
+);
+
+/// What filled the empty levels (ticket 0774).
+const FILLED: [Filled; 11] = [
+    ("mine_skyiron", &[("mining", 68)], &["ore_skyiron"]),
+    (
+        "prospect_skyiron",
+        &[("mining", 68), ("prospecting", 46)],
+        &[],
+    ),
+    (
+        "alloy_sky_steel",
+        &[("mining", 68), ("smithing", 69)],
+        &["lump_sky_steel"],
+    ),
+    (
+        "prospect_hollowgold",
+        &[("mining", 90), ("prospecting", 68)],
+        &[],
+    ),
+    (
+        "search_star_sapphire",
+        &[("prospecting", 80)],
+        &["sapphire", "star_sapphire"],
+    ),
+    (
+        "cut_star_sapphire",
+        &[("jewelry_making", 80)],
+        &["cut_star_sapphire"],
+    ),
+    ("make_cedar_arrow", &[("bowcraft", 58)], &["cedar_arrow"]),
+    ("smith_dredge", &[("blacksmithing", 70)], &["dredge"]),
+    (
+        "dredge_lake_bed",
+        &[("digging", 92)],
+        &["sand", "white_clay"],
+    ),
+    (
+        "hunt_bison",
+        &[("archery", 94)],
+        &["animal_fat", "horn", "raw_meat", "thick_hide"],
+    ),
+    ("lay_trader_stone", &[("roadbuilding", 88)], &[]),
+];
+
+#[test]
+fn what_fills_the_empty_levels_opens_and_gives_what_was_decided() {
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    for (id, levels, gives) in FILLED {
+        let Some((_, def)) = content.actions.find(id) else {
+            panic!("no {id}");
+        };
+        let asks = def.requires.iter().filter_map(|r| match r {
+            Req::Skill(skill, level) => {
+                Some((content.skills.get(*skill).id.as_str(), level.0 / Pts::SCALE))
+            }
+            _ => None,
+        });
+        let asks: BTreeSet<_> = asks.collect();
+        assert_eq!(asks, levels.iter().copied().collect(), "{id}");
+        let given = def.gives(&content);
+        let given: BTreeSet<&str> = given
+            .into_iter()
+            .map(|item| content.items.get(item).id.as_str())
+            .collect();
+        for item in gives {
+            assert!(given.contains(item), "{id}: no {item} in {given:?}");
+        }
+    }
 }
 
 /// Recipes that a gathering skill locks still (ticket 0771), and why each may: nothing opens

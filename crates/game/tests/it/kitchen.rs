@@ -185,7 +185,7 @@ fn slots_fill_empty_and_let_go_of_what_ran_out() {
     }
     assert_eq!(slots(&mut h), ["Trout", "Sage", "Dill"]);
     let view = kitchen(&mut h);
-    assert_eq!(view.says, "These don't make a new dish");
+    assert_eq!(view.says, "These ingredients don't make a new dish");
     assert!(view.ghost.is_none() && !view.main.enabled);
     // Clicked again, or in its slot, it comes out.
     tray(&mut h, "Sage");
@@ -218,13 +218,13 @@ fn each_outcome_says_what_to_do_about_it() {
         (known.outcome, known.main.label.as_str()),
         (Outcome::Known, "Show recipe")
     );
-    assert_eq!(known.says, "You already know this: Fried fish");
+    assert_eq!(known.says, "You already know this dish: Fried fish");
     assert_eq!(known.more, "Try adding any herb for another dish.");
     // Nothing in this one, something in another.
     vessel(&mut h, "No fire");
     button(&mut h, item::SLOT);
     tray(&mut h, "Trout");
-    assert_eq!(kitchen(&mut h).says, "Nothing new here");
+    assert_eq!(kitchen(&mut h).says, "No new dish this way");
     button(&mut h, item::SLOT);
     tray(&mut h, "Sage");
     // The salad wants a vegetable, and there is none.
@@ -388,7 +388,7 @@ fn the_nearest_vessel_lights_by_itself_until_one_is_picked() {
     vessel(&mut h, "Pot");
     assert_eq!(
         (lit(&mut h).as_str(), kitchen(&mut h).says.as_str()),
-        ("Pot", "Nothing new here")
+        ("Pot", "No new dish this way")
     );
     button(&mut h, item::SLOT);
     tray(&mut h, "Onion");
@@ -421,7 +421,7 @@ fn a_dish_done_gives_way_to_the_work_before_it() {
     assert!(
         kitchen(&mut h)
             .more
-            .starts_with("You learn the recipe when it is done.")
+            .starts_with("You learn the recipe when the dish is done.")
     );
     finish(&mut h);
     assert_eq!(working(&mut h), None);
@@ -519,7 +519,10 @@ fn a_hint_for_what_is_not_there_says_where_to_get_it() {
     tray(&mut h, "Onion");
     let other = kitchen(&mut h);
     assert_eq!(other.says, "Try adding any vegetable");
-    assert_eq!(other.more, "You need another kind. Get it from Shop");
+    assert_eq!(
+        other.more,
+        "You need another kind of ingredient. Get it from Shop"
+    );
     // A pan gone says so in short, and in full under the pointer.
     h.show_debug("cheat_sell_tools");
     h.steps(1);

@@ -21,6 +21,7 @@ use crate::event::{Event, Sink};
 use crate::ids::{AnimalId, SpeciesId, TraitId};
 use crate::luck::{draws, pick_weighted, ppb_hit, span};
 use crate::mods;
+use crate::records;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
 use crate::state::World;
@@ -500,6 +501,7 @@ pub(super) fn land(sim: &mut Sim, sink: &mut dyn Sink) {
             return;
         };
         let (animal, before) = born(&content, &mut sim.world, &mother, &litter, home);
+        records::did(&mut sim.world, records::BORN);
         sink.push(Event::Ranch(RanchEvent::Born { animal }));
         coats::tell(&sim.world, animal, before, sink);
         litter.young = litter.young.saturating_sub(1);

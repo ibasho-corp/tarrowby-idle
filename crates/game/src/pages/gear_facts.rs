@@ -241,7 +241,7 @@ pub fn material_line(
         if let Some(trap) = def.trap {
             let does = match trap {
                 TrapDef::Wounds(by) => by.0,
-                TrapDef::Slows(by) => by.0,
+                TrapDef::Takes(by) | TrapDef::Slows(by) => by.0,
                 TrapDef::Misses(n) => n,
             };
             let keys = ["gear.metal.weaker", "gear.metal.stronger"];

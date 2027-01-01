@@ -59,7 +59,7 @@ are not.
 | Characteristics (the set) | Body Strength, Body Stamina, Body Control, Mind Logic, Mind Speed, Soul Strength, Soul Depth | **Might, Endurance, Finesse, Reason, Quickness, Resolve, Attunement** |
 | Their groups | Body, Mind, Soul | **Brawn, Craft, Spirit** (and our own sharing: Finesse is in Craft; ticket 0223) |
 | Skill display names | Cartography, Meditating; Ship building, Coal-making, Alchemy, Natural substances, Animal husbandry, Milking, Animal taming, Religion, Jewelry smithing | **Mapmaking, Meditation; Boatbuilding, Ranching (all three), Devotion, Jewelry making** (the ones after the semicolon since ticket 0222; proposed, Nick to confirm). Alchemy is a plain word, kept by Nick (2026-12-23) for all that is boiled and steeped |
-| The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Bare hands** (ticket 0512; proposed). The styles are **Footwork, Onslaught, Guard**, and no skills (ticket 0716). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
+| The weapon, shield and fighting-style skills | a skill for each size of axe, sword, maul, spear, shield and bow; Normal, Aggressive, Defensive, Weaponless fighting; Shield bashing; Butchering knife | one skill for each group, **Swords, Axes, Hammers, Polearms, Knives, Shields, Archery** (Nick, 2026-12-22, ticket 0222), and **Bare hands** (ticket 0512; proposed). The styles are **Balanced, Aggressive, Defensive** (ticket 0776), and no skills (ticket 0716). Weapons and shields themselves, when they come: Hand axe, Broadaxe, Greataxe; Greatsword; Bludgeon, Maul, Sledge; Cudgel; Pike; Round shield, Tall shield, Iron buckler, Heater shield, Tower shield |
 | The list of skills as a whole | its 129 skills, their tree and which characteristic each trains | **48 skills**, with the tree and the links changed for this game (ticket 0222; `skills.md` §5). Paving, exorcism and preaching became **Roadbuilding, Ghost Hunting, Storytelling** |
 | Rarity moment | "Moment of inspiration" | a **lucky moment** (no marker, no name of its own; ticket 0232) |
 | Sleep bonus | Sleep bonus | **Rested** |
@@ -74,7 +74,7 @@ are not.
 | Divine places and events | Valrei, Altar of Three, Bone Altar, Hunt of the Ancients | none |
 | Kingdoms | Jenn-Kellon, Mol Rehan, Horde of the Summoned, Freedom Isles, and others | none (no kingdoms) |
 | Servers | Independence, Deliverance, Exodus, Celebration, Pristine, Release, Xanadu, Chaos, Elevation, Defiance, Cadence, Harmony, Melody | areas named by landscape: **The treeline, Old Forest, Fen and Riverbank, Highland Crags, Deep Caves, the Sunderings** |
-| Moon metals (the set) | Seryll, Glimmersteel, Adamantine | the **star metals**: **Skyiron, Dawnsilver, Hollowgold** (found in deep veins where stars fell; Mining 70 / 80 / 90) |
+| Moon metals (the set) | Seryll, Glimmersteel, Adamantine | the **star metals**: **Skyiron, Dawnsilver, Hollowgold** (found in deep veins where stars fell; Mining 68 / 80 / 90) |
 | Rifts and their creatures | rift, Rift Beast, Rift Ogre, Rift Caster, Rift Summoner, Rift Warmaster... [verify] | **the Sunderings**: sunder-hound, sunder-brute, sunder-caller, sunder-warlord; boss **the Sunder King** |
 | Unique and coined creatures | Troll King, Goblin Leader, Forest Giant, Kyklops, the coloured dragons and drakes, Avatars, Hell hound, Lava fiend, Lava spider, Fog spider, Sea serpent | **the Mossback Chieftain**, **stone-eye** and **the Stone-eye Elder**, **ember spider**, **the Saltmaw**, **the Grey Matriarch**; dragons by what they breathe, never by a color: **Cinder, Hollow and Rime Dragon**, their young **whelps** (ticket 0334); no avatars or fiends |
 | Spells (functions kept, names ours) | Wind of Ages, Circle of Cunning, Blessings of the Dark, Flaming Aura, Frostbrand, Life Transfer, Rotting Touch, Oakshell, Wild Growth / Humid Drizzle, Opulence | **Quickhand, Lessonmark, Hollow Bargain, Kindled Blade, Rimebite, Marrowdrink, Gnawing Blight, Barkhide, Green Tide, Larder's Grace** |
@@ -207,3 +207,77 @@ it (`it/names.rs`).
 - An animal has a **color**, never a coat (ticket 0672).
 - Other games are read for how short and plain they are; no line is taken or
   reworded from one.
+
+### The form for each place
+
+A bad line points at something (it, one, this, these, how, by). A good line names it.
+Read the line alone, with no picture and no heading: a new player can say what
+happens, and to what (ticket 0776).
+
+| Place | Form | Good | Not |
+| ----- | ---- | ---- | --- |
+| Heading, tab, column, label | A noun, or an adjective and a noun; 1 to 3 words | Metal Bonus, Sale Method | How..., What..., By..., a sentence |
+| Button | A verb, and its object unless that is right beside it | Sell All, Bring to fights | Keep, Take along |
+| Setting with a number | Verb, preposition, number, unit | Rest at 70 wounds | Rest at 70 |
+| Hint | The verb first, then the named thing: Click to, verb, object | Click to use a rare lump | Click one to use it |
+| Goal | Verb and object | Mine iron ore | Into the hill |
+| Effect | A number and a comparative, or the exact stat | 5% faster, +5 accuracy | hits hard, works better |
+| State | An -ing word, or a thing and a number | Resting, 80 in bank | is waiting for you |
+| Why not | No, thing, left; or Needs, thing, number | No honey left, Needs Carpentry 15 | can't be done yet |
+| What comes next | Say it outright | Then back to: Nettles | (left unsaid) |
+
+- The present tense: no "will", "would" or "has been". Active, not passive: "Uses
+  the best log", not "the highest quality is used".
+- The player acts, and is left unsaid: Sell, Rest, Mine.
+- It, one, this, these and that stand only where their noun is in the same line.
+- Verb, object, then the condition: "Sell daggers below quality 30."
+- One sentence, one fact. Where a number says it, show the number.
+- Two choices side by side differ in the word that matters: This Recipe, All Recipes.
+- The word a player of idle games knows: not old, British, poetic or a pun.
+- What lasts is **permanent**: "Permanent +5% Mining skill gain", never "for good".
+
+### One word for one thing
+
+A test (`crates/game/tests/it/names.rs`) looks for the dropped words a machine can
+tell.
+
+| Say | For | Never |
+| --- | --- | ----- |
+| accuracy; hit chance | the stat; the percent | attack, aim |
+| attack (Attack time, Attack speed) | one go at a creature | swing |
+| hit | what lands | blow |
+| killed | a creature (a great beast is beaten) | defeated |
+| creature | what you fight | foe |
+| great beast, or beast alone for one | the bosses | beast for a tamed animal |
+| Drops | what a fight or work leaves | loot |
+| chop | trees | fell, cut down |
+| Trader | the shop | the lantern cart |
+| Station | what you build and work at | building |
+| casket; chest | what digging finds; what a goblin camp leaves | one for the other |
+| Balanced, Aggressive, Defensive | the ways to fight | Footwork, Onslaught, Guard |
+| Amount, Goods quality, Growth | an animal's numbers (a tamed creature has Strength alone) | Yield, Fineness, Vigor |
+| automatically | what needs no click | by itself |
+| load; Auto-load | a station; its switch | fill, put in; load again, fill again |
+| skill gain | how fast a skill grows | skill rises faster, skill gained |
+| chance of double items | | find double |
+| fail | work (a miss is only in a fight) | miss |
+| try | one go at work | job |
+| common | the lowest rarity | ordinary |
+| map piece | | part of a map |
+| find | a vein | discover |
+| unfired brick | | raw brick |
+| notification | | notice |
+| click | | press |
+| smelt | ore | melt |
+| offline progress | | offline time |
+| sells for | | fetches |
+| set free | a tamed creature | let go |
+
+### Six checks for a new line
+
+1. Alone, does it name its thing?
+2. Is it the right form for its place?
+3. Has each number its unit?
+4. Does the heading or the page already say it?
+5. Does the game already have a word for it?
+6. Could it be shorter?

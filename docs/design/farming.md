@@ -31,7 +31,7 @@ level of Farming, coins, planks and nails. The page opens at Foraging 6.
 | Sow | an empty plot with a crop chosen and seed for it | rake |
 | Work the soil | nothing else is due | rake; sickle |
 
-- **Do the rounds**: everything due in the fields and the garden once, then the
+- **Do farm work**: everything due in the fields and the garden once, then the
   work or fight it took the place of goes on. A few minutes.
 - **Work the fields**, **Tend the garden**: the same for as long as the player
   likes, with the soil in between. It never runs out.
