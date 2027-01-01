@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use game::pages::almanac::Entry;
 use game::pages::{cards, workbench};
 use game::shell::Shell;
 use game::shell::intent::PageRef;
@@ -68,6 +69,37 @@ fn cards_of(h: &H) -> cards::CardsView {
         PageView::Cards(v) => v,
         other => panic!("not cards: {other:?}"),
     }
+}
+
+#[test]
+fn a_click_on_a_trail_follows_it_and_its_hide_opens_the_almanac() {
+    let mut h = shell();
+    if !game::has_private_files() {
+        return;
+    }
+    open(&mut h, "tracking");
+    click(&mut h, widget::CARD, 1);
+    assert!(
+        cards_of(&h).cards.iter().all(|c| !c.active),
+        "its padlock holds"
+    );
+    click(&mut h, widget::CARD, 0);
+    h.steps(2);
+    let card = cards_of(&h).cards.remove(0);
+    assert!(card.active);
+    let header = view(&h).header.active;
+    assert_eq!(header.map(|a| a.name), Some(card.name));
+    let hide = card.trail.and_then(|t| t.hide.book);
+    let hide = hide.unwrap_or_else(|| panic!("no book"));
+    let hits = h.game().buffer().hits();
+    let hit = hits
+        .iter()
+        .find(|hit| hit.widget == widget::ALMANAC && Entry::from_hit(hit.item) == Some(hide))
+        .unwrap_or_else(|| panic!("no way to the hide"));
+    let (x, y) = (hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2);
+    h.click(x, y);
+    h.steps(2);
+    assert_eq!(view(&h).header.page, "almanac");
 }
 
 /// The workbench shown.

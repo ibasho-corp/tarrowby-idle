@@ -66,6 +66,7 @@ pub mod source;
 pub mod standing;
 pub mod step_back;
 pub mod tool_pick;
+pub mod trails;
 pub mod traps;
 pub mod treasure;
 pub mod upgrade;
@@ -288,7 +289,8 @@ impl PlanLabels {
 
 /// What a success of `def` brings when it may find something too: what it
 /// makes, how many and how surely, then each find and its chance. A find of what
-/// it gives anyway is left out: alone, its small chance reads as the work's.
+/// it gives anyway is left out: alone, its small chance reads as the work's. What lies at
+/// a trail's end comes first, with the signs it takes.
 fn finds(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<FindView> {
     let Some(table) = def.extra.map(|t| content.loot.get(t)) else {
         return Vec::new();
@@ -312,7 +314,11 @@ fn finds(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<
     let odds = rules::loot::odds(table).into_iter();
     let more = odds.filter(|(item, _)| def.outputs.iter().all(|out| out.item != *item));
     let more = more.map(|(item, chance)| view(item, item_name(content, item, text), chance.0));
-    given.chain(more).collect()
+    let end = def.trail.map(|(signs, item)| FindView {
+        chance: text.ctx().text_with("trail.end", &[("n", &signs)]),
+        ..view(item, item_name(content, item, text), 0)
+    });
+    end.into_iter().chain(given).chain(more).collect()
 }
 
 /// How far the player's skill is toward the level `refusal` asks for, both

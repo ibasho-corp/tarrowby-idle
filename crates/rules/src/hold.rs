@@ -18,7 +18,7 @@ use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
 use crate::mods;
-use crate::rarity::sure;
+use crate::rarity::{How, sure};
 use crate::records;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
@@ -42,6 +42,14 @@ pub(crate) fn bring_in(
     };
     if world.bank.has_room_for(content, key) {
         got(world, key, &[Lot::of(count, ql)], sink);
+        if sure::is_sure(content, item) {
+            sink.push(Event::Rarity {
+                tier: key.rarity,
+                item,
+                instance: None,
+                how: How::Sure,
+            });
+        }
         return;
     }
     let hold = &mut world.bank.hold;

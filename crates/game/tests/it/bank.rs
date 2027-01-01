@@ -1371,7 +1371,12 @@ fn the_picture_on_the_sheet_is_one_size() {
     let (mut sizes, mut small) = (BTreeMap::<i32, u32>::new(), Vec::new());
     for (item, def) in content.items.iter() {
         let shell = h.screen_mut::<Shell>().expect("the shell");
-        let what = Holding::Stack(StackKey::common(item));
+        // As it lies there: a sure material is always Rare.
+        let rarity = rules::rarity::sure::lies_as(&content, item, Rarity::Common);
+        let what = Holding::Stack(StackKey {
+            rarity,
+            ..StackKey::common(item)
+        });
         game::pages::bank::show(shell.ui_mut(), &sim, what, 8, &words);
         h.steps(1);
         let sheet = BankLayout::of(&Shell::layout(h.ctx(), Head::Plain).page).sheet;

@@ -40,6 +40,7 @@ pub fn all(
     entries(content, raws, cx);
     sets(content, raws, cx);
     sures(content, raws, cx);
+    seams(content, raws, cx);
     text_keys(content, raws, cx);
     deny(content, raws, text_at, options, cx);
 }
@@ -124,7 +125,8 @@ fn soft(cx: &mut Cx, options: &BuildOptions, at: &Origin, near: Option<&str>, me
     }
 }
 
-/// Every vein is of a rock face, and what is searched for has veins.
+/// Every vein is of a rock face, what is searched for has veins, and a trail ends at
+/// what stacks.
 fn veins(content: &Content, raws: &Raws, cx: &mut Cx) {
     for (id, a) in content.actions.iter() {
         let at = &raws.actions[usize::from(id.0)].at;
@@ -139,7 +141,19 @@ fn veins(content: &Content, raws: &Raws, cx: &mut Cx) {
             let message = format!("action `{}` `seeks` what has no `vein`", a.id);
             cx.error(at, Some("seeks"), message);
         }
+        if let Some((_, leaves)) = a.trail
+            && !content.items.get(leaves).stack
+        {
+            let message = format!("action `{}`: what its `trail` ends at must stack", a.id);
+            cx.error(at, Some("trail"), message);
+        }
     }
+}
+
+/// Whether `had` has an item of `tag`.
+fn has_one(content: &Content, had: &BTreeSet<ItemId>, tag: TagId) -> bool {
+    let items = content.items_with_tag.get(&tag);
+    items.is_some_and(|all| all.iter().any(|i| had.contains(i)))
 }
 
 /// Every input can be had, every `Main` skill of the phase has an action,
@@ -152,8 +166,10 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
         had.extend(
             a.tree
                 .iter()
-                .flat_map(|t| t.heart.into_iter().chain([t.log])),
+                .flat_map(|t| t.heart.into_iter().chain([t.log]))
+                .chain(a.tree.iter().filter_map(|t| t.clear).map(|(item, _)| item)),
         );
+        had.extend(a.trail.map(|(_, leaves)| leaves));
     }
     for (_, l) in content.loot.iter() {
         had.extend(l.entries.iter().chain(&l.always).map(|r| r.item));
@@ -174,10 +190,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
             .map(|b| b.0)
             .chain(start.tools.iter().chain(&start.worn).map(|t| t.0)),
     );
-    let tagged = |tag: TagId| {
-        let items = content.items_with_tag.get(&tag);
-        items.is_some_and(|all| all.iter().any(|i| had.contains(i)))
-    };
+    let tagged = |tag: TagId| has_one(content, &had, tag);
     for (id, a) in content.actions.iter() {
         let at = &raws.actions[usize::from(id.0)].at;
         for input in &a.inputs {
@@ -195,6 +208,19 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
         }
     }
     parts(content, raws, options, &had, cx);
+    upgrades(content, raws, options, &had, cx);
+    hosted(content, raws, options, cx);
+}
+
+/// Every material and tool an upgrade profile uses can be had.
+fn upgrades(
+    content: &Content,
+    raws: &Raws,
+    options: &BuildOptions,
+    had: &BTreeSet<ItemId>,
+    cx: &mut Cx,
+) {
+    let tagged = |tag: TagId| has_one(content, had, tag);
     for (id, profile) in content.improve.iter() {
         let at = &raws.improve[usize::from(id.0)].at;
         let steps = profile.steps.iter().map(|s| s.uses);
@@ -220,6 +246,10 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
             }
         }
     }
+}
+
+/// Every `Main` skill of the phase has an action, and every page hosts a skill.
+fn hosted(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx) {
     for (id, s) in content.skills.iter() {
         let has_action = content.actions_of_skill.contains_key(&id);
         if s.kind == SkillKind::Main && s.phase <= options.phase && !has_action {
@@ -442,6 +472,23 @@ fn sures(content: &Content, raws: &Raws, cx: &mut Cx) {
         if brought {
             wrong("no work, crop or table can give it, which would give a common one");
         }
+    }
+}
+
+/// What a pure seam or an old tree brings by chance is a sure material: it can come with
+/// a full bank, as rare units take no slot.
+fn seams(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let trees = content.actions.iter().filter_map(|(_, a)| a.tree.as_ref());
+    let clear: BTreeSet<_> = trees.filter_map(|t| t.clear).map(|(id, _)| id).collect();
+    let lump = content.tuning.seams.item.map(|id| (id, "pure seams"));
+    let all = clear.into_iter().map(|id| (id, "old trees")).chain(lump);
+    for (id, from) in all.filter(|(id, _)| !sure::is_sure(content, *id)) {
+        let at = &raws.items[usize::from(id.0)].at;
+        let message = format!(
+            "`{}` comes from {from}, and needs a `sure_for`",
+            content.items.get(id).id
+        );
+        cx.error(at, Some("id"), message);
     }
 }
 

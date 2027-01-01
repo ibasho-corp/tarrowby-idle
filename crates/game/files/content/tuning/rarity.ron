@@ -11,6 +11,7 @@
     again_ql: "2",
     // A tier passes from what a job uses to what it makes at this chance, times
     // the rare units' share of all of them; the second when it fits parts.
+    // The one part whose rarity the product keeps passes its tier for certain.
     // What rare units teach stops at so many levels a job.
     pass_material: "20%", pass_fitted: "80%", lesson_most: "10",
     // What is made with a sure material (an item with `sure_for`) is a Fabled 1 in

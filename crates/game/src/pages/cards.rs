@@ -20,7 +20,8 @@ use shuyi::ui::frame::Hit;
 use shuyi::ui::input::PointerInput;
 
 use super::need::{self, NeedView};
-use super::veins::{self, RockView};
+use super::trails::{self, TrailCard};
+use super::veins::{self, PureView, RockView};
 use super::{
     PlanLabels, PlanView, action_name, plan_view, refusal_text, running, toward, toward_text,
 };
@@ -79,6 +80,13 @@ pub struct CardView {
     /// How far the taming it is has come, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trust: Option<String>,
+    /// Of a search for metal its chance of a pure seam, and of a pure seam what its last
+    /// ore brings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pure: Option<PureView>,
+    /// How far the trail it is has been followed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trail: Option<TrailCard>,
 }
 
 /// A gathering page's body.
@@ -200,6 +208,8 @@ pub fn card(sim: &Sim, id: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<CardV
         speeds: speeds(sim, def, (plan.without, &plan_view.uses), text),
         stops: Vec::new(),
         trust: super::ranch::trust(sim, def, text),
+        pure: veins::pure(sim, id, text, fmt),
+        trail: trails::card(sim, &plan, text, fmt),
         new: plan_view.familiarity.done == 0,
         plan: plan_view,
     })

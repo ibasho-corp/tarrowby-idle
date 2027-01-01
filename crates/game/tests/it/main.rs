@@ -47,6 +47,7 @@ mod select;
 mod sheets;
 mod shell;
 mod sound;
+mod sures;
 mod traps;
 mod trays;
 mod upgrade;

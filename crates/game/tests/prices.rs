@@ -226,3 +226,21 @@ fn no_work_earns_far_more_than_the_next() {
     let faults = earnings::faults(&limits, &levels, &beasts);
     assert!(faults.is_empty(), "\n{}", faults.join("\n"));
 }
+
+/// What a sure material makes Rare for certain never beats plain work (ticket 0788), by the
+/// limit in `balance/targets.ron`. If it does, the wait for the material grows, and no price falls.
+#[test]
+fn a_sure_material_never_beats_the_best_work() {
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let limits = earnings::limits();
+    let uses = earnings::sure::uses(&content, &limits);
+    for material in ["prime_hide", "pure_lump", "clear_heartwood"] {
+        let last = uses.iter().rfind(|u| u.material == material);
+        assert_eq!(there(last).level, 99, "{material}");
+    }
+    let faults = earnings::sure::faults(&limits, &uses);
+    assert!(faults.is_empty(), "\n{}", faults.join("\n"));
+}

@@ -8,11 +8,12 @@
 //! round will do.
 
 use rules::content::kinds::action::{ActionKind, Req};
-use rules::grove::{self, GroveCmd, Job, Stage};
+use rules::grove::{self, GroveCmd, Job, Stage, Tree};
 use rules::ids::{ActionId, ItemId};
 use rules::state::Until;
 use rules::{Command, Sim};
 use serde::Serialize;
+use shuyi::assets::message::ToArg;
 use shuyi::ui::input::PointerInput;
 
 use super::cards::item_of;
@@ -73,8 +74,23 @@ pub struct PlaceView {
     pub fell: Option<String>,
     /// Whether they are felled old.
     pub old: bool,
+    /// What its tree gives besides logs when it is felled old (ticket 0783), or what that
+    /// takes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hearts: Vec<HeartLine>,
     /// Whether it isn't open yet: its name says what opens it.
     pub locked: bool,
+}
+
+/// A line about heartwood on a place.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct HeartLine {
+    /// What it says.
+    pub text: String,
+    /// The page of the Almanac of the material.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<Entry>,
 }
 
 impl PlaceView {
@@ -168,6 +184,36 @@ fn held(sim: &Sim, item: ItemId) -> u64 {
     stacks.map(|(_, s)| s.count).sum()
 }
 
+/// What `tree` gives besides logs if it is felled old: its heartwood and the chance of a
+/// clear one, or how often it must be tended for them.
+fn hearts(sim: &Sim, tree: &Tree, text: &Text<'_>) -> Vec<HeartLine> {
+    let (content, ctx) = (&sim.content, text.ctx());
+    let heart = content.actions.get(tree.wood).tree.as_ref();
+    let Some(heart) = heart.and_then(|t| t.heart) else {
+        return Vec::new();
+    };
+    let line = |item: ItemId, text: String| HeartLine {
+        text,
+        book: links::item(sim, item),
+    };
+    if tree.tended < grove::CARE {
+        let need = ctx.text_with("grove.heart_care", &[("n", &grove::CARE)]);
+        return vec![line(heart, need)];
+    }
+    let level = grove::round(content).map(|r| sim.world.skill(content.actions.get(r).skill));
+    let level = level.unwrap_or_default();
+    let gives = grove::gives(content, tree, true, (level, level));
+    let name = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
+    let (item, n) = (name(heart), gives.heart);
+    let own = ctx.text_with("grove.heart", &[("item", &item), ("n", &n)]);
+    let clear = gives.clear.map(|(clear, chance)| {
+        let (item, percent) = (name(clear), chance.0.div_ceil(5_000_000) / 2);
+        let args: [(&str, &dyn ToArg); 2] = [("item", &item), ("percent", &percent)];
+        line(clear, ctx.text_with("grove.clear", &args))
+    });
+    [line(heart, own)].into_iter().chain(clear).collect()
+}
+
 /// The view of place `n`; `due` says what is to be done in the grove.
 fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) -> PlaceView {
     let (content, ctx) = (&sim.content, text.ctx());
@@ -217,6 +263,17 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
             due: mine.is_some(),
             fell,
             old: here.old,
+            // Of a tree to come, what it gives with all its care.
+            hearts: if here.old && mine.is_some() {
+                let tree = Tree {
+                    wood,
+                    planted: sim.world.now,
+                    tended: grove::CARE,
+                };
+                hearts(sim, &tree, text)
+            } else {
+                Vec::new()
+            },
             ..PlaceView::default()
         };
     };
@@ -252,6 +309,11 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
         progress: Some(u32::try_from(done).unwrap_or(1_000)),
         fell,
         old: here.old,
+        hearts: if here.old || stage == Stage::Old {
+            hearts(sim, tree, text)
+        } else {
+            Vec::new()
+        },
         locked: false,
     }
 }
@@ -492,4 +554,74 @@ pub fn input(view: &GroveView, ui: &mut UiState, pointer: &PointerInput) -> Vec<
         ui.grove.picking = None;
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use rules::units::{Pts, Ql};
+
+    use super::*;
+
+    /// The place of a `wood` at Forestry 60, its tree tended `tended` times and `hours` old,
+    /// or a cutting of it to plant.
+    fn place_of(wood: &str, old: bool, tree: Option<(u8, u64)>) -> PlaceView {
+        let game = crate::game();
+        let content = game.data().unwrap_or_else(|e| panic!("{e:?}")).own;
+        let mut sim = Sim::new(content.clone(), 1);
+        let (skill, _) = content.skills.find("forestry").unwrap();
+        sim.world.skills[usize::from(skill.0)] = Pts::points(60);
+        let (wood, _) = content.actions.find(wood).unwrap();
+        let cutting = grove::cutting(&content, wood).unwrap();
+        sim.world.grant(&content, cutting, 1, Ql(50 * Ql::SCALE));
+        sim.world.now = rules::Steps::secs(tree.map_or(0, |(_, hours)| hours * 3_600));
+        let tree = tree.map(|(tended, _)| Tree {
+            wood,
+            planted: rules::Steps(0),
+            tended,
+        });
+        sim.world.grove.places = vec![grove::Place {
+            wood: Some(wood),
+            old,
+            tree,
+        }];
+        let ctx = game.ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &content.text);
+        let due = grove::due(&sim);
+        place(&sim, 0, &due, &text, &Fmt::of(text.ctx()))
+    }
+
+    fn lines(place: &PlaceView) -> Vec<&str> {
+        place.hearts.iter().map(|h| h.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_place_says_what_heartwood_its_tree_gives() {
+        // This needs the private files' things.
+        if !crate::has_private_files() {
+            return;
+        }
+        // Old at 18 hours of 288.
+        let both = ["Heartwood: 2", "Clear heartwood 6%"];
+        for (old, tree) in [
+            (true, Some((3, 7))),
+            (true, Some((3, 18))),
+            (true, None),
+            // Left standing till it was old, whatever was wished.
+            (false, Some((3, 18))),
+        ] {
+            let here = place_of("grow_linden", old, tree);
+            assert_eq!(lines(&here), both, "{old} {tree:?}");
+            assert!(here.hearts.iter().all(|h| h.book.is_some()));
+        }
+        let few = place_of("grow_linden", true, Some((2, 7)));
+        assert_eq!(lines(&few), ["Tend 3 times for heartwood"]);
+        assert!(few.hearts[0].book.is_some());
+        // Felled as soon as it is grown.
+        for tree in [Some((3, 7)), Some((1, 3)), None] {
+            let here = place_of("grow_linden", false, tree);
+            assert!(here.hearts.is_empty(), "{tree:?}");
+        }
+        let least = place_of("grow_birch", true, None);
+        assert_eq!(lines(&least)[1], "Clear heartwood 4%");
+    }
 }

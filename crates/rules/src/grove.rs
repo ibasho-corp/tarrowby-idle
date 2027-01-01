@@ -16,7 +16,12 @@
 //!              x 70, 80, 90, 100% by times tended, x 90..100% by d[1]
 //! cuttings     1                              2
 //! heartwood    0                              1 + f / 50 if tended three times
+//! clear        0                              1 at 3 G / its wait if tended three times
 //! ```
+//!
+//! Clear heartwood (ticket 0783) is a sure material ([`crate::rarity::sure`]). Its chance
+//! follows the age at which a tree is old, so that every wood brings as many in a year; one
+//! left standing longer has no better chance. A Rare unit takes no slot, so it needs no room.
 //!
 //! A wood is a row of kind `Grow` (its level, difficulty, cutting and `tree`),
 //! never started itself. The work is one action of kind `Tend` in the same
@@ -36,12 +41,13 @@ use crate::content::kinds::action::{ActionDef, ActionKind, Input};
 use crate::event::{Event, Sink};
 use crate::hold;
 use crate::ids::{ActionId, ItemId};
+use crate::luck::ppb_hit;
 use crate::records;
 use crate::refusal::Refusal;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
 use crate::state::{Pick, Stack, StackKey, World};
-use crate::units::{Mult, Pts, Ql, Steps};
+use crate::units::{Chance, Mult, Pts, Ql, Steps, mul_div};
 use crate::work::REFUSED_NOTHING_DUE;
 use crate::work::plan::{Pace, Plan, Take, attempt, of_stack};
 use crate::work::quality;
@@ -152,6 +158,8 @@ pub struct Yield {
     pub cuttings: u32,
     /// Its heartwood.
     pub heart: u32,
+    /// The sure material it may give one of, and the chance.
+    pub clear: Option<(ItemId, Chance)>,
 }
 
 /// What happened in this system.
@@ -228,6 +236,17 @@ pub fn opens(place: usize) -> Option<u8> {
 pub fn grows(content: &Content, wood: ActionId) -> u64 {
     let tree = content.actions.get(wood).tree.as_ref();
     tree.map_or(1, |t| u64::from(t.grows.max(1)))
+}
+
+/// The sure material an old tree of `wood` tended three times may give, and the chance: how
+/// old it is then, of the time one takes.
+#[must_use]
+pub fn clear_odds(content: &Content, wood: ActionId) -> Option<(ItemId, Chance)> {
+    let (item, wait) = content.actions.get(wood).tree.as_ref()?.clear?;
+    let age = grows(content, wood) * 3;
+    let chance = mul_div(age, Chance::ONE.0.into(), wait.0.max(1));
+    let chance = u32::try_from(chance).map_or(Chance::ONE, |c| Chance(c).min(Chance::ONE));
+    Some((item, chance))
 }
 
 /// How old `tree` is, and the steps until it is older (none once it is old).
@@ -308,6 +327,7 @@ pub fn gives(content: &Content, tree: &Tree, old: bool, (eff, f): (Pts, Pts)) ->
         ql,
         cuttings: if old { 2 } else { 1 },
         heart: if old && whole { 1 + f / 50 } else { 0 },
+        clear: clear_odds(content, tree.wood).filter(|_| old && whole),
     }
 }
 
@@ -484,6 +504,10 @@ pub(crate) fn work(
             let old = stage(content, now, tree).0 == Stage::Old;
             let y = gives(content, tree, old, (plan.eff, f));
             here.tree = None;
+            // Drawn only where there may be one, so that no other draw moves.
+            let clear = y
+                .clear
+                .filter(|&(_, chance)| ppb_hit(world.rng.world.next_u32(), chance));
             records::did(world, records::GROVE_FELLED);
             let ql = quality::roll(y.ql, SPREAD, x);
             sink.push(Event::Grove(GroveEvent::Felled {
@@ -499,6 +523,7 @@ pub(crate) fn work(
                 (Some(tree.log), y.logs),
                 (cutting(content, wood), y.cuttings),
                 (tree.heart, y.heart),
+                (clear.map(|(item, _)| item), 1),
             ];
             for (item, n) in things {
                 let (Some(item), n) = (item, u64::from(n)) else {

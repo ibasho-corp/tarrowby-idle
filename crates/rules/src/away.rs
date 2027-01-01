@@ -296,8 +296,9 @@ impl Sink for AwayReport {
                 let n = self.eaten.entry(item).or_default();
                 *n = n.saturating_add(1);
             }
-            // Nothing new: the thing was as rare already.
-            Event::Rarity { how: How::Again, .. } => {}
+            // Nothing new: the thing was as rare already. A sure material is counted
+            // among what came.
+            Event::Rarity { how: How::Again | How::Sure, .. } => {}
             Event::Rarity { tier, item, instance, how } => {
                 self.found(Find {
                     tier,
@@ -344,11 +345,7 @@ impl Sink for AwayReport {
             Event::Ranch(RanchEvent::Coat { species, coat, .. }) => {
                 *self.coats.entry(species).or_default() |= 1 << coat.min(7);
             }
-            Event::Farm(event) => {
-                if let FarmEvent::Season { season } = event {
-                    self.season = Some(season);
-                }
-            }
+            Event::Farm(FarmEvent::Season { season }) => self.season = Some(season),
             Event::Camp(event) => self.hunt.camps.note(&event),
             Event::Beast(event) => self.hunt.beasts.note(&event),
             // Skills and characteristics are read from the world after each
@@ -363,8 +360,11 @@ impl Sink for AwayReport {
             | Event::Sold { .. }
             | Event::Bought { .. }
             | Event::Combat(_)
+            | Event::Farm(_)
             | Event::Ranch(_)
             | Event::Track(_)
+            // What lay at its end is counted with the rest.
+            | Event::Trail(_)
             // What it used is counted with the rest.
             | Event::Medicine(_)
             | Event::Grove(_)

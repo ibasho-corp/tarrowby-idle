@@ -16,6 +16,7 @@ use crate::ranch::{RanchTuning, RawRanch};
 use crate::rarity::RarityTuning;
 use crate::tracks::FaithTuning;
 use crate::units::{Chance, Coins, Curve, Dec, Mult, Pts, Ql, Scaled, Steps, Worth};
+use crate::veins::{RawSeams, SeamTuning};
 
 /// Every tuning part of the built content.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -44,6 +45,8 @@ pub struct Tuning {
     pub medicine: MedicineTuning,
     /// Camps and great beasts.
     pub hunt: HuntTuning,
+    /// Pure seams.
+    pub seams: SeamTuning,
 }
 
 /// A unit read as content writes it ([`Dec`]), for a field of a built
@@ -353,6 +356,8 @@ pub enum RawTuning {
     Medicine(RawMedicine),
     /// Camps and great beasts.
     Hunt(Box<RawHunt>),
+    /// Pure seams.
+    Seams(RawSeams),
 }
 
 impl RawTuning {
@@ -372,6 +377,7 @@ impl RawTuning {
             RawTuning::Fires(_) => "Fires",
             RawTuning::Medicine(_) => "Medicine",
             RawTuning::Hunt(_) => "Hunt",
+            RawTuning::Seams(_) => "Seams",
         }
     }
 }

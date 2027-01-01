@@ -15,7 +15,7 @@ The game's title is held in one variable (`shuyi.ron`'s `app.name`). The skill d
 - **Every id ships in every build**; `phase` gates which actions exist.
 - **Names** are plain English words. All display names live in the language file; ids are never shown.
 - **Content renames inside actions**: no deity, spell, metal, unique or coined monster of the source MMO appears (`naming.md` §2).
-- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Climbing, Tracking, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
+- **Kinds**: gathering, production, improve (upkeep loops: Restoration), combat, support_tool (knives, healing, thievery), passive (gains as a side effect or on a long clock: Prospecting, Tracking, Meditation), religion. Every production skill also gets an **Upgrade** tab; that is a tab, not a kind.
 
 ## 2. Characteristics (renamed labels)
 
@@ -43,7 +43,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Gathering | **Fishing** | p2 | Fishing | Waters (pond, river, lake, coast, deep sea) with fish tables; rod/net/line QL matters. Tabs: Waters |
 | Gathering | **Foraging** | slice | Foraging | Places searched for food or for herbs. Tabs: Forage / Herbs |
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
-| Gathering | **Wayfaring** | p3 | Climbing, Tracking, Mapmaking | Exploration utilities: climb to reach areas, track creatures, survey and draw maps that reveal nodes. Tabs: Climb / Track / Survey & Maps |
+| Gathering | **Tracking** | p3 | Tracking | Follow an animal's trail, sign by sign, to a prime animal and its hide (`progression.md` §8) |
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good. The yard makes gravel, curbstones and cobblestones (ticket 0227). Tabs: Roads / Yard |
 | Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
 | Refining | **Masonry** | p2 | Masonry | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
@@ -102,7 +102,7 @@ Stations as Projects, food chain, cloth and leather, the ranch, faith and medita
 
 ### 4.4 Breadth: 18 skills
 
-Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Climbing, Tracking, Mapmaking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Channeling.
+Armour and jewelry, bows, taming, priesthood, boats, exploration, archaeology, thievery, the rest of the weapons. Archaeology, Restoration, Tracking, Boatbuilding, Bowcraft, Armoursmithing, Jewelry making, Bare hands, Hammers, Polearms, Archery, Thievery, Lockpicking, Stealing, Channeling.
 
 Phase totals: slice 13, next 3, p2 18, p3 18. Digging, Fishing and the kitchen's skills came forward (tickets 0304 to 0307), whatever their phase says.
 
@@ -123,9 +123,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `foraging` | Foraging | - | gathering | foraging | Endurance, Attunement | slice (active) | Forage blueberries; Forage lingonberries; Forage raspberries; Forage mushrooms; Forage cotton; Forage worms (bait); Forage rock (small stones). *Note: Slice: supplies vegetables/berries for cooking and cotton for bandages [verify]* |
 | `archaeology` | Archaeology | - | gathering | archaeology | Reason, Endurance | p3 | Investigate ground with trowel; Investigate with shovel (20+); Read settlement markers; Fill a site report in the journal; Identify a fragment. |
 | `restoration` | Restoration | Archaeology | improve | archaeology | Finesse, Resolve | p3 | Identify fragment; Combine fragments; Restore an old tool; Restore a statuette; Restore a weapon or armour piece |
-| `climbing` | Climbing | - | passive | wayfaring | Endurance, Quickness | p3 | Climb a steep slope (unlock highland nodes); Scale a cliff route (shorter travel to an area); Hold on while carrying a load. *Note: Idle: passive that cuts travel time to mountain areas and unlocks high nodes* |
-| `tracking` | Tracking | - | passive | wayfaring | Attunement, Quickness | p3 | Find tracks of a creature; Follow tracks to a rare spawn; Read how old a trail is |
-| `mapmaking` | Mapmaking | - | production | wayfaring | Reason, Finesse | p3 | Start a survey (range pole, dioptra, sheet of cloth); Continue survey at a survey point; Paint a map at the cartography table; Stamp a map; Bind an atlas. |
+| `tracking` | Tracking | - | gathering | tracking | Attunement, Quickness | p3 | Follow one of eight trails; find small things on the way; find the prime animal at the end |
 | `roadbuilding` | Roadbuilding | - | production | roadbuilding | Endurance, Might | next | Lay stretches of road from home to each place with sand, gravel and stone; Break gravel; Cut curbstones and cobblestones (ticket 0227) |
 
 ### Refining

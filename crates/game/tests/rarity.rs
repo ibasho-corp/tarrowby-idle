@@ -129,6 +129,8 @@ fn every_kind_of_work_can_give_a_rare_thing() {
         .filter(|(_, def)| def.project.is_none())
         // A search and a round of the grove bring nothing by themselves.
         .filter(|(_, def)| !def.outputs.is_empty() || def.extra.is_some())
+        // Nor does most of a trail: it opts out as a search does (ticket 0788, `tests/trails.rs`).
+        .filter(|(_, def)| def.trail.is_none())
         .map(|(_, def)| def.id.as_str())
         .collect();
     assert_eq!(none, [""; 0], "work that opts out");
@@ -149,6 +151,30 @@ fn every_kind_of_work_can_give_a_rare_thing() {
             content.items.get(part).id
         );
     }
+}
+
+/// The Almanac says that a Rare tool head makes a Rare tool for certain: each tool that
+/// keeps a part's rarity takes one of it. A mail shirt takes many links.
+#[test]
+fn a_tool_is_made_of_one_head() {
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let mut seen = 0;
+    for (_, def) in content.actions.iter() {
+        let Some(out) = def.outputs.first().map(|o| content.items.get(o.item)) else {
+            continue;
+        };
+        if out.tool.is_some() && rarity::pass::fitted(&content, def) {
+            let part = rarity::pass::one_part(&content, def);
+            assert!(part.is_some() && part == out.keeps_rarity_of, "{}", def.id);
+            seen += 1;
+        }
+    }
+    assert!(seen > 20, "{seen}");
+    let (_, mail) = content.actions.find("link_mail_shirt_sky_steel").unwrap();
+    assert_eq!(rarity::pass::one_part(&content, mail), None);
 }
 
 #[test]

@@ -7,6 +7,7 @@
 //! An hour counts the time to gather and make everything used. Left out: pets, lessons,
 //! meals, practice with a recipe, rare things. A corpse takes the time of a kill ([`KILL`]);
 //! butchering is no work of its own here, nor is what burns by itself, the farm or the ranch.
+//! What a trail ends in counts as the thing it makes Rare for certain ([`sure`]).
 //! Worths are in hundredths of a copper unless a name says copper.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,6 +20,8 @@ use rules::units::{Chance, Mult};
 use rules::veins::{CAP_MOST, Vein};
 use rules::{ActionId, CasketId, Content, ItemId, Pts, Ql, Sim, caskets};
 use serde::Deserialize;
+
+pub mod sure;
 
 /// The seconds a kill takes a fighter of each level, as fights played out by hand gave them.
 const KILL: [(u32, f64); 7] = [
@@ -57,6 +60,8 @@ pub struct Limits {
     low: Vec<Low>,
     /// What a great beast pays, in hours of the best work of its level.
     beast: (f64, f64),
+    /// The dearest use of a sure material, as a share of the best work, at most.
+    sure: f64,
 }
 
 #[derive(Deserialize)]
@@ -192,7 +197,15 @@ fn world(content: &Arc<Content>, level: u32) -> Sim {
         if opens(def) <= level {
             let cap = def.source_cap.unwrap_or(CAP_MOST);
             let (left, size) = (9_000, 9_000);
-            world.veins.open.insert(id, Vein { cap, left, size });
+            world.veins.open.insert(
+                id,
+                Vein {
+                    cap,
+                    left,
+                    size,
+                    pure: false,
+                },
+            );
         }
     }
     sim
@@ -206,9 +219,11 @@ struct Row {
     gives: Vec<(ItemId, f64)>,
     /// What it brings, with its share of a treasure casket.
     brings: f64,
-    /// How many it uses of any one of these.
-    uses: Vec<(Vec<ItemId>, f64)>,
+    uses: Vec<Uses>,
 }
+
+/// How many an attempt uses of any one of these.
+type Uses = (Vec<ItemId>, f64);
 
 fn casket(content: &Content, id: CasketId) -> f64 {
     let def = content.caskets.get(id);
@@ -313,13 +328,10 @@ fn kill(level: u32) -> f64 {
     }
 }
 
-/// What an attempt costs with all it uses; none while nothing gives one of them.
-fn cost(row: &Row, of: &BTreeMap<ItemId, Cost>, hour: f64) -> Option<Cost> {
-    let mut whole = Cost {
-        hours: row.hours,
-        money: 0.0,
-    };
-    for (any, n) in &row.uses {
+/// What an attempt of `hours` costs with all it `uses`; none while nothing gives one of them.
+fn cost(hours: f64, uses: &[Uses], of: &BTreeMap<ItemId, Cost>, hour: f64) -> Option<Cost> {
+    let mut whole = Cost { hours, money: 0.0 };
+    for (any, n) in uses {
         let known = any.iter().filter_map(|i| of.get(i));
         let least = known.min_by(|a, b| a.all(hour).total_cmp(&b.all(hour)))?;
         whole.hours += least.hours * n;
@@ -367,7 +379,7 @@ fn costs(sim: &Sim, rows: &[Row], level: u32, hour: f64) -> BTreeMap<ItemId, Cos
     let share = |item| sale(content, item, Ql(50 * Ql::SCALE)).max(0.01);
     for _ in 0..30 {
         for row in rows {
-            let Some(whole) = cost(row, &of, hour) else {
+            let Some(whole) = cost(row.hours, &row.uses, &of, hour) else {
                 continue;
             };
             let worth: f64 = row.gives.iter().map(|&(i, n)| share(i) * n).sum();
@@ -387,8 +399,16 @@ fn costs(sim: &Sim, rows: &[Row], level: u32, hour: f64) -> BTreeMap<ItemId, Cos
     of
 }
 
-/// The best action of each skill at `level`.
-pub fn measure(content: &Arc<Content>, level: u32) -> Ranking {
+/// A level's character, all it can do, and what each thing costs it.
+struct Worked {
+    sim: Sim,
+    rows: Vec<Row>,
+    of: BTreeMap<ItemId, Cost>,
+    /// About what an hour is worth, to weigh money against time.
+    hour: f64,
+}
+
+fn worked(content: &Arc<Content>, level: u32) -> Worked {
     let sim = world(content, level);
     let actions = content.actions.iter();
     let rows: Vec<Row> = actions
@@ -396,16 +416,34 @@ pub fn measure(content: &Arc<Content>, level: u32) -> Ranking {
         .collect();
     let hour = 300.0 * (f64::from(level) / 20.0).max(0.3).powf(1.9);
     let of = costs(&sim, &rows, level, hour);
+    Worked {
+        sim,
+        rows,
+        of,
+        hour,
+    }
+}
+
+/// The best action of each skill at `level`.
+pub fn measure(content: &Arc<Content>, level: u32) -> Ranking {
+    let at = worked(content, level);
+    let sure: BTreeMap<_, _> = sure::dearest(&at, level, 1.0).into_iter().collect();
     let mut all = Vec::new();
-    for row in &rows {
+    for row in &at.rows {
         let def = content.actions.get(row.action);
         if matches!(def.kind, ActionKind::Burn | ActionKind::Butcher) {
             continue;
         }
-        let Some(cost) = cost(row, &of, hour) else {
+        let Some(cost) = cost(row.hours, &row.uses, &at.of, at.hour) else {
             continue;
         };
-        let copper = (row.brings - cost.money) / cost.hours.max(1e-9) / 100.0;
+        let mut copper = (row.brings - cost.money) / cost.hours.max(1e-9) / 100.0;
+        if let Some((_, leaves)) = def.trail
+            && let Some(made) = sure.get(&leaves)
+            && let Some(wait) = sure::trail(&at.sim, row.action)
+        {
+            copper += made.hour * made.wait / wait;
+        }
         if copper > 0.0 {
             all.push(Earner {
                 skill: content.skills.get(def.skill).id.clone(),
@@ -579,7 +617,11 @@ pub fn report(content: &Arc<Content>, only: Vec<u32>) -> String {
         let until = l.until.map_or(String::new(), |end| format!(" to {end}"));
         format!("{} from level {}{until}: {}", l.skill, l.from, l.why)
     }));
-    let faults = faults(&limits, &levels, &beasts);
+    let uses = sure::uses(content, &limits);
+    out.push("\nSure materials: the hours for one, and its dearest use.".to_owned());
+    out.extend(sure::lines(&uses));
+    let mut faults = faults(&limits, &levels, &beasts);
+    faults.extend(sure::faults(&limits, &uses));
     out.push(format!("\n{} past a limit", faults.len()));
     out.extend(faults);
     out.join("\n")

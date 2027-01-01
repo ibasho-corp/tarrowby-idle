@@ -167,8 +167,8 @@ pub enum Part {
     /// A thing in use is worn, and there is nothing to bring it back with:
     /// its name, and what it takes.
     CantRestore(String, String),
-    /// A vein was uncovered: its name and its ore.
-    Vein(String, u32),
+    /// A vein was uncovered: its name, its ore, and whether it is a pure seam.
+    Vein(String, u32, bool),
     /// A casket turned up: its name, and whether a trail ended at it.
     Casket(String, bool),
     /// A piece of a map: whether it is followed now.
@@ -1381,7 +1381,7 @@ fn told(events: &[Event], sim: &Sim, text: &Text<'_>) -> Vec<(Part, String, Opti
         };
         let icon = event_icon(event, content);
         // The first of all is explained, once.
-        let explained = matches!(event, Event::Rarity { how, .. } if !matches!(how, How::Again | How::Raised))
+        let explained = matches!(event, Event::Rarity { how, .. } if !matches!(how, How::Again | How::Raised | How::Sure))
             && first_find(sim, rare.len())
             && !parts.iter().any(|(part, ..)| *part == Part::Lucky);
         parts.extend(part.map(|part| {
@@ -1659,7 +1659,7 @@ fn vein_part(event: &VeinEvent, sim: &Sim, text: &Text<'_>) -> Option<Part> {
     Some(match event {
         VeinEvent::Found { action, vein, .. } => {
             let name = action_name(content.actions.get(*action), text);
-            Part::Vein(name, vein.size)
+            Part::Vein(name, vein.size, vein.pure)
         }
         // The camp says how many chests it gave.
         VeinEvent::Casket { casket, .. } if rules::hunt::camps::is_chest(content, *casket) => {
@@ -2117,7 +2117,14 @@ fn luck_words(part: &Part, text: &Text<'_>) -> String {
             };
             ctx.text_with(key, &[("item", item)])
         }
-        Part::Vein(name, ore) => ctx.text_with("toast.vein", &[("vein", name), ("ore", ore)]),
+        Part::Vein(name, ore, pure) => {
+            let key = if *pure {
+                "toast.vein_pure"
+            } else {
+                "toast.vein"
+            };
+            ctx.text_with(key, &[("vein", name), ("ore", ore)])
+        }
         Part::Casket(name, trail) => {
             let key = if *trail {
                 "toast.casket_trail"
@@ -2154,6 +2161,8 @@ fn luck_words(part: &Part, text: &Text<'_>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use rules::Ql;
+
     use super::*;
 
     // check-text: not player text, test names
@@ -2173,6 +2182,30 @@ mod tests {
         assert!(!toasts.waiting.iter().chain(&toasts.shown).any(said));
         let lines: Vec<_> = toasts.log.iter().map(|line| &line.part).collect();
         assert_eq!(lines, [&sold(6, 15), &log(3, 20)]);
+    }
+
+    #[test]
+    fn a_found_vein_says_when_it_is_a_pure_seam() {
+        let ctx = crate::game().ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let sim = Sim::new(ctx.game.own.clone(), 1);
+        let text = Text::over(&ctx, &sim.content.text);
+        let (action, _) = sim.content.actions.find("mine_iron").unwrap();
+        let said = |pure| {
+            let vein = rules::veins::Vein {
+                cap: Ql(50 * Ql::SCALE),
+                left: 120,
+                size: 120,
+                pure,
+            };
+            let found = VeinEvent::Found {
+                action,
+                vein,
+                first: false,
+            };
+            luck_words(&vein_part(&found, &sim, &text).unwrap(), &text)
+        };
+        assert_eq!(said(false), "Iron vein found: 120 to mine");
+        assert_eq!(said(true), "Iron vein found: pure seam, 120 to mine");
     }
 
     fn log(count: u64, ql: u64) -> Part {

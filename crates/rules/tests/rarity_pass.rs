@@ -141,11 +141,12 @@ fn the_chance_is_the_rare_share_of_the_units() {
     let plank = stack(&mut sim, "plank_birch", Rarity::Rare, 9);
     stack(&mut sim, "plank_oak", Rarity::Common, 9);
     let blade = Holding::Instance(single(&mut sim, "saw_blade", Rarity::Rare));
-    assert_eq!(chances(&sim, "fit_saw", &[(blade, 1)]), [40_000, 0, 0]);
-    assert_eq!(
-        chances(&sim, "fit_saw", &[(blade, 1), (plank, 1)]),
-        [80_000, 0, 0]
-    );
+    single(&mut sim, "saw_blade", Rarity::Common);
+    assert_eq!(chances(&sim, "fit_saw", &[(plank, 1)]), [40_000, 0, 0]);
+    // The saw keeps the blade's rarity, and there is one blade: it passes for certain.
+    assert_eq!(chances(&sim, "fit_saw", &[(blade, 1)]), [100_000, 0, 0]);
+    let both = [(blade, 1), (plank, 1)];
+    assert_eq!(chances(&sim, "fit_saw", &both), [100_000, 0, 0]);
     // One of two ores, and both: the fuel is no part of it.
     let ore = stack(&mut sim, "ore", Rarity::Supreme, 9);
     stack(&mut sim, "ore", Rarity::Common, 9);
@@ -155,6 +156,47 @@ fn the_chance_is_the_rare_share_of_the_units() {
     let better = stack(&mut sim, "plank_birch", Rarity::Supreme, 1);
     let mixed = chances(&sim, "build_box", &[(plank, 2), (better, 1)]);
     assert_eq!(mixed, [6_666, 3_333, 0]);
+}
+
+/// The tier of the one part whose rarity the product keeps is the least that comes: what
+/// else goes in may bring a better one at its share, never a worse one.
+#[test]
+fn the_one_kept_part_passes_its_tier_for_certain() {
+    let mut sim = world(&content(), 1, 60);
+    let blade = Holding::Instance(single(&mut sim, "saw_blade", Rarity::Supreme));
+    stack(&mut sim, "plank_birch", Rarity::Common, 9);
+    let rare = stack(&mut sim, "plank_birch", Rarity::Rare, 9);
+    let fabled = stack(&mut sim, "plank_birch", Rarity::Fantastic, 9);
+    let with = |more: &[(Holding, u32)]| {
+        let all: Picked = [(blade, 1)].iter().chain(more).copied().collect();
+        chances(&sim, "fit_saw", &all)
+    };
+    assert_eq!(with(&[]), [0, 100_000, 0]);
+    assert_eq!(with(&[(rare, 1)]), [0, 100_000, 0]);
+    assert_eq!(with(&[(fabled, 1)]), [0, 60_000, 40_000]);
+    // And it does come, whatever is drawn.
+    let content = content();
+    let (made, _) = made(&content, "fit_saw", &[("saw_blade", Rarity::Supreme, 1)]);
+    assert_eq!(made, "1".repeat(40));
+}
+
+/// Of two units of the part, as of a mail shirt's links, each passes its tier by its share.
+#[test]
+fn a_part_that_takes_more_than_one_unit_passes_by_share() {
+    let more = r#"(
+        items: [(id: "crate", keeps_rarity_of: "plank_birch", stack: true, weight: "1kg",
+                 value: "0.05c", icon: "log")],
+        actions: [(id: "build_crate", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
+             difficulty: "3", base_gain: "0.05",
+             inputs: [Item(item: "plank_birch", count: 2)], outputs: [(item: "crate")])],
+        text: {"item.crate": "Crate", "item.crate.about": "A crate.",
+               "action.build_crate": "Build a crate"},
+    )"#;
+    let mut sim = world(&content_with(&[("crate.ron", more)]), 1, 60);
+    stack(&mut sim, "plank_birch", Rarity::Common, 9);
+    let plank = stack(&mut sim, "plank_birch", Rarity::Rare, 9);
+    assert_eq!(chances(&sim, "build_crate", &[(plank, 1)]), [40_000, 0, 0]);
+    assert_eq!(chances(&sim, "build_crate", &[(plank, 2)]), [80_000, 0, 0]);
 }
 
 #[test]
@@ -579,6 +621,7 @@ fn made(content: &Arc<Content>, name: &str, with: &[(&str, Rarity, u32)]) -> (St
     let of = |seed: u64| {
         let mut sim = world(content, seed, 20);
         stack(&mut sim, "plank_birch", Rarity::Common, 200);
+        single(&mut sim, "saw_blade", Rarity::Common);
         let mut put = |&(what, tier, n): &(&str, Rarity, u32)| {
             let one = item(&sim, what);
             if sim.content.items.get(one).stack {
@@ -610,7 +653,7 @@ fn what_a_seed_gave_before_there_was_sure_material_it_gives_still() {
         ("plank_oak", Rarity::Supreme, 3),
     ];
     let (box_, box_steps) = made(&content, "build_box", &of_planks);
-    let (saw, saw_steps) = made(&content, "fit_saw", &[("saw_blade", Rarity::Rare, 1)]);
+    let (saw, saw_steps) = made(&content, "fit_saw", &[("plank_birch", Rarity::Rare, 1)]);
     assert_eq!(
         [(box_.as_str(), box_steps), (saw.as_str(), saw_steps)],
         [

@@ -395,6 +395,9 @@ fn tuning(rows: &[Row<RawTuning>], cx: &mut Cx) -> Tuning {
             RawTuning::Hunt(raw) => {
                 tuning.hunt = crate::hunt::resolve_tuning(raw, &row.at, cx);
             }
+            RawTuning::Seams(raw) => {
+                tuning.seams = crate::veins::resolve_tuning(raw, &row.at, cx);
+            }
             RawTuning::Start(raw) => {
                 tuning.start = kinds::tuning::resolve_start(raw, &row.at, cx);
             }

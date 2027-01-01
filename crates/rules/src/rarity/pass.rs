@@ -16,7 +16,9 @@
 //! Whatever comes out, the job teaches more and turns out better by its rare
 //! units ([`help`]).
 //!
-//! One unit of a sure material ([`super::sure`]) makes the chance a certainty.
+//! Two things make the chance a certainty: a rare unit of the one part whose rarity the
+//! product keeps, where the job takes exactly one ([`one_part`]: a pickaxe's head, not its
+//! shaft, nor a mail shirt's links), and a unit of a sure material ([`super::sure`]).
 
 use serde::{Deserialize, Serialize};
 
@@ -296,9 +298,21 @@ pub fn places(
 /// of its inputs.
 #[must_use]
 pub fn fitted(content: &Content, def: &ActionDef) -> bool {
-    let product = def.outputs.first().map(|o| content.items.get(o.item));
-    let part = product.and_then(|p| p.keeps_rarity_of);
-    part.is_some_and(|part| def.uses_up(content, part))
+    kept(content, def).is_some()
+}
+
+/// The part whose rarity what `def` makes keeps, if it is made of it.
+fn kept(content: &Content, def: &ActionDef) -> Option<ItemId> {
+    let product = content.items.get(def.outputs.first()?.item);
+    let part = product.keeps_rarity_of?;
+    def.uses_up(content, part).then_some(part)
+}
+
+/// The part whose tier passes for certain in a job of `def`: the one whose rarity the
+/// product keeps, where it takes exactly one unit of it.
+#[must_use]
+pub fn one_part(content: &Content, def: &ActionDef) -> Option<ItemId> {
+    kept(content, def).filter(|&part| def.units_of(content, part) == 1)
 }
 
 /// The chance each tier (Rare, Masterwork, Fabled) is passed on by a job of
@@ -338,7 +352,8 @@ pub fn help(content: &Content, bank: &Bank, def: &ActionDef, with: &[(Holding, u
     let units = parts.map(count).fold(0, u32::saturating_add);
     let mut rares = [0u32; 3];
     let (mut lesson, mut ql) = (0u32, 0u64);
-    let mut certain = false;
+    let one_part = one_part(content, def);
+    let (mut certain, mut least) = (false, None);
     for &(what, n) in with {
         let tier = tier_of(bank, what);
         let (Some(at), Some(gives)) = (place(tier), super::gives::of(content, tier)) else {
@@ -348,11 +363,17 @@ pub fn help(content: &Content, bank: &Bank, def: &ActionDef, with: &[(Holding, u
             certain = true;
         } else {
             rares[at] = rares[at].saturating_add(n);
+            if item_of(bank, what).is_some_and(|item| Some(item) == one_part) {
+                least = Some(at);
+            }
         }
         lesson = lesson.saturating_add(gives.lesson.0.clamp_u32().saturating_mul(n));
         ql += u64::from(gives.lesson_ql.0.0) * u64::from(n);
     }
     let mut passes = passes(content, rares, units, fitted(content, def));
+    if let Some(at) = least {
+        passes = at_least(passes, at);
+    }
     if certain {
         passes = sure::odds(content, passes);
     }
@@ -361,6 +382,19 @@ pub fn help(content: &Content, bank: &Bank, def: &ActionDef, with: &[(Holding, u
         lesson,
         ql: Ql(u32::try_from(ql / u64::from(units.max(1))).unwrap_or(u32::MAX)),
     }
+}
+
+/// `passes` where the tier at `least` comes for certain: a higher one keeps its chance,
+/// and a lower one never comes.
+fn at_least(passes: [Chance; 3], least: usize) -> [Chance; 3] {
+    let mut rest = Chance::ONE.0;
+    let mut out = [Chance::ZERO; 3];
+    for at in (least..out.len()).rev() {
+        let own = if at == least { rest } else { passes[at].0 };
+        out[at] = Chance(own.min(rest));
+        rest -= out[at].0;
+    }
+    out
 }
 
 /// The tier the raw draw `x` passes on, if any: Fabled first.

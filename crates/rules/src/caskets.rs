@@ -207,6 +207,8 @@ fn open_to(sim: &Sim, skill: SkillId, own: bool) -> Vec<ActionId> {
             // What uses something up, or comes and goes, is no place to be sent to.
             && def.inputs.is_empty()
             && def.vein.is_none()
+            // Nor is another trail, whose tries are long.
+            && def.trail.is_none()
             && def.station.is_none()
             && armed
             && sim.unlocked(id)

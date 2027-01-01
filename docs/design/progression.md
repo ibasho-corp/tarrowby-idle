@@ -211,6 +211,29 @@ defaults [tune].
 rock, without its stone, but of the ore chosen, and a richer vein. It raises the
 chance, the size and the quality of veins, and how often one gives a second ore.
 
+**Pure seams** (ticket 0782). From Prospecting 92, a searched vein of metal may be a pure seam.
+It is mined as any other, and its last ore also gives one pure lump: with it in the place of an
+ordinary lump, what a smith makes is Rare for certain, now and then better.
+
+- The chance follows the vein's ore times the time one takes to mine, so that small veins are
+  no shortcut; 50% at most. It comes to one lump in about 8 hours of searching and mining at
+  92, and 7 at 99 (`tuning/seams.ron` in the private files [tune]; the `veins` example measures it).
+- None at the rock face, and none of stone or coal.
+- The search's card shows the chance, or the level they come from. An open seam's card is marked.
+
+**Trails** (2026-12-31, ticket 0784) are what Tracking follows; each is the trail of one animal.
+
+- A try takes 30 seconds, 22 at the least, and may find a sign. After 420 signs the trail
+  ends at the prime animal, which leaves one **prime hide** for certain. There is no fight.
+- There are eight, at Tracking 1, 12, 24, 36, 48, 60, 72 and 84. A harder one gives a better
+  hide (40 to 85 at the best) and better small finds on the way: feathers, sinew, horn, antler.
+- On the hardest trail open, a hide takes three to five hours.
+- A trail begins again by itself and uses nothing, so work that ends can go back to it. One
+  that is left keeps its signs. All of it is the same live and away.
+- A prime hide stands for one unit of any leather in a recipe that makes a single thing, and
+  that thing comes out Rare, now and then better (`quality.md` §7).
+- Climbing and Mapmaking are no longer skills.
+
 **Caskets.** About one in three hours of digging, whatever the spade. Better ground
 has better ones: wooden, iron (Digging 20), silver (45), gold (70). Each holds money
 and gems, metal or a tool of its level. They take no bank slot and wait to be opened.

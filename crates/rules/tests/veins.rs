@@ -133,6 +133,7 @@ fn vein(left: u32) -> Vein {
         cap: Ql(40 * Ql::SCALE),
         left,
         size: left,
+        pure: false,
     }
 }
 
@@ -773,4 +774,214 @@ fn ore_waits_in_its_vein_while_the_hold_is_full_too() {
     sim.world.veins.open.remove(&iron);
     advance(&mut sim, 3_600);
     assert!(!sim.world.veins.open.contains_key(&tin));
+}
+
+/// Gold, a metal, and slate, a stone: each with its vein and its search, and what a
+/// pure lump goes in.
+const SEAMS: &str = r#"(
+    materials: [
+        (id: "gold", class: Metal, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash"),
+        (id: "slate", class: Stone, tier: 1, difficulty: "0", improve_difficulty: "0", value: "1.0", ink: "ash"),
+    ],
+    items: [
+        (id: "gold_ore", stack: true, material: "gold", weight: "1kg", value: "0.02c", icon: "gold"),
+        (id: "slab", stack: true, material: "slate", weight: "1kg", value: "0.02c", icon: "slab"),
+        (id: "bar", stack: true, tags: ["bar"], weight: "1kg", value: "0.05c", icon: "bar"),
+        (id: "pure", stack: true, sure_for: ["bar"], weight: "1kg", value: "0.40c", icon: "bar"),
+        (id: "cup", weight: "1kg", value: "1.00c", icon: "cup"),
+    ],
+    actions: [
+        (id: "mine_gold", skill: "mining", kind: Gather, time: "10s", difficulty: "0", base_gain: "0.05",
+         never_fails: true, outputs: [(item: "gold_ore")], source_cap: "40",
+         vein: (of: "face", ease: "100%", size: ("20", "28"))),
+        (id: "mine_slate", skill: "mining", kind: Gather, time: "10s", difficulty: "0", base_gain: "0.05",
+         never_fails: true, outputs: [(item: "slab")], source_cap: "40",
+         vein: (of: "face", ease: "100%", size: ("20", "28"))),
+        (id: "seek_gold", skill: "prospecting", kind: Prospect, time: "30s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, seeks: "mine_gold"),
+        (id: "seek_slate", skill: "prospecting", kind: Prospect, time: "30s", difficulty: "0",
+         base_gain: "0.05", never_fails: true, seeks: "mine_slate"),
+        (id: "melt", skill: "mining", kind: Make, time: "5s", difficulty: "0", base_gain: "0.05",
+         inputs: [Item(item: "gold_ore")], outputs: [(item: "bar")]),
+        (id: "make_cup", skill: "mining", kind: Make, time: "5s", difficulty: "0", base_gain: "0.05",
+         inputs: [Tag(tag: "bar", count: 2)], outputs: [(item: "cup")], rarity: true),
+    ],
+    tuning: [Seams((item: "pure", from: 92, wait: ("2h", "1h"), most: "50%"))],
+    text: {
+        "material.gold": "Gold", "material.slate": "Slate",
+        "item.gold_ore": "Gold ore", "item.gold_ore.about": "Ore.", "item.slab": "Slab",
+        "item.slab.about": "Slate.", "item.bar": "Bar", "item.bar.about": "Gold.",
+        "item.pure": "Pure lump", "item.pure.about": "A lump.", "item.cup": "Cup", "item.cup.about": "A cup.",
+        "tag.bar": "Any bar",
+        "action.mine_gold": "Gold vein", "action.mine_slate": "Slate vein", "action.seek_gold": "Gold",
+        "action.seek_slate": "Slate", "action.melt": "Melt", "action.make_cup": "Cup",
+    },
+)"#;
+
+fn seam_content() -> Arc<Content> {
+    let files = [("tiny.ron", TINY), ("rock.ron", ROCK), ("seams.ron", SEAMS)];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:?}")))
+}
+
+/// A world with pure seams, at `points` of Prospecting.
+fn seam_sim(seed: u64, points: u32) -> Sim {
+    let mut sim = Sim::new(seam_content(), seed);
+    level(&mut sim, "prospecting", points);
+    sim
+}
+
+/// Starts `name` for good.
+fn begin(sim: &mut Sim, name: &str) {
+    let begun = start(sim, name, Until::Forever);
+    begun.unwrap_or_else(|why| panic!("{name}: {why:?}"));
+}
+
+/// The veins of `name` that `hours` of work bring, and the pure ones of them.
+fn pure_of(points: u32, name: &str, hours: u32) -> (u32, u32) {
+    let (mut all, mut pure) = (0, 0);
+    for seed in 0..4 {
+        let mut sim = seam_sim(seed, points);
+        begin(&mut sim, name);
+        for _ in 0..hours {
+            for event in advance(&mut sim, 3_600) {
+                if let Event::Vein(VeinEvent::Found { vein, .. }) = event {
+                    all += 1;
+                    pure += u32::from(vein.pure);
+                }
+            }
+            level(&mut sim, "prospecting", points);
+        }
+    }
+    (all, pure)
+}
+
+#[test]
+fn pure_seams_come_from_their_level_on_to_who_searches_for_metal() {
+    let (all, pure) = pure_of(91, "seek_gold", 20);
+    assert!(all > 50 && pure == 0, "below the level: {pure} of {all}");
+    let (all, pure) = pure_of(92, "seek_gold", 20);
+    assert!(pure > 0 && pure < all, "{pure} of {all}");
+    let (all, pure) = pure_of(99, "seek_slate", 20);
+    assert!(all > 50 && pure == 0, "of stone: {pure} of {all}");
+    let (all, pure) = pure_of(99, "face", 20);
+    assert!(all > 50 && pure == 0, "at the rock: {pure} of {all}");
+}
+
+#[test]
+fn the_chance_of_a_pure_seam_follows_its_work_and_the_level() {
+    let odds = |points: u32, found: u32| {
+        let mut sim = seam_sim(1, points);
+        let gold = action(&sim, "mine_gold");
+        sim.world.veins.found.insert(gold, found);
+        veins::seam_odds(&sim.content, &sim.world, gold).map_or(0, |c| c.0)
+    };
+    assert_eq!(odds(91, 20), 0);
+    // 24 ore x 1.25 x 1.92 at 10 s each, of two hours; then of one, x 1.99.
+    assert!(
+        (76_000_000..=81_000_000).contains(&odds(92, 0)),
+        "{}",
+        odds(92, 0)
+    );
+    assert!(
+        (160_000_000..=167_000_000).contains(&odds(99, 0)),
+        "{}",
+        odds(99, 0)
+    );
+    assert!(odds(92, 0) < odds(95, 0) && odds(95, 0) < odds(99, 0));
+    // A vein five times as large, and half at most.
+    assert!(
+        (380_000_000..=405_000_000).contains(&odds(92, 20)),
+        "{}",
+        odds(92, 20)
+    );
+    assert_eq!(odds(99, 20), 500_000_000);
+    let sim = seam_sim(1, 99);
+    let slate = action(&sim, "mine_slate");
+    assert_eq!(veins::seam_odds(&sim.content, &sim.world, slate), None);
+}
+
+/// A seam of `left` ore is mined: what its lumps are, after each ore.
+fn lumps_of(sim: &mut Sim, left: u32) -> Vec<u64> {
+    let gold = action(sim, "mine_gold");
+    let pure = true;
+    let seam = Vein { pure, ..vein(left) };
+    sim.world.veins.open.insert(gold, seam);
+    begin(sim, "mine_gold");
+    let mut lumps = Vec::new();
+    while sim.world.veins.open.contains_key(&gold) {
+        advance(sim, 1);
+        lumps.push(held(sim, "pure"));
+    }
+    lumps
+}
+
+#[test]
+fn the_last_ore_of_a_pure_seam_brings_one_rare_lump() {
+    for full in [false, true] {
+        let mut sim = seam_sim(3, 0);
+        if full {
+            fill(&mut sim);
+        }
+        let lumps = lumps_of(&mut sim, 5);
+        let (last, before) = lumps.split_last().unwrap();
+        assert!(before.iter().all(|n| *n == 0), "{lumps:?}");
+        assert_eq!(*last, 1, "full: {full}");
+        let (pure, _) = sim.content.items.find("pure").unwrap();
+        let (key, _) = sim.world.bank.stacks_of(pure).next().unwrap();
+        assert_eq!(key.rarity, rules::state::Rarity::Rare);
+        // Nor does any come after it.
+        sim.world.veins.leave = true;
+        advance(&mut sim, 600);
+        assert_eq!(held(&sim, "pure"), 1);
+    }
+    let mut sim = seam_sim(3, 0);
+    let gold = action(&sim, "mine_gold");
+    sim.world.veins.open.insert(gold, vein(5));
+    start(&mut sim, "mine_gold", Until::Forever).unwrap();
+    advance(&mut sim, 600);
+    assert_eq!(held(&sim, "pure"), 0, "a common vein brings none");
+}
+
+#[test]
+fn pure_seams_are_the_same_away_and_live() {
+    let mut live = seam_sim(4, 99);
+    start(&mut live, "seek_gold", Until::Forever).unwrap();
+    let mut away = live.clone();
+    for seconds in [13, 30_000, 1, 9_986] {
+        advance(&mut live, seconds);
+    }
+    away.apply_to(&Command::Away { seconds: 40_000 }, &mut Discard)
+        .unwrap();
+    while away.world.away.is_some() {
+        away.apply_to(&Command::CatchUp { steps: 54_321 }, &mut Discard)
+            .unwrap();
+    }
+    assert!(held(&live, "pure") > 1, "{}", held(&live, "pure"));
+    assert_eq!(live.hash(), away.hash());
+}
+
+#[test]
+fn a_save_in_mid_seam_keeps_it_and_old_veins_are_not_pure() {
+    let mut sim = seam_sim(6, 0);
+    let gold = action(&sim, "mine_gold");
+    let pure = true;
+    let seam = Vein { pure, ..vein(9) };
+    sim.world.veins.open.insert(gold, seam);
+    start(&mut sim, "mine_gold", Until::Forever).unwrap();
+    advance(&mut sim, 25);
+    assert!(sim.world.veins.open[&gold].left < 9);
+    let made = Made::new("tests", ContentHash(sim.content.fingerprint));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let load = |text: &str| save::from_text(seam_content(), text).unwrap().0;
+    let mut back = load(&text);
+    assert!(back.world.veins.open[&gold].pure);
+    assert_eq!(back.hash(), sim.hash());
+    advance(&mut back, 600);
+    assert_eq!(held(&back, "pure"), 1);
+    // As an older save has it: the field is not there.
+    sim.world.veins.open.insert(gold, vein(9));
+    let old = save::to_text(&sim, &made, &save::SaveMeta::default());
+    assert!(!old.contains("pure"));
+    assert!(!load(&old).world.veins.open[&gold].pure);
 }

@@ -437,6 +437,9 @@ impl SelectView {
             let there = all.iter().map(|h| h.item).filter(|item| in_tab(*item));
             own.rows(menu, &there.collect())
         });
+        // A sure material is chosen by a click on its own tray alone.
+        let sure = |h: &&Held| rules::rarity::sure::is_sure(&sim.content, h.item);
+        let many: Vec<Held> = shown.iter().filter(|h| !sure(h)).copied().collect();
         let chosen = own.chosen(sim, all, parts);
         let better = mods::prices(&sim.content, &sim.world);
         let mut takes = Takes::default();
@@ -461,7 +464,7 @@ impl SelectView {
         let left = left.map(|(key, n)| count(key, n)).collect();
         SelectView {
             title: text.get("bank.select"),
-            all: button(text.get("bank.select.all"), own.more(shown), false),
+            all: button(text.get("bank.select.all"), own.more(&many), false),
             clear: button(
                 text.get("bank.select.clear"),
                 !(own.picked.is_empty() && own.left.is_empty()),
@@ -489,7 +492,7 @@ impl SelectView {
                 button(text.get("bank.select.bundle"), takes.bundles > 0, false),
             ],
             chosen,
-            shown: shown.iter().map(Held::id).collect(),
+            shown: many.iter().map(Held::id).collect(),
         }
     }
 }

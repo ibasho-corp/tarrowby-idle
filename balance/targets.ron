@@ -69,6 +69,11 @@
         (persona: "ranching", mark: "skill.ranching.30", from: "2.5h", to: "10h"),
         (persona: "ranching", mark: "skill.ranching.50", from: "10h", to: "40h"),
         (persona: "ranching", mark: "skill.ranching.70", from: "27h", to: "110h"),
+        (persona: "tracking", mark: "skill.tracking.10", from: "15m", to: "1h"),
+        (persona: "tracking", mark: "skill.tracking.20", from: "1h", to: "4h"),
+        (persona: "tracking", mark: "skill.tracking.30", from: "2.5h", to: "10h"),
+        (persona: "tracking", mark: "skill.tracking.50", from: "10h", to: "40h"),
+        (persona: "tracking", mark: "skill.tracking.70", from: "27h", to: "110h"),
         // The homestead (ticket 0339).
         (persona: "casual", mark: "built.kiln_1", to: "1d"),
         (persona: "casual", mark: "burnt", to: "1d"),
@@ -107,9 +112,12 @@
         first_to_any: 10.0,
         low: [
             (skill: "prospecting", from: 75, until: 80, why: "its best is still the river sand of level 60; star sapphires come at 80"),
+            (skill: "tracking", from: 1, why: "with its prime hides counted as what they make Rare, it still earns a tenth or less at most levels"),
             (skill: "ranching", from: 60, why: "what is left of it here is hay: its animals pay, and aren't counted"),
         ],
         // What a great beast pays, in hours of the best work of its level.
         beast: (0.5, 2.0),
+        // What the dearest use of a sure material earns an hour, as a share of the best work.
+        sure: 0.85,
     ),
 )

@@ -345,7 +345,15 @@ fn ore_with_no_room_goes_to_the_hold_and_the_rock_goes_on() {
             begin(&mut sim, "seek_tin");
         } else {
             let (cap, left, size) = (Ql(400_000), 9, 9);
-            sim.world.veins.open.insert(tin, Vein { cap, left, size });
+            sim.world.veins.open.insert(
+                tin,
+                Vein {
+                    cap,
+                    left,
+                    size,
+                    pure: false,
+                },
+            );
             begin(&mut sim, "mine_tin");
             fill(&mut sim);
         }
@@ -377,7 +385,15 @@ fn with_no_room_at_the_rock_the_hardest_vein_is_mined() {
         begin(&mut sim, "face");
         let (cap, left, size) = (Ql(400_000), 900, 900);
         for ore in [iron, tin].into_iter().take(1 + usize::from(tin_open)) {
-            sim.world.veins.open.insert(ore, Vein { cap, left, size });
+            sim.world.veins.open.insert(
+                ore,
+                Vein {
+                    cap,
+                    left,
+                    size,
+                    pure: false,
+                },
+            );
             sim.world.veins.found.insert(ore, 1);
         }
         fill(&mut sim);

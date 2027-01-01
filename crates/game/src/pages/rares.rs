@@ -8,10 +8,10 @@ use rules::content::Content;
 use rules::content::kinds::action::{ActionKind, Input};
 use rules::ids::ItemId;
 use rules::rarity::gives::{self, TierGives};
-use rules::rarity::{Picked, gives_rare, pass};
+use rules::rarity::{Picked, gives_rare, pass, sure};
 use rules::refusal::Refusal;
 use rules::state::{Activity, Rarity};
-use rules::units::{Mult, Ql};
+use rules::units::{Chance, Mult, Ql};
 use rules::work::plan::Plan;
 use rules::{ActionId, Holding, Sim};
 use serde::Serialize;
@@ -69,10 +69,11 @@ thread_local! {
     static TAKES: OfItems<Rc<[ActionId]>> = const { OfItems::new() };
 }
 
-/// The work that takes `item`.
+/// The work that takes `item`; of a sure material, that which takes what it stands for.
 fn takes(content: &Content, item: ItemId) -> Vec<ActionId> {
     let tags = &content.items.get(item).tags;
     let of_it = |input: &Input| match input {
+        _ if sure::is_sure(content, item) => sure::stands_for(content, item, input),
         Input::Item { item: own, .. } => *own == item,
         Input::Tag { tag, .. } => tags.contains(tag),
     };
@@ -265,11 +266,16 @@ pub fn strap(
 /// The chance of each tier `plan` passes on, the plainest first.
 pub fn odds(plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> String {
     let tiers = (1u8..).zip(plan.rare.passes).filter(|(_, c)| c.0 > 0);
+    // With a sure material one of them always comes.
+    let all: u64 = plan.rare.passes.iter().map(|c| u64::from(c.0)).sum();
+    let sure = all == u64::from(Chance::ONE.0);
     let each = tiers.map(|(tier, chance)| {
-        let words = [
-            ("tier", &text.get(rarity_key(tier)) as _),
-            ("n", &fmt.chance(chance.0) as _),
-        ];
+        let n = if sure {
+            fmt.chance_of_all(chance.0)
+        } else {
+            fmt.chance(chance.0)
+        };
+        let words = [("tier", &text.get(rarity_key(tier)) as _), ("n", &n as _)];
         text.ctx().text_with("rare.odds", &words)
     });
     each.collect::<Vec<_>>().join(", ")
@@ -330,6 +336,9 @@ pub fn does(sim: &Sim, item: ItemId, tier: Rarity, text: &Text<'_>, fmt: &Fmt) -
     let content = &sim.content;
     let g: &TierGives = gives::of(content, tier)?;
     let def = content.items.get(item);
+    if sure::is_sure(content, item) {
+        return Some(text.get(&format!("item.{}.about", def.id)));
+    }
     let ctx = text.ctx();
     let one = |key: &str, by: Mult| ctx.text_with(key, &[("n", &share(by, fmt))]);
     let whole = |ql: Ql| (ql.0 / Ql::SCALE).to_string();

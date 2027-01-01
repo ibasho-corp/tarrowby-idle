@@ -127,6 +127,30 @@ fn done(content: &Content, def: &ActionDef, sim: &mut Sim) -> Vec<(ItemId, u64)>
     out
 }
 
+/// How many of `leaves` are there after the last sign but one of a trail of `signs`, and
+/// after the last, by playing the trail.
+fn last_signs(content: &Arc<Content>, trail: ActionId, signs: u32, leaves: ItemId) -> [u64; 2] {
+    let mut sim = learned(content);
+    sim.world.skills.fill(Pts::points(99));
+    sim.world.trails.signs.insert(trail, signs - 2);
+    let start = Command::Start {
+        action: trail,
+        target: None,
+        until: Until::Forever,
+    };
+    sim.apply(&start).unwrap_or_else(|e| panic!("{e:?}"));
+    [signs - 1, 0].map(|then| {
+        while rules::trail::signs(content, &sim.world, trail).is_some_and(|(had, _)| had != then) {
+            // No more than one try ends in the time of one.
+            let plan = sim.plan(trail, None);
+            let steps = plan.unwrap_or_else(|e| panic!("{e:?}")).steps;
+            let advance = Command::Advance { steps };
+            sim.apply(&advance).unwrap_or_else(|e| panic!("{e:?}"));
+        }
+        sim.world.bank.stacks_of(leaves).map(|(_, s)| s.count).sum()
+    })
+}
+
 #[test]
 fn a_kill_leaves_what_the_creatures_page_says() {
     const KILLS: u32 = 40_000;
@@ -242,12 +266,20 @@ fn work_brings_what_its_page_says() {
             continue;
         }
         let mut rolled = Tallies::new();
-        for _ in 0..DONE {
+        for _ in 1..=DONE {
             let came = done(content, def, &mut sim);
             note(&mut rolled, came, false);
         }
-        let shown = listed(page, "almanac.gives");
+        let mut shown = listed(page, "almanac.gives");
         seen += shown.len();
+        // Its page tells how many signs that takes, not a chance.
+        if let Some((signs, leaves)) = def.trail {
+            let end = shown.iter().position(|(item, _)| *item == leaves);
+            let end = end.map(|at| shown.remove(at).1);
+            assert_eq!(end, Some(format!("{signs} signs")), "{}", def.id);
+            let came = last_signs(content, action, signs, leaves);
+            assert_eq!(came, [0, 1], "{}", def.id);
+        }
         let rolls = def.extra.map_or(1, |t| content.loot.get(t).rolls);
         let wrong = wrong(&shown, &rolled, DONE, rolls.into());
         bad.extend(wrong.iter().map(|w| format!("{} {w}", def.id)));
@@ -342,7 +374,7 @@ fn the_players_own_quality_is_priced_as_the_bank_does() {
                 }
             }
             let one = [rules::state::Lot::of(1, ql)];
-            let kind = (item, Rarity::Common);
+            let kind = (item, sure::lies_as(content, item, Rarity::Common));
             let worth = Goods::new(content, kind, Mult::ONE, one).pays().0 > 0;
             assert!(!yours.is_empty() || (!worth && offer.is_none()), "{at}");
             sim.world.bank.stacks.clear();

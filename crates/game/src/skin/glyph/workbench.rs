@@ -1161,8 +1161,9 @@ fn paint_foot(skin: &dyn Skin, d: &RecipeDetail, r: PxRect, look: &Look, buf: &m
     if d.active {
         let room = right - x - kit.width(Face::Body, &d.plan.time) - S2;
         match instead {
-            Some(said) => {
-                let said = kit.fitted(Face::Note, said, room);
+            // Beside the time there is less room: what comes then may go.
+            Some(_) => {
+                let said = ends_words(&kit, d, room).unwrap_or_default();
                 kit.text(Face::Note, &said, x, top + 2, Ink::Ochre)
             }
             None => kit.text(Face::Body, &fam.text, x, top, Ink::Dim),

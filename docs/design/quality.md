@@ -357,7 +357,8 @@ thing it brings is rare; if it fails, the moment is gone and the next wait
 starts. Nothing on screen says that a moment is here.
 
 - The wait counts time, never jobs. It stands still while the character does
-  nothing, is dead, or only brings a worn thing back to its best.
+  nothing, is dead, or only brings a worn thing back to its best. So it does while a
+  vein is searched for or a trail followed, where most tries bring nothing and would waste it.
 - Attunement shortens it, by 0.37% a point above 10.
 - It is the same away: 12 hours always hold at least one.
 - The rare thing is **one unit of the dearest** that came: of what was made,
@@ -397,8 +398,14 @@ recipe and sees the odds first. It is made **once**, then the work it took the
 place of goes on.
 
 - Chance of a rare result = 20% × rare units ÷ all units; 80% where parts are
-  fitted together (a head on a shaft). Fuel counts as no unit. A tier comes out as
+  fitted together (cloth and thread). Fuel counts as no unit. A tier comes out as
   it went in, or not at all.
+- **The one part** (ticket 0789). Where parts are fitted together and the job takes exactly
+  one unit of the part whose rarity the product keeps, that part's tier passes for certain:
+  a Rare head on a plain shaft makes a Rare pickaxe, a Masterwork head a Masterwork. So does
+  the band of a ring with a stone. Other rare units still count by their share: a better one
+  may bring its own tier, and a Rare shaft alone is no certainty. Where the job takes more
+  than one unit of the part (a mail shirt's links), all go by share.
 - A try that fails keeps the rare units and is made again. Out of plain
   material or a tool, it stops and they stay.
 - Rare or not, the job teaches more and turns out better:
@@ -418,6 +425,15 @@ three weeks for a fighter. Used on a single thing that isn't locked, it makes it
 rarer for certain, and is used up. It goes up to **Masterwork** (`raise_to` in the
 tuning), so that a Fabled thing comes from luck alone. It is never sold, and the bank
 asks before one is used.
+
+**Sure material** (tickets 0765 and 0782 to 0787). One unit of it stands for one ordinary unit
+in a recipe that makes a single thing, one a job. The thing is Rare for certain, a Masterwork 1
+time in 32 and a Fabled 1 in 400, whatever the difficulty. A miss keeps it. It is taken only
+when the player picks it, needs no bank slot, and "Select All Shown" leaves it out. There are three:
+
+- the **prime hide**, for leather, from a trail (`progression.md` §8);
+- the **pure lump**, for a metal lump or mail links, from a pure seam;
+- the **clear heartwood**, for a log or plank, from an old tree (`wood.md` §3).
 
 ## 8. Stations
 

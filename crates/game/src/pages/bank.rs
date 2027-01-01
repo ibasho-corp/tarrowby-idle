@@ -60,7 +60,7 @@ use super::follow::{self, Follow, Now};
 use super::in_use::{self, UseView};
 use super::kept::{self, Kept};
 use super::search::{CLEAR_SEARCH, SearchBox};
-use super::{gear_facts, rough, tool_pick};
+use super::{Place, gear_facts, rough, tool_pick};
 use crate::fmt::Fmt;
 use crate::pages::almanac::links;
 use crate::shell::asks::{self, Loss};
@@ -170,6 +170,8 @@ pub enum Do {
     Wear,
     /// Shows the recipes it goes in, for a rare thing.
     Use,
+    /// Goes to where more of it comes from, for a sure material.
+    Source,
     /// Drinks one, for a blood draught.
     Drink,
     /// Uses a wishbone on it, for a single thing one can make rarer.
@@ -239,6 +241,9 @@ impl Do {
         }
         if h.rarity != Rarity::Common && super::rares::goes_in(sim, h.holding) {
             all.push(Do::Use);
+        }
+        if sure_source(sim, h.item).is_some() {
+            all.push(Do::Source);
         }
         if def.draught.is_some() {
             all.push(Do::Drink);
@@ -383,6 +388,9 @@ pub struct SlotView {
     /// Where "Better one" goes, for a free tool.
     #[serde(skip)]
     pub better: Option<Intent>,
+    /// Where more of it comes from, for a sure material.
+    #[serde(skip)]
+    pub source: Option<Intent>,
     /// The most bundles that can be made of it.
     #[serde(skip)]
     pub to_bundle: u32,
@@ -1397,6 +1405,7 @@ fn do_key(what: Do, locked: bool, auto_eat: bool) -> &'static str {
         Do::Better => "bank.better",
         Do::Wear => "bank.wear",
         Do::Use => "find.use",
+        Do::Source => "away.go",
         Do::Drink => "bank.drink",
         Do::Raise => "bank.raise",
         Do::Pick => "bank.use_tool",
@@ -1447,9 +1456,14 @@ pub fn command(what: Do, slot: &SlotView) -> Option<Command> {
             BankCmd::BreakUp { key, count: 1 }
         }
         // The last three ask how many.
-        Do::Upgrade | Do::Better | Do::Use | Do::Pick | Do::Bundle | Do::SellSome | Do::BreakUp => {
-            return None;
-        }
+        Do::Upgrade
+        | Do::Better
+        | Do::Use
+        | Do::Source
+        | Do::Pick
+        | Do::Bundle
+        | Do::SellSome
+        | Do::BreakUp => return None,
         Do::Drink => {
             let Holding::Stack(key) = holding else {
                 return None;
@@ -1748,6 +1762,7 @@ fn full_slot(
             .other(sim, h.holding)
             .map(|(kind, item)| tool_pick::for_all(sim, kind, item)),
         better: rough::Offer::of(sim, h.item).and_then(|offer| offer.way(sim)),
+        source: sure_source(sim, h.item).map(|place| super::workbench::visit(&place)),
         // Worked out for the slots that can be pressed, not for all in sight.
         to_bundle: if picks(ui.room(), h) {
             let most = shown.offer(sim).map_or(0, |offer| offer.most());
@@ -1787,6 +1802,7 @@ pub(super) fn slot_view(sim: &Sim, ui: &UiState, h: &Held, text: &Text<'_>, fmt:
         item_id: h.item,
         pick: None,
         better: None,
+        source: None,
         icon: IconRef::new(def.icon.clone()),
         bundles: h.bundles.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
         count: match h.holding {
@@ -2015,6 +2031,11 @@ fn buttons(
                 (Some(offer), Do::Bundle) => to_bundle(offer),
                 (_, Do::SellOne) if h.bundles.is_some() => text.get("bank.sell_bundle"),
                 (_, Do::Lock) if h.copies.is_some() && h.count > 1 => text.get("bank.lock_one"),
+                (_, Do::Source) => {
+                    let page = sure_source(sim, h.item);
+                    let page = page.map_or_default(|place| super::need::place_name(&place, text));
+                    text.ctx().text_with("away.go", &[("page", &page)])
+                }
                 _ => text.get(do_key(what, h.locked, food == Some(true))),
             },
             enabled: match what {
@@ -2029,6 +2050,7 @@ fn buttons(
                 | Do::AutoEat
                 | Do::Upgrade
                 | Do::Better
+                | Do::Source
                 | Do::Pick
                 | Do::BreakUp => true,
                 Do::Drink | Do::Raise => !h.locked,
@@ -2045,6 +2067,12 @@ fn buttons(
             ),
         })
         .collect()
+}
+
+/// Where more of `item` comes from, if it is a sure material.
+fn sure_source(sim: &Sim, item: ItemId) -> Option<Place> {
+    let sure = rules::rarity::sure::is_sure(&sim.content, item);
+    sure.then(|| super::source(sim, &[item])).flatten()
 }
 
 /// The units of `h` by quality band, `picked` lit; none when they are all in
@@ -2392,6 +2420,9 @@ fn act(view: &BankView, ui: &mut UiState, slot: &SlotView, what: Do) -> Vec<Inte
     }
     if what == Do::Better {
         return slot.better.clone().into_iter().collect();
+    }
+    if what == Do::Source {
+        return slot.source.clone().into_iter().collect();
     }
     if what == Do::Pick {
         return slot.pick.clone().into_iter().collect();

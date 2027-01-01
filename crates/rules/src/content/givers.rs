@@ -10,9 +10,11 @@ use super::kinds::action::{ActionDef, ActionKind, Input};
 use super::kinds::loot::LootDef;
 use super::kinds::shop::Give;
 use crate::combat::{self, spawn};
+use crate::grove;
 use crate::ids::{ActionId, AreaId, CasketId, CreatureId, CropId, ItemId, LootId, ShopId};
 use crate::loot;
 use crate::units::{Chance, Mult, mul_div};
+use crate::veins;
 
 /// The thousandths of one unit.
 pub const ONE: u64 = 1_000;
@@ -80,7 +82,8 @@ impl Share {
     };
 
     /// `count` as often as `chance`.
-    fn of((least, most): (u32, u32), chance: Chance) -> Share {
+    #[must_use]
+    pub fn of((least, most): (u32, u32), chance: Chance) -> Share {
         let one = |n: u32| u64::from(n) * u64::from(chance.0);
         // A wrong content file may have them the other way round.
         let (least, most) = (least.min(most), least.max(most));
@@ -323,13 +326,28 @@ pub(super) fn of(content: &Content) -> Givers {
             let own = !present || content.only_sold.contains(&output.item);
             push(output.item, Giver::Work { action, own }, share, false);
         }
-        // Looking after a field or a herd is not done for what turns up at it.
-        let own = def.only_finds() && def.kind != ActionKind::Tend;
+        // Looking after a field or a herd is not done for what turns up at it, nor is a
+        // trail followed for its small finds.
+        let own = def.only_finds() && def.kind != ActionKind::Tend && def.trail.is_none();
         for (item, share) in finds {
             push(item, Giver::Work { action, own }, share, false);
         }
+        // A searched vein may be a pure seam: told at the level from which they come.
+        if let (Some(mine), Some(lump)) = (def.seeks, content.tuning.seams.item) {
+            let chance = veins::first_seam(content, mine);
+            let share = Share::of((1, 1), chance);
+            push(lump, Giver::Work { action, own: false }, share, false);
+        }
         if let Some(heart) = def.tree.as_ref().and_then(|t| t.heart) {
             push(heart, Giver::Tree(action), Share::ONE, false);
+        }
+        if let Some((clear, chance)) = grove::clear_odds(content, action) {
+            let share = Share::of((1, 1), chance);
+            push(clear, Giver::Tree(action), share, false);
+        }
+        if let Some((signs, leaves)) = def.trail {
+            let share = Share::of((1, 1), Chance(Chance::ONE.0 / signs));
+            push(leaves, Giver::Work { action, own: true }, share, false);
         }
     }
     for (id, crop) in content.crops.iter() {

@@ -254,6 +254,162 @@ fn care_is_worth_quality_and_heartwood() {
     assert_eq!(of(3, true), (52, 705, 2, 2));
 }
 
+/// The content of [`build`], whose old trees may give a clear heart, one in `wait` of age: a
+/// birch is old at three minutes, an oak at six.
+fn clear_content(wait: &str) -> Arc<Content> {
+    let clear = format!("heart: \"heart\", clear: (\"clear\", \"{wait}\")");
+    let wood = WOOD.replace("heart: \"heart\"", &clear);
+    let more = r#"(
+        items: [(id: "clear", stack: true, sure_for: ["board"], weight: "9g", value: "0.09c", icon: "h"),
+                (id: "board", stack: true, tags: ["board"], weight: "9g", value: "0.01c", icon: "b"),
+                (id: "box", weight: "1kg", value: "0.09c", icon: "b")],
+        actions: [
+            (id: "cut_board", skill: "carpentry", kind: Make, tab: "saw", time: "5s", difficulty: "0",
+             base_gain: "0.05", inputs: [Item(item: "log_oak")], outputs: [(item: "board")]),
+            (id: "make_box", skill: "carpentry", kind: Make, tab: "saw", time: "5s", difficulty: "0",
+             base_gain: "0.05", inputs: [Item(item: "board")], outputs: [(item: "box")]),
+        ],
+        text: {"item.clear": "Clear heart", "item.clear.about": "Hard.", "item.board": "Board",
+               "item.board.about": "A board.", "item.box": "Box", "item.box.about": "A box.",
+               "action.cut_board": "Board", "action.make_box": "Box"},
+    )"#;
+    let files = [("tiny.ron", TINY), ("wood.ron", &wood), ("more.ron", more)];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")))
+}
+
+/// A world of [`clear_content`] with a birch at the first place, planted `age` minutes ago.
+fn clear_sim(seed: u64, wait: &str, (age, tended): (u64, u8)) -> Sim {
+    let mut sim = Sim::new(clear_content(wait), seed);
+    for p in &mut sim.world.skills {
+        *p = Pts::points(60);
+    }
+    sim.world.now = Steps(age * 3_600);
+    let wood = action(&sim, "grow_birch");
+    sim.world.grove.places = vec![grove::Place {
+        wood: None,
+        old: age >= 3,
+        tree: Some(grove::Tree {
+            wood,
+            planted: Steps(0),
+            tended,
+        }),
+    }];
+    sim
+}
+
+#[test]
+fn only_an_old_tree_tended_three_times_may_give_a_clear_heart() {
+    let odds = |wait: &str, tended, old| {
+        let sim = clear_sim(1, wait, (3, tended));
+        let tree = sim.world.grove.places[0].tree.unwrap();
+        let level = (Pts::points(60), Pts::points(60));
+        let clear = grove::gives(&sim.content, &tree, old, level).clear;
+        clear.map(|(item, chance)| (item == crate::item(&sim, "clear"), chance.0))
+    };
+    // Three minutes of twelve; certain at most.
+    assert_eq!(odds("12m", 3, true), Some((true, 250_000_000)));
+    assert_eq!(odds("1m", 3, true), Some((true, 1_000_000_000)));
+    assert_eq!(odds("12m", 2, true), None);
+    assert_eq!(odds("12m", 3, false), None);
+    let content = clear_content("12m");
+    let chance = |name: &str| {
+        let (wood, _) = content.actions.find(name).unwrap();
+        grove::clear_odds(&content, wood).unwrap().1.0
+    };
+    assert_eq!(chance("grow_oak"), 2 * chance("grow_birch"), "its age");
+
+    // Felled: a young one never, an old one whatever it was tended before, as the round
+    // makes that up first; one left standing for long has no better chance.
+    let felled = |age, tended, seed| {
+        let mut sim = clear_sim(seed, "12m", (age, tended));
+        see_to(&mut sim);
+        assert!(sim.world.grove.places.iter().all(|p| p.tree.is_none()));
+        held(&sim, "clear")
+    };
+    assert_eq!((0..40).map(|seed| felled(2, 3, seed)).sum::<u64>(), 0);
+    for (age, tended) in [(3, 3), (3, 0), (300, 3)] {
+        let all: u64 = (0..200).map(|seed| felled(age, tended, seed)).sum();
+        assert!((30..=70).contains(&all), "{all} of 200 at {age} minutes");
+    }
+}
+
+#[test]
+fn a_clear_heart_is_a_rare_unit_beside_the_rest_and_needs_no_room() {
+    let mut sim = clear_sim(2, "3m", (3, 3));
+    // Logs, hearts and cuttings have a stack to go to, and there is no slot besides.
+    sim.world.bank.slots = 0;
+    see_to(&mut sim);
+    let clear = item(&sim, "clear");
+    let there: Vec<_> = sim.world.bank.stacks_of(clear).collect();
+    assert_eq!((there.len(), there[0].1.count), (1, 1));
+    assert_eq!(there[0].0.rarity, rules::state::Rarity::Rare);
+    let heart = item(&sim, "heart");
+    let hearts = sim.world.bank.hold.iter().filter(|(k, _)| k.item == heart);
+    assert_eq!(hearts.map(|(_, s)| s.count).sum::<u64>(), 2, "as ever");
+    assert!(sim.world.bank.hold.iter().all(|(k, _)| k.item != clear));
+}
+
+#[test]
+fn clear_hearts_are_the_same_away_and_live_and_over_a_save() {
+    let mut live = clear_sim(5, "6m", (3, 3));
+    for place in 0..4 {
+        wish(&mut live, place, "grow_birch", true);
+    }
+    give(&mut live, "cutting_birch", 20, 30);
+    let content = Arc::clone(&live.content);
+    let mut away = live.clone();
+    for _ in 0..12 {
+        if live.check(&start(&live, "tend_grove", Until::Due)).is_ok() {
+            for sim in [&mut live, &mut away] {
+                let round = start(sim, "tend_grove", Until::Due);
+                run(sim, &round);
+            }
+        }
+        pass(&mut live, 77);
+        // A save in between, of trees as older saves have them: it names no clear heart.
+        let text = text_of(&live, &save::SaveMeta::default());
+        live = save::from_text(Arc::clone(&content), &text).unwrap().0;
+        pass(&mut live, 223);
+        run(&mut away, &Command::Away { seconds: 300 });
+        while away.world.away.is_some() {
+            run(&mut away, &Command::CatchUp { steps: 1_234 });
+        }
+        assert_eq!(live.hash(), away.hash());
+    }
+    assert!(held(&live, "clear") > 2, "{}", held(&live, "clear"));
+}
+
+#[test]
+fn a_save_from_before_clear_hearts_loads_the_same() {
+    // Written by a content without them, its trees and its heartwood are all there.
+    let mut old = busy(4);
+    give(&mut old, "heart", 7, 30);
+    old.world.activity = Activity::Idle;
+    let text = text_of(&old, &save::SaveMeta::default());
+    let (now, ..) = save::from_text(clear_content("12m"), &text).unwrap();
+    assert_eq!(held(&now, "heart"), 7);
+    let trees = |sim: &Sim| {
+        let places = sim.world.grove.places.iter();
+        let trees = places.map(|p| (p.old, p.tree.map(|t| (t.planted, t.tended))));
+        trees.collect::<Vec<_>>()
+    };
+    assert!(trees(&now).iter().any(|(_, tree)| tree.is_some()));
+    assert_eq!(trees(&now), trees(&old));
+}
+
+#[test]
+fn what_a_tree_gives_by_chance_must_be_a_sure_material() {
+    let plain = WOOD.replacen("heart: \"heart\"", "clear: (\"heart\", \"12m\")", 1);
+    let files = [("tiny.ron", TINY), ("wood.ron", &plain)];
+    let files = files.map(|(path, text)| ContentFile { path, text });
+    let errors = format!("{:?}", Content::build(&files).unwrap_err());
+    assert!(
+        errors.contains("comes from old trees, and needs a `sure_for`"),
+        "{errors}"
+    );
+}
+
 #[test]
 fn a_changed_wish_waits_for_the_tree_and_a_lacking_cutting_is_passed_by() {
     let mut sim = sim();

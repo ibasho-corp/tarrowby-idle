@@ -61,7 +61,8 @@ use crate::state::{
 };
 use crate::units::{BANDS, Band, Coins, Power, Pts, Ql, Steps, Worth, apply_mults};
 use crate::{
-    draughts, farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, veins, work,
+    draughts, farm, ghosts, grove, hunt, medicine, pets, rarity, roads, shelf, tales, trail, veins,
+    work,
 };
 
 use super::LoadNotes;
@@ -426,6 +427,9 @@ pub struct WorldDto {
     /// Veins found.
     #[serde(default, skip_serializing_if = "is_default")]
     pub veins: veins::VeinsDto,
+    /// The signs found on each trail.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub trails: trail::TrailsDto,
     /// Ghost hunting.
     #[serde(default, skip_serializing_if = "is_default")]
     pub ghosts: ghosts::GhostsDto,
@@ -1560,6 +1564,7 @@ impl WorldDto {
             "medicine_pick" | "medicine_on" => medicine::adopt(&mut self.medicine, kind, id, text),
             _ => {
                 veins::adopt(&mut self.veins, kind, id, text)
+                    || trail::adopt(&mut self.trails, kind, id, text)
                     || projects::adopt(&mut self.projects, kind, id, text)
                     || hunt::adopt(&mut self.hunt, kind, id, text)
                     || ranch::adopt(&mut self.ranch, kind, id, text)
@@ -1671,6 +1676,7 @@ impl SavePart for World {
             hunt: self.hunt.to_dto(content),
             grove: self.grove.to_dto(content),
             veins: self.veins.to_dto(content),
+            trails: self.trails.to_dto(content),
             ghosts: self.ghosts.to_dto(content),
             roads: self.roads.to_dto(content),
             shelf: self.shelf.to_dto(content),
@@ -1721,8 +1727,7 @@ impl SavePart for World {
             }
         }
         world.coins = Coins(dto.coins);
-        let waits = dto.back.into_iter().chain(dto.behind);
-        let (activity, waiting) = doing(dto.activity, waits, load);
+        let (activity, waiting) = doing(dto.activity, dto.back.into_iter().chain(dto.behind), load);
         world.activity = activity;
         world.gathering = gathering_from(dto.gathering, load);
         world.next_foe = Steps(dto.next_foe);
@@ -1776,6 +1781,7 @@ impl SavePart for World {
         }
         world.grove = grove::Grove::from_dto(dto.grove, load);
         world.veins = veins::Veins::from_dto(dto.veins, load);
+        world.trails = trail::Trails::from_dto(dto.trails, load);
         world.ghosts = ghosts::Ghosts::from_dto(dto.ghosts, load);
         world.roads = roads::Roads::from_dto(dto.roads, load);
         world.shelf = shelf::Shelf::from_dto(dto.shelf, load);

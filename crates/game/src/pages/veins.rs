@@ -12,7 +12,9 @@ use rules::{ActionId, Chance, Command, Ql, Sim, gear, veins};
 use serde::Serialize;
 
 use super::cards::CardView;
-use super::refusal_text;
+use super::need::{self, NeedView, Want};
+use super::tool_pick::skill_name;
+use super::{refusal_text, running};
 use crate::fmt::Fmt;
 use crate::pages::almanac::links;
 use crate::shell::intent::Intent;
@@ -82,6 +84,63 @@ pub struct RockView {
     /// How long ago the vein mined now was uncovered, in steps, while its
     /// first ore is still in it.
     pub fresh: Option<u32>,
+}
+
+/// What a card says of pure seams (ticket 0782).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct PureView {
+    /// The chance of one, the level from which they come, or what the last ore of this
+    /// one brings.
+    pub text: String,
+    /// What a pure seam brings, with its book once one may come.
+    pub icon: IconRef,
+    /// The mark of an open pure seam; empty on a search.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// What the last ore of an open one brings, and where more is had, while it is mined:
+    /// only then is its card shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lump: Option<NeedView>,
+}
+
+/// What the card of `action` says of pure seams: that of a search for metal, and that of
+/// an open vein that is one.
+// check-text: not a data name, text keys
+pub fn pure(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option<PureView> {
+    let content = &sim.content;
+    let lump = content.tuning.seams.item?;
+    let icon = links::item_icon(sim, lump);
+    let ctx = text.ctx();
+    if veins::at(&sim.world, action).is_some_and(|vein| vein.pure) {
+        let lump = need::plain(sim, Want::Item(lump), false, text);
+        return Some(PureView {
+            text: ctx.text_with("rock.pure_last", &[("item", &lump.name)]),
+            icon,
+            mark: text.get("rock.pure"),
+            lump: running(sim)
+                .is_some_and(|(a, _)| a == action)
+                .then_some(lump),
+        });
+    }
+    let def = content.actions.get(action);
+    let mine = def.seeks.filter(|&mine| veins::has_seams(content, mine))?;
+    let Some(odds) = veins::seam_odds(content, &sim.world, mine) else {
+        // The page has Mining's work too, so it says whose level. There is no room for more.
+        let skill = skill_name(content, def.skill, text);
+        let level = content.tuning.seams.from;
+        let words = [("skill", &skill as _), ("level", &level as _)];
+        return Some(PureView {
+            text: ctx.text_with("rock.pure_from", &words),
+            icon: IconRef { book: None, ..icon },
+            ..PureView::default()
+        });
+    };
+    Some(PureView {
+        text: ctx.text_with("rock.pure_chance", &[("chance", &fmt.chance(odds.0))]),
+        icon,
+        ..PureView::default()
+    })
 }
 
 /// The steps since the vein of `action` was uncovered, while nothing was taken
@@ -170,7 +229,12 @@ pub fn build(sim: &Sim, cards: &[CardView], text: &Text<'_>, fmt: &Fmt) -> Optio
         Some(OreRow {
             id: id.0,
             card,
-            name: ore_name(sim, def, text),
+            name: match ore_name(sim, def, text) {
+                ore if vein.is_some_and(|v| v.pure) => {
+                    ctx.text_with("rock.pure_ore", &[("ore", &ore)])
+                }
+                ore => ore,
+            },
             icon: links::work_icon(sim, id),
             text: words,
             found: if found > 0 {
@@ -246,4 +310,79 @@ pub fn starts_at(sim: &Sim, action: ActionId) -> ActionId {
     let vein = sim.content.actions.get(action).vein.as_ref();
     let shut = vein.filter(|_| veins::at(&sim.world, action).is_none());
     shut.map_or(action, |v| v.of)
+}
+
+#[cfg(test)]
+mod tests {
+    use rules::units::Pts;
+
+    use super::*;
+
+    /// The card of `name` in a world of the game's own content at `level` of Prospecting,
+    /// with a pure seam of gold open or not.
+    fn pure_on(name: &str, level: u32, open: bool) -> Option<PureView> {
+        let game = crate::game();
+        let content = game.data().unwrap_or_else(|e| panic!("{e:?}")).own;
+        let mut sim = Sim::new(content, 1);
+        let find = |name: &str| sim.content.actions.find(name).map(|(id, _)| id);
+        let (action, gold) = (find(name).unwrap(), find("mine_gold").unwrap());
+        for name in ["mining", "prospecting"] {
+            let (skill, _) = sim.content.skills.find(name).unwrap();
+            sim.world.skills[usize::from(skill.0)] = Pts::points(level);
+        }
+        if open {
+            let vein = veins::Vein {
+                cap: Ql(60 * Ql::SCALE),
+                left: 7,
+                size: 30,
+                pure: true,
+            };
+            sim.world.veins.open.insert(gold, vein);
+            let (pickaxe, _) = sim.content.items.find("pickaxe").unwrap();
+            let content = sim.content.clone();
+            sim.world.grant(&content, pickaxe, 1, Ql(50 * Ql::SCALE));
+            let mine = Command::Start {
+                action: gold,
+                target: None,
+                until: rules::state::Until::Forever,
+            };
+            sim.apply_to(&mine, &mut rules::event::Discard).unwrap();
+        }
+        let ctx = game.ctx().unwrap_or_else(|e| panic!("{e:?}"));
+        let text = Text::over(&ctx, &sim.content.text);
+        let fmt = Fmt::of(text.ctx());
+        super::super::cards::card(&sim, action, &text, &fmt)?.pure
+    }
+
+    #[test]
+    fn the_cards_say_what_there_is_to_know_of_pure_seams() {
+        // This needs the private files' things.
+        if !crate::has_private_files() {
+            return;
+        }
+        let low = pure_on("prospect_gold", 91, false).unwrap();
+        assert_eq!(low.text, "Pure seam: Prospecting 92");
+        assert!(low.icon.book.is_none() && low.lump.is_none());
+
+        let high = pure_on("prospect_gold", 92, false).unwrap();
+        assert!(high.text.starts_with("Pure seam ") && high.text.ends_with('%'));
+        assert!(high.icon.book.is_some() && high.mark.is_empty());
+
+        let seam = pure_on("mine_gold", 92, true).unwrap();
+        assert_eq!(seam.mark, "Pure seam");
+        let lump = seam.lump.unwrap();
+        assert!(seam.text.contains(&lump.name) && lump.want == "item.pure_lump");
+        // The link leads to the searches.
+        let from = lump.source.unwrap();
+        assert!(from.action.starts_with("prospect_"), "{from:?}");
+
+        // No other card says any of it.
+        for (name, level) in [
+            ("mine_gold", 99),
+            ("prospect_marble", 99),
+            ("prospect_pit_coal", 99),
+        ] {
+            assert_eq!(pure_on(name, level, false), None, "{name}");
+        }
+    }
 }

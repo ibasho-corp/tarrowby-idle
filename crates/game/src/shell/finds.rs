@@ -15,7 +15,7 @@ use rules::away::AwayReport;
 use rules::event::Event;
 use rules::hunt::camps::CampEvent;
 use rules::ids::ItemId;
-use rules::rarity::{How, pass};
+use rules::rarity::{How, pass, sure};
 use rules::state::Rarity;
 use rules::state::singles::address;
 use rules::{Holding, Sim};
@@ -98,7 +98,7 @@ impl Finds {
                     tier,
                     item,
                     instance,
-                    how: How::Luck | How::Passed | How::Raised,
+                    how: How::Luck | How::Passed | How::Raised | How::Sure,
                 } => (tier, item, instance),
                 Event::Camp(CampEvent::Prize { item }) => {
                     let made = events.iter().find_map(|e| match e {
@@ -162,7 +162,16 @@ impl Finds {
             instance: find.instance,
             how: How::Luck,
         });
-        self.events(&events.collect::<Vec<_>>(), sim, quiet);
+        let content = &sim.content;
+        let sure = report.got.keys();
+        let sure = sure.filter(|key| sure::is_sure(content, key.item));
+        let sure = sure.map(|key| Event::Rarity {
+            tier: key.rarity,
+            item: key.item,
+            instance: None,
+            how: How::Sure,
+        });
+        self.events(&events.chain(sure).collect::<Vec<_>>(), sim, quiet);
     }
 
     /// Forgets the first.
@@ -273,6 +282,8 @@ pub fn view(found: &Found, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> FindView {
         name: name(sim, found.item, found.tier, text),
         line: match found.tier {
             Rarity::Common => text.get("camp.prize_line"),
+            // Its own words are too long for the card.
+            _ if sure::is_sure(content, found.item) => text.get("rare.sure"),
             tier => rares::does(sim, found.item, tier, text, fmt).unwrap_or_default(),
         },
         buttons,

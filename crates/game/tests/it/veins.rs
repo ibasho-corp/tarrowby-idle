@@ -65,6 +65,7 @@ fn before(sim: &Sim) -> u64 {
         cap: Ql(40 * Ql::SCALE),
         left: 9,
         size: 9,
+        pure: false,
     };
     sim.world.veins.open.insert(iron, vein);
     let plan = some(sim.plan(iron, None).ok());
@@ -127,6 +128,7 @@ fn no_vein_of_the_game_leads_to_another() {
             cap: Ql(40 * Ql::SCALE),
             left: 9_999,
             size: 9_999,
+            pure: false,
         };
         sim.world.veins.open.insert(ore, vein);
         sim.world.veins.found.insert(ore, 1);
