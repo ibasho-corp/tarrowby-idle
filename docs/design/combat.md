@@ -135,7 +135,7 @@ Passive moves at Fighting thresholds (our names) [tune]:
 |---|---|
 | Health | 100 (+0.3% per Might point above 10) |
 | Wounds | taken by damage kind: blunt hits, cuts, stabs, bites, fire, frost (some creatures add venom over time) |
-| Natural healing | 4 wounds a minute, in a fight too. **Worse wounds heal slower** (ticket 0773): up to 50 wounds 15% faster than that, from 50 to 70 15% slower, over 70 40% slower |
+| Natural healing | 4 wounds a minute, in a fight too. **Worse wounds heal slower** (ticket 0773): 15% faster than that with 50 wounds or fewer, 15% slower with up to 70, 40% slower beyond |
 | Dressings (Homestead phase) | auto-applies a healing cover when wounds pass a line you set; heals 10-30 by cover QL and Healing; trains Healing |
 | Retreat line | **30 to 99** wounds, as the player picks, with 50, 70 and 90 suggested; 70 at first, and always against a great beast: you step back, heal to 20, and go on by yourself |
 | Healing in a rest | twice as fast; a meal's Protein adds up to three times more: about 6 min 15 s from 70 to 20 with no food, 3 min 10 s on a meal of half Protein |
