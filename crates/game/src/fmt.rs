@@ -180,6 +180,20 @@ impl Fmt {
         format!("{}{mark}{:02}{pct}", hundredths / 100, hundredths % 100)
     }
 
+    /// A chance to the nearest tenth of a percent (`96.6%`): for some that make up
+    /// certainty together.
+    pub fn chance_of_all(&self, ppb: u32) -> String {
+        let tenth = CHANCE_SCALE / 1_000;
+        let tenths = (ppb.min(CHANCE_SCALE) + tenth / 2) / tenth;
+        format!(
+            "{}{}{}{}",
+            tenths / 10,
+            self.decimal,
+            tenths % 10,
+            self.percent
+        )
+    }
+
     /// What is made in an hour, from thousandths: whole numbers, and two decimals
     /// under one (`0.42`), `<0.01` for less than that but some.
     pub fn an_hour(&self, milli: u64) -> String {

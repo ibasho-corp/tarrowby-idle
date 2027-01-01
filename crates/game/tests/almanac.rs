@@ -22,9 +22,12 @@ use rules::gear::Work;
 use rules::ids::{AnimalId, TagId};
 use rules::ranch::work::has;
 use rules::ranch::{Animal, DEN};
+use rules::rarity::sure;
 use rules::roads::Laid;
-use rules::state::{Rarity, StackKey};
-use rules::{Command, Content, Holding, ItemId, Mult, Ql, Sim, bank_cmd, bundle, fires, mods};
+use rules::state::{Rarity, StackKey, Until};
+use rules::{
+    ActionId, Command, Content, Holding, ItemId, Mult, Pts, Ql, Sim, bank_cmd, bundle, fires, mods,
+};
 use serde_json::Value;
 use shuyi::core::TurnRules;
 use shuyi::prelude::Ctx;
@@ -536,7 +539,8 @@ fn holding(content: &Arc<Content>, item: ItemId, (count, ql): (u64, Ql)) -> (Sim
     sim.world.bank.slots = u16::MAX;
     sim.world.bank.stacks.clear();
     sim.world.bank.instances.clear();
-    let key = sim.world.bank.put(item, Rarity::Common, count, ql);
+    let rarity = sure::lies_as(content, item, Rarity::Common);
+    let key = sim.world.bank.put(item, rarity, count, ql);
     (sim, key)
 }
 
@@ -609,6 +613,35 @@ fn the_prices_are_what_the_bank_pays() {
         (sold > 0 && bundled > 0) || !game::has_private_files(),
         "{sold} {bundled}"
     );
+}
+
+/// A sure material is always a Rare unit: its page has the price of one of those, sold by
+/// itself, and no bundles.
+#[test]
+fn a_sure_material_is_priced_as_the_rare_unit_it_is() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let (text, fmt) = (Text::over(&ctx, &content.text), Fmt::of(&ctx));
+    let sures = content.items.iter().map(|(item, _)| item);
+    let sures: Vec<_> = sures.filter(|item| sure::is_sure(content, *item)).collect();
+    assert!(sures.len() == 3 || !game::has_private_files());
+    for item in sures {
+        let name = &content.items.get(item).id;
+        let table = prices::sells(&fresh(content), item, &text, &fmt);
+        let steps: Vec<_> = table.rows.iter().map(|r| r.ql / Ql::SCALE).collect();
+        assert_eq!(steps, [20, 40, 60, 80, 100], "{name}");
+        assert_eq!(table.bundle, None, "{name}");
+        for row in &table.rows {
+            assert_eq!((row.count, row.bundle), (1, false), "{name}");
+            let (mut sim, key) = holding(content, item, (1, Ql(row.ql)));
+            assert_eq!(key.rarity, Rarity::Rare, "{name}");
+            let before = sim.world.coins.0;
+            let what = Holding::Stack(key);
+            let done = sim.apply(&Command::Bank(BankCmd::Sell { what, count: 1 }));
+            assert!(done.is_ok(), "{name}: {done:?}");
+            assert_eq!(sim.world.coins.0 - before, row.pays.copper, "{name}");
+        }
+    }
 }
 
 #[test]

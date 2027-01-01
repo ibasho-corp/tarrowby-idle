@@ -110,6 +110,10 @@ levels, the limits are:
   it may stand outside the steps above; so do rare finds.
 - The best foe of a place brings about a third of the best work or more by its plain drops. That is played out by
   hand when foes or drops change, not in the test. The crags don't reach it yet.
+- The dearest thing a **sure material** makes Rare for certain (`quality.md` §7) earns at most 85% of the best
+  work, over the hours one unit takes at the best pace (ticket 0788), with the tool or ring fitted
+  from a part it made Rare counted too (ticket 0789). If it passes that, the wait for the material
+  grows, and no price falls. At 99 a pure lump brings about 20%, a prime hide and a clear heartwood about 6% each.
 - Searching for star sapphires and cutting them each earn a third to a half of the best work at 80, where they open.
 - Healing always pays, somewhere in the middle, with no limit of its own.
 - The limits and the list are in `balance/targets.ron` (`spread`), and the test `crates/game/tests/prices.rs` fails

@@ -289,6 +289,9 @@ pub struct RawTree {
     /// The heart of an old one that was well tended.
     #[serde(default)]
     pub heart: Option<String>,
+    /// The sure material such a tree may give too, and how much age brings one.
+    #[serde(default)]
+    pub clear: Option<(String, Dec<Steps>)>,
     /// How long it takes to be grown; three times that and it is old.
     pub grows: Dec<Steps>,
 }
@@ -300,6 +303,8 @@ pub struct TreeDef {
     pub log: ItemId,
     /// The heart of an old one that was well tended.
     pub heart: Option<ItemId>,
+    /// The sure material such a tree may give too, and how much age brings one.
+    pub clear: Option<(ItemId, Steps)>,
     /// How long it takes to be grown, in steps (1 or more).
     pub grows: u32,
 }
@@ -416,6 +421,10 @@ pub struct RawAction {
     /// For a `Grow`: the tree it is.
     #[serde(default)]
     pub tree: Option<RawTree>,
+    /// For a trail: how many signs it has, and the item at its end
+    /// (`crate::trail`).
+    #[serde(default)]
+    pub trail: Option<(u32, String)>,
 }
 
 /// An action, built and resolved to dense ids.
@@ -492,11 +501,13 @@ pub struct ActionDef {
     pub seeks: Option<ActionId>,
     /// For a `Grow`: the tree it is.
     pub tree: Option<TreeDef>,
+    /// For a trail: how many signs it has (1 or more), and the item at its end.
+    pub trail: Option<(u32, ItemId)>,
 }
 
 impl ActionDef {
     /// Every item a success can give: its outputs, then what its `extra`
-    /// table holds.
+    /// table holds, then what lies at the end of its trail.
     pub fn gives<'a>(&'a self, content: &'a Content) -> impl Iterator<Item = ItemId> + 'a {
         let finds = self.extra.map(|t| content.loot.get(t));
         let rows = finds
@@ -506,15 +517,26 @@ impl ActionDef {
             .iter()
             .map(|o| o.item)
             .chain(rows.map(|r| r.item))
+            .chain(self.trail.map(|(_, leaves)| leaves))
     }
 
     /// Whether an attempt uses up `item`, by itself or as one of a kind.
     #[must_use]
     pub fn uses_up(&self, content: &Content, item: ItemId) -> bool {
-        self.inputs.iter().any(|input| match input {
-            Input::Item { item: own, .. } => *own == item,
-            Input::Tag { tag, .. } => content.items.get(item).tags.contains(tag),
-        })
+        self.units_of(content, item) > 0
+    }
+
+    /// How many units of `item` it can use up: the counts of the inputs it fits, summed.
+    #[must_use]
+    pub fn units_of(&self, content: &Content, item: ItemId) -> u32 {
+        let counts = self.inputs.iter().map(|input| match input {
+            Input::Item {
+                item: own, count, ..
+            } if *own == item => *count,
+            Input::Tag { tag, count, .. } if content.items.get(item).tags.contains(tag) => *count,
+            _ => 0,
+        });
+        counts.fold(0, u32::saturating_add)
     }
 
     /// Whether what it brings is all in its `extra` table: a walk or a
@@ -530,7 +552,10 @@ impl ActionDef {
     /// (`crate::work::ended`). A vein runs out, but its rock doesn't.
     #[must_use]
     pub fn gathers(&self) -> bool {
-        let brings = !self.outputs.is_empty() || self.extra.is_some() || self.seeks.is_some();
+        let brings = !self.outputs.is_empty()
+            || self.extra.is_some()
+            || self.seeks.is_some()
+            || self.trail.is_some();
         let stored = self.herd.as_ref().is_some_and(|h| h.store.is_some());
         matches!(self.kind, ActionKind::Gather | ActionKind::Prospect)
             && brings
@@ -721,8 +746,30 @@ fn tree(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<TreeDef> {
     Some(TreeDef {
         log: cx.item(at, &tree.log),
         heart: cx.opt(at, tree.heart.as_ref(), Cx::item),
+        clear: tree
+            .clear
+            .as_ref()
+            .map(|(item, wait)| (cx.item(at, item), wait.0)),
         grows: tree.grows.0.clamp_u32().max(1),
     })
+}
+
+/// The trail of a row, which uses nothing and brings only small finds on the way.
+fn trail(raw: &RawAction, at: &Origin, cx: &mut Cx) -> Option<(u32, ItemId)> {
+    let (signs, leaves) = raw.trail.as_ref()?;
+    let gathers = raw.kind == ActionKind::Gather && raw.inputs.is_empty();
+    if !gathers || !raw.outputs.is_empty() || raw.vein.is_some() || *signs == 0 {
+        cx.error(
+            at,
+            Some("trail"),
+            format!(
+                "action `{}` is a `trail`: it must be a `Gather` with a sign or more, and \
+                 no `inputs`, `outputs` or `vein`",
+                raw.id
+            ),
+        );
+    }
+    Some(((*signs).max(1), cx.item(at, leaves)))
 }
 
 /// Builds `raw`; checks its times, counts and that a `Make` consumes
@@ -817,5 +864,6 @@ pub fn resolve(raw: &RawAction, at: &Origin, cx: &mut Cx) -> ActionDef {
         seeks: cx.opt(at, raw.seeks.as_ref(), Cx::action),
         pays: pays(raw, at, cx),
         tree: tree(raw, at, cx),
+        trail: trail(raw, at, cx),
     }
 }

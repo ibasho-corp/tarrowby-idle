@@ -75,6 +75,8 @@ woodland|cheat_skill_50,click_sidebar_woodcutting__tab_1|0.2
 woodland-running|cheat_skill_50,click_sidebar_woodcutting__tab_1__card_1|3
 grove-fresh|click_sidebar_woodcutting__tab_2|0.2
 grove|cheat_grove,click_sidebar_woodcutting__tab_2|0.2
+grove-tended|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_101__grove_200|33 33 33 33 33 33 33 33 33
+grove-old|cheat_grove,click_sidebar_woodcutting__tab_2__grove_8__grove_306__grove_108|0.2
 grove-then|cheat_grove,click_card_0__sidebar_woodcutting__tab_2|0.2
 grove-running|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_200|3
 grove-choosing|cheat_grove,click_sidebar_woodcutting__tab_2__grove_2|0.2
@@ -109,11 +111,15 @@ mining-blow|click_sidebar_mining__card_0|2.45
 mining-running|click_sidebar_mining__card_0|3
 mining-veins|cheat_skill_50,cheat_veins,click_sidebar_mining|0.2
 mining-vein|cheat_skill_50,cheat_veins,click_sidebar_mining__card_1|2
+mining-seam|cheat_skill_50,cheat_veins,click_sidebar_mining__card_2|2
 mining-off|cheat_skill_50,cheat_veins,click_sidebar_mining__button_90__button_103__card_0|2
 mining-found|click_sidebar_mining__card_0|16.15
 mining-away|cheat_skill_50,cheat_veins,click_sidebar_mining__card_0,cheat_away_1h|0.8
 prospect|cheat_skill_50,cheat_veins,click_sidebar_mining__tab_1|0.2
 prospect-fresh|click_sidebar_mining__tab_1|0.2
+tracking|click_sidebar_tracking|0.2
+tracking-trails|cheat_skill_50,cheat_trails,click_sidebar_tracking__card_0|20
+tracking-drops|cheat_skill_50,cheat_trails,click_sidebar_tracking,look_over_card_0|0.2
 treasure|cheat_skill_50,cheat_treasure,click_sidebar_digging__tab_1|0.2
 treasure-opened|cheat_skill_50,cheat_treasure,click_sidebar_digging__tab_1__button_12|0.6
 treasure-empty|click_sidebar_digging__tab_1|0.2
@@ -682,6 +688,11 @@ almanac-late-skill|cheat_skill_50,cheat_find_all,cheat_homestead_all,click_sideb
 almanac-late-creature|cheat_skill_50,cheat_gear,click_sidebar_almanac__type_moss__almanac_moss_bear|0.3
 almanac-water|click_sidebar_almanac__type_chalk__almanac_chalk_stream|0.3
 almanac-water-bait|cheat_skill_50,cheat_kit_slice,click_sidebar_almanac__type_chalk__almanac_chalk_stream|0.3
+almanac-rare|click_sidebar_almanac__type_rare__almanac_rare_items|0.3
+almanac-pure-lump|click_sidebar_almanac__type_pure__almanac_pure_lump|0.3
+almanac-clear-heartwood|click_sidebar_almanac__type_clear__almanac_clear_heartwood|0.3
+almanac-prime-hide|click_sidebar_almanac__type_prime__almanac_prime_hide|0.3
+almanac-tracking|click_sidebar_almanac__type_wolf__almanac_cinder_wolf_trail|0.3
 almanac-from-recipe|click_sidebar_carpentry__recipe_1__almanac_sheet|0.3
 almanac-over-book|click_sidebar_carpentry__recipe_1,look_over_almanac_sheet|0.3
 almanac-late-dish|cheat_skill_50,cheat_find_all,cheat_homestead_all,click_sidebar_almanac__type_apple__almanac_apple_pie|0.3
@@ -776,6 +787,12 @@ rare-strap-chosen|cheat_rares,click_sidebar_carpentry__recipe_0__find_10|0.2
 rare-strap-many|cheat_skill_50,cheat_rares,click_sidebar_carpentry__recipe_19__find_10__find_11|0.2
 rare-strap-running|cheat_rares,click_sidebar_carpentry__recipe_0__find_10__button_61|2
 rare-away|cheat_skill_50,cheat_rares,click_card_0,cheat_lucky,cheat_away_1h|1.5
+sure-bank|cheat_skill_50,cheat_sures,click_sidebar_bank__slot_11|3
+sure-strap|cheat_skill_50,cheat_kit_slice,cheat_sures,click_sidebar_smithing__tab_2__type_hammer__recipe_1|0.2
+sure-strap-chosen|cheat_skill_50,cheat_kit_slice,cheat_sures,click_sidebar_smithing__tab_2__type_hammer__recipe_1__find_10|0.2
+sure-uses|cheat_skill_50,cheat_kit_slice,cheat_sures,click_sidebar_bank__type_pure__slot_0__button_5|0.2
+sure-away|cheat_sures,cheat_skill_50,click_sidebar_tracking__card_0,cheat_away_3d|7
+sure-card|cheat_sures,cheat_skill_50,click_sidebar_tracking__card_0|30 25
 '
 
 cd "$root"

@@ -92,8 +92,12 @@ fn rows(h: &mut H, button: u32) -> Vec<String> {
     press(h, button);
     let menu = select(h).menu.unwrap_or_else(|| panic!("no menu"));
     assert_eq!(menu.under, button);
-    press(h, SELL);
+    // The longest menu lies over all below its button, so the click is on one above it;
+    // it does nothing but shut the menu.
+    let chosen = units(h);
+    press(h, ALL);
     assert!(select(h).menu.is_none() && shell(h).view().modal.is_none());
+    assert_eq!(units(h), chosen);
     menu.rows.into_iter().map(|row| row.label).collect()
 }
 

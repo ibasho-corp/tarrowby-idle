@@ -7,6 +7,7 @@ use game::pages::workbench::{RecipeDetail, item};
 use game::shell::Shell;
 use game::shell::finds::{Card, Found, STAYS, hit};
 use game::shell::modal;
+use game::skin::space::S1;
 use game::skin::widget;
 use game::text::Text;
 use game::view::overlay::{FindView, ToastKind, UsesView};
@@ -99,6 +100,45 @@ fn a_rare_find_is_a_card_that_leads_to_the_bank() {
     let shown = bank.detail.as_ref().unwrap();
     assert_eq!(shown.rarity, 1);
     assert_eq!(shown.about, find.line);
+}
+
+/// The card of `h` holds its buttons, with room to its edge.
+fn holds_its_buttons(h: &H, place: &str) {
+    let buttons = card(h).buttons.len();
+    let hits = h.game().buffer().hits().iter();
+    let hits: Vec<_> = hits.filter(|hit| hit.widget == widget::FIND).collect();
+    let card = hits.iter().find(|hit| hit.item == hit::CARD);
+    let card = card.unwrap_or_else(|| panic!("{place}: no card")).rect;
+    let pressed = hits.iter().filter(|hit| hit.item != hit::CARD);
+    let pressed: Vec<_> = pressed.map(|hit| hit.rect).collect();
+    assert_eq!(pressed.len(), buttons, "{place}");
+    for r in pressed {
+        let inside = r.x >= card.x + S1
+            && r.y >= card.y + S1
+            && r.x + r.w <= card.x + card.w - S1
+            && r.y + r.h <= card.y + card.h - S1;
+        assert!(inside, "{place}: {r:?} sticks out of {card:?}");
+    }
+}
+
+#[test]
+fn a_card_holds_its_buttons() {
+    for name in ["find-card", "find-card-bank", "sure-card"] {
+        if name == "sure-card" && !game::has_private_files() {
+            continue;
+        }
+        let all = crate::fits::gallery();
+        let shot = all.iter().find(|shot| shot[0] == name);
+        let [_, channels, _] = shot.unwrap_or_else(|| panic!("no {name}"));
+        let mut h = crate::gpu::on_page(channels);
+        for _ in 0..90 {
+            if view(&h).find.is_none() {
+                h.wait(1.0);
+            }
+        }
+        assert_eq!(card(&h).buttons.len(), 2, "{name}");
+        holds_its_buttons(&h, name);
+    }
 }
 
 #[test]

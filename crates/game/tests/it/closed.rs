@@ -137,7 +137,7 @@ const PAGES: [(&str, Standing); 39] = {
         ("tailoring", Locked),
         ("thievery", Empty),
         ("tools", Open),
-        ("wayfaring", Empty),
+        ("tracking", Open),
         ("woodcutting", Open),
     ]
 };

@@ -29,7 +29,7 @@ use crate::luck::Rngs;
 use crate::units::{Coins, Pts, Ql, Steps};
 use crate::{
     body, buffs, farm, ghosts, grove, hunt, kitchen, lessons, medicine, pets, projects, queue,
-    ranch, rarity, records, roads, shelf, shop, tales, tracks, veins,
+    ranch, rarity, records, roads, shelf, shop, tales, tracks, trail, veins,
 };
 
 /// Whether `part` is as a new world has it: such a part is left out of the
@@ -138,6 +138,9 @@ pub struct World {
     /// Veins found.
     #[serde(default, skip_serializing_if = "is_default")]
     pub veins: veins::Veins,
+    /// The signs found on each trail.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub trails: trail::Trails,
     /// Ghost hunting.
     #[serde(default, skip_serializing_if = "is_default")]
     pub ghosts: ghosts::Ghosts,
@@ -223,6 +226,7 @@ impl World {
             hunt: hunt::Hunt::default(),
             grove: grove::Grove::default(),
             veins: veins::Veins::default(),
+            trails: trail::Trails::default(),
             ghosts: ghosts::Ghosts::default(),
             roads: roads::Roads::default(),
             shelf: shelf::Shelf::default(),

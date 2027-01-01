@@ -21,8 +21,8 @@ const ACROSS: i32 = 4;
 const DOWN: i32 = 3;
 /// The strip with the button over them.
 const STRIP: i32 = 52;
-/// A place's window.
-const WINDOW: i32 = 84;
+/// A place's window: narrow, so that `Clear heartwood 25%` has room beside it.
+const WINDOW: (i32, i32) = (74, 84);
 /// The page whose band stands in for a picture that isn't there.
 // check-text: not player text, a page's id
 const WOODS_BAND: &str = "woodcutting";
@@ -115,7 +115,7 @@ fn paint_place(
         (false, false) => Patch::Rest,
     };
     kit.patch(r, patch);
-    let window = Rect::new(r.x + S2, r.y + (r.h - WINDOW) / 2, WINDOW, WINDOW);
+    let window = Rect::new(r.x + S2, r.y + (r.h - WINDOW.1) / 2, WINDOW.0, WINDOW.1);
     let picture = match &place.picture {
         Some(picture) => format!("grove.{picture}"),
         None => "grove.bed".to_owned(),
@@ -155,10 +155,6 @@ fn paint_place(
     if place.lack.is_none() {
         kit.text_wrapped(Face::Note, &place.note, note, ink);
     }
-    if let Some(done) = place.progress {
-        let bar = Rect::new(x, y + 44, right - x, METER);
-        kit.bar(bar, done.into(), 1_000, Tone::Kept);
-    }
     kit.buf.hit(r, widget::GROVE, hit);
     kit.book(place.book, window);
     if let Some(lack) = &place.lack {
@@ -166,12 +162,19 @@ fn paint_place(
         let ink = (Face::Note, Ink::Danger);
         kit.need_wrapped(Some(lack), &place.note, ink, note);
     }
+    // Its care and how far it is stand in the window: the words need the rest.
     if let Some(care) = place.care {
         for leaf in 0..3 {
-            let at = Rect::new(x + i32::from(leaf) * 18, y + 56, 16, 16);
+            let down = window.y + 6 + i32::from(leaf) * 18;
+            let at = Rect::new(window.x + window.w - 20, down, 16, 16);
             kit.icon("grove.leaf", leaf >= care, at);
         }
     }
+    if let Some(done) = place.progress {
+        let bar = Rect::new(window.x + 4, window.y + window.h - 10, window.w - 8, METER);
+        kit.bar(bar, done.into(), 1_000, Tone::Kept);
+    }
+    paint_hearts(&mut kit, place, (x, y + 42), right - x + S1);
     if let Some(fell) = &place.fell {
         let fell = kit.fitted(Face::Note, fell, right - x - S3);
         // Over the card's stitches.
@@ -179,6 +182,31 @@ fn paint_place(
         let end = kit.link(Face::Note, &fell, (x, foot), Ink::Parchment);
         let at = Rect::new(x - S1, foot - 2, end - x + 2 * S1, 22);
         kit.buf.hit(at, widget::GROVE, item::OLD + hit);
+    }
+}
+
+/// The lines of `place` about heartwood from `(x, y)`, no wider than `width`: each a link
+/// to its page.
+// check-text: not a data name, the view's words in the player's language
+fn paint_hearts(kit: &mut Kit<'_>, place: &PlaceView, (x, mut y): (i32, i32), width: i32) {
+    let face = Face::Small;
+    let step = kit.line_height(face);
+    // There is room for two lines in all.
+    let most = if place.hearts.len() > 1 { 1 } else { 2 };
+    for heart in &place.hearts {
+        let top = y;
+        let lines = kit.some_lines(face, &heart.text, width - kit.link_width(face, ""), most);
+        let mut wide = 0;
+        for (n, line) in (1..).zip(&lines) {
+            let end = if n == lines.len() {
+                kit.link(face, line, (x, y), Ink::Ochre)
+            } else {
+                kit.text(face, line, x, y, Ink::Ochre)
+            };
+            wide = wide.max(end - x);
+            y += step;
+        }
+        kit.book_link(heart.book, Rect::new(x - S1, top, wide + 2 * S1, y - top));
     }
 }
 

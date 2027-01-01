@@ -154,6 +154,34 @@
                 Has("/scene/data/modal/body/Away/summary/1"),
             ],
         ),
+        // Ticket 0785: three days away are enough signs for a prime hide, and the trail
+        // begins again.
+        (
+            name: "finish a trail",
+            steps: [
+                act("Confirm"), debug("click_sidebar_tracking__card_0"), wait(0.2),
+                debug("cheat_away_3d"), wait(4.0),
+            ],
+            expect: [
+                Is("/scene/data/page/Cards/cards/0/action", "trail_wild_boar"),
+                Is("/scene/data/page/Cards/cards/0/active", "true"),
+                Has("/scene/data/page/Cards/cards/0/trail/found"),
+                Is("/scene/data/header/active/name", "Acorn boar trail"),
+            ],
+        ),
+        // Ticket 0787: a pure lump in the place of a lump makes the thing Rare for
+        // certain. The button makes one, and the lump is gone.
+        (
+            name: "make a Rare thing from a pure lump",
+            steps: [
+                act("Confirm"), debug("cheat_skill_50"), debug("cheat_kit_slice"), debug("cheat_sures"),
+                debug("click_sidebar_smithing__tab_2__type_hammer__recipe_1__find_10"), wait(0.6),
+                debug("click_button_61"), wait(30.0), wait(30.0), wait(30.0),
+            ],
+            expect: [
+                Is("/scene/data/find/name", "Rare iron hammer head"),
+            ],
+        ),
         (
             name: "a water says how long its bait lasts",
             steps: [
@@ -859,8 +887,8 @@
             name: "a locked page says what opens it and its button goes there",
             steps: [act("Confirm"), debug("click_sidebar_roadbuilding"), wait(0.1)],
             expect: [
-                Is("/scene/data/sidebar/rows/10/id", "roadbuilding"),
-                Is("/scene/data/sidebar/rows/10/locked", "Opens at Digging 5"),
+                Is("/scene/data/sidebar/rows/11/id", "roadbuilding"),
+                Is("/scene/data/sidebar/rows/11/locked", "Opens at Digging 5"),
                 Is("/scene/data/page/Closed/opens", "Opens at Digging 5"),
                 Is("/scene/data/page/Closed/ways/0/button/label", "Go to Digging"),
             ],
@@ -993,6 +1021,14 @@
                 Is("/scene/data/page/Almanac/leaf/Page/sections/0/title", "Metal Bonus"),
                 Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/0/name", "Sky steel bludgeon"),
                 Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/1/note", "No bonus"),
+            ],
+        ),
+        (
+            name: "the Almanac lists the ways to a rare thing",
+            steps: [act("Confirm"), debug("click_sidebar_almanac__type_rare__almanac_rare_items"), wait(0.3)],
+            expect: [
+                Is("/scene/data/page/Almanac/leaf/Page/name", "Rare Items"),
+                Is("/scene/data/page/Almanac/leaf/Page/sections/0/rows/0/name", "Lucky moment"),
             ],
         ),
         (

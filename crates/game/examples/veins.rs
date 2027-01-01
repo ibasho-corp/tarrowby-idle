@@ -6,6 +6,9 @@
 //! cargo run --release -p tarrowby-idle --example veins -- <hours> <seeds> [<face>]
 //! ```
 //!
+//! Then how many hours of searching for each metal and mining its veins bring one
+//! pure lump, at the level from which pure seams come and at 99.
+//!
 //! `<face>` tries other chances than the content's, written as there:
 //! `chance: "8%", creep: "0.3%", first: "10%", first_creep: "3%"`. The pickaxe is of the character's level, and the bank never fills.
 
@@ -16,7 +19,7 @@ use std::sync::Arc;
 
 use rules::content::ContentFile;
 use rules::state::Until;
-use rules::units::Ql;
+use rules::units::{Pts, Ql};
 use rules::veins::{self, VeinEvent};
 use rules::{ActionId, Command, Content, Event, Sim, VecSink};
 
@@ -108,6 +111,65 @@ fn play(content: &Arc<Content>, seed: u64, hours: u32, seeks: bool) -> Result<Ru
     Ok(run)
 }
 
+/// The pure lumps that `hours` of searching and mining bring, looking for what
+/// `mine` mines at `level` of Mining and Prospecting.
+fn seams(content: &Arc<Content>, (mine, level): (ActionId, u32), (seed, hours): (u64, u32)) -> u64 {
+    let mut sim = Sim::new(Arc::clone(content), seed);
+    sim.world.bank.slots = 5_000;
+    let Some(search) = veins::search_for(content, mine) else {
+        return 0;
+    };
+    for action in [search, mine] {
+        let skill = content.actions.get(action).skill;
+        sim.world.skills[usize::from(skill.0)] = Pts::points(level);
+    }
+    if let Some((pickaxe, _)) = content.items.find("pickaxe") {
+        let ql = Ql(level * Ql::SCALE);
+        sim.world.grant(content, pickaxe, 1, ql);
+    }
+    let skills = sim.world.skills.clone();
+    if !start(&mut sim, search) {
+        return 0;
+    }
+    for _ in 0..hours * 6 {
+        let pass = Command::Advance { steps: 36_000 };
+        if sim.apply_to(&pass, &mut VecSink::default()).is_err() {
+            return 0;
+        }
+        sim.world.skills.clone_from(&skills);
+    }
+    let lump = content.tuning.seams.item;
+    let held = lump.map(|lump| sim.world.bank.stacks_of(lump).map(|(_, s)| s.count).sum());
+    held.unwrap_or(0)
+}
+
+/// Writes [`seams`] of each metal over `seeds` worlds.
+fn pure(
+    content: &Arc<Content>,
+    face: ActionId,
+    (hours, seeds): (u32, u32),
+    out: &mut impl Write,
+) -> Result<(), Failure> {
+    let ores = veins::ores(content, face);
+    for level in [content.tuning.seams.from, 99] {
+        writeln!(out, "\nhours for a pure lump at {level}")?;
+        for &mine in ores.iter().filter(|&&ore| veins::has_seams(content, ore)) {
+            let lumps: u64 = std::thread::scope(|s| {
+                let all: Vec<_> = (0..seeds)
+                    .map(|seed| {
+                        s.spawn(move || seams(content, (mine, level), (seed.into(), hours)))
+                    })
+                    .collect();
+                all.into_iter().filter_map(|run| run.join().ok()).sum()
+            });
+            let each = f64::from(hours * seeds) / f64::from(u32::try_from(lumps)?);
+            let name = content.actions.names.name(mine);
+            writeln!(out, "{name:<20} {each:>6.1} h  ({lumps} lumps)")?;
+        }
+    }
+    Ok(())
+}
+
 /// The game's content, with the rock's chances `face` if there are any.
 fn content(face: Option<&str>) -> Result<Arc<Content>, Failure> {
     const FROM: &str = "face: (";
@@ -145,6 +207,7 @@ fn main() -> Result<(), Failure> {
     let content = content(args.next().as_deref())?;
     let face = content.actions.names.get("mine_rock").ok_or("no rock")?;
     let mut out = std::io::stdout().lock();
+    pure(&content, face, (hours, seeds), &mut out)?;
     for seeks in [false, true] {
         let runs = std::thread::scope(|s| {
             let all: Vec<_> = (0..seeds)

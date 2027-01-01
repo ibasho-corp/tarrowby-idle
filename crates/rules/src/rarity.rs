@@ -62,6 +62,8 @@ pub enum How {
     Again,
     /// A wishbone made it a tier rarer.
     Raised,
+    /// It is a sure material ([`sure`]), which is always Rare: chosen work brought it.
+    Sure,
 }
 
 /// Until the next lucky moment.

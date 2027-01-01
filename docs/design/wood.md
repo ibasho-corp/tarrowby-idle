@@ -33,6 +33,12 @@ cones.
 - Planted wood is 10 quality better than the skill gives and old wood 20, whatever
   the wild limit. An old tree tended three times gives **heartwood**, which the
   best bows, furniture and ships need and nothing else gives.
+- **Clear heartwood** (ticket 0783). Such a tree may also give one clear heartwood: with it in
+  the place of one log or plank, a single thing made of wood is Rare for certain, now and then
+  better. The chance is the tree's age when it is old, of 288 hours [tune]: 4% for birch, 6% for
+  linden, 25% for stillwood, so that every wood brings as many. With every place full of old
+  trees one takes 3 days at Forestry 1, 1.5 at 40 and 1 at 80. Waiting longer doesn't raise it.
+- A place whose tree is felled old says both, or that the tree must be tended three times.
 
 ## 4. Furniture
 

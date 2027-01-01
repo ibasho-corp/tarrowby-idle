@@ -368,7 +368,7 @@ fn chapter(content: &Content, entry: Entry) -> Option<usize> {
         Entry::Shop(_) => 13,
         Entry::Casket(_) => 14,
         Entry::Kind(_) | Entry::Tool(_) => 15,
-        Entry::Recipe(_) | Entry::System(_) => return None,
+        Entry::Recipe(_) | Entry::System(_) | Entry::Rare => return None,
     })
 }
 
@@ -502,6 +502,7 @@ fn way(of: &Almanac, sim: &Sim, entry: Entry) -> Option<Intent> {
         }
         Entry::Char(_) => index::laid_out(content, PageLayout::Character).and_then(system),
         Entry::Shop(_) => page(PageRef::Shop),
+        Entry::Rare => page(PageRef::Collection),
         Entry::Casket(_) => index::laid_out(content, PageLayout::Treasure).and_then(system),
     }
 }

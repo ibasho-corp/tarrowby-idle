@@ -159,6 +159,9 @@ pub fn waits(id: &str) -> bool {
 /// Rare and Masterwork materials, and plain ones beside them.
 // check-text: not player text, a debug channel's id
 pub const RARES: &str = "cheat_rares";
+/// One of each sure material, and the first trail a sign from its end.
+// check-text: not player text, a debug channel's id
+pub const SURES: &str = "cheat_sures";
 /// Plenty of what upgrades take.
 // check-text: not player text, a debug channel's id
 pub const GOODS: &str = "cheat_goods";
@@ -242,6 +245,9 @@ pub const SPARES: &str = "cheat_spares";
 /// Opens veins, partly mined.
 // check-text: not player text, a debug channel's id
 pub const VEINS: &str = "cheat_veins";
+/// Trails followed a part of their way, and one to its end before.
+// check-text: not player text, a debug channel's id
+pub const TRAILS: &str = "cheat_trails";
 /// Caskets to open, and a trail to follow.
 // check-text: not player text, a debug channel's id
 pub const TREASURE: &str = "cheat_treasure";
@@ -353,7 +359,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 72] = [
+pub const ALL: [&str; 74] = [
     LESSONS,
     LESSONS_LAST,
     LESSONS_ALL,
@@ -370,6 +376,7 @@ pub const ALL: [&str; 72] = [
     MIXED,
     SPARES,
     VEINS,
+    TRAILS,
     TREASURE,
     HUNTER,
     DRAUGHTS,
@@ -384,6 +391,7 @@ pub const ALL: [&str; 72] = [
     LUCKY_MASTERWORK,
     LUCKY_FABLED,
     RARES,
+    SURES,
     PET,
     PET_SOON,
     PETS_SOME,
@@ -989,6 +997,30 @@ fn level_of(def: &ActionDef) -> Pts {
     own.max().unwrap_or(Pts::ZERO)
 }
 
+/// Leaves the easiest trail a sign from its end.
+fn near_the_end(sim: &mut Sim) {
+    let trails = sim.content.actions.iter();
+    let trails = trails.filter_map(|(id, def)| Some((def.difficulty, id, def.trail?.0)));
+    if let Some((_, id, of)) = trails.min() {
+        sim.world.trails.signs.insert(id, of - 1);
+    }
+}
+
+/// What [`SURES`] gives.
+fn sures(sim: &Sim) -> Vec<Command> {
+    let all = sim.content.items.iter();
+    let all = all.filter(|(_, def)| !def.sure_for.is_empty());
+    let ql = Ql(45 * Ql::SCALE);
+    let stock = |(item, _)| CheatCmd::Stock {
+        item,
+        rarity: Rarity::Rare,
+        count: 1,
+        ql,
+        best: ql,
+    };
+    all.map(stock).map(Command::Cheat).collect()
+}
+
 /// What [`RARES`] gives.
 // check-text: not player text, items' ids
 fn rares(sim: &Sim) -> Vec<Command> {
@@ -1408,6 +1440,7 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         LUCKY_MASTERWORK => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Supreme))],
         LUCKY_FABLED => vec![Command::Cheat(CheatCmd::Lucky(Rarity::Fantastic))],
         RARES => rares(sim),
+        SURES => sures(sim),
         HOMESTEAD_RARE => rare_home(sim),
         RESTED => vec![Command::Cheat(CheatCmd::Rested(rules::Steps::secs(7_200)))],
         FEAST => {
@@ -2008,6 +2041,20 @@ fn finds(sim: &mut Sim) {
     }
 }
 
+/// The signs [`TRAILS`] finds: of every other trail, the easiest first.
+fn trails(sim: &mut Sim) {
+    let all = sim.content.actions.iter();
+    let mut all: Vec<_> = all
+        .filter_map(|(id, def)| Some((def.difficulty, id, def.trail?.0)))
+        .collect();
+    all.sort_unstable();
+    for ((_, id, of), part) in all.into_iter().step_by(2).zip([2, 5]) {
+        sim.world.trails.signs.insert(id, of / part);
+        sim.world.trails.found.insert(id, 5 - part);
+        sim.world.familiarity.entry(id).or_insert(of);
+    }
+}
+
 /// What [`COATS`] notes in the herd book: each kind has some of its coats, the
 /// first all of them and the last none.
 fn coats(sim: &mut Sim) {
@@ -2111,13 +2158,16 @@ pub fn run(session: &mut Session, id: &str) {
         coats(&mut session.sim);
         return;
     }
-    if id == FINDS {
-        finds(&mut session.sim);
+    if id == TRAILS || id == FINDS {
+        let mark = if id == TRAILS { trails } else { finds };
+        mark(&mut session.sim);
         return;
     }
+    if id == SURES {
+        near_the_end(&mut session.sim);
+    }
     if id == FULL_BANK {
-        let used = session.sim.world.bank.used(&session.sim.content);
-        session.sim.world.bank.slots = used;
+        session.sim.world.bank.slots = session.sim.world.bank.used(&session.sim.content);
         return;
     }
     if id == HOLD {

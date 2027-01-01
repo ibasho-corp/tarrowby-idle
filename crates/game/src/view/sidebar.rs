@@ -25,7 +25,7 @@ use shuyi::prelude::Rect;
 use super::scroll::ScrollView;
 use super::{IconRef, Level};
 use crate::fmt::Fmt;
-use crate::pages::{closed, collection, homestead, works_of};
+use crate::pages::{closed, collection, homestead, is_work_of, works_of};
 use crate::shell::intent::{Intent, PageRef};
 use crate::shell::layout::{Region, Size};
 use crate::text::Text;
@@ -257,10 +257,10 @@ pub fn open(sim: &Sim, page: &PageDef) -> bool {
             .iter()
             .any(|(_, area)| sim.first_unmet(&area.requires).is_none()),
         _ => page.hosts.iter().any(|skill| {
-            content
-                .actions_of_skill
-                .get(skill)
-                .is_some_and(|actions| actions.iter().any(|&a| sim.unlocked(a)))
+            content.actions_of_skill.get(skill).is_some_and(|actions| {
+                let shown = |a| is_work_of(page, content.actions.get(a));
+                actions.iter().any(|&a| sim.unlocked(a) && shown(a))
+            })
         }),
     }
 }

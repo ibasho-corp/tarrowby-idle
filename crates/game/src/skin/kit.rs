@@ -494,6 +494,20 @@ impl<'a> Kit<'a> {
             self.edge(at, Ink::Copper);
             at
         };
+        self.book_hit(page, at);
+    }
+
+    /// Makes `at`, over words with a link's arrow ([`Kit::link`]), the way to the page
+    /// `page` of the Almanac.
+    pub fn book_link(&mut self, page: Option<Entry>, at: PxRect) {
+        if let Some(page) = page {
+            self.buf.hit(at, widget::HEADER, LINK);
+            self.book_hit(page, at);
+        }
+    }
+
+    /// The hit `at` that opens the Almanac at `page`.
+    fn book_hit(&mut self, page: Entry, at: PxRect) {
         // Each of a frame's ways to the same page lights alone.
         let own =
             |hit: &&Hit| hit.widget == widget::ALMANAC && Entry::from_hit(hit.item) == Some(page);

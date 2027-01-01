@@ -23,7 +23,7 @@ use rules::event::{Event, StopReason};
 use rules::farm::FarmEvent;
 use rules::ids::{ActionId, InstanceId, ItemId};
 use rules::in_use::Thing;
-use rules::rarity::pass;
+use rules::rarity::{pass, sure};
 use rules::state::{Activity, Rarity, Until};
 use rules::units::{Mult, Pts, Ql};
 use rules::{Holding, Refusal, Sim};
@@ -484,18 +484,25 @@ fn uses_title(sim: &Sim, holding: Holding, text: &Text<'_>) -> String {
 fn uses_view(sim: &Sim, holding: Holding, text: &Text<'_>, fmt: &Fmt) -> UsesView {
     let content = &sim.content;
     let ctx = text.ctx();
+    let item = pass::item_of(&sim.world.bank, holding);
+    let sure = item.is_some_and(|item| sure::is_sure(content, item));
     let recipes = rares::recipes(sim, holding).into_iter().rev();
     let mut rows: Vec<UseRow> = recipes
         .filter_map(|action| {
             let def = content.actions.get(action);
             let plan = sim.plan_with(action, &[(holding, 1)]).ok()?;
             let chance = plan.rare.passes.iter().map(|c| c.0).max().unwrap_or(0);
-            let chance = fmt.chance(chance);
+            let note = if sure {
+                text.get("rare.uses_sure")
+            } else {
+                let chance = fmt.chance(chance);
+                ctx.text_with("rare.uses_chance", &[("n", &chance)])
+            };
             let lacks = plan.missing.first();
             Some(UseRow {
                 icon: action_icon(content, def),
                 name: action_name(def, text),
-                note: ctx.text_with("rare.uses_chance", &[("n", &chance)]),
+                note,
                 lacks: lacks.map(|why| refusal_text(sim, why, text)),
                 action: action.0,
             })
@@ -1268,9 +1275,28 @@ fn coat_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<
     rows.collect()
 }
 
-/// Great beasts beaten, then rare finds, veins and caskets.
+/// A row of each sure material that came, and how many.
+fn sure_rows(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
+    let content = &sim.content;
+    let came = report.got.iter();
+    let came = came.filter(|(key, _)| sure::is_sure(content, key.item));
+    came.map(|(key, &(n, ql_sum))| {
+        let def = content.items.get(key.item);
+        let name = finds::name(sim, key.item, key.rarity, text);
+        let ql = fmt.ql(u32::try_from(ql_sum / n.max(1)).unwrap_or(u32::MAX));
+        let what = text.ctx().text_with("away.ql", &[("ql", &ql)]);
+        AwayRow {
+            rarity: toasts::tier_of(key.rarity),
+            ..count_row(fmt, (&def.id, &def.icon), name, what, n)
+        }
+    })
+    .collect()
+}
+
+/// Great beasts beaten, then sure materials, rare finds, veins and caskets.
 fn all_found(report: &AwayReport, sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> Vec<AwayRow> {
     let mut found = pages::hunt::away_rows(report, sim, text, fmt);
+    found.extend(sure_rows(report, sim, text, fmt));
     found.extend(rare_rows(report, sim, text, fmt));
     found.extend(found_rows(report, sim, text, fmt));
     found

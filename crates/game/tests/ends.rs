@@ -365,10 +365,15 @@ fn set_up(content: &Arc<Content>, action: ActionId) -> Sim {
     sim.world.coins = Coins(1 << 40);
     if def.vein.is_some() {
         let (cap, left, size) = (ql(50), 40, 40);
-        sim.world
-            .veins
-            .open
-            .insert(action, Vein { cap, left, size });
+        sim.world.veins.open.insert(
+            action,
+            Vein {
+                cap,
+                left,
+                size,
+                pure: false,
+            },
+        );
     }
     if let Some((road, grade)) = content.road_of(action) {
         // The grades before it are laid.

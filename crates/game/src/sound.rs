@@ -614,6 +614,7 @@ const fn place_of(sim: &Sim, event: &Event) -> Option<Mood> {
         | Event::Ghost(_)
         | Event::Road(_)
         | Event::Shelf(_)
+        | Event::Trail(_)
         | Event::AwayOver(_) => None,
     }
 }

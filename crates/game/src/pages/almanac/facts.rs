@@ -139,6 +139,7 @@ impl Writer<'_> {
             Entry::Shop(shop) => self.shop(shop, page),
             Entry::Casket(casket) => self.casket(casket, page),
             Entry::Kind(_) | Entry::Tool(_) => self.kind(entry, page),
+            Entry::Rare => self.rare(page),
             Entry::Item(_) => {}
         }
         let taken = self.of.index.into.get(&entry).into_iter().flatten();
@@ -460,6 +461,9 @@ impl Writer<'_> {
             let all = content.chars.names.ids().map(Entry::Char);
             page.left
                 .push(self.section("almanac.characteristics", all.map(plain)));
+            // It tells how often a lucky moment comes.
+            let rare = self.section("almanac.systems", [plain(Entry::Rare)]);
+            page.sections.push(rare);
         }
     }
 

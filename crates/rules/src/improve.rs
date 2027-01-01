@@ -883,28 +883,30 @@ struct Ahead {
     out: Forecast,
 }
 
-impl Ahead {
-    /// `n` attempts of `plan` are over: as many of them work as its odds say.
-    fn learns(&mut self, plan: &Plan, n: u32) {
-        let one = u64::from(Chance::ONE.0);
-        self.hit += u64::from(plan.chance.0) * u64::from(n);
-        let hits = u32::try_from(self.hit / one).unwrap_or(n).min(n);
-        self.hit %= one;
-        let Sim { content, world, .. } = &mut self.sim;
-        for (success, n) in [(true, hits), (false, n - hits)] {
-            if n > 0 {
-                let length = plan.steps.saturating_mul(n);
-                learn(content, world, plan, (success, length), &mut Discard);
-            }
+/// `n` attempts of `plan` are over in a forecast's `sim`: as many of them work as its odds
+/// say, with the part of a success `hit` from before. Returns how many worked.
+pub(crate) fn learns(sim: &mut Sim, hit: &mut u64, plan: &Plan, n: u32) -> u32 {
+    let one = u64::from(Chance::ONE.0);
+    *hit += u64::from(plan.chance.0) * u64::from(n);
+    let hits = u32::try_from(*hit / one).unwrap_or(n).min(n);
+    *hit %= one;
+    let Sim { content, world, .. } = sim;
+    for (success, n) in [(true, hits), (false, n - hits)] {
+        if n > 0 {
+            let length = plan.steps.saturating_mul(n);
+            learn(content, world, plan, (success, length), &mut Discard);
         }
-        let known = world.familiarity.entry(plan.action).or_insert(0);
-        *known = known.saturating_add(n);
     }
+    let known = world.familiarity.entry(plan.action).or_insert(0);
+    *known = known.saturating_add(n);
+    hits
+}
 
+impl Ahead {
     /// `n` attempts of `plan`, the step `up` of a pass, are done.
     fn does(&mut self, plan: &Plan, up: UpgradePlan, n: u32) {
         self.out.does(plan, up, n, &mut self.bank);
-        self.learns(plan, n);
+        learns(&mut self.sim, &mut self.hit, plan, n);
         self.left -= n;
     }
 
@@ -932,7 +934,7 @@ impl Ahead {
             self.out.restores += 1;
             self.out.reaches = restore.to;
             self.left -= 1;
-            self.learns(&plan, 1);
+            learns(&mut self.sim, &mut self.hit, &plan, 1);
         }
         true
     }

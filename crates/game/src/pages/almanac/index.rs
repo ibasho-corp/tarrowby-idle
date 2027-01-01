@@ -53,6 +53,8 @@ pub enum Entry {
     Casket(CasketId),
     /// A characteristic.
     Char(CharId),
+    /// The ways to get a Rare thing.
+    Rare,
 }
 
 impl Serialize for Entry {
@@ -98,6 +100,7 @@ impl Entry {
             Entry::Shop(_) => 11,
             Entry::Casket(_) => 12,
             Entry::Char(_) => 13_u32,
+            Entry::Rare => 14,
         };
         (nth << NTH) | (sort << SORT) | u32::from(self.parts().1)
     }
@@ -120,6 +123,7 @@ impl Entry {
             11 => Entry::Shop(ShopId(id)),
             12 => Entry::Casket(CasketId(id)),
             13 => Entry::Char(CharId(id)),
+            14 => Entry::Rare,
             _ => return None,
         })
     }
@@ -141,6 +145,7 @@ impl Entry {
             Entry::Shop(id) => ("shop", id.0),
             Entry::Casket(id) => ("casket", id.0),
             Entry::Char(id) => ("char", id.0),
+            Entry::Rare => ("rare", 0),
         }
     }
 }
@@ -585,6 +590,7 @@ impl Index {
         out.extend(content.chars.names.ids().map(Entry::Char));
         out.extend(content.shops.names.ids().map(Entry::Shop));
         out.extend(content.caskets.names.ids().map(Entry::Casket));
+        out.insert(Entry::Rare);
         for area in content.areas.names.ids() {
             let foes = lives_in(content, area).into_iter();
             out.extend(foes.map(|(foe, _)| Entry::Creature(foe)));

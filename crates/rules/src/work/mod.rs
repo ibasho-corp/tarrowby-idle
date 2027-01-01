@@ -57,7 +57,7 @@ use crate::time::Hooks;
 use crate::wardrobe;
 
 use crate::units::{Coins, Mult, Pts, Ql, mul_div};
-use crate::{caskets, veins};
+use crate::{caskets, trail, veins};
 
 use gain::{Gains, Lesson};
 
@@ -819,7 +819,7 @@ pub(crate) struct Once {
 ///    job on a plot (`farm::done`), and an upgrade works on its item
 ///    (`improve::apply`), a miss too.
 ///    An attempt at a rock face may uncover a vein, a search finds one
-///    (`veins::turned`), and a success may turn up a casket (`caskets::worked`).
+///    (`veins::turned`), a success on a trail finds a sign (`trail::sign`), and one may turn up a casket (`caskets::worked`).
 /// 7. Rarity: of a lucky job that worked, one thing takes the tier `d[2]`
 ///    rolls (`crate::rarity`): the dearest that came, or the thing upgraded.
 /// 8. Gain: the skill, its parent, characteristics and tool skill.
@@ -929,6 +929,8 @@ pub(crate) fn once_as(
     }
     veins::turned(sim, action, (success, d[4], plan.tool_ql), sink);
     if success {
+        let found = (action, plan.made(d[1]));
+        trail::sign(&content, &mut sim.world, found, sink);
         caskets::worked(sim, action, length, sink);
     }
     let world = &mut sim.world;
@@ -1160,6 +1162,7 @@ fn give(
         }
     }
     let mut made: Vec<Drop> = Vec::new();
+    let mut lump = None;
     for out in &def.outputs {
         let n = brought(out, (d[4], d[5]));
         if n == 0 {
@@ -1169,7 +1172,10 @@ fn give(
         let mut n = if twice { n.saturating_mul(2) } else { n };
         if let Some(vein) = plan.vein {
             n = n.min(vein.left.into());
-            veins::taken(world, plan.action, u32::try_from(n).unwrap_or(1), sink);
+            let n = u32::try_from(n).unwrap_or(1);
+            if veins::taken(world, plan.action, n, sink) {
+                lump = content.tuning.seams.item;
+            }
         }
         made.push(Drop {
             item: out.item,
@@ -1192,6 +1198,13 @@ fn give(
         };
         Some((drop?, tier, how))
     });
+    // A pure seam's lump has no part in the luck above.
+    finds.extend(lump.map(|item| Drop {
+        item,
+        count: 1,
+        ql,
+        top: plan.ql.1,
+    }));
     for out in made {
         let n = out.count;
         if content.items.get(out.item).stack {

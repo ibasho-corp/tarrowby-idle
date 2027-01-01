@@ -213,7 +213,7 @@ impl Motion {
             ("prospect", _) => Motion::Wash,
             ("herbs" | "woodland", _) | ("herd", "sickle") if armed => Motion::Cut,
             // Of the ranch's work, what the animals give is picked up.
-            ("forage" | "herbs" | "woodland" | "herd" | "pens", _) => Motion::Pick,
+            ("forage" | "herbs" | "woodland" | "herd" | "pens" | "track", _) => Motion::Pick,
             ("milking", _) => Motion::Milk,
             ("taming", _) => Motion::Offer,
             ("dig", _) if armed => Motion::Dig,
@@ -459,6 +459,7 @@ mod tests {
         ("tools", "", false, Motion::Fit, Motion::Fit),
         ("tools", "hammer", true, Motion::Forge, Motion::Forge),
         ("traps", "hammer", true, Motion::Forge, Motion::Forge),
+        ("track", "", false, Motion::Pick, Motion::Pick),
         ("weapons", "", false, Motion::Fit, Motion::Fit),
         ("weapons", "hammer", true, Motion::Forge, Motion::Forge),
         ("woodland", "felling", false, Motion::Fell, Motion::Fell),

@@ -954,7 +954,9 @@ fn a_save_with_all_that_was_joined_or_cut_loses_none_of_it() {
 }
 
 /// What was cut in ticket 0715: the tools' skills and one nothing used.
-const CUT: [&str; 14] = [
+const CUT: [&str; 16] = [
+    "climbing",
+    "mapmaking",
     "tailoring",
     "thievery",
     "devotion",
@@ -1199,7 +1201,7 @@ const LONG: u32 = 12;
 
 /// The longer stretches there are: the skill, the level of its last new thing before, and
 /// why it may.
-const LONG_ONES: [(&str, u32, &str); 4] = [
+const LONG_ONES: [(&str, u32, &str); 5] = [
     (
         "boatbuilding",
         60,
@@ -1208,6 +1210,7 @@ const LONG_ONES: [(&str, u32, &str); 4] = [
     ("boatbuilding", 74, "a larger ship comes after 1.0"),
     ("butchering", 1, "it cuts up whatever a fight leaves"),
     ("prospecting", 80, "waits for the pure seams, at 92"),
+    ("tracking", 84, "its last trail is for all levels above"),
 ];
 
 /// No skill goes long with nothing new.

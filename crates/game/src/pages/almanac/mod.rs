@@ -7,6 +7,7 @@
 //! - [`facts`]: the pages of all but items.
 //! - [`index`]: every page, what it gives and what it takes.
 //! - [`prices`]: what an item sells for.
+//! - [`rares`]: the ways to get a Rare thing, and the materials that make one for sure.
 //! - [`search`]: the pages a search finds.
 //!
 //! A dish the player hasn't discovered is a secret ([`Almanac::secret`]):
@@ -19,6 +20,7 @@ pub mod index;
 pub mod left;
 pub mod links;
 pub mod prices;
+mod rares;
 pub mod search;
 
 use std::cell::RefCell;
@@ -325,6 +327,7 @@ impl Almanac {
             Entry::Shop(_) => IconRef::new("page.shop"),
             Entry::Casket(id) => IconRef::new(&*content.caskets.get(id).icon),
             Entry::Char(id) => IconRef::new(format!("char.{}", content.chars.get(id).id)),
+            Entry::Rare => IconRef::new("page.collection"),
         }
     }
 
@@ -445,6 +448,7 @@ fn name(content: &Content, entry: Entry, text: &Text<'_>) -> String {
         Entry::Shop(id) => format!("shop.{}", content.shops.get(id).id),
         Entry::Casket(id) => format!("casket.{}", content.caskets.get(id).id),
         Entry::Char(id) => format!("char.{}", content.chars.get(id).id),
+        Entry::Rare => "almanac.rare".to_owned(),
     };
     text.get(&key)
 }
@@ -856,8 +860,12 @@ impl Writer<'_> {
         let wanted = super::has_use(content, item);
         let others = others.filter(|gift| wanted || !matches!(gift.at, Entry::Shop(_)));
         let sources = others.map(|gift| {
-            let cut = gift.cut.then(|| self.text.get("almanac.butchering"));
-            (gift.at, self.brings(gift.share), cut.unwrap_or_default())
+            if gift.cut {
+                let cut = self.text.get("almanac.butchering");
+                return (gift.at, self.brings(gift.share), cut);
+            }
+            let (amount, note) = self.brought(gift.at, own, gift);
+            (gift.at, amount, note)
         });
         let mut sources = self.section("almanac.sources", sources);
         for row in &mut sources.rows {
@@ -865,6 +873,8 @@ impl Writer<'_> {
                 row.locked = self.offer_lock(shop, item);
             }
         }
+        self.lock_pure(&mut sources);
+        self.sure_odds(item, page);
         page.sells = Some(prices::sells(self.sim, item, self.text, self.fmt));
         let held = super::bundles::many(self.fmt, held(self.sim, item));
         page.have = Some(Fact::new(self.text.get("almanac.you_have"), held));
@@ -882,6 +892,7 @@ impl Writer<'_> {
         let kinds = kinds.filter(|kind| index.into.contains_key(kind));
         let kinds = kinds.map(|kind| (kind, String::new(), String::new()));
         let systems = self.systems(item, from, &used_by);
+        let [replaces, sure_into] = self.sure_for(item);
         let alike = self.by_material(item);
         let there: BTreeSet<Entry> = alike.rows.iter().map(|row| row.leads).collect();
         let related = index.related(content, item).into_iter().map(Entry::Item);
@@ -893,6 +904,8 @@ impl Writer<'_> {
         page.sections = vec![
             alike,
             self.material_gives(item),
+            replaces,
+            sure_into,
             into,
             uses,
             self.asked(own),
@@ -1040,6 +1053,7 @@ impl Writer<'_> {
         out.extend(pens.then(|| page(PageLayout::Pens)).flatten());
         out.into_iter()
             .map(|e| (e, String::new(), String::new()))
+            .chain(self.rare_line(item))
             .collect()
     }
 
@@ -1055,12 +1069,23 @@ impl Writer<'_> {
         let gives = self.of.index.gives.get(&by).into_iter().flatten();
         // The surest first: a long list is cut short.
         let mut gives: Vec<&Gift> = gives.collect();
-        let chance = |g: &&Gift| g.share.map_or(Chance::ONE, |s| s.chance);
+        // What a trail ends at is as sure as the trail is long.
+        let end = match by {
+            Entry::Recipe(a) => self.sim.content.actions.get(a).trail,
+            _ => None,
+        };
+        let chance = |g: &&Gift| match g.share {
+            Some(s) if end.is_none_or(|(_, leaves)| g.at != Entry::Item(leaves)) => s.chance,
+            _ => Chance::ONE,
+        };
         gives.sort_by_key(|g| std::cmp::Reverse(chance(g)));
-        let gives = gives
-            .into_iter()
-            .map(|g| (g.at, self.brings(g.share), String::new()));
-        self.section("almanac.gives", gives)
+        let gives = gives.into_iter().map(|g| {
+            let (amount, note) = self.brought(by, g.at, g);
+            (g.at, amount, note)
+        });
+        let mut gives = self.section("almanac.gives", gives);
+        self.lock_pure(&mut gives);
+        gives
     }
 
     /// How `action` is done, on the page of `on` or on its own.

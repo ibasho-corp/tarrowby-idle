@@ -446,8 +446,12 @@ fn runs(def: &ActionDef) -> bool {
     )
 }
 
-/// Whether the rules run `def` yet and it makes `item`.
+/// Whether the rules run `def` yet and it makes `item`. A trail is followed for what
+/// lies at its end, never for the small finds on the way.
 fn gives(content: &Content, def: &ActionDef, item: ItemId) -> bool {
+    if let Some((_, leaves)) = def.trail {
+        return leaves == item;
+    }
     runs(def) && def.gives(content).any(|i| i == item)
 }
 
@@ -790,7 +794,8 @@ impl Bot {
     fn night(&self) -> Option<Command> {
         let content = &self.sim.content;
         let endless = content.actions.iter().filter(|(_, d)| {
-            d.kind == ActionKind::Gather && d.inputs.is_empty() && d.vein.is_none()
+            let gathers = d.kind == ActionKind::Gather && d.trail.is_none();
+            gathers && d.inputs.is_empty() && d.vein.is_none()
         });
         let open =
             endless.filter(|&(a, _)| work::startable(&self.sim, a, None, Until::Forever).is_ok());
@@ -1598,13 +1603,17 @@ impl Bot {
         self.train(other, job, depth + 1)
     }
 
-    /// Trains the lowest skill with an action of `kind`.
+    /// Trains the lowest skill with an action of `kind`. Only who trains Tracking follows
+    /// its trails: one takes hours, and the pace of all else would rest on them.
     fn train_lowest(&self, kind: ActionKind, job: Job) -> Option<Command> {
         let content = &self.sim.content;
         let mut skills: Vec<(Pts, SkillId)> = content
             .actions_of_skill
             .iter()
-            .filter(|(_, all)| all.iter().any(|&a| content.actions.get(a).kind == kind))
+            .filter(|(_, all)| {
+                let mut all = all.iter().map(|&a| content.actions.get(a));
+                all.any(|d| d.kind == kind && d.trail.is_none())
+            })
             .map(|(&s, _)| (self.sim.world.skill(s), s))
             .collect();
         skills.sort_unstable();
@@ -1631,11 +1640,12 @@ impl Bot {
         goods.into_iter().find_map(|(.., a)| self.run(a, 1, job, 0))
     }
 
-    /// An action never done that can start now.
+    /// An action never done that can start now, trails aside ([`Bot::train_lowest`]).
     fn untried(&self) -> Option<ActionId> {
         let mut actions = self.sim.content.actions.iter();
-        let found = actions.find(|&(a, _)| {
-            !self.sim.world.familiarity.contains_key(&a)
+        let found = actions.find(|&(a, d)| {
+            d.trail.is_none()
+                && !self.sim.world.familiarity.contains_key(&a)
                 && work::startable(&self.sim, a, None, Until::Forever).is_ok()
         });
         found.map(|(a, _)| a)
@@ -2435,6 +2445,39 @@ mod tests {
             let at_screen: u64 = persona.day.iter().map(|d| Steps::secs(d.0).0).sum();
             assert_eq!(live.busy + live.idle, at_screen);
             assert_eq!(last.at.played.0, at_screen);
+        }
+    }
+
+    #[test]
+    fn only_a_bot_that_trains_tracking_follows_a_trail() {
+        const WILD: &str = r#"(
+            pages: [(id: "wild", group: "gathering", layout: Cards, icon: "w", sort: 20,
+                     hosts: ["tracking"])],
+            skills: [(id: "tracking", kind: Passive, page: "wild", icon: "t")],
+            items: [(id: "hide", stack: true, weight: "1kg", value: "0.40c", icon: "i")],
+            actions: [(id: "boar", skill: "tracking", kind: Gather, time: "30s",
+                       difficulty: "5", base_gain: "0.055", trail: (20, "hide"),
+                       rarity: false)],
+            text: {
+                "page.wild": "Wild", "skill.tracking": "Tracking", "item.hide": "Hide",
+                "item.hide.about": "A hide.", "action.boar": "Boar",
+            },
+        )"#;
+        let files = [("tiny.ron", fixtures::TINY), ("wild.ron", WILD)];
+        let files = files.map(|(path, text)| ContentFile { path, text });
+        let content = Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")));
+        let tracking = content.skills.names.get("tracking").unwrap();
+        let start = content.skills.get(tracking).start;
+        let trained = |persona: &Persona| {
+            let report = play(&content, persona, 3, &[DAY]);
+            let hide = report.firsts.contains_key("got.hide");
+            let last = &report.checkpoints[0];
+            (last.skills[usize::from(tracking.0)] > start, hide)
+        };
+        let tracker = Persona::focused("tracking".to_owned(), tracking);
+        assert_eq!(trained(&tracker), (true, true));
+        for persona in [Persona::casual(), Persona::chain()] {
+            assert_eq!(trained(&persona), (false, false), "{}", persona.name);
         }
     }
 

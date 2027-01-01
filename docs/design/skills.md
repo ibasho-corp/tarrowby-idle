@@ -20,7 +20,7 @@ Decided with that: which skills are cut and merged, and the three new ones
 
 ## Summary
 
-- **48 skills** (129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715, 52 until 0737, 51 until 0748) plus **7 characteristics**, all
+- **46 skills** (48 until ticket 0784, 129 until ticket 0222, 84 until 0390 to 0393, 78 until 0350 and 0355, 75 until 0673, 0675 and 0676, 69 until 0696, 68 until 0705 and 0714, 66 until 0716, 63 until 0715, 52 until 0737, 51 until 0748) plus **7 characteristics**, all
   present in every build. Each skill is a **decimal from 0 to 100**,
   shown like `43.271654`. There are no XP points and no 1-99 levels.
 - Skills rise a little on **every attempt**, most when the attempt is about
@@ -257,7 +257,7 @@ What only gathers skills is the name of a page: Tailoring, Thievery, the Shrine 
 | Alchemy | Healing |
 
 Stand-alone skills (no parent, no child): Digging, Fishing, Foraging,
-Climbing, Tracking, Mapmaking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
+Tracking, **Roadbuilding**, Firemaking, Masonry, Pottery, Bowcraft,
 Cooking, Meditation, Fighting, Bare hands, Axes, Swords, Knives, Hammers, Polearms, Archery, **Ghost
 Hunting**, **Storytelling**, Shields, Butchering, Ranching, Cloth tailoring, Leatherworking,
 Lockpicking, Stealing, Prayer and Channeling.
@@ -429,7 +429,7 @@ a small chance to keep an input.
 
 ## 9. Pages and groups (the sidebar)
 
-Child skills are **tabs on their host page**, so 48 skills fit on **30 pages
+Child skills are **tabs on their host page**, so 46 skills fit on **30 pages
 in 8 groups**.
 
 **Nothing is hidden for want of a level, it has a padlock** (Nick, 2026-12-24,
@@ -441,7 +441,7 @@ ticket 0424). A page stands in one of three ways:
   opens it ("Opens at Digging 5"). A click shows what the page is for, what
   opens it, how far the player is, a button to the work that gets there, and
   what waits on it.
-- **Empty**: nothing is behind it in this version (Archaeology, Wayfaring, Ghost
+- **Empty**: nothing is behind it in this version (Archaeology, Ghost
   Hunting, Thievery, Shrine, Meditation, Storytelling). The menu leaves it out.
 
 A group whose pages are all locked is folded at first, with a padlock and how
@@ -464,7 +464,7 @@ menu, on the skill tree, and on a tab ("Opens at Carpentry 8").
 
 | Group | Pages |
 |---|---|
-| Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging, Archaeology (+ Restoration), Wayfaring (Climbing, Tracking, Mapmaking), **Roadbuilding** |
+| Gathering | Woodcutting (+ Forestry), Mining (+ Prospecting), Digging, Fishing, Foraging, Archaeology (+ Restoration), Tracking, **Roadbuilding** |
 | Refining | Firemaking, Masonry, Pottery |
 | Crafting | Carpentry (+ Boatbuilding), Bowcraft, Smithing (Smithing, Blacksmithing, Weaponsmithing, Armoursmithing, Jewelry making), Tailoring (Cloth, Leather), Alchemy (+ Healing) |
 | Kitchen | Cooking, Butchery |

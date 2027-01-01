@@ -4,10 +4,12 @@
 //! step is a click; every check reads the view or the world. On the public
 //! files alone, which have none of it, there is nothing to test.
 
+use game::pages::almanac::Entry;
 use game::pages::cards::BOW;
 use game::pages::grove::{GroveView, item};
 use game::pages::workbench::RecipeDetail;
 use game::shell::Shell;
+use game::skin::laid::{self, What};
 use game::skin::widget;
 use game::view::PageView;
 use game::view::sidebar::RowKind;
@@ -174,6 +176,43 @@ fn a_grove_is_planted_and_seen_to_by_clicks() {
     click_hit(&mut h, widget::GROVE, 1);
     click_hit(&mut h, widget::GROVE, item::CLOSE);
     assert!(trees(&h).woods.is_none());
+}
+
+#[test]
+fn the_heartwood_of_an_old_tree_leads_to_its_page() {
+    let Some(mut h) = world(99) else { return };
+    let world = sim(&mut h);
+    let (wood, _) = world.content.actions.find("grow_stillwood").unwrap();
+    world.world.grove.places = vec![grove::Place {
+        wood: Some(wood),
+        old: true,
+        tree: Some(grove::Tree {
+            wood,
+            planted: rules::Steps(0),
+            tended: 3,
+        }),
+    }];
+    open(&mut h, "woodcutting", "grove");
+    let hearts = trees(&h).places[0].hearts.clone();
+    assert_eq!(hearts.len(), 2, "{hearts:?}");
+    // The widest it gets stands whole, in one line.
+    laid::watch();
+    h.steps(1);
+    let whole = What::Words("Clear heartwood 25%".to_owned());
+    assert!(laid::taken().iter().any(|one| one.what == whole));
+    let hits = h.game().buffer().hits();
+    let of = |heart: &game::pages::grove::HeartLine| {
+        let links = hits.iter().filter(|hit| hit.widget == widget::ALMANAC);
+        let mut pages = links.map(|hit| (Entry::from_hit(hit.item), hit.item));
+        pages.find(|(page, _)| page.is_some() && *page == heart.book)
+    };
+    let (_, link) = of(&hearts[1]).unwrap_or_else(|| panic!("no link: {hearts:?}"));
+    assert!(of(&hearts[0]).is_some());
+    click_hit(&mut h, widget::ALMANAC, link);
+    assert!(
+        matches!(shell(&h).view().page, PageView::Almanac(_)),
+        "its page opens"
+    );
 }
 
 #[test]

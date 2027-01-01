@@ -66,6 +66,7 @@ pub mod shop;
 pub mod tales;
 pub mod tracks;
 pub mod trade;
+pub mod trail;
 pub mod veins;
 pub mod wardrobe;
 pub mod work;

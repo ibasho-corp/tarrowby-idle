@@ -31,6 +31,15 @@
 //! from before waits while an ore never found yet is still to come ([`seeks_new`]).
 //! Ore mined by hand goes on at the rock too: the work never stops for it.
 //!
+//! A searched vein of metal may be a **pure seam** (ticket 0782), from a level of Prospecting
+//! on ([`SeamTuning`]). It is mined as any other, and its last ore brings a pure lump too:
+//!
+//! ```text
+//! chance = its size x the work of one ore / (the wait, falling evenly from `from` to 99)
+//! ```
+//!
+//! So a vein that takes longer to mine is likelier to be one, and small veins are no shortcut.
+//!
 //! A find draws from `rng.world`; whether there is one is the attempt's own
 //! `d[4]`, which a face, whose stone is certain, does not read otherwise.
 
@@ -40,14 +49,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::caskets::{Caskets, CasketsDto};
 use crate::content::Content;
+use crate::content::cx::{Cx, Origin};
 use crate::content::kinds::action::ActionDef;
+use crate::content::kinds::material::MaterialClass;
 use crate::event::{Event, Sink};
-use crate::ids::{ActionId, CasketId, SkillId};
-use crate::luck::span;
+use crate::ids::{ActionId, CasketId, ItemId, SkillId};
+use crate::luck::{ppb_hit, span};
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
 use crate::state::World;
-use crate::units::{Chance, Pts, Ql};
+use crate::units::{Chance, Dec, Pts, Ql, Steps};
 
 /// The text key of ore refused because none of its veins is open.
 pub const REFUSED_NO_VEIN: &str = "refused.no_vein";
@@ -69,6 +80,64 @@ pub struct Vein {
     pub left: u32,
     /// The ore it had.
     pub size: u32,
+    /// Whether it is a pure seam: its last ore brings a pure lump.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pure: bool,
+}
+
+/// The level at which pure seams come most often.
+const SEAM_BEST: u32 = 99;
+
+/// The numbers of pure seams, as content writes them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RawSeams {
+    /// What the last ore of one brings.
+    pub item: String,
+    /// The level of Prospecting from which they come.
+    pub from: u32,
+    /// The work in veins for one, at that level and at 99.
+    pub wait: (Dec<Steps>, Dec<Steps>),
+    /// The best chance a vein has.
+    pub most: Dec<Chance>,
+}
+
+/// The numbers of pure seams; without an `item` there are none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SeamTuning {
+    /// What the last ore of one brings.
+    pub item: Option<ItemId>,
+    /// The level of Prospecting from which they come.
+    pub from: u32,
+    /// The work in veins for one, at that level and at 99.
+    pub wait: (Steps, Steps),
+    /// The best chance a vein has.
+    pub most: Chance,
+}
+
+/// The seams' numbers from what content writes at `at`.
+pub fn resolve_tuning(raw: &RawSeams, at: &Origin, cx: &mut Cx) -> SeamTuning {
+    SeamTuning {
+        item: Some(cx.item(at, &raw.item)),
+        from: raw.from,
+        wait: (raw.wait.0.0, raw.wait.1.0),
+        most: raw.most.0,
+    }
+}
+
+impl SeamTuning {
+    /// The chance that a vein whose ore takes `work` to mine is a pure seam, at `level`.
+    fn chance(&self, level: u32, work: u64) -> Chance {
+        if self.item.is_none() || level < self.from {
+            return Chance::ZERO;
+        }
+        let (first, last) = (self.wait.0.0, self.wait.1.0);
+        let of = u64::from(SEAM_BEST.saturating_sub(self.from)).max(1);
+        let past = u64::from(level - self.from).min(of);
+        let wait = (first * (of - past) + last * past) / of;
+        let chance = work.saturating_mul(Chance::ONE.0.into()) / wait.max(1);
+        Chance(u32::try_from(chance).unwrap_or(u32::MAX)).min(self.most)
+    }
 }
 
 /// This system's part of the world. Left out of the hash and the save while
@@ -182,6 +251,72 @@ fn prospecting(content: &Content, world: &World) -> u32 {
     let mut all = content.actions.iter();
     let skill: Option<SkillId> = all.find_map(|(_, def)| def.seeks.map(|_| def.skill));
     skill.map_or(0, |s| world.skill(s).whole().into())
+}
+
+/// Whether searched veins of what `mine` mines may be pure seams, at a level high enough:
+/// those of metal.
+#[must_use]
+pub fn has_seams(content: &Content, mine: ActionId) -> bool {
+    let def = content.actions.get(mine);
+    let of = def.outputs.first().map(|out| content.items.get(out.item));
+    let metal = of.and_then(|item| item.material).is_some_and(|m| {
+        let class = content.materials.get(m).class;
+        class == MaterialClass::Metal
+    });
+    content.tuning.seams.item.is_some() && def.vein.is_some() && metal
+}
+
+/// The chance that the next vein of what `mine` mines is a pure seam if it is searched
+/// for, over all the sizes it may have; none while the level is too low for any.
+#[must_use]
+pub fn seam_odds(content: &Content, world: &World, mine: ActionId) -> Option<Chance> {
+    let level = prospecting(content, world);
+    if !has_seams(content, mine) || level < content.tuning.seams.from {
+        return None;
+    }
+    let before = world.veins.found.get(&mine).copied().unwrap_or(0);
+    Some(mean_seam(content, mine, level, before))
+}
+
+/// The same for the first vein of what `mine` mines, at the level from which they come.
+#[must_use]
+pub fn first_seam(content: &Content, mine: ActionId) -> Chance {
+    if has_seams(content, mine) {
+        mean_seam(content, mine, content.tuning.seams.from, 0)
+    } else {
+        Chance::ZERO
+    }
+}
+
+/// The mean chance of a pure seam at `level`, over all the sizes a searched vein has with
+/// `before` found already.
+fn mean_seam(content: &Content, mine: ActionId, level: u32, before: u32) -> Chance {
+    let def = content.actions.get(mine);
+    let Some(v) = &def.vein else {
+        return Chance::ZERO;
+    };
+    let (least, most) = (v.size.0.min(v.size.1), v.size.0.max(v.size.1));
+    let of = |rolled: u32| {
+        let size = sized(rolled.into(), before, level, true);
+        let chance = content.tuning.seams.chance(level, work_in(def, size));
+        u64::from(chance.0)
+    };
+    let all: u64 = (least..=most).map(of).sum();
+    let mean = all / (u64::from(most - least) + 1);
+    Chance(u32::try_from(mean).unwrap_or(Chance::ONE.0))
+}
+
+/// The time it takes to mine `size` ore by `def`, without any help.
+fn work_in(def: &ActionDef, size: u32) -> u64 {
+    u64::from(size) * u64::from(def.time)
+}
+
+/// The ore in a vein whose own roll is `rolled`, the `before`th after the first.
+fn sized(rolled: u64, before: u32, level: u32, sought: bool) -> u32 {
+    let grown = u64::from(before.min(20) * 20 + 100) * u64::from(100 + level);
+    let more = if sought { 125 } else { 100 };
+    let size = rolled * grown * more / 1_000_000;
+    u32::try_from(size).unwrap_or(MOST).clamp(1, MOST)
 }
 
 /// The chance a success on a vein brings a second ore: 10%, and a tenth of a
@@ -338,10 +473,14 @@ fn open(content: &Content, world: &mut World, mine: ActionId, sought: bool, sink
     let before = world.veins.found.get(&mine).copied().unwrap_or(0);
     let roll = world.rng.world.next_u32();
     let rolled = span(roll, u64::from(v.size.0), u64::from(v.size.1));
-    let grown = u64::from(before.min(20) * 20 + 100) * u64::from(100 + level);
-    let more = if sought { 125 } else { 100 };
-    let size = rolled * grown * more / 1_000_000;
-    let size = u32::try_from(size).unwrap_or(MOST).clamp(1, MOST);
+    let size = sized(rolled, before, level, sought);
+    // Drawn only where there may be one, so that no other draw moves.
+    let seams = &content.tuning.seams;
+    let may = sought && level >= seams.from && has_seams(content, mine);
+    let pure = may && {
+        let chance = seams.chance(level, work_in(def, size));
+        ppb_hit(world.rng.world.next_u32(), chance)
+    };
     let wild = def.source_cap.unwrap_or(CAP_MOST);
     let better = level * Ql::SCALE / 2 + if sought { 5 * Ql::SCALE } else { 0 };
     let cap = Ql(wild.0.saturating_add(better)).min(CAP_MOST).max(wild);
@@ -349,6 +488,7 @@ fn open(content: &Content, world: &mut World, mine: ActionId, sought: bool, sink
         cap,
         left: size,
         size,
+        pure,
     };
     world.veins.open.insert(mine, vein);
     world.veins.found.insert(mine, before.saturating_add(1));
@@ -412,20 +552,22 @@ pub(crate) fn is_dry(sim: &Sim, action: ActionId) -> bool {
     def.vein.is_some() && at(&sim.world, action).is_none()
 }
 
-/// Mining took `n` from the vein of `action`.
-pub(crate) fn taken(world: &mut World, action: ActionId, n: u32, sink: &mut dyn Sink) {
+/// Mining took `n` from the vein of `action`. Whether that was the last of a pure seam.
+pub(crate) fn taken(world: &mut World, action: ActionId, n: u32, sink: &mut dyn Sink) -> bool {
     let Some(vein) = world.veins.open.get_mut(&action) else {
-        return;
+        return false;
     };
     let count = n.min(vein.left);
     vein.left -= count;
     let dry = vein.left == 0;
+    let pure = dry && vein.pure;
     sink.push(Event::Vein(VeinEvent::Taken { action, count }));
     if dry {
         world.veins.open.remove(&action);
         world.veins.full.remove(&action);
         sink.push(Event::Vein(VeinEvent::Dry { action }));
     }
+    pure
 }
 
 /// Looks for the ore that `action` mines, or not. `false` if it has no veins.
@@ -442,7 +584,8 @@ pub(crate) fn look(content: &Content, world: &mut World, action: ActionId, on: b
     true
 }
 
-/// Opens the first two ores' veins, partly mined, some found before.
+/// Opens the first two ores' veins, partly mined, some found before; the second is a pure
+/// seam.
 #[cfg(feature = "cheats")]
 pub(crate) fn cheat(sim: &mut Sim) {
     let content = std::sync::Arc::clone(&sim.content);
@@ -453,6 +596,7 @@ pub(crate) fn cheat(sim: &mut Sim) {
             cap: Ql(45 * Ql::SCALE),
             left: size * 2 / 3,
             size,
+            pure: n == 2 && has_seams(&content, mine),
         };
         sim.world.veins.open.insert(mine, vein);
         sim.world.veins.found.insert(mine, 3 * n);
@@ -468,6 +612,9 @@ pub struct VeinDto {
     pub left: u32,
     /// The ore it had.
     pub size: u32,
+    /// Whether it is a pure seam; no vein of an older save is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pure: bool,
 }
 
 /// Its part of the world, saved: string ids, every field `default`.
@@ -506,6 +653,7 @@ impl SavePart for Veins {
                 cap: v.cap.0,
                 left: v.left,
                 size: v.size,
+                pure: v.pure,
             };
             (name(a), row)
         });
@@ -534,6 +682,7 @@ impl SavePart for Veins {
                         cap: Ql(row.cap).min(CAP_MOST),
                         left: row.left.min(size),
                         size,
+                        pure: row.pure,
                     };
                     veins.open.insert(action, vein);
                 }

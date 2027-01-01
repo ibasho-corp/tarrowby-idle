@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use rules::ids::ItemId;
+use rules::rarity::sure;
 use rules::state::{Lot, Rarity};
 use rules::trade::{Goods, cheap};
 use rules::units::{Mult, Ql};
@@ -91,16 +92,21 @@ fn lot((count, ql): (u64, Ql)) -> [Lot; 1] {
     [Lot { count, ql_sum }]
 }
 
+/// `item` as the bank sells it: a sure material always lies there as a Rare unit.
+fn kind(sim: &Sim, item: ItemId) -> (ItemId, Rarity) {
+    (item, sure::lies_as(&sim.content, item, Rarity::Common))
+}
+
 /// How many of `item` of quality `ql` go in a bundle: no bonus to prices
 /// changes it, as in the bank (`rules::bundle::offer`).
 fn size(sim: &Sim, item: ItemId, ql: Ql) -> Option<u64> {
-    let kind = (item, Rarity::Common);
+    let kind = kind(sim, item);
     Goods::new(&sim.content, kind, Mult::ONE, lot((1, ql))).bundle()
 }
 
 /// What `units` of `item` pay, sold at once, with `better` prices.
 fn pays(sim: &Sim, item: ItemId, better: Mult, units: (u64, Ql)) -> u64 {
-    let kind = (item, Rarity::Common);
+    let kind = kind(sim, item);
     Goods::new(&sim.content, kind, better, lot(units)).pays().0
 }
 
@@ -120,7 +126,9 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
     let own = best(sim, item);
     let steps = STEPS.map(|points| Ql(points * Ql::SCALE));
     let all: BTreeSet<Ql> = steps.into_iter().chain(own).collect();
-    let kind = (item, Rarity::Common);
+    let kind = kind(sim, item);
+    // A sure material is found one at a time, and told of so.
+    let alone = sure::is_sure(&sim.content, item);
     if bank_cmd::sold(&sim.content, item) {
         for ql in all {
             let yours = own == Some(ql);
@@ -161,7 +169,7 @@ pub fn sells(sim: &Sim, item: ItemId, text: &Text<'_>, fmt: &Fmt) -> SellsView {
                 continue;
             }
             let one = row(1, false);
-            if pays(sim, item, better, (AT_ONCE, ql)) > one * AT_ONCE {
+            if !alone && pays(sim, item, better, (AT_ONCE, ql)) > one * AT_ONCE {
                 row(AT_ONCE, false);
             }
         }

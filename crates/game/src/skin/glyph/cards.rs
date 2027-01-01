@@ -171,8 +171,9 @@ pub fn paint(
                 buf,
                 lack: None,
             };
+            painter.hit(r);
             painter.tall(r);
-            painter.hits(r, i, true);
+            painter.hits(r, true);
         };
         super::veins::paint(skin, (view, rock), part.px(), look, buf, card);
         tab_row(skin, &view.tabs, region, look, buf);
@@ -201,12 +202,13 @@ pub fn paint(
             lack: None,
         };
         let tall = grid.rows == 1;
+        painter.hit(r);
         if tall {
             painter.tall(r);
         } else {
             painter.low(r);
         }
-        painter.hits(r, i, tall);
+        painter.hits(r, tall);
     }
     tab_row(skin, &view.tabs, region, look, buf);
     road_tag(skin, view, region, look, buf);
@@ -266,7 +268,10 @@ impl<'a> Slip<'a> {
         let parts = parts.into_iter().filter(|(_, things)| !things.is_empty());
         Slip {
             parts: parts.collect(),
-            says: card.speeds.iter().chain(&card.stops).collect(),
+            says: {
+                let found = card.trail.iter().filter_map(|t| t.found.as_ref());
+                found.chain(&card.speeds).chain(&card.stops).collect()
+            },
         }
     }
 
@@ -345,12 +350,16 @@ const USED: i32 = 32;
 const NARROW: i32 = 260;
 
 impl CardPainter<'_> {
-    /// The card's hit over `r`, the `i`th, and over it what it uses up: a tray
-    /// each at the foot of its window, a link to where it is had, as the line
-    /// that says what lacks is.
-    fn hits(&mut self, r: PxRect, i: usize, tall: bool) {
-        let item = u32::try_from(i).unwrap_or(u32::MAX);
+    /// The card's hit over `r`. It comes before the card is painted, or it would lie
+    /// over the books and links of its lines.
+    fn hit(&mut self, r: PxRect) {
+        let item = u32::try_from(self.n).unwrap_or(u32::MAX);
         self.buf.hit(r, widget::CARD, item);
+    }
+
+    /// Over the card `r` what it uses up: a tray each at the foot of its window, a
+    /// link to where it is had, as the line that says what lacks is.
+    fn hits(&mut self, r: PxRect, tall: bool) {
         let (card, lack) = (self.card, self.lack);
         let at = self.window(r, tall);
         let mut kit = self.kit();
@@ -372,6 +381,12 @@ impl CardPainter<'_> {
             }
             kit.need_hit(need, tray);
             x += USED + S2;
+        }
+        // What lies at a trail's end.
+        if let Some(trail) = &card.trail {
+            let tray = Rect::new(x, at.y + at.h - USED - 6, USED, USED);
+            kit.item(&trail.hide.id, false, tray, Rim::Common);
+            kit.book(trail.hide.book, tray);
         }
     }
 
@@ -447,14 +462,17 @@ impl CardPainter<'_> {
         let new = &self.view.labels.new;
         let mut kit = self.kit();
         kit.item(&card.icon.id, false, tray, rim);
-        if card.new && !card.active && card.locked.is_none() {
+        let pure = card.pure.as_ref().map(|pure| &pure.mark);
+        let pure = pure.filter(|mark| !mark.is_empty());
+        let new = (card.new && !card.active && card.locked.is_none()).then_some(new);
+        if let Some(mark) = pure.or(new) {
             // On the picture's corner, clear of the book, the name and the tray.
-            let w = kit.width(Face::Note, new) + S3;
+            let w = kit.width(Face::Note, mark) + S3;
             let book = if card.icon.book.is_some() { 24 } else { 0 };
             let plate = Rect::new(at.x + 6 + book, at.y + 6, w, 22);
             kit.fill(plate, Ink::Shade);
             let y = kit.middle(Face::Note, plate) - 1;
-            kit.text_center(Face::Note, new, plate, y, Ink::Moss);
+            kit.text_center(Face::Note, mark, plate, y, Ink::Moss);
         }
     }
 
@@ -499,6 +517,15 @@ impl CardPainter<'_> {
     fn foot(&mut self, r: PxRect) {
         let (card, look) = (self.card, self.look);
         let bar = Rect::new(r.x, r.y + r.h - BAR, r.w, BAR);
+        if let Some(trail) = card.trail.as_ref().filter(|_| card.locked.is_none()) {
+            let mut kit = self.kit();
+            let y = kit.middle(Face::Note, bar);
+            let end = kit.text(Face::Note, &trail.text, r.x + 2, y, Ink::Parchment) + S2;
+            let meter = Rect::new(end, bar.y + 3, (r.x + r.w - end).max(0), METER);
+            let (had, of) = trail.signs;
+            kit.bar(meter, had.into(), of.into(), Tone::Kept);
+            return;
+        }
         if card.active {
             let (done, of) = card.progress.unwrap_or((0, 1));
             self.kit()
@@ -571,13 +598,26 @@ impl CardPainter<'_> {
         if narrow {
             kit.fact(&labels.time, &plan.time, line(0), Ink::Parchment);
         }
-        if !plan.made.is_empty() {
+        if let Some(trail) = &card.trail {
+            kit.fact(&trail.level, &trail.left, line(first), Ink::Tan);
+        } else if !plan.made.is_empty() {
             kit.fact(&labels.made, &plan.made, line(first), Ink::Tan);
         }
         kit.fact(&labels.gain, &plan.gain, line(first + 1), Ink::Moss);
         if let Some(tool) = &plan.tool {
             let at = line(first + 2);
             uses(&mut kit, (&tool.name, &tool.ql), plan.tool_band, at);
+        }
+        if let Some(pure) = &card.pure {
+            let at = line(first + 3);
+            let ink = (Face::Note, Ink::Ochre);
+            let y = kit.middle(Face::Note, at);
+            if pure.lump.is_some() {
+                kit.need_line(pure.lump.as_ref(), &pure.text, ink, (at.x, y), at.w);
+            } else {
+                let end = kit.text(Face::Note, &pure.text, at.x, y, Ink::Ochre);
+                kit.book_after(pure.icon.book, (end, y), Face::Note);
+            }
         }
         let button = Rect::new(x, r.y + r.h - PAD - BUTTON, w, BUTTON);
         self.foot(Rect::new(x, button.y - S1 - BAR, w, BAR));
@@ -645,6 +685,26 @@ impl CardPainter<'_> {
         self.name(Face::Action, (x + 2, y), w - tray.w - S2);
         let ink = self.ink(Ink::Parchment);
         let mut kit = self.kit();
+        match &card.trail {
+            // Beside the book.
+            Some(_) if card.locked.is_some() => kit.padlock(at.x + 30, at.y + 4, 1),
+            // In the corner across from it, and the try under way along the foot.
+            Some(trail) => {
+                let w = kit.width(Face::Note, &trail.level) + S3;
+                let plate = Rect::new(at.x + at.w - w - 6, at.y + 6, w, 22);
+                kit.fill(plate, Ink::Shade);
+                let y = kit.middle(Face::Note, plate) - 1;
+                kit.text_center(Face::Note, &trail.level, plate, y, Ink::Tan);
+                if let Some((done, of)) = card.progress {
+                    let foot = Rect::new(at.x, at.y + at.h - 4, at.w - tray.w - S2, 4);
+                    kit.fill(foot, Ink::Shade);
+                    let done = i64::from(foot.w) * i64::from(done) / i64::from(of.max(1));
+                    let done = i32::try_from(done).unwrap_or(0);
+                    kit.fill(Rect::new(foot.x, foot.y, done, 4), Ink::Heat2);
+                }
+            }
+            None => {}
+        }
         let y = y + 22;
         let end = kit.text(Face::Name, &plan.chance, x + 2, y, ink) + S2;
         let middle = y + kit.line_height(Face::Name) / 2;
@@ -654,6 +714,14 @@ impl CardPainter<'_> {
             let trust = kit.fitted(Face::Note, trust, line.w);
             kit.text(Face::Note, &trust, line.x, y, Ink::Tan);
         }
+        if let (Some(pure), None) = (&card.pure, &card.locked) {
+            let y = kit.middle(Face::Note, Rect::new(end, y, right - end, 28));
+            let faces = [Face::Note, Face::Small];
+            let book = if pure.icon.book.is_some() { 30 } else { 0 };
+            let (face, words) = kit.fitted_in(&faces, &pure.text, right - end - book);
+            let end = kit.text(face, &words, end, y, Ink::Tan);
+            kit.book_after(pure.icon.book, (end, y), face);
+        }
         self.quality(&[Face::Body, Face::Note], end, middle, right - end);
         let row = Rect::new(x + 2, y + 27, w - 4, 20);
         let mut kit = self.kit();
@@ -662,8 +730,12 @@ impl CardPainter<'_> {
             self.why(why, (Face::Note, Ink::Danger), (row.x, y), row.w);
         } else {
             let y = kit.middle(Face::Note, row);
-            let end = kit.text(Face::Note, &plan.time, row.x, y, Ink::Tan) + S2;
-            let end = kit.text(Face::Note, &plan.made_per_hour, end, y, Ink::Dim) + S2;
+            let end = if let Some(trail) = &card.trail {
+                kit.text(Face::Note, &trail.left, row.x, y, Ink::Tan) + S2
+            } else {
+                let end = kit.text(Face::Note, &plan.time, row.x, y, Ink::Tan) + S2;
+                kit.text(Face::Note, &plan.made_per_hour, end, y, Ink::Dim) + S2
+            };
             // What an hour teaches, with its label where there is room.
             let from = right - 2 - kit.width(Face::Note, &plan.gain);
             kit.text_right(Face::Note, &plan.gain, right - 2, y, Ink::Moss);

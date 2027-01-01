@@ -13,8 +13,9 @@ use crate::skin::space::{GAP, S1, S2, S3};
 use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, widget};
 use crate::view::overlay::FindView;
 
-/// The card's width and height over a scene, and its tray.
-const TALL: (i32, i32, i32) = (350, 116, 80);
+/// The card's width and height over a scene, and its tray: wide enough for both buttons
+/// beside it.
+const TALL: (i32, i32, i32) = (366, 116, 80);
 /// The same over a low head.
 const LOW: (i32, i32, i32) = (500, 72, 48);
 /// A button's height.

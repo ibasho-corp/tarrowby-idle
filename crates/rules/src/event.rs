@@ -16,7 +16,7 @@ use crate::state::{Rarity, StackKey};
 use crate::units::{Band, Coins, Pts, Ql, Steps};
 use crate::{
     combat, draughts, farm, ghosts, grove, hunt, medicine, pets, projects, ranch, roads, shelf,
-    tales, tracks, veins,
+    tales, tracks, trail, veins,
 };
 
 /// What happened.
@@ -274,6 +274,8 @@ pub enum Event {
     Grove(grove::GroveEvent),
     /// Something about a vein.
     Vein(veins::VeinEvent),
+    /// A trail is over.
+    Trail(trail::TrailEvent),
     /// Something on a ghost hunt.
     Ghost(ghosts::GhostEvent),
     /// Something about a road.
