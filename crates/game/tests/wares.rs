@@ -268,7 +268,7 @@ fn a_sheet_shows_its_ware_held_or_not() {
         let none = ware_of(&ctx, &sim, action);
         assert!(!none.used && none.ql.is_empty(), "{none:?}");
         assert!(
-            none.words.starts_with("Better with one · from "),
+            none.words.starts_with("Optional, adds quality · from "),
             "{none:?}"
         );
         assert!(sheet(&ctx, &sim, action).inputs.iter().all(|i| !i.missing));
@@ -335,7 +335,7 @@ fn a_sheet_says_that_a_full_bank_leaves_the_ware() {
         let ware = ware_of(&ctx, &sim, action);
         assert_eq!(ware.used, plan.ware.is_some());
         if !ware.used {
-            assert_eq!(ware.words, "Not used: no slot for better goods");
+            assert_eq!(ware.words, "Not used: no free bank slot");
             left += 1;
         }
     }
@@ -406,7 +406,7 @@ fn the_hint_of_a_ware_says_what_it_does() {
         need::hint(sim, hit, &text).unwrap_or_else(|| panic!("no hint"))
     };
     let none = hint(&sim);
-    assert!(none.contains("Works without one"), "{none}");
+    assert!(none.contains("Optional. "), "{none}");
     give(&mut sim, jar, 1, 50);
     let one = hint(&sim);
     assert!(one.contains("Adds 2.50 quality. Never used up."), "{one}");

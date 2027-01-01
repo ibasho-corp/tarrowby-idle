@@ -91,7 +91,7 @@ fn waiting(view: &AwayView) -> u32 {
     let mut lines = view
         .summary
         .iter()
-        .filter_map(|l| l.split_once("Waiting: "));
+        .filter_map(|l| l.split_once("Corpses left: "));
     lines
         .next()
         .map_or(0, |(_, n)| n.parse().unwrap_or(u32::MAX))

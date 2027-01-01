@@ -200,7 +200,7 @@ fn a_beast_taken_along_shows_in_the_fight_and_a_click_goes_to_it() {
         click_hit(&mut h, widget::SCROLL, 4);
     }
     press(&mut h, den.first);
-    press_on(&mut h, "Take along");
+    press_on(&mut h, "Bring to fights");
     let name = view(&h).sheet.title;
     // Whatever tab the ranch was left on.
     click_hit(&mut h, widget::TAB, 3);
@@ -339,13 +339,13 @@ fn a_button_that_is_off_says_why_and_sounds_so() {
     // 16 nails are left of 40.
     let because = |why: &str| (why.to_owned(), true);
     assert_eq!(
-        hint_of(&mut h, "Widen"),
+        hint_of(&mut h, "Widen pen"),
         because("Iron nails: 24 needed, 16 in bank")
     );
     // A rooster lays nothing.
     assert_eq!(hint_of(&mut h, "Hen"), ("Gives eggs".to_owned(), false));
     let (rooster, _) = hint_of(&mut h, "Rooster");
-    assert_eq!(rooster, "Gives nothing itself. You need one to breed");
+    assert_eq!(rooster, "No goods. Needed only to breed");
     let coins = std::mem::take(&mut sim(&mut h).world.coins);
     h.steps(2);
     assert_eq!(hint_of(&mut h, "Hen"), because("Not enough coins"));
@@ -357,19 +357,19 @@ fn a_button_that_is_off_says_why_and_sounds_so() {
     press_on(&mut h, "Rooster");
     assert_eq!(
         hint_of(&mut h, "Hen"),
-        because("There is no place for it there")
+        because("That pen has no place for this animal")
     );
     // The hen at the front carries, once she is paired.
     let hen = view(&h).homes[0].first;
     press(&mut h, hen);
     assert_eq!(
         hint_of(&mut h, "Move"),
-        because("No other pen has room for it")
+        because("No other pen has room for this animal")
     );
     press_on(&mut h, "Pair");
     press_on(&mut h, "Pair");
     assert_eq!(hint_of(&mut h, "Pair"), because("Carrying already"));
-    let stays = because("It is locked, carrying young or at work");
+    let stays = because("This animal is locked, carrying young or at work");
     assert_eq!(hint_of(&mut h, "Sell"), stays);
     // A click on it is heard as one on any button that is off.
     let sell = view(&h).sheet.buttons.into_iter();
@@ -508,7 +508,7 @@ fn a_pair_is_made_from_the_pen_and_from_either_of_the_two() {
     }
     for from in ["pen", "female", "male"] {
         let mut h = ranch(cheats::RANCH_NEW);
-        assert!(says(&h, "Then press Pair"), "{:?}", view(&h).sheet);
+        assert!(says(&h, "Then click Pair"), "{:?}", view(&h).sheet);
         press(&mut h, item::BUILD);
         press_on(&mut h, "Hen");
         assert!(says(&h, "You need a rooster to breed"));
@@ -520,7 +520,7 @@ fn a_pair_is_made_from_the_pen_and_from_either_of_the_two() {
         ));
         // Two of four places are free, and three may hatch.
         assert!(says(&h, "There is room for 2 more"));
-        assert!(says(&h, "Young are born once there is room"));
+        assert!(says(&h, "Young need room"));
         let pen = view(&h).homes[0].clone();
         let sexes: Vec<_> = pen.animals.iter().map(|a| a.sex).collect();
         assert_eq!(sexes, [Some(Sex::Female), Some(Sex::Male)]);
@@ -582,8 +582,8 @@ fn a_pen_says_how_animals_come_to_it_and_how_room_is_made() {
     // On its words: its animals cover the rest.
     h.click(words.x + 20, words.y + 20);
     assert!(says(&h, "There is no room for more"));
-    assert!(says(&h, "Young are born once there is room"));
-    assert!(says(&h, "Sell or move one"));
+    assert!(says(&h, "Young need room"));
+    assert!(says(&h, "Sell or move an animal"));
     // A rooster gives nothing that could be of any quality.
     let quality = |h: &H| {
         view(h)

@@ -19,7 +19,7 @@ use shuyi_core::timer::Countdown;
 
 const TRAPS: &str = r#"(
     items: [
-        (id: "spikes", stack: true, weight: "1kg", value: "0.10c", icon: "spikes", trap: Wounds("4")),
+        (id: "spikes", stack: true, weight: "1kg", value: "0.10c", icon: "spikes", trap: Takes("10%")),
         (id: "jaws", stack: true, weight: "1kg", value: "0.10c", icon: "jaws", trap: Slows("20%")),
         (id: "net", stack: true, weight: "1kg", value: "0.10c", icon: "net", trap: Misses(3)),
     ],
@@ -112,9 +112,15 @@ fn came(events: &[Event]) -> u64 {
 #[test]
 fn quality_makes_a_trap_do_more() {
     let does = |def, ql: u32| trap::does(def, Ql(ql * Ql::SCALE));
-    let wounds = TrapDef::Wounds(Ql(80_000));
-    assert_eq!(does(wounds, 50), wounds);
-    assert_eq!(does(wounds, 100), TrapDef::Wounds(Ql(120_000)));
+    let takes = TrapDef::Takes(Mult(1_000));
+    assert_eq!(does(takes, 50), takes);
+    assert_eq!(does(takes, 100), TrapDef::Takes(Mult(1_500)));
+    // 30% is the most.
+    let takes = TrapDef::Takes(Mult(2_000));
+    assert_eq!(does(takes, 90), TrapDef::Takes(Mult(2_800)));
+    assert_eq!(does(takes, 100), TrapDef::Takes(Mult(3_000)));
+    let takes = TrapDef::Takes(Mult(2_400));
+    assert_eq!(does(takes, 90), TrapDef::Takes(Mult(3_000)));
     let slows = TrapDef::Slows(Mult(2_000));
     assert_eq!(does(slows, 0), TrapDef::Slows(Mult(1_000)));
     assert_eq!(does(slows, 90), TrapDef::Slows(Mult(2_800)));
@@ -129,12 +135,18 @@ fn spikes_wound_the_creature_and_never_kill_it() {
     let events = engage(&mut sim, "boar");
     assert_eq!((used(&events), held(&sim, "spikes")), (1, 4));
     let foe = fight(&sim).foe.as_ref().unwrap();
-    assert_eq!(foe.wounds.0, 40_000);
-    // The hare has 10: a quarter of that is the most.
+    // A tenth of the boar's 30.
+    assert_eq!(foe.wounds.0, 30_000);
+    // What says what it does to a creature says the same.
+    let does = trap::does(TrapDef::Takes(Mult(1_000)), Ql(50 * Ql::SCALE));
+    let to = trap::to(&sim.content, does, (foe.creature, foe.prefix));
+    assert_eq!(to, TrapDef::Wounds(Ql(30_000)));
+    // Of a great beast spikes take ten times less: 1.5% of its 650.
     let mut sim = setter(20, ("spikes", 5, 100));
-    engage(&mut sim, "hare");
+    beast(&mut sim);
+    engage(&mut sim, "old_boar");
     let foe = fight(&sim).foe.as_ref().unwrap();
-    assert_eq!(foe.wounds.0, 25_000);
+    assert_eq!(foe.wounds.0, 97_500);
 }
 
 #[test]

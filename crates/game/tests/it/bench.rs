@@ -418,6 +418,8 @@ fn the_smiths_tools_are_listed_by_their_metal() {
         assert!(listed(&h).1.contains(&picked), "{picked}");
     }
     let mut h = smiths_tools(50).unwrap();
+    let dredge = |ids: &[String]| ids.iter().any(|id| id == "smith_dredge");
+    assert!(!dredge(&listed(&h).1), "it is not made of hard silver");
     click_hit(&mut h, widget::BUTTON, item::METAL);
     let menu = filters(&h).menu.unwrap();
     let words: Vec<&str> = menu.rows.iter().map(|r| r.label.as_str()).collect();
@@ -440,7 +442,9 @@ fn the_smiths_tools_are_listed_by_their_metal() {
     click_hit(&mut h, widget::MODAL, 3);
     let (label, ids) = listed(&h);
     assert_eq!(label, "Steel");
-    assert_eq!(ids.len(), 23);
+    // The 23 recipes there are of each metal, and the dredge, made in steel alone.
+    assert_eq!(ids.len(), 24);
+    assert!(dredge(&ids), "{ids:?}");
     assert!(ids.iter().all(|id| !id.contains("sky")), "{ids:?}");
     assert!(bench(&h).detail.unwrap().name.starts_with("Steel"));
     // It is remembered, over another page and a rise in skill.
@@ -514,7 +518,8 @@ fn every_tab_of_several_metals_has_the_menu_of_metals() {
     for (tab, first, count) in [
         ("weapons", "Steel", 15),
         ("armour", "Steel", 28),
-        ("jewelry", "Silver", 18),
+        // Thirteen of silver (a mirror among them), and the six gems to cut for any metal.
+        ("jewelry", "Silver", 19),
     ] {
         to_smiths(&mut h, tab);
         let (label, ids) = listed(&h);
@@ -543,6 +548,7 @@ fn every_tab_of_several_metals_has_the_menu_of_metals() {
         assert_eq!(listed(h).0, metal);
     };
     choose(&mut h, "Evenbright");
+    assert!(has(&h, "cut_star_sapphire"), "a gem as the others");
     assert!(has(&h, "make_crown") && has(&h, "cut_garnet") && !has(&h, "make_silver_mirror"));
     // Iron weapons are whole: the shortsword of the blacksmith's is one of them.
     to_smiths(&mut h, "weapons");

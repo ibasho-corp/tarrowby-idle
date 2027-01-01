@@ -92,6 +92,32 @@ fn the_sale_says_what_a_rare_coat_adds() {
 }
 
 #[test]
+fn the_sale_says_what_ranching_adds_to_a_well_bred_one() {
+    let Some(mut h) = ranch() else {
+        return;
+    };
+    let (id, _) = first(&mut h, false);
+    let mut lines = |level, gene| {
+        let sim = sim(&mut h);
+        let skill = usize::from(sim.content.tuning.ranch.skill.0);
+        sim.world.skills[skill] = rules::Pts::points(level);
+        let animal = there(sim.world.ranch.animals.get_mut(&id));
+        (animal.coat, animal.genes) = (0, [gene; 3]);
+        look(&mut h, id, Mode::Part);
+        sheet(&h).lines
+    };
+    assert_eq!(lines(50, 75).len(), 1, "nothing at 50");
+    assert_eq!(
+        lines(90, 35).len(),
+        1,
+        "nothing for the numbers of a bought one"
+    );
+    let bred = lines(90, 75);
+    assert_eq!(bred.len(), 2, "{bred:?}");
+    assert!(bred[1].contains("590%"), "{bred:?}");
+}
+
+#[test]
 fn a_pair_marks_each_coat_never_owned_and_leads_to_the_book() {
     let Some(mut h) = ranch() else {
         return;

@@ -1181,6 +1181,9 @@ fn price_lines(at: &At<'_>, a: &Animal, coat: &str) -> Vec<String> {
         let words = [("coat", &coat as _), ("more", &more as _)];
         lines.push(at.say("ranch.coat_price", &words));
     }
+    if let Some(more) = coats::bred(at.sim, a, &at.fmt) {
+        lines.push(at.say("ranch.bred_price", &[("more", &more as _)]));
+    }
     lines
 }
 
@@ -1197,7 +1200,8 @@ fn genes(at: &At<'_>, a: &Animal) -> Vec<GeneView> {
     let all = labels.iter().zip(a.genes).enumerate();
     all.filter(|(n, _)| !beast || *n == VIGOR)
         .map(|(_, (label, value))| GeneView {
-            label: at.text.get(label),
+            // A tamed creature's last number is how hard it strikes.
+            label: at.text.get(if beast { "ranch.vigor_beast" } else { label }),
             value,
             limit,
         })
@@ -1349,8 +1353,8 @@ fn may_notes(at: &At<'_>, may: &breed::May, species: SpeciesId) -> Vec<String> {
     let spans = may.genes.map(|(lo, hi)| format!("{lo}-{hi}"));
     let [a, b, c] = &spans;
     let mut notes = vec![
-        at.say("ranch.may_be", &[("a", &a), ("b", &b)]),
-        at.say("ranch.may_vigor", &[("c", &c)]),
+        at.say("ranch.may_be", &[("a", &a), ("c", &c)]),
+        at.say("ranch.may_quality", &[("b", &b)]),
     ];
     let grown = at.duration(may.times.1.into());
     let (n, born) = young(at, may);

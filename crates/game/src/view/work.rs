@@ -361,6 +361,7 @@ mod tests {
         ("dairy", "", false, Motion::Mix, Motion::Mix),
         ("dairy", "", true, Motion::Roast, Motion::Roast),
         ("dairy", "cooking_pot", true, Motion::Pot, Motion::Pot),
+        ("dig", "dredge", false, Motion::Dig, Motion::Grub),
         ("dig", "shovel", false, Motion::Dig, Motion::Grub),
         ("fell", "felling", false, Motion::Fell, Motion::Fell),
         ("fields", "rake", false, Motion::Dig, Motion::Dig),

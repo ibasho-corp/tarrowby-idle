@@ -68,7 +68,7 @@
         state: "On",
     ),
     still: (
-        label: "Less movement",
+        label: "Reduce motion",
         on: false,
         state: "Off",
     ),
@@ -119,7 +119,7 @@
         ),
         (
             kind: Refused,
-            label: "Can\'t do that",
+            label: "Blocked actions",
             on: true,
             state: "On",
         ),

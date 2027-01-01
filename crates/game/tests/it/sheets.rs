@@ -218,7 +218,7 @@ fn a_great_beast_can_be_fought_while_it_is_here() {
             "Stays",
             "Skill / hr",
             "Its Damage Type",
-            "First win, for good"
+            "First win (permanent)"
         ]
     );
     assert_eq!(here.facts[1].value, "10 of 10");
@@ -581,7 +581,10 @@ fn the_arms_page_shows_what_is_in_hand_and_changes_it() {
     pick(&mut h, "axes");
     assert_eq!(held(&h), of("axes", "Iron hatchet", false));
     click(&mut h, widget::BUTTON, sheet::WEAR);
-    assert_eq!(the_shell(&h).view().hint, "Click to use this in fights");
+    assert_eq!(
+        the_shell(&h).view().hint,
+        "Click to use this item in fights"
+    );
     assert_eq!(held(&h), of("axes", "Iron hatchet", true));
     open(&mut h, "combat");
     let PageView::Combat(view) = the_shell(&h).view().page.clone() else {

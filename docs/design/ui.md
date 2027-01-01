@@ -315,7 +315,7 @@ and in look.
 | Page | Layout |
 |---|---|
 | **Roadbuilding** | Roads: a map of your land, home in its middle, a road to each place and what it gives there; the road picked at the right with its three grades, the stretch being laid, what that still takes (a click goes where it is had), how long it takes, how long the material lasts, and the button that lays it. Yard: a workbench. The page of each place has a tag with what its road gives, and a click on it shows the road |
-| **Combat** | area picker; your panel (wounds by kind, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold; the trap used and the fights it is for, a menu each); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); the trap it is in; swing bars; a one-line fight log; the loot line and corpse queue. A fight is shown whole on one tab: with a great beast on Great beasts, any other, a camp's too, on Places; another tab has a button that goes there ([`combat.md`](combat.md) §10, §14) |
+| **Combat** | area picker; your panel (wounds by kind, fight mode, stance, weapon and shield, how often it blocks; its picture holds what you hold; the trap used and the fights it is for, a menu each); the creature's panel (health, variant, weak zone once known, Easy/Fair/Hard/Deadly); the trap it is in; swing bars; a one-line fight log; the drops line and corpse queue. A fight is shown whole on one tab: with a great beast on Great beasts, any other, a camp's too, on Places; another tab has a button that goes there ([`combat.md`](combat.md) §10, §14) |
 | **Bank** | slot grid (icon, count, name or QL mark, rarity frame), search, tabs by kind, a menu of orders at its foot (`economy.md` §3), and an item panel with actions (sell, lock, upgrade); planned: own tabs, filters, split, where from and what uses |
 | **Pantry** | the bank's page for food and ingredients (`economy.md` §3): tabs All, Dishes, Drinks and Ingredients; no slots to buy, so its foot counts what is there; its own search, order and pick; the meal in the header leads here |
 | **Shop** | the Trader's stock and buy-back, bank slots, the travelling merchant's cart, and a tab of lessons with a row for every skill (`economy.md` §6) |
@@ -504,7 +504,8 @@ controls*). Technical shape:
 - **An amount can be typed** (Nick, 2026-12-27; ticket 0739). Wherever buttons set a number, the number is a field:
   how many bundles to make, sell or break up, how many to buy, the quality of Auto-Sell and the one Select cuts at.
   A click marks all of it, and the first digit takes its place. Only digits count, it stays within 0 and the most
-  there can be, and an empty field is 0. Enter or a click elsewhere ends the typing and does nothing else. With 0 the
+  there can be. Enter or a click elsewhere ends the typing and does nothing else; a field left empty keeps the
+  number it had (ticket 0773). With 0, or nothing typed yet, the
   button that would do it is dimmed; for Auto-Sell 0 is Off. The buttons beside it go on from what was typed.
 
 *Superseded 2026-12-20 (ticket 0010):* "Mouse first; every click also has

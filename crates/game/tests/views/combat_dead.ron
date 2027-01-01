@@ -68,11 +68,11 @@
         ((
             id: "item.pelt",
             ink: None,
-        ), "Loot goes straight to your bank or pantry."),
+        ), "Drops go straight to your bank or pantry."),
     ],
     wounds_label: "Wounds",
     swing_label: "Attack time",
-    slain: "Defeated",
+    slain: "Killed",
     you: (
         title: "You",
         wounds: 0,
@@ -81,7 +81,7 @@
         bands: [],
         healing: "",
         step_back: (
-            words: "Rest at 70",
+            words: "Rest at 70 wounds",
             open: true,
             menu: None,
         ),
@@ -105,7 +105,7 @@
                 value: "1.4-4.2",
             ),
             (
-                label: "Speed",
+                label: "Attack time",
                 value: "3.0s",
             ),
         ],
@@ -147,9 +147,9 @@
         lit: false,
     ),
     spoils: (
-        title: "Loot",
+        title: "Drops",
         items: [],
-        empty: "Loot shows up here",
+        empty: "Drops show up here",
     ),
     blows: [],
     blows_title: "Combat log",

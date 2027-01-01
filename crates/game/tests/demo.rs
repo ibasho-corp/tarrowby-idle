@@ -342,7 +342,8 @@ fn make_a_hammer_and_a_crate(p: &mut Player) {
         planks += 6;
     }
     get(p, "nails", 8);
-    get(p, "small_crate", 8);
+    // A bundle of a beginner's crates is about ten.
+    get(p, "small_crate", 12);
     p.gather("woodcutting", "fell_birch");
     p.click(widget::HEADER, STOP);
     let header = &p.view().header;

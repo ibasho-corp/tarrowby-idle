@@ -939,7 +939,7 @@ impl Writer<'_> {
         let kind = |def: &ItemDef| {
             if let Some(trap) = def.trap {
                 return Some(match trap {
-                    TrapDef::Wounds(_) => "almanac.spike_traps",
+                    TrapDef::Takes(_) | TrapDef::Wounds(_) => "almanac.spike_traps",
                     TrapDef::Slows(_) => "almanac.jaw_traps",
                     TrapDef::Misses(_) => "almanac.net_traps",
                 });

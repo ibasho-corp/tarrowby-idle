@@ -94,4 +94,22 @@
         (window: "1d", most: "45m"),
         (window: "7d", most: "3h"),
     ],
+    // How far apart the best work of each skill may lie, from scratch, at each level
+    // (docs/design/economy.md §2). `cargo run -p tarrowby-idle --example worth -- spread` prints
+    // it, and the test `prices` fails past a limit. Shares are of what an hour earns.
+    spread: (
+        levels: [10, 20, 30, 45, 60, 75, 90],
+        first_to_second: 1.2,
+        second_to_third: 1.15,
+        first_to_fifth: 1.6,
+        first_to_tenth: 2.2,
+        first_to_gathering: 3.0,
+        first_to_any: 10.0,
+        low: [
+            (skill: "prospecting", from: 75, until: 80, why: "its best is still the river sand of level 60; star sapphires come at 80"),
+            (skill: "ranching", from: 60, why: "what is left of it here is hay: its animals pay, and aren't counted"),
+        ],
+        // What a great beast pays, in hours of the best work of its level.
+        beast: (0.5, 2.0),
+    ),
 )

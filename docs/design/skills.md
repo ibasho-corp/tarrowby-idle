@@ -189,7 +189,7 @@ Proposed ladder shape for every skill:
 - A new action, node or recipe **every 5 points up to 50**, then **every
   10 points** to 90. A few late unlocks at 90-99.
 - Other things that unlock on a skill threshold: a **tab** on a page (e.g.
-  the Upgrade tab at 5 in a crafting skill), a **fighting style** (Guard at
+  the Upgrade tab at 5 in a crafting skill), a **fighting style** (Defensive at
   Fighting 15), a **project** (a shed at Carpentry 14), an
   **enchant** (by Channeling), a **meditation path level**.
 
@@ -305,7 +305,7 @@ one a player would name:
 | Stone cutting | **Masonry**, with its tab kept (ticket 0696), like Joinery in Carpentry |
 | Herb picking | **Foraging**, with its tab kept (ticket 0714) |
 | Baking | **Cooking**, with its tab kept (ticket 0705) |
-| Onslaught, Footwork, Guard | **Fighting**; the three styles stay as buttons (ticket 0716) |
+| Onslaught, Footwork, Guard | **Fighting**; the three styles stay as buttons (ticket 0716), named Aggressive, Balanced and Defensive (ticket 0776) |
 
 **Cut later** (ticket 0675): **Locksmithing**, with its tab, its locks and its
 strongboxes: "lets just cut it from 1.0".

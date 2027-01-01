@@ -691,6 +691,7 @@ pub const RANCH: &str = r#"(
         trough: "24h", store: "24h", gives: [("0", "0.6"), ("50", "1.0"), ("100", "2.0")],
         limit: [("0", "35"), ("50", "75"), ("100", "100")], traits: ["30", "60"],
         coats: (60, 25, 12, 3), coat_prices: ("1", "1", "1.4", "2"), genes: ((15, 35), (25, 45), (40, 60)), names: 12, sale: "20%",
+        bred: [("60", "1"), ("100", "3")],
         harness: [(target: Speed(Skill("woodcutting")), op: Pct("-0.01%"))],
         strike_gain: "0.012", bond: [("0", "0"), ("100", "100")],
     ))],

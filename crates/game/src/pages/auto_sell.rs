@@ -65,6 +65,11 @@ pub fn button(sim: &Sim, action: ActionId, text: &Text<'_>, fmt: &Fmt) -> Option
         }
         _ => text.get("hint.auto_sell"),
     };
+    let named = |ql: String| {
+        text.ctx()
+            .text_with("autosell.button_ql", &[("ql", &ql as _)])
+    };
+    let below = below.map(|(ql, band)| (named(ql), band));
     Some(AutoSellButton {
         button: ButtonView {
             label: text.get(label),

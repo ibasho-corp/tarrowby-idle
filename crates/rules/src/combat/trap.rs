@@ -7,8 +7,9 @@
 //!
 //! ```text
 //! by       = 50% + the trap's quality                      a cure's own rule
-//! wounds   = its wounds x by, at most a quarter of the foe's health: it never kills,
-//!            and leaves a hurt great beast its last point
+//! takes    = its share x by of the foe's health, at most 30%: it never kills, and
+//!            leaves a hurt great beast its last point. A great beast, which meets one a
+//!            round, takes a tenth of that
 //! slows    = each swing of the foe takes its share x by longer, until the fight is over
 //! misses   = its blows x by, at least 1: so many of the foe's first swings miss
 //! ```
@@ -26,6 +27,7 @@ use super::{CombatEvent, Fight, Foe, health};
 use crate::content::Content;
 use crate::content::kinds::item::TrapDef;
 use crate::event::{Event, Sink};
+use crate::hunt;
 use crate::ids::{CreatureId, ItemId, PrefixId};
 use crate::medicine;
 use crate::save::dto::Loader;
@@ -33,8 +35,11 @@ use crate::sim::Sim;
 use crate::state::{Activity, Pick, Rarity, StackKey, World};
 use crate::units::{Mult, Ql, Wounds};
 
-/// A trap wounds a foe by at most one part in this many of its health.
-pub const MOST: u32 = 4;
+/// The most a trap takes of a foe's health.
+pub const MOST: Mult = Mult(Mult::SCALE / 10 * 3);
+/// A great beast takes one part in this many of what another foe does: it is met with a
+/// trap a round, and its health is many times theirs.
+pub const BEAST: u32 = 10;
 
 /// What the player said of traps.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,10 +69,34 @@ pub fn does(def: TrapDef, ql: Ql) -> TrapDef {
         u32::try_from(u64::from(n) * times / 100).unwrap_or(u32::MAX)
     };
     match def {
-        TrapDef::Wounds(ql) => TrapDef::Wounds(Ql(by(ql.0))),
+        TrapDef::Takes(share) => TrapDef::Takes(Mult(by(share.0)).min(MOST)),
+        TrapDef::Wounds(_) => def,
         TrapDef::Slows(share) => TrapDef::Slows(Mult(by(share.0))),
         TrapDef::Misses(n) => TrapDef::Misses(by(n).max(1)),
     }
+}
+
+/// What a trap that `does` this ([`does`]) does to `creature` with `prefix`: a share of
+/// its health in wounds.
+#[must_use]
+pub fn to(
+    content: &Content,
+    does: TrapDef,
+    (creature, prefix): (CreatureId, Option<PrefixId>),
+) -> TrapDef {
+    let TrapDef::Takes(share) = does else {
+        return does;
+    };
+    let foe = Foe {
+        creature,
+        prefix,
+        wounds: Wounds::ZERO,
+        swing: Countdown::new(1),
+    };
+    let all = share.apply(health(content, &foe).0.into());
+    let beast = hunt::uniques::home(content, creature).is_some();
+    let wounds = all / if beast { u64::from(BEAST) } else { 1 };
+    TrapDef::Wounds(Ql(u32::try_from(wounds).unwrap_or(u32::MAX)))
 }
 
 /// The stack the next trap comes from: of the kind picked.
@@ -113,13 +142,15 @@ pub(super) struct Round {
 }
 
 impl Round {
-    /// What a trap that `does` this does to a foe of `health` when `with` of `rounds`
+    /// What a trap that does this to its foe ([`to`]) comes to when `with` of `rounds`
     /// use one.
-    fn of(does: TrapDef, health: Wounds, (with, rounds): (u64, u64)) -> Round {
+    fn of(does: TrapDef, (with, rounds): (u64, u64)) -> Round {
         let part = |n: u32| u64::from(n) * with / rounds;
         let mut round = Round::default();
         match does {
-            TrapDef::Wounds(by) => round.wounds = part(by.0.min(health.0 / MOST)).into(),
+            // A share is of a foe's health: `to` makes it wounds.
+            TrapDef::Takes(_) => {}
+            TrapDef::Wounds(by) => round.wounds = part(by.0).into(),
             TrapDef::Slows(share) => {
                 round.slows = Mult(u32::try_from(part(share.0)).unwrap_or(u32::MAX));
             }
@@ -147,7 +178,10 @@ pub(super) fn standing(content: &Content, fight: &Fight) -> Round {
         return Round::default();
     };
     let def = content.items.get(caught.item).trap;
-    def.map_or_default(|def| Round::of(does(def, caught.ql), health(content, foe), (1, 1)))
+    def.map_or_default(|def| {
+        let does = to(content, does(def, caught.ql), (foe.creature, foe.prefix));
+        Round::of(does, (1, 1))
+    })
 }
 
 /// The [`Round`] of `creature` with `prefix` over `rounds`, each of which uses up one as
@@ -167,14 +201,9 @@ pub(super) fn round(
     let Some(def) = def.filter(|_| traps.from == Threat::Easy || strong()) else {
         return Round::default();
     };
-    let foe = Foe {
-        creature,
-        prefix,
-        wounds: Wounds::ZERO,
-        swing: Countdown::new(1),
-    };
     let with = left(world).min(rounds);
-    Round::of(does(def, ql), health(&sim.content, &foe), (with, rounds))
+    let does = to(&sim.content, does(def, ql), (creature, prefix));
+    Round::of(does, (with, rounds))
 }
 
 /// The foe that just came to `fight`, `rested` if a rest is just over, walks into a trap
@@ -209,11 +238,10 @@ pub(crate) fn set(sim: &mut Sim, (fight, rested): (&mut Fight, bool), sink: &mut
     };
     let ql = sim.world.bank.take(key, 1);
     sink.push(Event::Used { key, count: 1 });
-    let mut does = does(def, ql);
+    let mut does = to(content, does(def, ql), (creature, prefix));
     if let (TrapDef::Wounds(by), Some(foe)) = (&mut does, &mut fight.foe) {
-        let health = health(content, foe);
-        let left = health.less(foe.wounds).less(Wounds(Wounds::SCALE));
-        *by = (*by).min(Ql((health.0 / MOST).min(left.0)));
+        let left = health(content, foe).less(foe.wounds);
+        *by = (*by).min(Ql(left.less(Wounds(Wounds::SCALE)).0));
         foe.wounds = foe.wounds.hurt(*by);
     }
     fight.trap = Some(Caught {

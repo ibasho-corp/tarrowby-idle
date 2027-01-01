@@ -151,12 +151,12 @@ fn the_mark_is_set_by_clicks_and_the_button_is_lit_while_it_is() {
     assert_eq!(enabled(&h), [on, on, on, off, off, on, off]);
     // The button says so with the window closed.
     assert!(button(&h).lit);
-    assert_eq!(sells(&h).below, Some(("100".to_owned(), 5)));
+    assert_eq!(sells(&h).below, Some(("Q100".to_owned(), 5)));
     assert!(sells(&h).says.contains("below quality 100"));
-    assert!(sells(&h).says.contains("keeps rare"));
+    assert!(sells(&h).says.contains("Keeps rare items"));
 
     press(&mut h, RARE, 1);
-    assert!(sells(&h).says.contains("rare ones too"));
+    assert!(sells(&h).says.contains("rare items too"));
     assert_eq!(rows(&h)[1].buttons[0].label, "Off");
     assert!(there(rule(&mut h, action), "rule").sell_rare);
     press(&mut h, RARE, 1);
@@ -292,7 +292,10 @@ fn the_quality_can_be_typed() {
     h.type_text("250");
     press(&mut h, hit::BOX, 1);
     assert_eq!(rows(&h)[0].value, "100.00");
-    // None is Off.
+    // An emptied field keeps the old number; 0 is Off.
+    press(&mut h, hit::NUMBER, 1);
+    h.keys("Backspace Enter");
+    assert_eq!(rows(&h)[0].value, "100.00");
     press(&mut h, hit::NUMBER, 1);
     h.type_text("0");
     h.keys("Enter");

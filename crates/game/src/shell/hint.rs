@@ -640,7 +640,7 @@ fn camps(over: HoverRef, page: &CampsView, text: &Text<'_>) -> Option<String> {
         BY_ITSELF if page.by_itself.lit => "hint.camp_off",
         BY_ITSELF => "hint.camp_on",
         OPEN_ALL => "hint.camp_open_all",
-        _ => "hint.open_casket",
+        _ => "hint.open_chest",
     }))
 }
 

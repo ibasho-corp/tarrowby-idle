@@ -584,9 +584,14 @@ pub fn fact_line(kit: &mut Kit<'_>, fact: &FactView, line: PxRect) {
 }
 
 /// A side's `facts` down from `(x, y)` to `right`, closer where there are many, so
-/// that they end over the bars; says where they end.
+/// that they end within `room`, over the bars; says where they end.
 // check-text: not a data name, the view's words in the player's language
-fn facts(kit: &mut Kit<'_>, facts: &[FactView], (x, y): (i32, i32), right: i32) -> i32 {
+fn facts(
+    kit: &mut Kit<'_>,
+    facts: &[FactView],
+    (x, y): (i32, i32),
+    (right, room): (i32, i32),
+) -> i32 {
     // One too long for the column has its value under its name.
     let long = |kit: &Kit<'_>, fact: &FactView| {
         let words = kit.width(Face::Note, &fact.label) + kit.width(Face::Note, &fact.value);
@@ -596,7 +601,7 @@ fn facts(kit: &mut Kit<'_>, facts: &[FactView], (x, y): (i32, i32), right: i32) 
     // More than eight begin close under what is over them.
     let up = if lines > 8 { S2 } else { 0 };
     let mut y = y - up;
-    let step = ((FACTS + up) / nth(lines.max(1))).min(FACT);
+    let step = ((room + up) / nth(lines.max(1))).min(FACT);
     for fact in facts {
         let line = Rect::new(x, y, right - x, step);
         if long(kit, fact) {
@@ -824,7 +829,9 @@ fn you(kit: &mut Kit<'_>, view: &CombatView, r: PxRect) {
         }
     }
     y += 40 + S1;
-    let y = facts(kit, &you.facts, (x, y), right);
+    // Flee stands under them.
+    let room = if view.flee.enabled { 5 * FACT } else { FACTS };
+    let y = facts(kit, &you.facts, (x, y), (right, room));
     if view.flee.enabled {
         let low = (at.1 + PORTRAIT - BUTTON + S1).max(y);
         let button = Rect::new(x, low, right - x, BUTTON - 4);
@@ -977,7 +984,7 @@ fn standing(kit: &mut Kit<'_>, view: &CombatView, foe: &FoeView, r: PxRect) {
         }
     }
     y += 40 - S1;
-    facts(kit, &foe.facts, (x, y), right);
+    facts(kit, &foe.facts, (x, y), (right, FACTS));
     let wounds = Wounds {
         now: foe.wounds,
         of: foe.of,

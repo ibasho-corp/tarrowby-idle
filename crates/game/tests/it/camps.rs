@@ -213,7 +213,9 @@ fn what_happens_with_camps_is_told_live_and_after_a_time_away() {
     ];
     let place = text.get(&format!("area.{}", content.areas.get(area).id));
     assert!(all.iter().all(|words| words.contains(&place)), "{all:?}");
-    assert!(all[1].ends_with("The old camp is gone") && all[2].ends_with("It is still there"));
+    assert!(
+        all[1].ends_with("The old camp is gone") && all[2].ends_with("The camp is still there")
+    );
     assert!(all[3].ends_with("1 chest to open") && all[4].ends_with("3 chests to open"));
     // A night with one.
     let creature = content.areas.get(area).foes.first().map(|&(c, _)| c);

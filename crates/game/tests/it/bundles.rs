@@ -589,6 +589,11 @@ fn how_many_bundles_can_be_typed() {
     h.keys("Backspace Backspace Backspace");
     assert_eq!(typed(&h), shown("", 0));
     assert!(!question(&h).1[QUANTITY_OK]);
+    // A click on the dimmed button ends the typing with the old number, and makes none.
+    press(&mut h, widget::MODAL, QUANTITY_OK);
+    assert_eq!(typed(&h), shown("91", 91));
+    assert_eq!(held(&h, key), (0, 91 * size + 1));
+    press(&mut h, widget::MODAL, field);
     h.type_text("0");
     assert_eq!(typed(&h), shown("0", 0));
     assert!(!question(&h).1[QUANTITY_OK]);

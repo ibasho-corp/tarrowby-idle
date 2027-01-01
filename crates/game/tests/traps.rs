@@ -8,6 +8,8 @@
 
 mod fighter;
 
+use std::sync::Arc;
+
 use fighter::{FIGHTERS, armed, content, item};
 use rules::combat::pace;
 use rules::combat::threat::{Threat, threat, trapped};
@@ -15,7 +17,7 @@ use rules::combat::trap::Traps;
 use rules::combat::{CombatEvent, FightCmd};
 use rules::content::kinds::item::TrapDef;
 use rules::save::{self, SaveFile, SaveMeta};
-use rules::{Command, CreatureId, Event, Pts, Ql, Sim, Sink};
+use rules::{Command, Content, CreatureId, Event, Pts, Ql, Sim, Sink};
 use shuyi::core::TurnRules;
 use shuyi::core::made::{ContentHash, Made};
 
@@ -147,6 +149,86 @@ fn a_trap_helps_clearly_and_makes_no_deadly_foe_easy() {
     }
 }
 
+/// Fighters of the levels at which the traps of each metal are made: which one of
+/// [`FIGHTERS`] each is armed as, and the metal.
+const MAKERS: [(u32, usize, &str); 3] = [(12, 1, "iron"), (38, 3, "steel"), (78, 6, "sky_steel")];
+
+/// A fighter of `level` and the middle one of the creatures there are for it that are
+/// `is` to it: armed as `own` of [`FIGHTERS`], else as a poorer one, else as a better.
+fn meets(
+    content: &Arc<Content>,
+    (level, own): (u32, usize),
+    is: Threat,
+) -> (Sim, (&str, CreatureId)) {
+    let rows = (0..=own).rev().chain(own + 1..FIGHTERS.len());
+    let found = rows.into_iter().find_map(|row| {
+        let mut who = FIGHTERS[row];
+        who.0 = level;
+        let sim = armed(content, &who, 11);
+        let mut foes = Vec::new();
+        for (area, def) in content.areas.iter() {
+            for &(foe, weight) in &def.foes {
+                let open = rules::combat::engageable(&sim, area, Some(foe)).is_ok();
+                if weight > 0 && open && threat(&sim, foe, None) == Some(is) {
+                    foes.push((def.id.as_str(), foe));
+                }
+            }
+        }
+        foes.sort_by_key(|(_, foe)| rules::combat::cost(&sim, *foe, None));
+        let middle = *foes.get(foes.len() / 2)?;
+        Some((sim, middle))
+    });
+    found.unwrap_or_else(|| panic!("nothing is {is:?} at {level}"))
+}
+
+/// Every trap of the player's level takes a tenth off what a kill of a Fair
+/// or a Hard creature costs, in time or in wounds. Each is the best at one thing: a net keeps off the most wounds in a short fight, jaws in a long one, and
+/// spikes make a long one the shortest (ticket 0777).
+#[test]
+fn each_trap_is_the_best_at_something() {
+    let Some(content) = content() else {
+        return;
+    };
+    let kinds = ["spike", "jaw", "net"];
+    for is in [Threat::Fair, Threat::Hard] {
+        // The shares of the time and of the wounds, added up over the levels.
+        let mut all = [(0, 0); 3];
+        for (level, own, metal) in MAKERS {
+            let (sim, foe) = meets(&content, (level, own), is);
+            let name = &content.creatures.get(foe.1).id;
+            // Seconds and hundredths of a wound, a kill.
+            let costs = |told: &Told| {
+                let kills = told.kills.max(1);
+                let wounds = told.wounds / kills / u64::from(Ql::SCALE / 100);
+                (u64::from(HOURS) * 3_600 / kills, wounds)
+            };
+            let bare = costs(&hours(&sim, foe, None));
+            println!("{level} {is:?} {name}: {} s, {} wounds", bare.0, bare.1);
+            for (kind, all) in kinds.iter().zip(&mut all) {
+                let trap = format!("{kind}_trap_{metal}");
+                let with = costs(&hours(&sim, foe, Some(&trap)));
+                let share = (with.0 * 1_000 / bare.0, with.1 * 1_000 / bare.1.max(1));
+                println!(
+                    "   {kind:>5}: {} s, {} wounds, {share:?} of 1,000",
+                    with.0, with.1
+                );
+                // A net is for short fights: in a long one it does a little less.
+                let long = is == Threat::Hard && *kind == "net";
+                let most = if long { 920 } else { 900 };
+                assert!(share.0.min(share.1) <= most, "{name}: {kind} {share:?}");
+                *all = (all.0 + share.0, all.1 + share.1);
+            }
+        }
+        let [spike, jaw, net] = all;
+        if is == Threat::Fair {
+            assert!(net.1 < jaw.1.min(spike.1), "{all:?}");
+        } else {
+            assert!(jaw.1 < net.1.min(spike.1), "{all:?}");
+            assert!(spike.0 < net.0.min(jaw.0), "{all:?}");
+        }
+    }
+}
+
 /// The rating and the skill an hour the pages tell count the trap set, and are what the
 /// fights come to: for a Fair, a Hard and a Deadly foe.
 #[test]
@@ -234,7 +316,7 @@ fn a_better_metal_does_more() {
             let trap = item(&content, &format!("{kind}_trap_{metal}"));
             match content.items.get(trap).trap.expect("a trap") {
                 TrapDef::Wounds(ql) => ql.0,
-                TrapDef::Slows(share) => share.0,
+                TrapDef::Takes(share) | TrapDef::Slows(share) => share.0,
                 TrapDef::Misses(n) => n,
             }
         });

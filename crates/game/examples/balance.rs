@@ -36,6 +36,9 @@ const WINDOWS: [(&str, u64); 4] = [("10m", 600), ("1h", 3_600), ("1d", 86_400), 
 struct Targets {
     marks: Vec<MarkTarget>,
     dull: Vec<DullTarget>,
+    /// What an hour may earn: `tests/earnings`' part.
+    #[serde(rename = "spread")]
+    _spread: serde::de::IgnoredAny,
 }
 
 /// The p50 time of a persona's mark: on the wall, or `played`, at the screen.

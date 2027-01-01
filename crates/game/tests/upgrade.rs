@@ -360,6 +360,19 @@ fn a_night_away_takes_a_tenth_of_a_things_quality_at_most() {
             for level in &mut sim.world.skills {
                 *level = Pts::points(90);
             }
+            for req in &content.actions.get(action).requires {
+                match *req {
+                    Req::Skill(skill, least) => {
+                        let level = &mut sim.world.skills[usize::from(skill.0)];
+                        *level = (*level).max(least);
+                    }
+                    // The boat that work goes by.
+                    Req::Station(built) => {
+                        sim.world.projects.built.insert(built, ql(goods));
+                    }
+                    _ => {}
+                }
+            }
             sim.world.kitchen.learned.insert(action);
             stock(&mut sim, action, goods);
             done(sim.apply(&off));

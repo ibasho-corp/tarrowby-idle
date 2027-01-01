@@ -4,7 +4,8 @@
 //! the only thing that reads the keyboard then, as a search box is (ADR-0011).
 //!
 //! Only digits count, and the number stays within 0 and the most there can be as it is
-//! typed. An empty field is 0.
+//! typed. An empty field counts as 0 while it is open, and is the old number again once the
+//! typing ends (ticket 0773).
 
 use rules::Command;
 use rules::autosell::AutoSell;
@@ -67,6 +68,15 @@ impl Typing {
     /// The number typed.
     fn value(&self) -> u32 {
         self.words.parse().unwrap_or(0)
+    }
+
+    /// The number once the typing is done: what it was before, if nothing is typed.
+    fn done(&self) -> u32 {
+        if self.words.is_empty() {
+            self.was
+        } else {
+            self.value()
+        }
     }
 
     /// Types `c`, if it is a digit; more than `most` is `most`.
@@ -141,7 +151,7 @@ pub fn shown(ui: &UiState, of: Of, number: NumberView) -> NumberView {
 
 /// Sets what is typed where it belongs; `ended` once the player is done.
 fn set(ui: &mut UiState, typing: &Typing, ended: bool) -> Option<Intent> {
-    let value = typing.value();
+    let value = if ended { typing.done() } else { typing.value() };
     match (typing.of, ui.modal.as_mut()) {
         (Of::Window, Some(ModalOpen::Quantity(open))) => open.count = value,
         // Not at each digit: things are sold by it as they are made.
@@ -176,7 +186,15 @@ pub fn pointer(view: &ShellView, ui: &mut UiState, p: &PointerInput) -> Option<I
         let hit = field.map(|(_, _, hit)| hit);
         hit == Some((h.widget, h.item))
     };
-    if p.pressed && !p.over.is_some_and(on) || p.clicked.is_some_and(|h| !on(h)) {
+    let empty = ui.amount.as_ref().is_some_and(|own| own.words.is_empty());
+    let ends = if empty {
+        // Not at the press: the old number would light a button that was dimmed, and the
+        // release would click it.
+        p.clicked.map_or(p.released, |h| !on(h))
+    } else {
+        p.pressed && !p.over.is_some_and(on) || p.clicked.is_some_and(|h| !on(h))
+    };
+    if ends {
         let typing = ui.amount.take()?;
         return set(ui, &typing, true);
     }
@@ -270,6 +288,7 @@ mod tests {
         let mut typing = Typing::new(Of::Window, &NumberView::new(45, 91));
         typing.delete();
         assert_eq!((typing.words.as_str(), typing.value()), ("", 0));
+        assert_eq!(typing.done(), 45, "nothing typed is no new number");
         typing.delete();
         typing.put('1', 91);
         typing.put('2', 91);

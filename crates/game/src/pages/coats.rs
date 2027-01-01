@@ -7,7 +7,7 @@
 use rules::content::kinds::action::Req;
 use rules::content::kinds::page::PageLayout;
 use rules::mods::{Op, Target};
-use rules::ranch::{RanchEvent, coats};
+use rules::ranch::{Animal, RanchEvent, bred_price, coats};
 use rules::units::Mult;
 use rules::{Event, Refusal, Sim, SpeciesId};
 use serde::Serialize;
@@ -122,6 +122,15 @@ fn adds(sim: &Sim, coat: u8, fmt: &Fmt) -> Option<String> {
 pub fn dearer(sim: &Sim, species: SpeciesId, coat: u8, fmt: &Fmt) -> Option<String> {
     let sold = sim.content.species.get(species).beast.is_none();
     adds(sim, coat, fmt).filter(|_| sold)
+}
+
+/// What Ranching adds to the price of `animal`; none for one that isn't well
+/// bred, or a beast, which is never sold.
+pub fn bred(sim: &Sim, animal: &Animal, fmt: &Fmt) -> Option<String> {
+    let sold = sim.content.species.get(animal.species).beast.is_none();
+    let price = bred_price(&sim.content, &sim.world, animal);
+    let more = i64::from(price.0) - i64::from(Mult::SCALE);
+    (sold && more > 0).then(|| percent(more, fmt))
 }
 
 /// What the whole set of `species` gives, in words.

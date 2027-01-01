@@ -129,7 +129,7 @@ characteristics a little over 10.
 | When | Beats |
 |---|---|
 | Month 1 | main skill ~70 and climbing slowly; QL 60-70 tools and gear; enchants at power 40-60; path level 6; Highland Crags and Deep Caves; first Great Beast attempts |
-| Months 2-3 | main skill **90+** for the focused; the three star metals (Mining 70/80/90); the Sunderings; path level 9-10; contracts for QL 80+ work |
+| Months 2-3 | main skill **90+** for the focused; the three star metals (Mining 68/80/90); the Sunderings; path level 9-10; contracts for QL 80+ work |
 | Months 4-6 | skills toward **99**; enchants near power 100; path level 12 (about 78 days after joining); the Sunder King; most skills above 30 |
 | Beyond | 100.000000 in a skill; a fantastic item; every recipe discovered; the Ledger at 100% |
 

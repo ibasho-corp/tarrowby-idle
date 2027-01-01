@@ -5,7 +5,11 @@
 //! cargo run -p tarrowby-idle --example worth                every line off the band
 //! cargo run -p tarrowby-idle --example worth -- all         every action
 //! cargo run -p tarrowby-idle --example worth -- smithing    one page or skill
+//! cargo run -p tarrowby-idle --example worth -- spread      what an hour earns at each level
+//! cargo run -p tarrowby-idle --example worth -- spread 56   ... at the levels given
 //! ```
+//!
+//! `spread` is another measure, by the game's own rules and a player's level: `tests/earnings`.
 //!
 //! An action's minutes are its own time at a skill that suits it, its misses,
 //! and the minutes of everything it uses; its worth is what comes out at quality 50.
@@ -18,12 +22,16 @@
 
 use std::io::Write;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use rules::content::kinds::action::{ActionDef, ActionKind};
 use rules::state::Rarity;
 use rules::work::ware;
 use rules::{Content, Ql};
 
+#[allow(dead_code)]
+#[path = "../tests/earnings/mod.rs"]
+mod earnings;
 #[path = "worth/hours.rs"]
 mod hours;
 
@@ -53,6 +61,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if ask.as_deref() == Some("spread") {
+        let levels = std::env::args().skip(2).filter_map(|l| l.parse().ok());
+        let text = earnings::report(&Arc::new(content), levels.collect());
+        let told = writeln!(std::io::stdout(), "{text}");
+        return told.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+    }
     let content = &content;
     let of = hours::all_minutes(content);
     let mut rows = Vec::new();

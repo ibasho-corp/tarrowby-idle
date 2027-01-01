@@ -16,6 +16,8 @@ use crate::skin::{Face, Ink, Kit, Look, Press, Rim, Skin, widget};
 
 /// The least and the most from one row to the next.
 const ROWS: (i32, i32) = (38, 52);
+/// What is free under each, of that.
+const ROW_GAP: i32 = 2;
 /// The picture of the tool told of.
 const LARGE: i32 = 88;
 /// The least and the most from one line of works to the next.
@@ -34,8 +36,10 @@ pub fn paint(skin: &dyn Skin, view: &KitView, body: &Region, look: &Look, buf: &
     }
     let count = i32::try_from(view.rows.len()).unwrap_or(0);
     let rows = (count + 1) / 2;
-    let step = (list.h / rows.max(1)).clamp(ROWS.0, ROWS.1);
-    let fit = usize::try_from(2 * (list.h / step)).unwrap_or(0);
+    // Nothing needs the gap under the last row.
+    let tall = list.h + ROW_GAP;
+    let step = (tall / rows.max(1)).clamp(ROWS.0, ROWS.1);
+    let fit = usize::try_from(2 * (tall / step)).unwrap_or(0);
     kit.left_out(view.rows.len().saturating_sub(fit), list);
     let wide = (list.w - GAP) / 4 * 2;
     // Down the first column, then down the second.
@@ -45,7 +49,7 @@ pub fn paint(skin: &dyn Skin, view: &KitView, body: &Region, look: &Look, buf: &
             list.x + col * (wide + GAP),
             list.y + at * step,
             wide,
-            step - 2,
+            step - ROW_GAP,
         );
         let picked = usize::try_from(n).is_ok_and(|n| n == view.selected);
         row(&mut kit, own, picked, at);
@@ -104,7 +108,9 @@ fn row(kit: &mut Kit<'_>, view: &KitRow, picked: bool, r: PxRect) {
         kit.text(face, &name, x, kit.middle(face, r) - 1, ink);
         return;
     }
-    let top = r.y + (r.h - over - under) / 2;
+    // Letters stand low in their line: where two lines fill the row, both go up a little.
+    let room = r.h - over - under;
+    let top = r.y + if room < 4 { room / 2 - 2 } else { room / 2 };
     kit.text(face, &name, x, top, ink);
     // Under the quality too, not under a padlock.
     let end = if view.locked { right } else { r.x + r.w - S2 };
