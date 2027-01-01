@@ -1209,7 +1209,7 @@ fn step_back_at(sim: &mut Sim, wounds: u8) {
 /// 20 as always; played live, away or in pieces the night is the same (ticket 0757).
 #[test]
 fn the_character_steps_back_at_the_wounds_chosen() {
-    for line in combat::LINES {
+    for line in [30, 50, 63, 70, 90] {
         let least = Ql(u32::from(line) * Ql::SCALE);
         let mut live = fighting(6, 5, Some("boar"));
         step_back_at(&mut live, line);
@@ -1243,8 +1243,10 @@ fn the_character_steps_back_at_the_wounds_chosen() {
         assert_eq!(away.hash(), live.hash(), "{line}");
     }
     let mut sim = at(12, 5);
-    let odd = sim.apply(&Command::Fight(FightCmd::StepBack(60)));
-    assert_eq!(odd.unwrap_err(), Refusal::Unknown);
+    for odd in [0, 29, 100, 255] {
+        let odd = sim.apply(&Command::Fight(FightCmd::StepBack(odd)));
+        assert_eq!(odd.unwrap_err(), Refusal::Unknown);
+    }
 }
 
 fn fight_or_none(sim: &Sim) -> Option<&combat::Fight> {
@@ -1347,7 +1349,9 @@ fn a_save_from_before_the_line_was_a_choice_steps_back_at_70() {
     let old = with.replacen("step_back:Some(90),", "", 1);
     assert_ne!(old, with);
     assert_eq!(line(&old), Ql(700_000));
-    // One that nobody could choose is none.
+    // Any number the player may type is kept, and one that nobody could choose is none.
+    let own = with.replacen("step_back:Some(90),", "step_back:Some(99),", 1);
+    assert_eq!(line(&own), Ql(990_000));
     let odd = with.replacen("step_back:Some(90),", "step_back:Some(100),", 1);
     assert_eq!(line(&odd), Ql(700_000));
 }

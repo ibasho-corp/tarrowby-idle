@@ -163,6 +163,34 @@ fn better_cures_and_better_prices_raise_the_pay() {
 }
 
 /// A pack that finds a second one half the time: the patient pays twice then.
+/// Thanks in a thing: the skill holds its quality down, unless the work says it goes by
+/// what is used alone (ticket 0772).
+#[test]
+fn thanks_are_as_good_as_the_cure() {
+    let usual = r#"count: 1)],
+         outputs: [(item: "plank_oak""#;
+    let marked = usual.replace("outputs", "ql_by: Inputs, outputs");
+    let by_cure = PATIENTS.replace(usual, &marked);
+    assert_ne!(by_cure, PATIENTS);
+    let target = |patients: &str, ql: u32| {
+        let mut sim = sim(1, 1, ql);
+        sim.content = built(patients).unwrap_or_else(|e| panic!("{e}"));
+        let plan = sim.plan(action(&sim, "see_knee"), None);
+        plan.unwrap_or_else(|e| panic!("{e:?}")).target
+    };
+    assert!(target(PATIENTS, 80) < Ql(10 * Ql::SCALE));
+    assert_eq!(target(&by_cure, 80), Ql(80 * Ql::SCALE));
+    assert_eq!(target(&by_cure, 3), Ql(3 * Ql::SCALE));
+    // Without anything it is as good as, it is an error.
+    let none = by_cure.replace(
+        r#"inputs: [Item(item: "rag", count: 1)],
+         ql_by"#,
+        "ql_by",
+    );
+    let errors = built(&none).err().unwrap_or_else(|| panic!("it builds"));
+    assert!(errors.contains("quality of its inputs"), "{errors}");
+}
+
 #[test]
 fn a_second_one_pays_twice() {
     let mut sim = sim(5, 100, 50);

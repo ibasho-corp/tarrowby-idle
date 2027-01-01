@@ -158,8 +158,6 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>, traps: bool) -> Op
     its.steps += u32::try_from(trap.slows.apply(its.steps.into())).unwrap_or(0);
     // The wounds a net keeps off make each round that much longer.
     let kept = pace::dealt(content, &its) * trap.misses / 100 / FINE;
-    let by = u128::from(tuning.body.heal_by.0) * FINE;
-    let every = |resting| u128::from(body::heal_every_when(content, world, resting).max(1));
     // The blow that ends a round goes past the line, by half of it on average.
     let past = apply_mults(
         u64::from(its.damage.0.0.midpoint(its.damage.1.0)),
@@ -171,13 +169,15 @@ fn terms(sim: &Sim, creature: CreatureId, with: Option<Help>, traps: bool) -> Op
     let line = u128::from(from(tuning.combat.return_at));
     let rounds = u128::from(rounds);
     let hurts = pace::dealt(content, &its) / u128::from(its.steps.max(1));
-    let hurts = hurts.saturating_sub(by / every(false)).max(1);
+    let healed = pace::heals(content, world, (from_line, tuning.combat.return_at));
+    let hurts = hurts.saturating_sub(healed).max(1);
     let hurts = bandaged(sim, hurts, (line, rounds), with);
-    let rests = line;
+    let most = Ql(from_line.0.saturating_add(u32::try_from(past).unwrap_or(0)));
+    let rests = body::heals_in(content, world, true, (most, tuning.combat.return_at));
     let line = line + kept;
     // A meal's protein heals in a rest what takes twice as long without.
     let meal = if with == Some(Help::Meal) { 2 } else { 1 };
-    let rest = rests * FINE * every(true) / by.max(1) / meal;
+    let rest = u128::from(rests) / meal;
     let whole = health(content, &foe);
     let minute = u128::from(Steps::secs(60).0);
     let heals = u128::from(whole.0) * u128::from(hunt::HEALS.0) * rest / minute;

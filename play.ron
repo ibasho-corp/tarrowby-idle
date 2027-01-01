@@ -613,6 +613,20 @@
                 Is("/scene/data/modal/body/Quantity/max", "5"),
             ],
         ),
+        // Ticket 0769: planks are one entry, and the click on the log picks the wood.
+        (
+            name: "another log is picked for planks",
+            steps: [
+                act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(0.2),
+                debug("click_need_log_birch"), wait(0.8), debug("click_modal_101"), wait(0.3),
+            ],
+            expect: [
+                Is("/scene/data/modal", "null"),
+                Is("/scene/data/page/Workbench/recipes/0/name", "Planks"),
+                Is("/scene/data/page/Workbench/detail/action", "saw_plank_pine"),
+                Is("/scene/data/header/active/action", "saw_plank_birch"),
+            ],
+        ),
         (
             name: "work that runs out says why in the header",
             steps: [act("Confirm"), debug("click_sidebar_carpentry__recipe_0__button_0"), wait(30.0), wait(30.0)],

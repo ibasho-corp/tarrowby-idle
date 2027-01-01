@@ -263,7 +263,7 @@ impl Sim {
             missing.push(Refusal::Rule(veins::REFUSED_OPEN));
         }
         let hand = tool.map(|(id, ql)| check::in_hand(content, &world.bank, id, ql));
-        let mut bank = in_reach(content, &world.bank, inputs);
+        let mut bank = in_reach(content, &world.bank, inputs, rare);
         // The tool in hand and the item worked on are never used up.
         let kept: Vec<InstanceId> = tool.map(|(id, _)| id).into_iter().chain(target).collect();
         let work = (action, def, inputs);
@@ -495,15 +495,21 @@ pub(crate) fn attempt(
 
 /// A copy of what `inputs` can take from `bank`: a pantry holds
 /// hundreds of stacks, and a long list plans hundreds of recipes a frame.
-fn in_reach(content: &Content, bank: &Bank, inputs: &[Input]) -> Bank {
+fn in_reach(content: &Content, bank: &Bank, inputs: &[Input], rare: &[(Holding, u32)]) -> Bank {
     let items = inputs.iter().flat_map(|input| match input {
         Input::Item { item, .. } => std::slice::from_ref(item),
         Input::Tag { tag, .. } => content.items_with_tag.get(tag).map_or(&[][..], |i| i),
+    });
+    // No input names a sure material that takes the place of one.
+    let picked = rare.iter().filter_map(|(what, _)| match what {
+        Holding::Stack(key) => Some((*key, bank.stack(*key)?)),
+        Holding::Instance(_) => None,
     });
     Bank {
         stacks: items
             .clone()
             .flat_map(|&item| bank.stacks_of(item))
+            .chain(picked)
             .map(|(key, stack)| (key, stack.clone()))
             .collect(),
         instances: bank.instances.only(items),
@@ -551,7 +557,7 @@ fn takes_or_without(
 /// without it; `None` where it is kept for want of room.
 pub(super) fn ran_out(sim: &Sim, action: ActionId) -> Option<Refusal> {
     let def = sim.content.actions.get(action);
-    let mut bank = in_reach(&sim.content, &sim.world.bank, &def.inputs);
+    let mut bank = in_reach(&sim.content, &sim.world.bank, &def.inputs, &[]);
     let mut lacks = Vec::new();
     take_inputs(
         sim,

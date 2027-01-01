@@ -407,6 +407,11 @@ pub struct RawItem {
     /// The part whose rarity the finished item keeps.
     #[serde(default)]
     pub keeps_rarity_of: Option<String>,
+    /// The kinds of material one unit of it stands for in a recipe that makes a
+    /// single thing, which then comes out Rare or better (`crate::rarity::sure`):
+    /// `sure_for: ["lump", "links"]`. It must stack.
+    #[serde(default)]
+    pub sure_for: Vec<String>,
     /// What a Rare one's price is multiplied by, for a thing slow to make
     /// (the tuning's if not written; the higher tiers keep their distance).
     #[serde(default)]
@@ -461,6 +466,8 @@ pub struct ItemDef {
     pub corpse_of: Option<CreatureId>,
     /// The part whose rarity the finished item keeps.
     pub keeps_rarity_of: Option<ItemId>,
+    /// The kinds of material one unit of it stands for (`crate::rarity::sure`).
+    pub sure_for: Vec<TagId>,
     /// What a Rare one's price is multiplied by, if not by the tuning's.
     pub rare_sells: Option<u32>,
     /// What it does at home while it is owned.
@@ -604,6 +611,7 @@ pub fn resolve(raw: &RawItem, at: &Origin, cx: &mut Cx) -> ItemDef {
             .map(|(profile, skill)| (cx.improve(at, profile), cx.skill(at, skill))),
         corpse_of: cx.opt(at, raw.corpse_of.as_ref(), Cx::creature),
         keeps_rarity_of: cx.opt(at, raw.keeps_rarity_of.as_ref(), Cx::item),
+        sure_for: raw.sure_for.iter().map(|t| cx.tag(at, t)).collect(),
         rare_sells: raw.rare_sells,
         home: raw.home.as_ref().map(|h| HomeDef {
             spot: h.spot.clone(),

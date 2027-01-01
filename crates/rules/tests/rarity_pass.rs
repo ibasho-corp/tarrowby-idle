@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use rules::combat::FightCmd;
+use rules::content::kinds::action::ActionKind;
 use rules::content::{Content, ContentFile, fixtures};
-use rules::rarity::{How, Picked, RareCmd, pass};
+use rules::rarity::{How, Picked, RareCmd, pass, sure};
 use rules::state::{Activity, Instance, Pile, Rarity, StackKey, Until};
 use rules::work::Source;
 use rules::{
@@ -19,6 +20,11 @@ use shuyi_core::TurnRules;
 /// The fixtures' parts, whose saw keeps its blade's rarity, and a lump cast
 /// of two ores over fuel.
 fn content() -> Arc<Content> {
+    content_with(&[])
+}
+
+/// [`content`] with `extra` files.
+fn content_with(extra: &[(&str, &str)]) -> Arc<Content> {
     let tiny = fixtures::TINY.replace(
         r#"(id: "saw", tags: ["tool"],"#,
         r#"(id: "saw", keeps_rarity_of: "saw_blade", tags: ["tool"],"#,
@@ -53,7 +59,10 @@ fn content() -> Arc<Content> {
         ("parts.ron", fixtures::PARTS),
         ("more.ron", more),
     ];
-    let files = files.map(|(path, text)| ContentFile { path, text });
+    let files = files.iter().chain(extra);
+    let files: Vec<_> = files
+        .map(|&(path, text)| ContentFile { path, text })
+        .collect();
     match Content::build(&files) {
         Ok(content) => Arc::new(content),
         Err(e) => panic!("{e:?}"),
@@ -561,4 +570,254 @@ fn work_by_itself_never_takes_a_rare_thing() {
     }
     let key = StackKey::common(ItemId(0));
     assert!(key.is_plain());
+}
+
+/// What each of forty worlds makes with `with` of `name`: `-` for a plain thing, else
+/// its tier's place, and the steps it took.
+fn made(content: &Arc<Content>, name: &str, with: &[(&str, Rarity, u32)]) -> (String, u64) {
+    let mut steps = 0;
+    let of = |seed: u64| {
+        let mut sim = world(content, seed, 20);
+        stack(&mut sim, "plank_birch", Rarity::Common, 200);
+        let mut put = |&(what, tier, n): &(&str, Rarity, u32)| {
+            let one = item(&sim, what);
+            if sim.content.items.get(one).stack {
+                (stack(&mut sim, what, tier, n.into()), n)
+            } else {
+                (Holding::Instance(single(&mut sim, what, tier)), 1)
+            }
+        };
+        let with: Picked = with.iter().map(&mut put).collect();
+        let command = use_it(&sim, name, &with);
+        sim.apply(&command).unwrap_or_else(|e| panic!("{e:?}"));
+        let before = sim.world.now;
+        let events = finish(&mut sim);
+        steps += sim.world.now.0 - before.0;
+        let tier = events.iter().find_map(|e| match e {
+            Event::Rarity { tier, .. } => rules::rarity::place(*tier),
+            _ => None,
+        });
+        tier.map_or_else(|| "-".to_owned(), |at| at.to_string())
+    };
+    ((0..40).map(of).collect(), steps)
+}
+
+#[test]
+fn what_a_seed_gave_before_there_was_sure_material_it_gives_still() {
+    let content = content();
+    let of_planks = [
+        ("plank_birch", Rarity::Rare, 3),
+        ("plank_oak", Rarity::Supreme, 3),
+    ];
+    let (box_, box_steps) = made(&content, "build_box", &of_planks);
+    let (saw, saw_steps) = made(&content, "fit_saw", &[("saw_blade", Rarity::Rare, 1)]);
+    assert_eq!(
+        [(box_.as_str(), box_steps), (saw.as_str(), saw_steps)],
+        [
+            ("-----0-10-----00-----01----1----------01", 15600),
+            ("-0-0-0-00----00000-00000--00----------00", 15600),
+        ]
+    );
+}
+
+/// [`content`] with two stand-ins for a sure material, and single things to make of what
+/// they stand for: easy, hard, and one of a named log.
+fn with_sure() -> Arc<Content> {
+    let sure = r#"(
+        items: [
+            (id: "fine_board", stack: true, sure_for: ["plank"], weight: "3kg", value: "0.40c",
+             icon: "plank"),
+            (id: "fine_timber", stack: true, sure_for: ["log", "plank"], weight: "3kg",
+             value: "0.40c", icon: "log"),
+            (id: "club", weight: "3kg", value: "0.40c", icon: "club"),
+        ],
+        actions: [
+            (id: "cut_club", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
+             difficulty: "3", base_gain: "0.05", inputs: [Tag(tag: "plank", count: 6)],
+             outputs: [(item: "club")]),
+            (id: "cut_club_hard", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
+             difficulty: "60", base_gain: "0.05", inputs: [Tag(tag: "plank", count: 6)],
+             outputs: [(item: "club")]),
+            (id: "cut_log_club", skill: "carpentry", kind: Make, tab: "saw", time: "4s",
+             difficulty: "3", base_gain: "0.05",
+             inputs: [Tag(tag: "plank", count: 1), Item(item: "log_birch", count: 1)],
+             outputs: [(item: "club")]),
+        ],
+        text: {
+            "item.fine_board": "Fine board", "item.fine_board.about": "A board.",
+            "item.fine_timber": "Fine timber", "item.fine_timber.about": "Timber.",
+            "item.club": "Club", "item.club.about": "A club.",
+            "action.cut_club": "Cut a club", "action.cut_club_hard": "Cut a hard club",
+            "action.cut_log_club": "Cut a club of a log",
+        },
+    )"#;
+    content_with(&[("sure.ron", sure)])
+}
+
+#[test]
+fn a_sure_material_always_gives_rare_or_better_at_the_same_odds() {
+    let content = with_sure();
+    let (mut tiers, mut missed) = ([0u32; 3], 0);
+    for seed in 0..3_000 {
+        let name = ["cut_club", "cut_club_hard"][usize::from(seed % 2 == 1)];
+        let mut sim = world(&content, seed, 40);
+        stack(&mut sim, "plank_birch", Rarity::Common, 400);
+        let board = stack(&mut sim, "fine_board", Rarity::Rare, 2);
+        assert_eq!(chances(&sim, name, &[(board, 1)]), [96_625, 3_125, 250]);
+        let command = use_it(&sim, name, &[(board, 1)]);
+        sim.apply(&command).unwrap();
+        loop {
+            let events = sim.apply(&Command::Advance { steps: 1 }).unwrap();
+            if events.iter().any(|e| matches!(e, Event::Completed { .. })) {
+                if sim.world.activity.is_idle() {
+                    break;
+                }
+                assert_eq!(count(&sim, board), 2, "a miss keeps it");
+                missed += 1;
+            }
+        }
+        assert_eq!(count(&sim, board), 1, "one is used up");
+        let (club, _) = content.items.find("club").unwrap();
+        let [made] = sim.world.bank.instances.of_with(club).collect::<Vec<_>>()[..] else {
+            panic!("one club")
+        };
+        tiers[rules::rarity::place(made.1.rarity).expect("Rare or better")] += 1;
+    }
+    assert!(missed > 500, "{missed}");
+    // 1 in 32 is 94 of them, 1 in 400 is 7 or 8.
+    assert!((60..=130).contains(&tiers[1]), "{tiers:?}");
+    assert!((1..=20).contains(&tiers[2]), "{tiers:?}");
+}
+
+#[test]
+fn a_job_takes_one_sure_unit_and_only_for_a_single_thing() {
+    let content = with_sure();
+    let mut sim = world(&content, 1, 60);
+    for name in ["plank_birch", "log_birch"] {
+        stack(&mut sim, name, Rarity::Common, 50);
+    }
+    let board = stack(&mut sim, "fine_board", Rarity::Rare, 5);
+    let timber = stack(&mut sim, "fine_timber", Rarity::Rare, 5);
+    let most = |sim: &Sim, name: &str, what| {
+        let def = sim.content.actions.get(action(sim, name));
+        pass::most(&sim.content, &sim.world.bank, def, what)
+    };
+    let before = sim.hash();
+    for (name, with) in [
+        ("cut_club", vec![(board, 2)]),
+        ("cut_club", vec![(board, 1), (timber, 1)]),
+        // What stacks, and what it doesn't stand for.
+        ("build_box", vec![(board, 1)]),
+        ("saw_plank_birch", vec![(timber, 1)]),
+        ("cast_lump", vec![(board, 1)]),
+    ] {
+        let command = use_it(&sim, name, &with);
+        let no_place = Err(Refusal::Rule(pass::REFUSED_NO_PLACE));
+        assert_eq!(sim.apply(&command).map(|_| ()), no_place, "{name}");
+        let one = u32::from(name == "cut_club");
+        assert_eq!(most(&sim, name, with[0].0), one, "{name}");
+    }
+    assert_eq!(sim.hash(), before);
+    // The same recipe as other work, for a project, and bringing more or less than one.
+    let club = content.actions.get(action(&sim, "cut_club"));
+    assert!(sure::makes_one(&content, club));
+    let changes: [fn(&mut rules::content::kinds::action::ActionDef); 7] = [
+        |def| def.kind = ActionKind::Improve,
+        |def| def.kind = ActionKind::Butcher,
+        |def| def.kind = ActionKind::Burn,
+        |def| def.project = Some(rules::ProjectId(0)),
+        |def| def.outputs[0].count = (1, 2),
+        |def| def.outputs[0].chance = Chance(500_000_000),
+        |def| def.outputs.push(def.outputs[0].clone()),
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let mut def = club.clone();
+        change(&mut def);
+        let bank = &sim.world.bank;
+        assert_eq!(pass::most(&content, bank, &def, board), 0, "{n}");
+        let places = pass::places(&content, bank, &def, &[(board, 1)]);
+        assert_eq!(places, None, "{n}");
+    }
+}
+
+#[test]
+fn a_sure_unit_takes_the_place_the_other_rare_ones_leave() {
+    let content = with_sure();
+    let mut sim = world(&content, 1, 60);
+    stack(&mut sim, "log_birch", Rarity::Common, 9);
+    let timber = stack(&mut sim, "fine_timber", Rarity::Rare, 1);
+    let plank = stack(&mut sim, "plank_birch", Rarity::Fantastic, 9);
+    // The plank has one place, the timber two: it goes in the log's.
+    let with = [(timber, 1), (plank, 1)];
+    let plan = sim.plan_with(action(&sim, "cut_log_club"), &with).unwrap();
+    assert_eq!(plan.missing, []);
+    assert_eq!(plan.takes.len(), 2);
+    // Half of the units pass Fabled on as ever, beside the sure odds.
+    assert_eq!(
+        chances(&sim, "cut_log_club", &with),
+        [86_625, 3_125, 10_250]
+    );
+    // Five others and the sure one fill the six places; a sixth has none.
+    assert!(
+        sim.apply(&use_it(&sim, "cut_club", &[(timber, 1), (plank, 6)]))
+            .is_err()
+    );
+    let filled = chances(&sim, "cut_club", &[(timber, 1), (plank, 5)]);
+    assert_eq!(
+        filled.iter().sum::<u32>(),
+        99_999,
+        "each cut to a thousandth"
+    );
+}
+
+#[test]
+fn a_sure_material_lies_there_as_rare_and_is_never_taken_by_itself() {
+    let content = with_sure();
+    let mut sim = world(&content, 1, 60);
+    let board = item(&sim, "fine_board");
+    sim.world.bank.slots = 0;
+    let key = sim.world.grant(&content, board, 2, Ql(300_000)).unwrap();
+    assert_eq!(key.rarity, Rarity::Rare);
+    #[cfg(feature = "cheats")]
+    sim.apply(&Command::Cheat(rules::cheat::CheatCmd::Stock {
+        item: board,
+        rarity: Rarity::Common,
+        count: 1,
+        ql: Ql(300_000),
+        best: Ql(300_000),
+    }))
+    .unwrap();
+    let held = sim.world.bank.count(key);
+    assert_eq!(held, 2 + u64::from(cfg!(feature = "cheats")));
+    assert_eq!(sim.world.bank.stacks_of(board).count(), 1);
+    assert!(!rules::state::Bank::takes_slot(&content, key));
+    assert!(!content.only_sold.contains(&board), "it has a use");
+    // No plank but these: the work doesn't start.
+    for name in ["cut_club", "build_box", "fit_saw"] {
+        let start = Command::Start {
+            action: action(&sim, name),
+            target: None,
+            until: Until::Forever,
+        };
+        assert!(sim.apply(&start).is_err(), "{name}");
+    }
+    assert_eq!(sim.world.bank.count(key), held);
+}
+
+#[test]
+fn a_save_in_the_middle_of_a_job_with_a_sure_unit_goes_on_the_same() {
+    use rules::save;
+    let content = with_sure();
+    let mut sim = world(&content, 7, 20);
+    stack(&mut sim, "plank_birch", Rarity::Common, 200);
+    let board = stack(&mut sim, "fine_board", Rarity::Rare, 2);
+    let command = use_it(&sim, "cut_club_hard", &[(board, 1)]);
+    sim.apply(&command).unwrap();
+    sim.apply(&Command::Advance { steps: 90 }).unwrap();
+    let made = shuyi_core::made::Made::new("test", shuyi_core::made::ContentHash(1));
+    let text = save::to_text(&sim, &made, &save::SaveMeta::default());
+    let (mut back, _, notes) = save::from_text(content.clone(), &text).unwrap();
+    assert_eq!(notes, save::LoadNotes::default());
+    assert_eq!(finish(&mut back), finish(&mut sim));
+    assert_eq!(back.hash(), sim.hash());
 }

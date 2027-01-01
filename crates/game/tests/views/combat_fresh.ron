@@ -78,8 +78,10 @@
         wounds: 0,
         of: 1000000,
         flee_at: 700000,
+        bands: [],
+        healing: "",
         step_back: (
-            words: "Step Back at 70",
+            words: "Rest at 70",
             open: true,
             menu: None,
         ),

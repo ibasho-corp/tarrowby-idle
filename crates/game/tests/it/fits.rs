@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use game::pages::{Place, tabs, tool_pick};
+use game::pages::{Place, one_of, rares, tabs, tool_pick};
 use game::shell::intent::ModalOpen;
 use game::shell::modal::hit as modal;
 use game::shell::{Shell, cheats, guide};
@@ -637,6 +637,49 @@ fn the_forge_has_room_for_its_fuel() {
             shell.ui_mut().modal_scroll = first.try_into().unwrap();
             h.steps(2);
             found.look(&mut h, held, false);
+        }
+    }
+    found.none();
+}
+
+/// The windows that pick a material of an entry, scrolled from end to end, with a long
+/// count and a long quality, open and closed; and the line that opens each on its sheet,
+/// with the material and with none.
+#[test]
+fn every_entry_of_several_materials_has_room_for_them() {
+    let mut h = crate::in_the_world();
+    let world = sim(&mut h).unwrap();
+    let content = world.content.clone();
+    world.world.bank.slots = 10_000;
+    let entries = content.actions.iter().filter(|(_, a)| a.one_of.is_some());
+    let entries: Vec<_> = entries.map(|(action, _)| action).collect();
+    assert!(entries.len() > 1, "{entries:?}");
+    let mut found = Found::default();
+    for (level, held) in [(1, true), (100, true), (100, false)] {
+        let world = sim(&mut h).unwrap();
+        world.world.skills.fill(Pts::points(level));
+        for &action in &entries {
+            let item = one_of::material(&content, action).unwrap();
+            let bank = &mut world.world.bank;
+            bank.stacks.retain(|key, _| key.item != item);
+            if held {
+                bank.put(item, Rarity::Common, 888_800, Ql(88 * Ql::SCALE + 8_800));
+            }
+        }
+        for (n, &action) in entries.iter().enumerate() {
+            let world = sim(&mut h).unwrap().clone();
+            let place = game::pages::source::place_of_work(&world, action).unwrap();
+            let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
+            ui.modal = None;
+            guide::go_to(ui, &world, &place);
+            h.steps(1);
+            let at = format!("{} at {level}, held: {held}", place.action);
+            found.look(&mut h, &at, false);
+            let ui = h.screen_mut::<Shell>().unwrap().ui_mut();
+            ui.open(ModalOpen::OneOf(action));
+            ui.modal_scroll = n.try_into().unwrap();
+            h.steps(2);
+            found.look(&mut h, &at, false);
         }
     }
     found.none();
@@ -1333,6 +1376,61 @@ fn two_lines_of_what_a_thing_does_are_inside_the_seam() {
             "{name}"
         );
     }
+}
+
+/// The strap of a recipe names the one rare thing there is whole, also the longest names
+/// (ticket 0775).
+#[test]
+fn a_strap_has_room_for_the_name_of_its_one_rare_thing() {
+    let mut h = crate::in_the_world();
+    h.show_debug(cheats::SKILL_50);
+    h.steps(2);
+    let now = sim(&mut h).unwrap().clone();
+    let content = now.content.clone();
+    let names = |id: &str| content.text[&format!("item.{id}")].chars().count();
+    let mut items: Vec<_> = content.items.iter().collect();
+    items.sort_by_key(|(_, def)| std::cmp::Reverse(names(&def.id)));
+    let mut found = Found::default();
+    let mut seen = 0;
+    for (item, def) in items {
+        // Of each thing one Masterwork, the longest tier.
+        let mut world = now.clone();
+        let one = Command::Cheat(CheatCmd::Stock {
+            item,
+            rarity: Rarity::Supreme,
+            count: 1,
+            ql: Ql(400_000),
+            best: Ql(400_000),
+        });
+        if world.apply(&one).is_err() {
+            continue;
+        }
+        let place = content.actions.iter().find_map(|(action, work)| {
+            let open = work.uses_up(&content, item) && world.unlocked(action);
+            open.then(|| rares::place_of(&world, action)).flatten()
+        });
+        let Some(place) = place else { continue };
+        *sim(&mut h).unwrap() = world.clone();
+        guide::go_to(h.screen_mut::<Shell>().unwrap().ui_mut(), &world, &place);
+        h.steps(2);
+        let PageView::Workbench(bench) = &h.screen::<Shell>().unwrap().view().page else {
+            continue;
+        };
+        let strap = bench.detail.as_ref().and_then(|d| d.rare.as_ref());
+        let Some(strap) = strap else { continue };
+        assert!(
+            strap.odds.starts_with("Click to use 1 × "),
+            "{}",
+            strap.odds
+        );
+        found.look(&mut h, &def.id, false);
+        seen += 1;
+        if seen == 40 {
+            break;
+        }
+    }
+    assert!(seen == 40 || !game::has_private_files(), "{seen}");
+    found.none();
 }
 
 /// The two buttons that say whose work a pick is for are whole in the window of

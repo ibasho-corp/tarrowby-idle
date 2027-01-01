@@ -46,7 +46,11 @@ impl LeftPage {
             let shown = &**window;
             matches!(
                 shown,
-                ModalOpen::Uses(_) | ModalOpen::Allow(..) | ModalOpen::Fuel(_) | ModalOpen::Tool(_)
+                ModalOpen::Uses(_)
+                    | ModalOpen::Allow(..)
+                    | ModalOpen::OneOf(_)
+                    | ModalOpen::Fuel(_)
+                    | ModalOpen::Tool(_)
             )
         };
         let window = ui.modal.as_ref().filter(lists);

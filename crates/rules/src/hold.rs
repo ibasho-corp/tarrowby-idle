@@ -18,14 +18,15 @@ use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::ids::ItemId;
 use crate::mods;
+use crate::rarity::sure;
 use crate::records;
 use crate::refusal::Refusal;
 use crate::sim::Sim;
-use crate::state::{Bank, Lot, Pick, Stack, StackKey, World};
+use crate::state::{Bank, Lot, Pick, Rarity, Stack, StackKey, World};
 use crate::trade::Goods;
 use crate::units::{Ql, Worth};
 
-/// Brings `count` common units of `item` at quality `ql` in: to the bank, or to the
+/// Brings `count` common units of `item` (Rare ones of a sure material) at quality `ql` in: to the bank, or to the
 /// hold if the bank has no room for them.
 pub(crate) fn bring_in(
     content: &Content,
@@ -36,6 +37,7 @@ pub(crate) fn bring_in(
 ) {
     let key = StackKey {
         tier: world.bank.tier_of(item, ql),
+        rarity: sure::lies_as(content, item, Rarity::Common),
         ..StackKey::common(item)
     };
     if world.bank.has_room_for(content, key) {

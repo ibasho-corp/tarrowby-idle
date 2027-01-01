@@ -18,7 +18,7 @@ use super::intent::{Intent, ModalOpen};
 use super::modal::hit;
 use super::state::UiState;
 use crate::Data;
-use crate::pages::bank_select;
+use crate::pages::{bank_select, step_back};
 use crate::skin::widget;
 use crate::stages::Action;
 use crate::view::{ModalBody, NumberView, PageView, ShellView};
@@ -34,6 +34,8 @@ pub enum Of {
     AutoSell,
     /// The quality at which Select cuts the bank.
     Cut,
+    /// The wounds the character rests at.
+    Rest,
 }
 
 /// The number being typed.
@@ -111,6 +113,10 @@ fn field(view: &ShellView) -> Option<(Of, &NumberView, (WidgetKey, u32))> {
             let number = select.mark.as_ref()?;
             Some((Of::Cut, number, (widget::BUTTON, bank_select::NUMBER)))
         }
+        PageView::Combat(fight) => {
+            let menu = fight.you.step_back.menu.as_ref()?;
+            Some((Of::Rest, &menu.number, (widget::MODAL, hit::NUMBER)))
+        }
         _ => None,
     }
 }
@@ -148,6 +154,8 @@ fn set(ui: &mut UiState, typing: &Typing, ended: bool) -> Option<Intent> {
                 what,
             })));
         }
+        // Not at each digit: the first of two is no number to rest at.
+        (Of::Rest, _) if ended && value != typing.was => return Some(step_back::rest_at(value)),
         (Of::Shop, _) => {
             if let Some(pick) = &mut ui.shop.pick {
                 // Whole packs, and never more than was typed.

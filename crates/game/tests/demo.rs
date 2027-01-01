@@ -444,7 +444,9 @@ fn fight_flee_and_fall(p: &mut Player) {
     assert!(dead(p), "nothing starts while out");
     p.until("up again", 70, |p| !dead(p));
     assert!(owned(p) >= had, "nothing is lost");
-    assert!(p.sim().world.body.wounds < Ql(51 * Ql::SCALE));
+    // With 90 wounds, less what healed meanwhile: a fall is no quick way to heal.
+    let wounds = p.sim().world.body.wounds;
+    assert!((85..=90).contains(&(wounds.0 / Ql::SCALE)), "{wounds:?}");
     assert!(rests(p), "back in the fight, healing first");
     p.click(widget::BUTTON, game::pages::combat::FLEE);
     assert!(!rests(p));

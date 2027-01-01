@@ -110,6 +110,14 @@ const MADE: &[&str] = &[
     "well_head",
 ];
 
+/// What patients pay in, which is there to be sold (ticket 0770).
+const PAY: &[&str] = &[
+    "carved_button",
+    "pewter_mug",
+    "silver_thimble",
+    "wooden_comb",
+];
+
 /// Whether the use of `def` isn't in what it makes: it builds, betters, heals or finds.
 fn for_itself(def: &ActionDef) -> bool {
     def.outputs.is_empty()
@@ -156,7 +164,7 @@ fn every_good_has_a_use() {
         .collect();
     let none = made.difference(&useful);
     let none: BTreeSet<&str> = none.map(|&id| content.items.get(id).id.as_str()).collect();
-    let lists = [FOUND, PARTS, MADE].concat();
+    let lists = [FOUND, PARTS, MADE, PAY].concat();
     let listed: BTreeSet<&str> = lists.iter().copied().collect();
     assert_eq!(listed.len(), lists.len(), "one is listed twice");
     let new: Vec<_> = none.difference(&listed).collect();
@@ -215,7 +223,7 @@ fn only_what_nothing_takes_is_only_for_selling() {
         let item = item.unwrap_or_else(|| panic!("no {name}")).0;
         only.contains(&item)
     };
-    assert!(is("old_buckle"));
+    assert!(is("old_buckle") && PAY.iter().all(|name| is(name)));
     for name in ["dirt", "clay", "nails", "log_birch", "red_dye", "amber"] {
         assert!(!is(name), "{name} is of use");
     }

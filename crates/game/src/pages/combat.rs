@@ -40,6 +40,7 @@ use rules::state::Activity;
 use rules::units::{Mult, Ql, Wounds, apply_mults};
 use rules::{AnimalId, Command, Event, Refusal, Sim};
 use serde::Serialize;
+use shuyi::assets::message::ToArg;
 use shuyi::core::timer::Countdown;
 use shuyi::ui::input::PointerInput;
 
@@ -75,6 +76,8 @@ pub const BESIDE: u32 = 21;
 pub const BETTER: u32 = 22;
 /// The `BUTTON` item of the way to the tab that shows the fight.
 pub const SHOW: u32 = 23;
+/// The `BUTTON` item of the character's wounds, which only tells how fast they heal.
+pub const HEALING: u32 = 27;
 /// The `BUTTON` item of the word of the foe's condition, which only tells of
 /// itself: no page has another so high.
 pub const CONDITION: u32 = u32::MAX;
@@ -317,6 +320,10 @@ pub struct YouView {
     pub of: u32,
     /// The wounds at which the character flees.
     pub flee_at: u32,
+    /// The wounds up to which they heal at one pace, the fastest first.
+    pub bands: Vec<u32>,
+    /// That in words.
+    pub healing: String,
     /// The choice of those.
     pub step_back: StepBackView,
     /// The wounds as text.
@@ -1529,11 +1536,14 @@ fn you(sim: &Sim, text: &Text<'_>, fmt: &Fmt) -> YouView {
         let by = gear_facts::percent(taken.0.into(), fmt);
         facts.push(fact("combat.fact.armour", by, text));
     }
+    let bands = &content.tuning.body.heal_bands;
     YouView {
         title: text.get("combat.you"),
         wounds: world.body.wounds.0,
         of: Ql::MAX.0,
         flee_at: combat::flees_from(content, world, against(sim)).0,
+        bands: bands.iter().map(|band| band.0.0).collect(),
+        healing: healing(bands, text, fmt),
         step_back: StepBackView::default(),
         wounds_text: wounds_text(world.body.wounds.into(), Ql::MAX.into(), text, fmt),
         weapon: weapon_view(sim, text, fmt),
@@ -1665,6 +1675,26 @@ fn against(sim: &Sim) -> Option<CreatureId> {
     foe.or(fight.pick)
 }
 
+/// How fast wounds heal in each of `bands`, against the usual pace; nothing where all heal
+/// alike.
+// check-text: not player text, text keys
+fn healing(bands: &[(Ql, Mult)], text: &Text<'_>, fmt: &Fmt) -> String {
+    let mut low = 0;
+    let each = bands.iter().map(|&(most, pace)| {
+        let (from, most) = (std::mem::replace(&mut low, most.0), most.0 / Ql::SCALE);
+        let key = match (from, pace >= Mult::ONE) {
+            (0, true) => "combat.heals.first",
+            (_, true) => "combat.heals.faster",
+            (_, false) => "combat.heals.slower",
+        };
+        let by = gear_facts::percent(pace.0.abs_diff(Mult::SCALE).into(), fmt);
+        let from = from / Ql::SCALE;
+        let args = [("from", &from as &dyn ToArg), ("to", &most), ("by", &by)];
+        text.ctx().text_with(key, &args)
+    });
+    each.collect::<Vec<_>>().join(" ")
+}
+
 /// The wounds a rest has healed of those it heals, and its time left.
 fn rest_bar(sim: &Sim, fmt: &Fmt) -> BarView {
     let (body, tuning) = (&sim.world.body, &sim.content.tuning);
@@ -1672,14 +1702,16 @@ fn rest_bar(sim: &Sim, fmt: &Fmt) -> BarView {
     let (from, to) = (flee_at.0, tuning.combat.return_at.0);
     let left = body.wounds.0.saturating_sub(to);
     let heals = left.div_ceil(tuning.body.heal_by.0.max(1));
-    let every = rules::body::heal_every(&sim.content, &sim.world);
-    let steps = body.heal.remaining();
-    let steps = steps.saturating_add(heals.saturating_sub(1).saturating_mul(every));
+    let after = heals.saturating_sub(1) * tuning.body.heal_by.0 + to;
+    let resting = fight_of(&sim.world.activity).is_some_and(|fight| fight.resting);
+    let after = (Ql(after), tuning.combat.return_at);
+    let steps = rules::body::heals_in(&sim.content, &sim.world, resting, after);
+    let steps = steps + u64::from(body.heal.remaining());
     let whole = from.saturating_sub(to).max(left).max(1);
     BarView {
         done: whole - left,
         total: whole,
-        left: fmt.duration_steps(u64::from(if heals == 0 { 0 } else { steps })),
+        left: fmt.duration_steps(if heals == 0 { 0 } else { steps }),
     }
 }
 

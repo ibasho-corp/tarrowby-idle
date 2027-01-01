@@ -98,6 +98,8 @@ pub struct RareTray {
     pub count: String,
     /// Whether any is chosen.
     pub chosen: bool,
+    /// What a click on it does, in words.
+    pub says: String,
 }
 
 /// The rare things held that go in the recipe shown, and what those chosen
@@ -112,7 +114,7 @@ pub struct StrapView {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub more: String,
     /// The chance of each tier (`Rare 13%, Masterwork 7%`), or what a click
-    /// does while nothing is chosen.
+    /// does while nothing is chosen: it names the thing where there is one alone.
     pub odds: String,
     /// What they teach and the quality they add; empty while none is chosen.
     pub gains: String,
@@ -218,10 +220,16 @@ pub fn strap(
         .filter_map(|(what, most)| {
             let item = pass::item_of(bank, what)?;
             let tier = pass::tier_of(bank, what);
+            let name = crate::shell::finds::name(sim, item, tier, text);
+            let next = next(sim, action, picked, what);
+            let uses = next.iter().any(|(own, _)| *own == what);
+            let key = if uses { "rare.pick" } else { "rare.pick_none" };
+            let within = name.to_lowercase();
             Some(RareTray {
-                next: next(sim, action, picked, what),
+                says: text.ctx().text_with(key, &[("name", &within)]),
+                next,
                 icon: IconRef::new(content.items.get(item).icon.clone()),
-                name: crate::shell::finds::name(sim, item, tier, text),
+                name,
                 rarity: tier_of(tier),
                 count: format!("{} / {most}", chosen(what)),
                 chosen: chosen(what) > 0,
@@ -232,7 +240,11 @@ pub fn strap(
         return None;
     }
     let (odds, gains) = if picked.is_empty() {
-        (text.get("rare.pick"), String::new())
+        let says = match trays.as_slice() {
+            [only] if more == 0 => only.says.clone(),
+            _ => text.get("rare.pick_any"),
+        };
+        (says, String::new())
     } else {
         (odds(plan, text, fmt), gains(plan, text, fmt))
     };

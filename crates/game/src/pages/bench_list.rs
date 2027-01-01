@@ -7,6 +7,9 @@
 //! A long tab that makes its things in several metals lists one metal at a
 //! time, by what it makes and not by its name ([`metals`], tickets 0665 and 0712).
 //!
+//! The same work on several materials is one entry (`ActionDef::one_of`, ticket 0768): the
+//! list has one row of it, that of the material [`shown_of`] says ([`super::one_of`]).
+//!
 //! What is kept is worked out from the content's own rows, so a list of
 //! hundreds costs little; only [`BenchUi::can_make`] plans each recipe
 //! ([`makeable`]).
@@ -19,6 +22,7 @@ use rules::content::kinds::action::{ActionDef, Input};
 use rules::content::kinds::item::FoodDef;
 use rules::content::kinds::material::MaterialClass;
 use rules::ids::{MaterialId, TagId};
+use rules::state::Pick;
 use rules::units::{Mult, Ql};
 use rules::{ActionId, ItemId, Refusal, Sim, body};
 
@@ -28,7 +32,7 @@ use crate::text::Text;
 
 use super::search::SearchBox;
 use super::standing::Kept;
-use super::{action_name, item_name, running};
+use super::{action_name, item_name, running, workbench};
 
 /// The most recipes a tab has without the search and the filters.
 pub const LONG: usize = 12;
@@ -170,6 +174,8 @@ pub struct BenchUi {
     pub menu: Option<BenchMenu>,
     /// The recipe picked on each page's tab, by its action's id.
     pub picked: BTreeMap<(PageRef, u8), String>,
+    /// The recipe last picked of each entry that has several, by the entry's id.
+    pub last: BTreeMap<String, String>,
     /// The recipe the pointer went down on, by its action's id: the list may
     /// move under it before it comes up.
     pub pressed: Option<String>,
@@ -236,6 +242,67 @@ pub fn place(ui: &UiState) -> (PageRef, u8) {
     (ui.page.clone(), ui.tab())
 }
 
+/// How many entries a list of `actions` has: those of one entry are one.
+pub fn entries(content: &Content, actions: &[ActionId]) -> usize {
+    let mut seen = BTreeSet::new();
+    let of = actions.iter().map(|&a| &content.actions.get(a).one_of);
+    of.filter(|of| of.as_ref().is_none_or(|entry| seen.insert(entry)))
+        .count()
+}
+
+/// Whether `a` and `b` share an entry, or are one recipe.
+pub fn same_entry(content: &Content, a: ActionId, b: ActionId) -> bool {
+    let of = |action| content.actions.get(action).one_of.as_ref();
+    a == b || (of(a).is_some() && of(a) == of(b))
+}
+
+/// Those of `actions` in the entry of `action`: itself alone if it has none.
+pub fn members(content: &Content, actions: &[ActionId], action: ActionId) -> Vec<ActionId> {
+    let all = actions.iter().copied();
+    all.filter(|&a| same_entry(content, a, action)).collect()
+}
+
+/// Which of the `members` of an entry its row and its sheet show: the one picked, else
+/// the one that runs, else the last one picked, else the best that is open and whose
+/// material is held, else the first.
+pub fn shown_of(sim: &Sim, members: &[ActionId], ui: &BenchUi) -> Option<ActionId> {
+    let first = members.first().copied()?;
+    let def = |action| sim.content.actions.get(action);
+    let Some(entry) = &def(first).one_of else {
+        return Some(first);
+    };
+    let named = |id: &String| members.iter().copied().find(|&a| def(a).id == *id);
+    let run = || {
+        let (action, _) = running(sim)?;
+        members.contains(&action).then_some(action)
+    };
+    let held = |&action: &ActionId| {
+        let first = def(action).inputs.first();
+        first.is_some_and(|input| workbench::held(sim, action, input, Pick::Best) > 0)
+    };
+    let best = || {
+        let all = members.iter().copied();
+        let open = all.filter(|a| sim.unlocked(*a) && held(a));
+        open.max_by_key(|&a| def(a).difficulty)
+    };
+    let picked = ui.picked.values().find_map(named);
+    let picked = picked.or_else(run);
+    let picked = picked.or_else(|| ui.last.get(entry).and_then(named));
+    picked.or_else(best).or(Some(first))
+}
+
+/// `kept` with one recipe of each entry, where the first of it is.
+fn fold(sim: &Sim, kept: &[ActionId], ui: &BenchUi) -> Vec<ActionId> {
+    let content = &sim.content;
+    let mut seen = BTreeSet::new();
+    let rows = kept.iter().copied().filter(|&action| {
+        let of = content.actions.get(action).one_of.as_ref();
+        of.is_none_or(|entry| seen.insert(entry))
+    });
+    rows.filter_map(|action| shown_of(sim, &members(content, kept, action), ui))
+        .collect()
+}
+
 /// The kinds of ingredient `actions` take, those most take first: each that
 /// has words, asked for as a kind or by a thing of it.
 pub fn kinds(content: &Content, actions: &[ActionId]) -> Vec<TagId> {
@@ -268,7 +335,7 @@ pub fn kinds(content: &Content, actions: &[ActionId]) -> Vec<TagId> {
 /// begins at. None on a tab that doesn't make several things each in several
 /// metals: a smelter's lumps are one of each, and all belong in one list.
 pub fn metals(content: &Content, actions: &[ActionId]) -> Vec<MaterialId> {
-    if actions.len() <= LONG {
+    if entries(content, actions) <= LONG {
         return Vec::new();
     }
     let mut made: BTreeMap<MaterialId, usize> = BTreeMap::new();
@@ -389,6 +456,10 @@ fn search(content: &Content, actions: &[ActionId], query: &str, text: &Text<'_>)
     let finds = |&action: &ActionId| {
         let def = content.actions.get(action);
         let mut line = action_name(def, text);
+        if let Some(entry) = &def.one_of {
+            line.push('\n');
+            line.push_str(&text.get(&format!("entry.{entry}")));
+        }
         for input in &def.inputs {
             line.push('\n');
             line.push_str(&match input {
@@ -402,12 +473,12 @@ fn search(content: &Content, actions: &[ActionId], query: &str, text: &Text<'_>)
 }
 
 /// The recipes of a tab's `actions` (by level) that `ui` lists, in its
-/// order. A short tab lists them all.
+/// order, one of each entry. A short tab lists them all.
 pub fn kept(sim: &Sim, actions: &[ActionId], ui: &BenchUi, text: &Text<'_>) -> Vec<ActionId> {
-    if actions.len() <= LONG {
-        return actions.to_vec();
-    }
     let content = &sim.content;
+    if entries(content, actions) <= LONG {
+        return fold(sim, actions, ui);
+    }
     let def = |action| content.actions.get(action);
     let query = &ui.search.query;
     let found = ui.found.get(&looking(actions, query, text), sim);
@@ -431,7 +502,7 @@ pub fn kept(sim: &Sim, actions: &[ActionId], ui: &BenchUi, text: &Text<'_>) -> V
         let can = |a| able.map_or_else(|| makeable(sim, a), |able| able.contains(&a));
         kept.retain(|&a| run == Some(a) || can(a));
     }
-    kept
+    fold(sim, &kept, ui)
 }
 
 /// The order `ui` lists `actions` in: a food's only where food is made.
@@ -454,7 +525,7 @@ pub fn feeds(content: &Content, actions: &[ActionId]) -> bool {
 /// first; on a short one the first.
 fn first_pick(sim: &Sim, actions: &[ActionId]) -> Option<ActionId> {
     let first = actions.first().copied();
-    if actions.len() <= LONG {
+    if entries(&sim.content, actions) <= LONG {
         return first;
     }
     let run = running(sim).map(|(action, _)| action);
@@ -466,7 +537,7 @@ fn first_pick(sim: &Sim, actions: &[ActionId]) -> Option<ActionId> {
 /// Before the page is built: works out what a long tab's search finds and
 /// what can be made, if anything they rest on changed.
 fn look(sim: &Sim, ui: &mut BenchUi, actions: &[ActionId], text: &Text<'_>) {
-    if actions.len() <= LONG {
+    if entries(&sim.content, actions) <= LONG {
         return;
     }
     let query = &ui.search.query;
@@ -507,6 +578,14 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>, cells: i32) {
     {
         ui.bench.picked.remove(&place);
     }
+    // The one of an entry that was picked is shown again, whatever is picked next.
+    if let Some(id) = ui.bench.picked.get(&place)
+        && let Some((_, def)) = content.actions.find(id)
+        && let Some(entry) = &def.one_of
+        && ui.bench.last.get(entry) != Some(id)
+    {
+        ui.bench.last.insert(entry.clone(), id.clone());
+    }
     let new = !ui.bench.picked.contains_key(&place);
     if !new && !ui.bench.reveal {
         return;
@@ -520,13 +599,16 @@ pub fn settle(sim: &Sim, ui: &mut UiState, text: &Text<'_>, cells: i32) {
         }
         None => actions.clone(),
     };
-    if new && let Some(first) = first_pick(sim, &listed) {
+    if new
+        && let Some(first) = first_pick(sim, &listed)
+        && let Some(first) = shown_of(sim, &members(content, &listed, first), &ui.bench)
+    {
         ui.bench.picked.insert(place.clone(), id(first).clone());
     }
     let picked = ui.bench.picked.get(&place);
     let kept = kept(sim, actions, &ui.bench, text);
     let at = kept.iter().position(|&a| Some(id(a)) == picked);
-    let shown = shown_at_once(actions.len(), cells);
+    let shown = shown_at_once(entries(content, actions), cells);
     let from = usize::from(ui.scroll());
     if let Some(at) = at.filter(|at| !(from..from + shown).contains(at)) {
         // With some of what comes before it in sight.
@@ -551,7 +633,7 @@ mod tests {
 
     use super::*;
     use crate::Data;
-    use crate::pages::{tabs, workbench};
+    use crate::pages::tabs;
 
     /// How many recipes [`many`] adds.
     const ADDED: u32 = 100;

@@ -337,6 +337,7 @@ fn lacks(sim: &Sim, text: &Text<'_>) -> BTreeMap<String, Want> {
             | Want::Bundle(_)
             | Want::Kit(_)
             | Want::Pick(..)
+            | Want::OneOf(_)
             | Want::Fuel(_) => {
                 continue;
             }
@@ -696,6 +697,35 @@ fn sources_are_what_a_player_would_name() {
     }
 }
 
+/// What patients pay in is had by healing: of those who can be treated, all are work done
+/// for it, whatever they take (ticket 0770).
+#[test]
+fn what_patients_pay_in_leads_to_them() {
+    let ctx = game();
+    let content = ctx.game.own.clone();
+    for id in [
+        "carved_button",
+        "wooden_comb",
+        "pewter_mug",
+        "silver_thimble",
+    ] {
+        let Some((item, _)) = content.items.find(id) else {
+            assert!(!game::has_private_files(), "no {id}");
+            return;
+        };
+        for level in [1, 40, 100] {
+            let place = source(&at(&content, level), &[item]).unwrap();
+            assert_eq!(place.page, "alchemy", "{id} at {level}: {place:?}");
+            assert!(place.action.starts_with("see_"), "{place:?}");
+        }
+        let all = content.givers[&item].iter();
+        let own = |gives: &&rules::content::givers::Gives| {
+            matches!(gives.by, Giver::Work { own: true, .. })
+        };
+        assert_eq!(all.clone().filter(own).count(), all.count(), "{id}");
+    }
+}
+
 /// A world whose every station holds a load begun a while ago.
 fn burning(content: &Arc<Content>) -> Sim {
     use rules::projects::ProjectCmd;
@@ -1025,6 +1055,7 @@ fn a_notice_of_what_is_out_leads_to_where_it_is_had() {
             | Want::Bundle(_)
             | Want::Kit(_)
             | Want::Pick(..)
+            | Want::OneOf(_)
             | Want::Fuel(_) => continue,
         };
         all.push((want, event));

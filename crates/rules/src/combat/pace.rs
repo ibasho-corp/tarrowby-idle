@@ -4,7 +4,8 @@
 //! ```text
 //! a kill   = the swings its health takes x a swing, a tamed beast's strikes beside
 //!          + the wait for the next foe, or the cut of its corpse if longer
-//!          + the rest that heals what it cost beyond what heals meanwhile
+//!          + its share of the rest at the line: a fight goes from 20 wounds up to
+//!            it, less what heals meanwhile, and a rest back down (`rest_of`)
 //! an hour  = the gains of those swings, and of the blocks meanwhile / a kill
 //! ```
 //!
@@ -26,7 +27,7 @@ use crate::medicine;
 use crate::ranch;
 use crate::sim::Sim;
 use crate::state::{Activity, World};
-use crate::units::{Chance, Mult, Pts, Steps, Wounds, apply_mults};
+use crate::units::{Chance, Mult, Pts, Ql, Steps, Wounds, apply_mults};
 use crate::work::gain::{self, Basis};
 
 /// The parts of a ten-thousandth of a wound [`dealt`] counts in.
@@ -34,7 +35,7 @@ pub(super) const DEALT: u128 = 1_000_000;
 
 /// What `s` deals on average, in parts of a ten-thousandth of a wound ([`DEALT`]).
 pub(super) fn dealt(content: &Content, s: &swing::Swing) -> u128 {
-    let of = |ql: crate::units::Ql| u128::from(apply_mults(u64::from(ql.0), &s.mults));
+    let of = |ql: Ql| u128::from(apply_mults(u64::from(ql.0), &s.mults));
     let one = u128::from(Chance::ONE.0);
     let hits = u128::from(s.hit.0) * u128::from(Chance::ONE.0.saturating_sub(s.block.0)) / one;
     let more = content
@@ -126,10 +127,7 @@ fn kill_in(
     let blow = dealt(content, &its);
     let cost = blow * swings / u128::from(its.steps.max(1));
     let cost = cost.saturating_sub(blow * misses / 100);
-    let by = u128::from(content.tuning.body.heal_by.0) * DEALT;
-    let every = |resting| u128::from(body::heal_every_when(content, world, resting).max(1));
-    let healed = by * (swings + wait) / every(false);
-    let rest = cost.saturating_sub(healed) * every(true) / by.max(1);
+    let rest = rest_of(content, world, (foe.creature, &its), (cost, swings + wait));
     let kill = Kill {
         all: u64::try_from(swings + wait + rest).ok()?,
         swinging: u64::try_from(swings).ok()?,
@@ -138,6 +136,57 @@ fn kill_in(
         traps: if trap.is_none() { 0 } else { rounds },
     };
     Some((kill, cost))
+}
+
+/// What heals a step outside a rest, on average on the way `from` a line down `to` where
+/// a rest ends, in [`DEALT`] parts.
+pub(super) fn heals(content: &Content, world: &World, (from, to): (Ql, Ql)) -> u128 {
+    let steps = body::heals_in(content, world, false, (from, to));
+    u128::from(from.sub_floor(to).0) * DEALT / u128::from(steps.max(1))
+}
+
+/// The steps of rest a kill calls for that costs `cost` wounds and takes `steps`: a rest,
+/// or the fall in its place, spread over the kills between two of them. None where they
+/// heal as fast as they come.
+fn rest_of(
+    content: &Content,
+    world: &World,
+    (creature, its): (CreatureId, &swing::Swing),
+    (cost, steps): (u128, u128),
+) -> u128 {
+    let tuning = &content.tuning.combat;
+    let line = flees_from(content, world, Some(creature));
+    // The last blow goes past the line by half of it on average, and the character
+    // falls as often as it goes past all there is.
+    let blow = apply_mults(
+        u64::from(its.damage.0.0.midpoint(its.damage.1.0)),
+        &its.mults,
+    );
+    let blow = u32::try_from(blow).unwrap_or(u32::MAX).max(1);
+    let most = Ql(line.0.saturating_add(blow / 2)).min(Ql::MAX);
+    let falls = u128::from(blow.saturating_sub(Ql::MAX.sub_floor(line).0));
+    let by = u128::from(content.tuning.body.heal_by.0) * DEALT;
+    let a_step = cost / steps.max(1);
+    let mut fought = 0;
+    for (part, every) in body::stretches(content, world, false, (most, tuning.return_at)) {
+        let net = a_step.saturating_sub(by / u128::from(every));
+        if net == 0 {
+            return 0;
+        }
+        fought += u128::from(part.0) * DEALT / net;
+    }
+    let rest = |from| {
+        u128::from(body::heals_in(
+            content,
+            world,
+            true,
+            (from, tuning.return_at),
+        ))
+    };
+    let fallen = u128::from(tuning.death) + rest(tuning.wounds_after_death);
+    let blow = u128::from(blow);
+    let each = (rest(most) * (blow - falls) + fallen * falls) / blow;
+    each * steps / fought.max(1)
 }
 
 /// The longest a great beast takes that isn't too strong: a night.
@@ -188,8 +237,8 @@ fn beaten_in(sim: &Sim, creature: CreatureId, trap: trap::Round) -> Option<u64> 
     let mut its = swing::foe(content, world, &foe);
     its.steps += u32::try_from(trap.slows.apply(its.steps.into())).unwrap_or(0);
     let trapped = (trap.wounds, dealt(content, &its) * trap.misses / 100);
-    let by = u128::from(content.tuning.body.heal_by.0) * FINE;
-    let heals = by / u128::from(body::heal_every_when(content, world, false).max(1));
+    let line = flees_from(content, world, Some(creature));
+    let heals = heals(content, world, (line, content.tuning.combat.return_at));
     let hurt = (dealt(content, &its) / u128::from(its.steps.max(1))).saturating_sub(heals);
     let without = bouts(sim, (&foe, trapped), &mine, hurt);
     let (mended, busy, held) = medicine::dressings(content, world);
@@ -228,19 +277,19 @@ fn bouts(
     // What a step of a swing does.
     let hurts = dealt(content, mine) / u128::from(mine.steps.max(1)) + beside(content, world, foe);
     let tuning = &content.tuning.combat;
-    let line = u128::from(
-        flees_from(content, world, Some(foe.creature))
-            .sub_floor(tuning.return_at)
-            .0,
-    ) * FINE;
+    let from = flees_from(content, world, Some(foe.creature));
+    let line = u128::from(from.sub_floor(tuning.return_at).0) * FINE;
     let bout = (line + kept) / hurt.max(1);
     let whole = left.saturating_sub(spikes) * FINE / hurts.max(1);
     if whole <= bout {
         return Some((whole, whole));
     }
-    let by = u128::from(content.tuning.body.heal_by.0) * FINE;
-    let every = u128::from(body::heal_every_when(content, world, true).max(1));
-    let rest = line * every / by.max(1);
+    let rest = u128::from(body::heals_in(
+        content,
+        world,
+        true,
+        (from, tuning.return_at),
+    ));
     let minute = u128::from(Steps::secs(60).0);
     let heals = health * u128::from(hunt::HEALS.0) * FINE / u128::from(Mult::SCALE);
     let harm = bout * hurts + spikes * FINE;

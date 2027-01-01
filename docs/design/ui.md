@@ -258,9 +258,19 @@ words typed in the search box.
   with at least half its recipes open, or the one the player last chose on any of
   these tabs. **All metals** lists everything. A thing made of one metal only is under
   the metal of its lump (a crown under evenbright). A thing of no metal (a cut gem,
-  dragonscale) is listed under every metal. Smelting, planks and trees have one recipe
+  dragonscale) is listed under every metal. Smelting and trees have one recipe
   for each material, so a menu would hide all but one. Cloth, leather and bows are
   different things, not one thing in several materials; there All ingredients does it.
+- **One entry for several materials** (tickets 0768 and 0769): the same work on another
+  material is not another row. Planks is one row; its sheet is that of one wood, with
+  that wood's level, chance, experience, Auto-Sell and uses. A click on the sheet's log
+  opens **Which log**: every wood by level, what is held of it, the planks it makes,
+  the level it needs, and a padlock while it is closed. One is picked, also a closed one,
+  to read its sheet. The row begins with the wood in work, else the one last picked,
+  else the best open one that is held. A look at another wood changes nothing until
+  Start, and the row keeps showing the wood in work. Out of its logs, the work goes back
+  to the last gathering, never on to another wood. A link and a search open the wood they
+  name. Data says which work shares an entry (`one_of`); today it is planks only.
 - Healing's list counts and searches **patients** (Nick, 2026-12-25), the others recipes.
 - Under the list, how many are listed of how many, and **Clear filters**.
 - A row is one line: icon, name, and at the right what the list is sorted by,
@@ -337,9 +347,9 @@ and in look.
   what it paid, what it left, and what the first win gives for good. The away report
   has it first of what was found.
 - **Rare material on the workbench**: where one is held that goes in the recipe,
-  the strap beside Start has a tray for each kind. A click adds one, past the most
-  none; beside them the odds, what they teach and the quality they add. Only **Make 1**
-  takes them. **Use it** in the bank lists the recipes it goes in.
+  the strap beside Start has a tray for each kind and says what a click uses, by name
+  where there is one alone. A click adds one, past the most none; then beside them the odds,
+  what they teach and the quality they add. Only **Make 1** takes them. **Use it** in the bank lists the recipes it goes in.
 - **"Why is it this?"**: hover any number for its breakdown: base, each
   bonus, where it came from. Built for the skill gained (ticket 0693): the pointer on the
   skill of a page's head opens a slip with a line for the meal, Rested and each thing at

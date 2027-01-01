@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::cx::{Cx, Origin};
-use super::kinds::action::{ActionKind, Input};
+use super::kinds::action::{ActionDef, ActionKind, Input};
 use super::kinds::casket::VeinDef;
 use super::kinds::shop::Give;
 use super::kinds::skill::SkillKind;
@@ -16,6 +16,7 @@ use super::load::Raws;
 use super::opens::{self, Opener};
 use super::{BuildOptions, Content};
 use crate::ids::{ItemId, TagId};
+use crate::rarity::{pass, sure};
 use crate::state::ImproveStep;
 use crate::units::Pts;
 
@@ -36,7 +37,9 @@ pub fn all(
     builds(content, raws, cx);
     serving(content, raws, cx);
     wares(content, raws, cx);
+    entries(content, raws, cx);
     sets(content, raws, cx);
+    sures(content, raws, cx);
     text_keys(content, raws, cx);
     deny(content, raws, text_at, options, cx);
 }
@@ -364,6 +367,81 @@ fn wares(content: &Content, raws: &Raws, cx: &mut Cx) {
         let name = &content.items.get(ware).id;
         let message = format!("action `{}` has the ware `{name}`: {wrong}", def.id);
         cx.error(at, Some("ware"), message);
+    }
+}
+
+/// The work of one entry is the same on other materials: of one skill, on one tab, each
+/// from an item of its own first and making one thing. The entry has its words.
+fn entries(content: &Content, raws: &Raws, cx: &mut Cx) {
+    let mut firsts: BTreeMap<&str, &ActionDef> = BTreeMap::new();
+    for (id, def) in content.actions.iter() {
+        let Some(entry) = &def.one_of else {
+            continue;
+        };
+        let first = *firsts.entry(entry).or_insert(def);
+        let words = [format!("entry.{entry}"), format!("entry.{entry}.pick")];
+        let wrong = if (first.skill, &first.tab) != (def.skill, &def.tab) {
+            format!("`{}` is of another skill or tab", first.id)
+        } else if !matches!(def.inputs.first(), Some(Input::Item { .. })) {
+            "its first input must be an `Item`".to_owned()
+        } else if def.outputs.len() != 1 {
+            "it must make one thing".to_owned()
+        } else if let Some(key) = words.iter().find(|key| !content.text.contains_key(*key)) {
+            format!("no text `{key}`")
+        } else {
+            continue;
+        };
+        let at = &raws.actions[usize::from(id.0)].at;
+        let message = format!("action `{}` is one of `{entry}`: {wrong}", def.id);
+        cx.error(at, Some("one_of"), message);
+    }
+}
+
+/// A sure material stacks, is not of a kind it stands for, is named by no recipe and
+/// brought by none but its own rule, and some recipe that makes a single thing takes
+/// each kind it stands for.
+fn sures(content: &Content, raws: &Raws, cx: &mut Cx) {
+    for (id, def) in content.items.iter() {
+        if def.sure_for.is_empty() {
+            continue;
+        }
+        let at = &raws.items[usize::from(id.0)].at;
+        let mut wrong = |why: &str| {
+            let message = format!("`{}` has a `sure_for`: {why}", def.id);
+            cx.error(at, Some("sure_for"), message);
+        };
+        if !def.stack {
+            wrong("it must stack");
+        }
+        let work = || content.actions.iter().map(|(_, action)| action);
+        for tag in &def.sure_for {
+            let name = content.tags.name(*tag);
+            if def.tags.contains(tag) {
+                wrong(&format!("it can't be a `{name}` itself"));
+            }
+            let of_it = |input: &Input| match input {
+                Input::Item { item, .. } => content.items.get(*item).tags.contains(tag),
+                Input::Tag { tag: own, .. } => own == tag,
+            };
+            let mut ones = work().filter(|action| sure::makes_one(content, action));
+            if name == pass::FUEL || !ones.any(|action| action.inputs.iter().any(of_it)) {
+                wrong(&format!("no recipe for a single thing is made of `{name}`"));
+            }
+        }
+        let named = |input: &Input| matches!(input, Input::Item { item, .. } if *item == id);
+        if work().any(|action| action.inputs.iter().any(named)) {
+            wrong("no recipe can name it");
+        }
+        let mut tables = content
+            .loot
+            .iter()
+            .flat_map(|(_, t)| t.entries.iter().chain(&t.always));
+        let brought = work().any(|action| action.outputs.iter().any(|out| out.item == id))
+            || tables.any(|row| row.item == id)
+            || content.crops.iter().any(|(_, crop)| crop.item == id);
+        if brought {
+            wrong("no work, crop or table can give it, which would give a common one");
+        }
     }
 }
 

@@ -273,7 +273,7 @@ impl World {
 
     /// Puts `count` of `item` at quality `ql` (clamped to the made range)
     /// in the bank, room or not: a stack if it stacks, else one instance
-    /// each. Says the stack's key, or `None` for instances.
+    /// each. A sure material comes as Rare. Says the stack's key, or `None` for instances.
     pub fn grant(
         &mut self,
         content: &Content,
@@ -283,7 +283,8 @@ impl World {
     ) -> Option<StackKey> {
         let ql = ql.clamp(Ql::MIN_MADE, Ql::MAX);
         if content.items.get(item).stack {
-            return Some(self.bank.put(item, Rarity::Common, u64::from(count), ql));
+            let rarity = crate::rarity::sure::lies_as(content, item, Rarity::Common);
+            return Some(self.bank.put(item, rarity, u64::from(count), ql));
         }
         for _ in 0..count {
             let id = self.new_instance();
@@ -314,8 +315,9 @@ impl World {
     }
 
     /// Counts the single things that have nothing to remember, but for those in
-    /// use: at the end of each command and each pass of the time loop.
-    pub(crate) fn gather(&mut self) {
+    /// use: at the end of each command and each pass of the time loop, and by what puts
+    /// things in a world with no command.
+    pub fn gather(&mut self) {
         let mut singles = std::mem::take(&mut self.bank.instances);
         singles.gather(|id| self.stays_own(id));
         self.bank.instances = singles;

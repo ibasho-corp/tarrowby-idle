@@ -193,6 +193,8 @@
     "action.mine_rock": "Rock face",
     "action.mine_{m}": "{M} vein",
     "action.saw_plank_{m}": "{M} planks",
+    "entry.planks": "Planks",
+    "entry.planks.pick": "Which log",
     "action.carve_shaft": "Shafts",
     "action.carve_handle": "Handles",
     "action.make_small_crate": "Small crate",

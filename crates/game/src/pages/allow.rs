@@ -153,7 +153,7 @@ fn scopes(
 }
 
 /// The quality of all the unlocked plain units of `item`, if any is held.
-fn quality(sim: &Sim, item: ItemId) -> Option<Ql> {
+pub(super) fn quality(sim: &Sim, item: ItemId) -> Option<Ql> {
     let mut all = Stack::default();
     let stacks = sim.world.bank.stacks_of(item);
     for (_, stack) in stacks.filter(|(key, s)| key.is_plain() && !s.locked) {
@@ -260,6 +260,7 @@ pub fn view(
             acts: acts.collect(),
             onlys: onlys.collect(),
             rows,
+            sheets: Vec::new(),
             presses,
         }),
     }

@@ -54,7 +54,7 @@ impl Taken {
 
 /// Whether the rules use `id` by itself: it is a tool, worn, shot, eaten, burned, works
 /// or stands at home, opens some work by being had, or the farm, the ranch or a wish
-/// takes it.
+/// takes it, or it stands for other materials.
 #[must_use]
 pub fn used_by_itself(content: &Content, id: ItemId) -> bool {
     let item = content.items.get(id);
@@ -69,6 +69,7 @@ pub fn used_by_itself(content: &Content, id: ItemId) -> bool {
         || item.draught.is_some();
     let bed = crate::buffs::is_bed(content, id);
     let wish = crate::rarity::pass::is_wishbone(content, id);
+    let sure = crate::rarity::sure::is_sure(content, id);
     let sown = content.crops.iter().any(|(_, crop)| crop.plant == id);
     let ranch = &content.tuning.ranch;
     let eaten = ranch.feeds.iter().any(|(feed, _)| *feed == id);
@@ -90,7 +91,7 @@ pub fn used_by_itself(content: &Content, id: ItemId) -> bool {
     let kind = tags.any(|&tag| others.iter().any(|t| t.takes(content, tag)));
     let mut work = content.actions.iter().map(|(_, def)| def);
     let opens = work.any(|def| def.requires.contains(&Req::Item(id)) || def.ware == Some(id));
-    does || bed || wish || sown || eaten || pens || plots.has(content, id) || kind || opens
+    does || bed || wish || sure || sown || eaten || pens || plots.has(content, id) || kind || opens
 }
 
 /// The items of `content` that are only for selling: neither used by themselves nor taken

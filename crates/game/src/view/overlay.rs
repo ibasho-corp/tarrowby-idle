@@ -163,6 +163,9 @@ pub struct AllowRow {
     pub need: NeedView,
     /// The quality of what is held, and its band.
     pub ql: Option<(String, u8)>,
+    /// The level it needs, where each has its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<LevelView>,
     /// Whether it may be used: a switch, lit while on.
     pub switch: ButtonView,
     /// Switches it on and all others off; off itself while that is so. None
@@ -172,6 +175,16 @@ pub struct AllowRow {
     pub used: bool,
     /// Whether it shows bright though its switch is off: it is there to pick.
     pub bright: bool,
+}
+
+/// The level something needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "tools", derive(schemars::JsonSchema))]
+pub struct LevelView {
+    /// The skill and its level (`Carpentry 22`).
+    pub words: String,
+    /// Whether it is closed yet: a padlock.
+    pub shut: bool,
 }
 
 /// Everything that fits a need of any of a kind, a switch each.
@@ -197,6 +210,10 @@ pub struct AllowView {
     /// What a click on each row does.
     #[serde(skip)]
     pub acts: Vec<rules::Command>,
+    /// The recipe whose sheet a click on each row shows, by its action's id, where it
+    /// changes nothing in the world.
+    #[serde(skip)]
+    pub sheets: Vec<String>,
     /// What each row's "Only this" does.
     #[serde(skip)]
     pub onlys: Vec<rules::Command>,

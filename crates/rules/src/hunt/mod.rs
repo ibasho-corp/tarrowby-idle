@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::combat::threat::Threat;
 use crate::combat::trap::Traps;
-use crate::combat::{Fight, FightMode, LINES};
+use crate::combat::{Fight, FightMode, LINE};
 use crate::content::Content;
 use crate::content::cx::{Cx, Origin};
 use crate::event::Sink;
@@ -237,7 +237,7 @@ impl SavePart for Hunt {
         Hunt {
             beasts: uniques::beasts_from(dto.beasts, load),
             style: FightMode::of(&dto.style).unwrap_or_default(),
-            step_back: dto.step_back.filter(|at| LINES.contains(at)),
+            step_back: dto.step_back.filter(|at| LINE.contains(at)),
             traps: Traps {
                 item: item.filter(|&item| load.content.items.get(item).trap.is_some()),
                 from: Threat::named(&dto.trap_from).unwrap_or_default(),

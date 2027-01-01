@@ -135,6 +135,11 @@ pub struct BodyTuning {
     /// The wounds natural healing takes away each time (`"1"`).
     #[serde(default = "BodyTuning::default_heal_by", deserialize_with = "ql")]
     pub heal_by: Ql,
+    /// How fast wounds heal by how many there are: up to how many, the least
+    /// first, and the share of the usual pace. More than the last heal as it
+    /// does; with none written all heal alike.
+    #[serde(default, deserialize_with = "bands")]
+    pub heal_bands: Vec<(Ql, Mult)>,
     /// What meals give.
     #[serde(default)]
     pub meal: MealTuning,
@@ -235,9 +240,48 @@ pub fn heal_every(content: &Content, world: &World) -> u32 {
 ///
 /// ```text
 /// heal_every / (1 + what the meal gives) / (1 + the lasting bonuses)
+///            / the share of the pace so many wounds heal at (`heal_bands`)
 ///            / (rest_heal + food_heal x protein)      stepped back from a fight
 /// ```
 pub(crate) fn heal_every_when(content: &Content, world: &World, resting: bool) -> u32 {
+    let pace = content.tuning.body.pace_at(world.body.wounds);
+    heal_every_at(content, world, (resting, pace))
+}
+
+/// The wounds from `to` up to `from` by how fast they heal: how many of them, and the
+/// steps between two healings there.
+pub(crate) fn stretches(
+    content: &Content,
+    world: &World,
+    resting: bool,
+    (from, to): (Ql, Ql),
+) -> impl Iterator<Item = (Ql, u32)> {
+    let bands = &content.tuning.body.heal_bands;
+    let last = (Ql(u32::MAX), content.tuning.body.pace_at(Ql(u32::MAX)));
+    let mut low = Ql::ZERO;
+    bands
+        .iter()
+        .copied()
+        .chain([last])
+        .filter_map(move |(high, pace)| {
+            let part = high.min(from).sub_floor(low.max(to));
+            low = high;
+            (part > Ql::ZERO).then(|| (part, heal_every_at(content, world, (resting, pace))))
+        })
+}
+
+/// The steps in which the wounds `from` heal down to `to`, as the character is now.
+#[must_use]
+pub fn heals_in(content: &Content, world: &World, resting: bool, wounds: (Ql, Ql)) -> u64 {
+    let by = u64::from(content.tuning.body.heal_by.0.max(1));
+    let parts = stretches(content, world, resting, wounds);
+    parts
+        .map(|(part, every)| u64::from(part.0) * u64::from(every) / by)
+        .sum()
+}
+
+/// [`heal_every_when`] at a share of the pace.
+fn heal_every_at(content: &Content, world: &World, (resting, pace): (bool, Mult)) -> u32 {
     let combat = &content.tuning.combat;
     let rest = if resting {
         let by_food = of(
@@ -249,7 +293,7 @@ pub(crate) fn heal_every_when(content: &Content, world: &World, resting: bool) -
         Mult::ONE
     };
     let fed = more(gives(content, world).heal);
-    let factors = [fed, crate::mods::healing(content, world), rest];
+    let factors = [fed, crate::mods::healing(content, world), rest, pace];
     let mut every = u128::from(content.tuning.body.heal_every);
     let mut by = 1u128;
     for factor in factors {
@@ -399,6 +443,14 @@ impl BodyTuning {
     /// doesn't say: 1.
     pub const HEAL_BY: Ql = Ql(Ql::SCALE);
 
+    /// The share of the pace `wounds` heal at.
+    #[must_use]
+    pub fn pace_at(&self, wounds: Ql) -> Mult {
+        let band = self.heal_bands.iter().find(|(most, _)| wounds <= *most);
+        let band = band.or(self.heal_bands.last());
+        band.map_or(Mult::ONE, |&(_, pace)| pace)
+    }
+
     fn default_heal_every() -> u32 {
         Self::HEAL_EVERY
     }
@@ -413,6 +465,7 @@ impl Default for BodyTuning {
         BodyTuning {
             heal_every: Self::HEAL_EVERY,
             heal_by: Self::HEAL_BY,
+            heal_bands: Vec::new(),
             meal: MealTuning::default(),
             rested: RestedTuning::default(),
         }
@@ -427,6 +480,19 @@ fn steps<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
 /// A quality-scaled amount as content writes it (`"1"`).
 fn ql<'de, D: Deserializer<'de>>(d: D) -> Result<Ql, D::Error> {
     Dec::<Ql>::deserialize(d).map(|q| q.0)
+}
+
+/// Bands of wounds as content writes them (`[("50", "115%")]`), each above the one before.
+fn bands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(Ql, Mult)>, D::Error> {
+    let raw = Vec::<(Dec<Ql>, Dec<Mult>)>::deserialize(d)?;
+    let bands: Vec<_> = raw.into_iter().map(|(most, by)| (most.0, by.0)).collect();
+    let above = bands.is_sorted_by(|a, b| a.0 < b.0);
+    if above && bands.iter().all(|&(_, by)| by > Mult::ZERO) {
+        Ok(bands)
+    } else {
+        let why = "`heal_bands` must go up, each with a pace above 0";
+        Err(serde::de::Error::custom(why))
+    }
 }
 
 /// The body's clocks in the time loop: natural healing, while there are
@@ -476,12 +542,11 @@ fn fire(sim: &mut Sim, sink: &mut dyn Sink) {
         }
         return;
     }
-    let every = heal_every(&sim.content, &sim.world);
     let by = sim.content.tuning.body.heal_by;
-    let body = &mut sim.world.body;
-    body.wounds = body.wounds.sub_floor(by);
-    if body.wounds > Ql::ZERO {
-        body.heal = Countdown::new(every);
+    sim.world.body.wounds = sim.world.body.wounds.sub_floor(by);
+    if sim.world.body.wounds > Ql::ZERO {
+        // As fast as those that are left heal.
+        sim.world.body.heal = Countdown::new(heal_every(&sim.content, &sim.world));
     }
 }
 

@@ -20,7 +20,7 @@ use crate::view::{ButtonView, PageView, ShellView};
 pub fn does(view: &ShellView, on: Hit) -> bool {
     let tells = match on.widget {
         widget::HEADER => matches!(on.item, 0 | COINS | SKILL | PRICE..),
-        widget::BUTTON => on.item == combat::CONDITION,
+        widget::BUTTON => matches!(on.item, combat::CONDITION | combat::HEALING),
         widget::MODAL => matches!(on.item, hit::BOX | hit::OUTSIDE),
         widget::YARD => match &view.page {
             PageView::Homestead(page) => page.yard.at(on.item).is_none_or(|(.., go)| go.is_none()),

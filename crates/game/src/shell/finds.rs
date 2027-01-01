@@ -48,16 +48,15 @@ pub mod hit {
     pub const PICK: u32 = 10;
 }
 
-/// The text key of what a click on `item` of the card does, or on a rare thing
-/// a recipe can take.
+/// The text key of what a click on `item` of the card does. A rare thing a recipe
+/// can take says its own (`RareTray::says`).
 // check-text: not player text, text keys
 pub const fn hint(item: u32) -> &'static str {
     match item {
         hit::SEE => "hint.find_see",
         hit::USE => "hint.find_use",
-        hit::CARD => "hint.toast",
         hit::MORE => "hint.more",
-        _ => "hint.rare",
+        _ => "hint.toast",
     }
 }
 

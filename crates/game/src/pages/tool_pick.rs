@@ -362,6 +362,7 @@ pub fn view(
             rows,
             acts,
             onlys: Vec::new(),
+            sheets: Vec::new(),
             presses,
         }),
     }
@@ -369,7 +370,7 @@ pub fn view(
 
 /// The switch of a row, `lit` on the one picked.
 // check-text: not a data name, text keys
-fn switch(lit: bool, text: &Text<'_>) -> ButtonView {
+pub(super) fn switch(lit: bool, text: &Text<'_>) -> ButtonView {
     ButtonView {
         label: text.get(if lit { "tools.picked" } else { "tools.pick" }),
         enabled: true,

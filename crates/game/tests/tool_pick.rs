@@ -51,8 +51,7 @@ fn bare(content: &Arc<Content>) -> Sim {
 
 /// Counts the tools in `sim` that are plain, as each command does: their numbers change.
 fn settled(mut sim: Sim) -> Sim {
-    let counted = sim.apply(&Command::Advance { steps: 0 });
-    counted.unwrap_or_else(|e| panic!("{e:?}"));
+    sim.world.gather();
     sim
 }
 

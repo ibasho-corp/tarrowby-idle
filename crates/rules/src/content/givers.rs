@@ -26,7 +26,8 @@ pub enum Giver {
         action: ActionId,
         /// Whether it is what the work is done for: one of its outputs, or
         /// what a walk or a cast that makes nothing else finds. What a
-        /// patient gives for a cure is a present.
+        /// patient gives for a cure is a present, unless it is only for selling:
+        /// then it is their pay.
         own: bool,
     },
     /// A tree of the grove, once it is old.
@@ -319,7 +320,7 @@ pub(super) fn of(content: &Content) -> Givers {
             if let Some(more) = finds.remove(&output.item) {
                 share = share.and(more);
             }
-            let own = !present;
+            let own = !present || content.only_sold.contains(&output.item);
             push(output.item, Giver::Work { action, own }, share, false);
         }
         // Looking after a field or a herd is not done for what turns up at it.
