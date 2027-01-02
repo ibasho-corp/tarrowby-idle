@@ -357,8 +357,8 @@ fn filled(dear: bool, put: &[Put], bundles: bool) -> Sim {
     sim
 }
 
-/// How many units there are, by the item and rarity, the quality's whole points, and
-/// whether they are in bundles.
+/// How many units there are, by the item and rarity, whether they are in bundles, and the
+/// whole points of the quality a choice goes by: of a worn thing the best it had.
 fn count(sim: &Sim) -> BTreeMap<(ItemId, Rarity, bool, u32), u64> {
     let mut all: BTreeMap<_, u64> = BTreeMap::new();
     let bank = &sim.world.bank;
@@ -372,7 +372,7 @@ fn count(sim: &Sim) -> BTreeMap<(ItemId, Rarity, bool, u32), u64> {
         }
     }
     for (_, thing, n) in bank.instances.entries() {
-        put((thing.item, thing.rarity, false), thing.ql, n);
+        put((thing.item, thing.rarity, false), thing.best, n);
     }
     for (key, piles) in &bank.bundles {
         for lot in piles.iter().flat_map(|pile| pile.first(u64::MAX)) {
@@ -530,4 +530,30 @@ fn a_worn_thing_is_judged_by_its_best_quality() {
     assert!(bank(&mut swept, sweep).is_err());
     assert!(bank(&mut sim, BankCmd::SellMany(vec![below(30)])).is_err());
     assert!(sim.world.bank.instances.contains_key(&id));
+}
+
+/// Worn from 14 to 13.99, a saw is one of quality 14 to a choice: what is chosen from 14 on
+/// takes it, what is chosen below 14 leaves it, and the sale pays what was said.
+#[test]
+fn a_thing_worn_just_below_a_whole_point_goes_by_the_point_it_had() {
+    let mut sim = bare();
+    let mut saw = Instance::new(item(&sim, "saw"), ql(14));
+    saw.ql = Ql(1399 * Ql::HUNDREDTH);
+    let (key, id) = ((saw.item, saw.rarity, false), InstanceId(7));
+    sim.world.bank.instances.insert(id, saw);
+    // The better one is the saw in use.
+    copies(&mut sim, "saw", 1, ql(90));
+    let span = |from, to| Chosen {
+        from: ql(from),
+        to: ql(to),
+        ..all_of(Holding::Instance(id))
+    };
+    let tally = |sim: &Sim, point| count(sim).get(&(key.0, key.1, key.2, point)).copied();
+    assert_eq!((tally(&sim, 13), tally(&sim, 14)), (None, Some(1)));
+    assert!(bank(&mut sim, BankCmd::SellMany(vec![span(13, 14)])).is_err());
+    let (said, coins) = (choice::takes(&sim, &[span(14, 15)]), sim.world.coins.0);
+    bank(&mut sim, BankCmd::SellMany(vec![span(14, 15)])).unwrap();
+    assert_eq!((said.units, said.sale.count), (1, 1));
+    assert_eq!(Coins(sim.world.coins.0 - coins), said.sale.pays);
+    assert_eq!((tally(&sim, 14), tally(&sim, 90)), (None, Some(1)));
 }

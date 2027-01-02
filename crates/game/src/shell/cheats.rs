@@ -16,7 +16,7 @@ use rules::draughts::DraughtCmd;
 use rules::event::{Discard, Sink};
 use rules::event::{Event, StopReason};
 use rules::farm::{self, FarmCmd};
-use rules::grove::{self, GroveCmd};
+use rules::grove::{self, Fell, GroveCmd};
 use rules::hunt::uniques::BeastEvent;
 use rules::ids::{ItemId, Table};
 use rules::in_use::{InUse, Role, Thing};
@@ -57,6 +57,9 @@ pub const KIT_SLICE: &str = "cheat_kit_slice";
 /// Every skill at 50.
 // check-text: not player text, a debug channel's id
 pub const SKILL_50: &str = "cheat_skill_50";
+/// Every skill at 99, where every trail is open.
+// check-text: not player text, a debug channel's id
+pub const SKILL_99: &str = "cheat_skill_99";
 
 /// What a click channel's id starts with (`play.ron` and `frame-png` have
 /// no pointer step until engine 3472; ADR-0011). After it, one or more
@@ -159,7 +162,7 @@ pub fn waits(id: &str) -> bool {
 /// Rare and Masterwork materials, and plain ones beside them.
 // check-text: not player text, a debug channel's id
 pub const RARES: &str = "cheat_rares";
-/// One of each sure material, and the first trail a sign from its end.
+/// One of each sure material, and the trail to a prime hide a sign from its end.
 // check-text: not player text, a debug channel's id
 pub const SURES: &str = "cheat_sures";
 /// Plenty of what upgrades take.
@@ -179,6 +182,9 @@ pub const GEAR: &str = "cheat_gear";
 /// A grove with trees of every age, and something to do in it.
 // check-text: not player text, a debug channel's id
 pub const GROVE: &str = "cheat_grove";
+/// The same at the level of ancient trees (ticket 0791): every other place waits for one,
+/// and thirty hours have passed, so that the first stands there.
+pub const GROVE_ANCIENT: &str = "cheat_grove_ancient";
 
 /// A farm at Farming 30 with crops of every age, and something to do in it.
 // check-text: not player text, a debug channel's id
@@ -359,7 +365,7 @@ pub const WARES: &str = "cheat_wares";
 pub const ALL_TOOLS: &str = "cheat_all_tools";
 
 /// Every cheat channel's id.
-pub const ALL: [&str; 74] = [
+pub const ALL: [&str; 76] = [
     LESSONS,
     LESSONS_LAST,
     LESSONS_ALL,
@@ -403,7 +409,9 @@ pub const ALL: [&str; 74] = [
     AWAY_3D,
     KIT_SLICE,
     SKILL_50,
+    SKILL_99,
     GROVE,
+    GROVE_ANCIENT,
     SEASONS[0],
     SEASONS[1],
     SEASONS[2],
@@ -876,15 +884,15 @@ fn cloth(sim: &Sim) -> Vec<Command> {
     raised.chain(given).collect()
 }
 
-/// What [`GROVE`] does: each wood that is open at a place of its own, planted
-/// and left for nine hours; then two more, just planted.
-fn trees(sim: &Sim) -> Vec<Command> {
+/// What [`GROVE`] does, and [`GROVE_ANCIENT`] where `late`: each wood that is open at a place
+/// of its own, planted and left for nine hours; then one more, just planted. Or for thirty.
+fn trees(sim: &Sim, late: bool) -> Vec<Command> {
     let content = &sim.content;
     let Some(round) = grove::round(content) else {
         return Vec::new();
     };
     let skill = content.actions.get(round).skill;
-    let to = Pts::points(50);
+    let to = Pts::points(if late { grove::ANCIENT_FROM.into() } else { 50 });
     let mut out = vec![Command::Cheat(CheatCmd::SetSkill { skill, to })];
     let woods = content.actions.iter();
     let woods = woods.filter(|(_, def)| def.tree.is_some() && level_of(def) <= to);
@@ -906,14 +914,27 @@ fn trees(sim: &Sim) -> Vec<Command> {
     for (place, &wood) in (0u8..).zip(woods.iter().take(7)) {
         let wood = Some(wood);
         out.push(Command::Grove(GroveCmd::Wish { place, wood }));
-        let old = place % 2 == 1;
-        out.push(Command::Grove(GroveCmd::Old { place, old }));
+        let when = match (late, place % 2) {
+            (true, 0) => Fell::Ancient,
+            (false, 0) => Fell::Grown,
+            _ => Fell::Old,
+        };
+        if when != Fell::Grown {
+            out.push(Command::Grove(GroveCmd::Fell { place, when }));
+        }
+    }
+    for _ in 0..if late { 3 } else { 0 } {
+        out.extend(see_to(420));
     }
     out.extend(see_to(540));
-    let late = woods.first().copied();
+    if late {
+        // What is ready stands there still.
+        return out;
+    }
+    let first = woods.first().copied();
     out.push(Command::Grove(GroveCmd::Wish {
         place: 7,
-        wood: late,
+        wood: first,
     }));
     out.extend(see_to(1));
     out
@@ -997,11 +1018,13 @@ fn level_of(def: &ActionDef) -> Pts {
     own.max().unwrap_or(Pts::ZERO)
 }
 
-/// Leaves the easiest trail a sign from its end.
+/// Leaves the trail that ends in a sure material a sign from its end.
 fn near_the_end(sim: &mut Sim) {
-    let trails = sim.content.actions.iter();
-    let trails = trails.filter_map(|(id, def)| Some((def.difficulty, id, def.trail?.0)));
-    if let Some((_, id, of)) = trails.min() {
+    let content = &sim.content;
+    let trails = content.actions.iter();
+    let mut trails = trails.filter_map(|(id, def)| Some((id, def.trail?)));
+    let sure = trails.find(|(_, (_, item, _))| rules::rarity::sure::is_sure(content, *item));
+    if let Some((id, (of, ..))) = sure {
         sim.world.trails.signs.insert(id, of - 1);
     }
 }
@@ -1462,7 +1485,8 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
         MIXED => mixed(sim),
         SPARES => spares(sim),
         LOW => low(sim),
-        GROVE => trees(sim),
+        GROVE => trees(sim, false),
+        GROVE_ANCIENT => trees(sim, true),
         FARM => crops(sim),
         id if let Some(to) = SEASONS.iter().position(|&s| s == id) => {
             let now = farm::season(&sim.content, &sim.world);
@@ -1512,13 +1536,13 @@ pub fn commands(sim: &Sim, id: &str) -> Vec<Command> {
             };
             tools.map(sell).map(Command::Bank).collect()
         }
-        SKILL_50 => content
+        SKILL_50 | SKILL_99 => content
             .skills
             .iter()
             .map(|(skill, _)| {
                 Command::Cheat(CheatCmd::SetSkill {
                     skill,
-                    to: Pts::points(50),
+                    to: Pts::points(if id == SKILL_99 { 99 } else { 50 }),
                 })
             })
             .collect(),

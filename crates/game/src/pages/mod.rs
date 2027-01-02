@@ -314,9 +314,16 @@ fn finds(content: &Content, def: &ActionDef, text: &Text<'_>, fmt: &Fmt) -> Vec<
     let odds = rules::loot::odds(table).into_iter();
     let more = odds.filter(|(item, _)| def.outputs.iter().all(|out| out.item != *item));
     let more = more.map(|(item, chance)| view(item, item_name(content, item, text), chance.0));
-    let end = def.trail.map(|(signs, item)| FindView {
-        chance: text.ctx().text_with("trail.end", &[("n", &signs)]),
-        ..view(item, item_name(content, item, text), 0)
+    let end = def.trail.map(|(signs, item, count)| {
+        let mut name = item_name(content, item, text);
+        if count > 1 {
+            let words = [("count", &count as _), ("item", &name as _)];
+            name = text.ctx().text_with("pages.count_of", &words);
+        }
+        FindView {
+            chance: text.ctx().text_with("trail.end", &[("n", &signs)]),
+            ..view(item, name, 0)
+        }
     });
     end.into_iter().chain(given).chain(more).collect()
 }

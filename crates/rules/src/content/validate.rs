@@ -141,7 +141,7 @@ fn veins(content: &Content, raws: &Raws, cx: &mut Cx) {
             let message = format!("action `{}` `seeks` what has no `vein`", a.id);
             cx.error(at, Some("seeks"), message);
         }
-        if let Some((_, leaves)) = a.trail
+        if let Some((_, leaves, _)) = a.trail
             && !content.items.get(leaves).stack
         {
             let message = format!("action `{}`: what its `trail` ends at must stack", a.id);
@@ -169,7 +169,7 @@ fn reachable(content: &Content, raws: &Raws, options: &BuildOptions, cx: &mut Cx
                 .flat_map(|t| t.heart.into_iter().chain([t.log]))
                 .chain(a.tree.iter().filter_map(|t| t.clear).map(|(item, _)| item)),
         );
-        had.extend(a.trail.map(|(_, leaves)| leaves));
+        had.extend(a.trail.map(|(_, leaves, _)| leaves));
     }
     for (_, l) in content.loot.iter() {
         had.extend(l.entries.iter().chain(&l.always).map(|r| r.item));
@@ -475,13 +475,16 @@ fn sures(content: &Content, raws: &Raws, cx: &mut Cx) {
     }
 }
 
-/// What a pure seam or an old tree brings by chance is a sure material: it can come with
+/// What a pure seam or an ancient tree brings by chance is a sure material: it can come with
 /// a full bank, as rare units take no slot.
 fn seams(content: &Content, raws: &Raws, cx: &mut Cx) {
     let trees = content.actions.iter().filter_map(|(_, a)| a.tree.as_ref());
     let clear: BTreeSet<_> = trees.filter_map(|t| t.clear).map(|(id, _)| id).collect();
     let lump = content.tuning.seams.item.map(|id| (id, "pure seams"));
-    let all = clear.into_iter().map(|id| (id, "old trees")).chain(lump);
+    let all = clear
+        .into_iter()
+        .map(|id| (id, "ancient trees"))
+        .chain(lump);
     for (id, from) in all.filter(|(id, _)| !sure::is_sure(content, *id)) {
         let at = &raws.items[usize::from(id.0)].at;
         let message = format!(

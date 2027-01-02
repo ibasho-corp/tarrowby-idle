@@ -154,8 +154,7 @@
                 Has("/scene/data/modal/body/Away/summary/1"),
             ],
         ),
-        // Ticket 0785: three days away are enough signs for a prime hide, and the trail
-        // begins again.
+        // Ticket 0785: a trail is followed to its end while away, and begins again.
         (
             name: "finish a trail",
             steps: [
@@ -167,6 +166,15 @@
                 Is("/scene/data/page/Cards/cards/0/active", "true"),
                 Has("/scene/data/page/Cards/cards/0/trail/found"),
                 Is("/scene/data/header/active/name", "Acorn boar trail"),
+            ],
+        ),
+        // Ticket 0790: the one trail to a prime hide is seen from the start, with a padlock.
+        (
+            name: "see the trail to a prime hide",
+            steps: [act("Confirm"), debug("click_sidebar_tracking"), wait(0.2)],
+            expect: [
+                Is("/scene/data/page/Cards/cards/8/action", "trail_champion_stag"),
+                Is("/scene/data/page/Cards/cards/8/locked", "Needs Tracking 92"),
             ],
         ),
         // Ticket 0787: a pure lump in the place of a lump makes the thing Rare for
@@ -682,6 +690,26 @@
                 Has("/scene/data/page/Grove/places/0/picture"),
                 Is("/scene/data/page/Grove/places/0/care", "1"),
                 Is("/scene/data/page/Grove/running", "false"),
+            ],
+        ),
+        // Ticket 0791: ancient trees have a padlock until Forestry 92, and then one may give
+        // clear heartwood.
+        (
+            name: "a place says when its trees can become ancient",
+            steps: [act("Confirm"), debug("cheat_grove"), wait(0.1), debug("click_sidebar_woodcutting__tab_2"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Grove/places/0/ancient/text", "Ancient: level 92"),
+                Is("/scene/data/page/Grove/places/0/fell", "Chop if grown"),
+            ],
+        ),
+        (
+            name: "an ancient tree stands in the grove",
+            steps: [act("Confirm"), debug("cheat_grove_ancient"), wait(0.1), debug("click_sidebar_woodcutting__tab_2"), wait(0.1)],
+            expect: [
+                Is("/scene/data/page/Grove/places/2/picture", "birch.4"),
+                Is("/scene/data/page/Grove/places/2/fell", "Chop if ancient"),
+                Is("/scene/data/page/Grove/places/2/care", "4"),
+                Is("/scene/data/page/Grove/places/2/hearts/1/text", "Clear heartwood 8%"),
             ],
         ),
         // Tickets 0350 and 0351: seed bought and sown, and ripe crops brought

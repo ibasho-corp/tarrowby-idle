@@ -431,9 +431,9 @@ in a recipe that makes a single thing, one a job. The thing is Rare for certain,
 time in 32 and a Fabled 1 in 400, whatever the difficulty. A miss keeps it. It is taken only
 when the player picks it, needs no bank slot, and "Select All Shown" leaves it out. There are three:
 
-- the **prime hide**, for leather, from a trail (`progression.md` §8);
+- the **prime hide**, for leather, from the champion stag trail at Tracking 92 (`progression.md` §8);
 - the **pure lump**, for a metal lump or mail links, from a pure seam;
-- the **clear heartwood**, for a log or plank, from an old tree (`wood.md` §3).
+- the **clear heartwood**, for a log or plank, from an ancient tree, from Forestry 92 (`wood.md` §3).
 
 ## 8. Stations
 

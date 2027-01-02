@@ -1201,7 +1201,7 @@ const LONG: u32 = 12;
 
 /// The longer stretches there are: the skill, the level of its last new thing before, and
 /// why it may.
-const LONG_ONES: [(&str, u32, &str); 5] = [
+const LONG_ONES: [(&str, u32, &str); 4] = [
     (
         "boatbuilding",
         60,
@@ -1210,7 +1210,6 @@ const LONG_ONES: [(&str, u32, &str); 5] = [
     ("boatbuilding", 74, "a larger ship comes after 1.0"),
     ("butchering", 1, "it cuts up whatever a fight leaves"),
     ("prospecting", 80, "waits for the pure seams, at 92"),
-    ("tracking", 84, "its last trail is for all levels above"),
 ];
 
 /// No skill goes long with nothing new.
@@ -1241,6 +1240,95 @@ fn no_skill_goes_long_without_something_new() {
     let has = |&&(id, at, _): &&(&str, u32, &str)| long.contains(&(id.to_owned(), at));
     let gone = LONG_ONES.iter().find(|one| !has(one));
     assert_eq!(gone, None, "is long no more: take it out");
+}
+
+/// The skills whose work is spread out (ticket 0792): leather and wood.
+const SPREAD: [&str; 7] = [
+    "boatbuilding",
+    "bowcraft",
+    "carpentry",
+    "forestry",
+    "leatherworking",
+    "tracking",
+    "woodcutting",
+];
+
+/// Above this level they are: the first levels are full on purpose.
+const SPREAD_ABOVE: u32 = 35;
+
+/// How many levels are looked at together, and the most things that may open in them.
+const NEAR: u32 = 3;
+const CROWD: usize = 2;
+
+/// From which level more than that open, and why they may.
+const CROWDS: [(&str, u32, &str); 2] = [
+    ("leatherworking", 59, "one is a place in the tanning pit"),
+    ("leatherworking", 60, "one is a place in the tanning pit"),
+];
+
+/// What each skill opens: its work, and the places of its stations and of the grove.
+/// Upgrading is one thing over all levels, and left out.
+fn openings(content: &Content) -> BTreeMap<SkillId, Vec<(u32, String)>> {
+    let mut out: BTreeMap<SkillId, Vec<(u32, String)>> = BTreeMap::new();
+    for def in works(content).filter(|def| !matches!(def.kind, ActionKind::Improve)) {
+        let all = out.entry(def.skill).or_default();
+        all.push((opens(def), def.id.clone()));
+    }
+    for (_, project) in content.projects.iter() {
+        for req in project.station.iter().flat_map(|s| &s.opens) {
+            if let Req::Skill(skill, level) = req {
+                let place = format!("a place of {}", project.id);
+                let all = out.entry(*skill).or_default();
+                all.push((level.0 / Pts::SCALE, place));
+            }
+        }
+    }
+    if let Some((forestry, _)) = content.skills.find("forestry") {
+        let places = (0..rules::grove::PLACES_MOST).filter_map(rules::grove::opens);
+        let places = places.map(|level| (u32::from(level), "a place of the grove".to_owned()));
+        out.entry(forestry).or_default().extend(places);
+    }
+    for all in out.values_mut() {
+        all.sort();
+    }
+    out
+}
+
+/// Leather and wood open a few things at a time (ticket 0792).
+#[test]
+fn leather_and_wood_open_no_crowd_of_things() {
+    // Most of every ladder is in the private files.
+    if !game::has_private_files() {
+        return;
+    }
+    let content = content();
+    let all = openings(&content);
+    let (mut crowds, mut bad) = (BTreeSet::new(), Vec::new());
+    for id in SPREAD {
+        let found = content.skills.find(id);
+        let (skill, _) = found.unwrap_or_else(|| panic!("no {id}"));
+        let things = &all[&skill];
+        assert!(things.iter().any(|(at, _)| *at > SPREAD_ABOVE), "{id}");
+        for from in SPREAD_ABOVE + 1..=99 {
+            let near = things
+                .iter()
+                .filter(|(at, _)| (from..=from + NEAR).contains(at));
+            let near: Vec<_> = near.collect();
+            // Counted from a level where something opens.
+            if near.len() <= CROWD || near[0].0 != from {
+                continue;
+            }
+            crowds.insert((id, from));
+            if !CROWDS.iter().any(|&(s, at, _)| (s, at) == (id, from)) {
+                bad.push(format!("{id}: {near:?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "too much opens at once: {bad:#?}");
+    let gone = CROWDS
+        .iter()
+        .find(|&&(s, at, _)| !crowds.contains(&(s, at)));
+    assert_eq!(gone, None, "is a crowd no more: take it out");
 }
 
 /// Work, the levels it asks for, and what it may give.
@@ -1430,23 +1518,50 @@ fn no_recipe_is_locked_by_a_gathering_skill() {
 /// is lost.
 #[test]
 fn a_save_that_saws_oak_with_too_little_carpentry_goes_back_to_the_trees() {
+    let oak = ("saw_plank_oak", "carpentry");
+    goes_back_to_the_trees(20, oak, (8, 15), &[("log_oak", 50, 1)]);
+}
+
+/// The same for work that opens later since leather and wood were spread out (ticket
+/// 0792): a craft, and a wood that was felled itself.
+#[test]
+fn a_save_at_work_that_opens_later_now_goes_back_to_the_trees() {
+    if !game::has_private_files() {
+        return;
+    }
+    let table = ("make_long_table", "carpentry");
+    let parts = [
+        ("plank_oak", 180, 18),
+        ("turned_leg", 60, 6),
+        ("peg", 240, 24),
+    ];
+    goes_back_to_the_trees(90, table, (38, 41), &parts);
+    let bay = ("fell_drift_bay", "woodcutting");
+    goes_back_to_the_trees(90, bay, (80, 83), &[]);
+}
+
+/// A save at `work` with every skill at `skills`, but the one that opens it at the first of
+/// `levels`, too low since it opens at the second. `parts` are what it has and what one
+/// attempt uses.
+fn goes_back_to_the_trees(
+    skills: u32,
+    (work, skill): (&str, &str),
+    (low, opens): (u32, u32),
+    parts: &[(&str, u32, u64)],
+) {
     let content = content();
-    let (carpentry, _) = content
-        .skills
-        .find("carpentry")
-        .unwrap_or_else(|| panic!("no carpentry"));
-    let (oak, _) = content
-        .actions
-        .find("saw_plank_oak")
-        .unwrap_or_else(|| panic!("no saw_plank_oak"));
-    let (fell, _) = content
-        .actions
-        .find("fell_oak")
-        .unwrap_or_else(|| panic!("no fell_oak"));
-    let (log, _) = content
-        .items
-        .find("log_oak")
-        .unwrap_or_else(|| panic!("no log_oak"));
+    let skill = content.skills.find(skill).map(|(id, _)| id);
+    let skill = usize::from(skill.unwrap_or_else(|| panic!("no skill of {work}")).0);
+    let action = |id: &str| {
+        let found = content.actions.find(id);
+        found.unwrap_or_else(|| panic!("no {id}")).0
+    };
+    let (job, fell) = (action(work), action("fell_oak"));
+    let parts = parts.iter().map(|&(id, held, uses)| {
+        let found = content.items.find(id);
+        (found.unwrap_or_else(|| panic!("no {id}")).0, held, uses)
+    });
+    let parts: Vec<_> = parts.collect();
     let made = Made::new("tests", ContentHash(content.fingerprint));
     let begin = |action| Command::Start {
         action,
@@ -1455,37 +1570,48 @@ fn a_save_that_saws_oak_with_too_little_carpentry_goes_back_to_the_trees() {
     };
     for away in [false, true] {
         let mut sim = Sim::new(content.clone(), 5);
-        sim.world.skills.fill(Pts::points(20));
-        sim.world.grant(&content, log, 50, Ql(30 * Ql::SCALE));
-        for command in [begin(fell), begin(oak)] {
+        sim.world.skills.fill(Pts::points(skills));
+        if let Some((coaster, _)) = content.projects.find("coaster") {
+            let built = &mut sim.world.projects.built;
+            built.insert(coaster, Ql(30 * Ql::SCALE));
+        }
+        for &(item, held, _) in &parts {
+            sim.world.grant(&content, item, held, Ql(30 * Ql::SCALE));
+        }
+        for command in [begin(fell), begin(job)] {
             assert_eq!(sim.apply(&command).err(), None, "{command:?}");
         }
-        sim.world.skills[usize::from(carpentry.0)] = Pts::points(8);
+        sim.world.skills[skill] = Pts::points(low);
         let text = save::to_text(&sim, &made, &SaveMeta::default());
-        let (mut now, ..) = save::from_text(content.clone(), &text).unwrap();
-        let logs = |sim: &Sim| {
-            let held = sim.world.bank.stacks.keys().filter(|key| key.item == log);
+        let opened = save::from_text(content.clone(), &text);
+        let (mut now, ..) = opened.unwrap_or_else(|e| panic!("{e:?}"));
+        let count = |sim: &Sim, item| {
+            let held = sim.world.bank.stacks.keys().filter(|key| key.item == item);
             held.map(|key| sim.world.bank.count(*key)).sum::<u64>()
         };
         let working = |sim: &Sim| match &sim.world.activity {
             Activity::Working(work) => Some(work.action),
             _ => None,
         };
-        assert_eq!(working(&now), Some(oak), "the save opens as it was left");
-        let before = logs(&now);
+        assert_eq!(working(&now), Some(job), "the save opens as it was left");
+        let before: Vec<u64> = parts.iter().map(|p| count(&now, p.0)).collect();
         let steps = 60 * 600;
         let on = if away {
-            now.apply(&Command::Away { seconds: 600 }).unwrap();
+            let left = now.apply(&Command::Away { seconds: 600 });
+            assert_eq!(left.err(), None);
             Command::CatchUp { steps }
         } else {
             Command::Advance { steps }
         };
-        now.apply(&on).unwrap();
-        assert_eq!(working(&now), Some(fell), "away: {away}");
-        assert!(logs(&now) + 1 >= before, "at most the one log in work");
-        assert!(now.apply(&begin(oak)).is_err());
+        assert_eq!(now.apply(&on).err(), None);
+        assert_eq!(working(&now), Some(fell), "{work}, away: {away}");
+        for (&(item, _, uses), before) in parts.iter().zip(before) {
+            let left = count(&now, item);
+            assert!(left + uses >= before, "at most the one attempt in work");
+        }
+        assert!(now.apply(&begin(job)).is_err());
         // It opens again at its level.
-        now.world.skills[usize::from(carpentry.0)] = Pts::points(15);
-        assert_eq!(now.apply(&begin(oak)).err(), None);
+        now.world.skills[skill] = Pts::points(opens);
+        assert_eq!(now.apply(&begin(job)).err(), None);
     }
 }

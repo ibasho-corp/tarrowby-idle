@@ -24,21 +24,26 @@ cones.
 ## 3. The grove
 
 - Four places, and one more at each ten levels of Forestry to 80: twelve.
-- The player chooses the wood of a place, and whether its trees are felled grown
-  or old. *Tend the grove* fells what is ready, plants again and tends the
+- The player chooses the wood of a place, and whether its trees are felled grown, old
+  or, from Forestry 92, ancient. Until then the place shows that with a padlock. *Tend the grove* fells what is ready, plants again and tends the
   rest, then goes back to the work or fight it took the place of.
 - A tree is a sapling, young, grown (4 hours for birch, a day for stillwood) and,
   after three times that, old. It is tended once in each of its first three ages;
-  one missed is made up later. Nothing dies, and a tree that is ready waits.
+  one missed is made up later. From Forestry 92 a tree left standing is **ancient** after six
+  times that (ticket 0791): a day for birch, six for stillwood. It is tended a fourth time
+  while it is old. Below 92 an old tree stays old. Nothing dies, and a tree that is ready waits.
 - Planted wood is 10 quality better than the skill gives and old wood 20, whatever
   the wild limit. An old tree tended three times gives **heartwood**, which the
   best bows, furniture and ships need and nothing else gives.
-- **Clear heartwood** (ticket 0783). Such a tree may also give one clear heartwood: with it in
-  the place of one log or plank, a single thing made of wood is Rare for certain, now and then
-  better. The chance is the tree's age when it is old, of 288 hours [tune]: 4% for birch, 6% for
-  linden, 25% for stillwood, so that every wood brings as many. With every place full of old
-  trees one takes 3 days at Forestry 1, 1.5 at 40 and 1 at 80. Waiting longer doesn't raise it.
-- A place whose tree is felled old says both, or that the tree must be tended three times.
+- **Clear heartwood** (tickets 0783 and 0791). Only an ancient tree tended four times may give
+  one: with it in the place of one log or plank, a single thing made of wood is Rare for
+  certain, now and then better. The chance is the tree's age when it is ancient, of 288 hours
+  [tune]: 8% for birch, 50% for stillwood, so that every wood brings as many. Twelve places of
+  ancient trees bring about one a day. Waiting longer doesn't raise the chance.
+- An ancient tree gives 20 logs more than an old one, and as many cuttings and as much
+  heartwood. It stands twice as long, so a place brings about two thirds of the logs an hour.
+- A place whose tree is felled old or ancient says what it gives, or how often the tree must
+  be tended for it.
 
 ## 4. Furniture
 
@@ -83,7 +88,7 @@ Each makes fishing up to 3% faster and opens two places:
 | Punt | Sedge islands (Fishing 22), River isle (Foraging 24) |
 | Skiff | Outer rocks (Fishing 40), Shingle spit (Digging 44) |
 | Lugger | Herring ground (Fishing 60), Far island (Foraging 62) |
-| Coaster | The drop-off (Fishing 82), Drift bay (Woodcutting 80) |
+| Coaster | The drop-off (Fishing 82), Drift bay (Woodcutting 83) |
 
 ## 6. Bows, arrows and Archery
 

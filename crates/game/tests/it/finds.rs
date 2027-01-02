@@ -131,12 +131,19 @@ fn a_card_holds_its_buttons() {
         let shot = all.iter().find(|shot| shot[0] == name);
         let [_, channels, _] = shot.unwrap_or_else(|| panic!("no {name}"));
         let mut h = crate::gpu::on_page(channels);
-        for _ in 0..90 {
+        // As long as the work's luck asks for: it may miss a sign or two.
+        for _ in 0..600 {
             if view(&h).find.is_none() {
                 h.wait(1.0);
             }
         }
         assert_eq!(card(&h).buttons.len(), 2, "{name}");
+        let sim = &shell(&h).session().sim;
+        let Some(Card::Find(found)) = shell(&h).ui().finds.waiting.front() else {
+            panic!("{name}: no find");
+        };
+        let sure = rules::rarity::sure::is_sure(&sim.content, found.item);
+        assert_eq!(sure, name == "sure-card", "{name}: {found:?}");
         holds_its_buttons(&h, name);
     }
 }

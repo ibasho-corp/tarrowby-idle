@@ -34,9 +34,9 @@ pub struct TrailCard {
     /// How long the signs left take, with what the tries teach (`2h 50m left`); empty for
     /// a trail that can't be followed now.
     pub left: String,
-    /// What lies at its end, with its book.
+    /// What lies at its end, with its book: ordinary hides, or a prime one.
     pub hide: IconRef,
-    /// How many prime animals were found at its end, once there was one.
+    /// How many times it was followed to its end, once it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub found: Option<String>,
 }
@@ -87,7 +87,7 @@ fn left(sim: &Sim, plan: &Plan, forecast: impl FnOnce(&Sim, &Plan) -> u64) -> Op
 /// The trail `plan` is of; none for other work.
 pub fn card(sim: &Sim, plan: &Plan, text: &Text<'_>, fmt: &Fmt) -> Option<TrailCard> {
     let def = sim.content.actions.get(plan.action);
-    let (_, hide) = def.trail?;
+    let (_, hide, _) = def.trail?;
     let (had, of) = trail::signs(&sim.content, &sim.world, plan.action)?;
     let ctx = text.ctx();
     let level = def.requires.iter().find_map(|req| match req {

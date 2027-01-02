@@ -9,7 +9,7 @@ use rules::combat::{CombatEvent, FightCmd};
 use rules::content::fixtures::TINY;
 use rules::content::{Content, ContentFile};
 use rules::event::StopReason;
-use rules::grove::{self, GroveCmd, GroveEvent, Job, Stage};
+use rules::grove::{self, Fell, GroveCmd, GroveEvent, Job, Stage};
 use rules::settings::SettingCmd;
 use rules::state::{Activity, Lot, Stack, StackKey, Until};
 use rules::units::{Pts, Ql, Steps};
@@ -137,7 +137,11 @@ fn pass(sim: &mut Sim, seconds: u32) -> Vec<Event> {
 fn wish(sim: &mut Sim, place: u8, wood: &str, old: bool) {
     let wood = Some(action(sim, wood));
     run(sim, &Command::Grove(GroveCmd::Wish { place, wood }));
-    run(sim, &Command::Grove(GroveCmd::Old { place, old }));
+    fell(sim, place, if old { Fell::Old } else { Fell::Grown });
+}
+
+fn fell(sim: &mut Sim, place: u8, when: Fell) {
+    run(sim, &Command::Grove(GroveCmd::Fell { place, when }));
 }
 
 /// Sees to all that is due, and says what happened.
@@ -162,15 +166,18 @@ fn doing(sim: &Sim) -> Option<ActionId> {
 }
 
 #[test]
-fn a_tree_is_a_sapling_then_young_then_grown_then_old() {
-    let sim = sim();
+fn a_tree_is_a_sapling_then_young_then_grown_then_old_and_then_ancient_from_92() {
+    let mut sim = sim();
     let tree = grove::Tree {
         wood: action(&sim, "grow_birch"),
         planted: Steps(100),
         tended: 0,
     };
     // A minute is 3,600 steps.
-    let at = |age: u64| grove::stage(&sim.content, Steps(100 + age), &tree);
+    let mut at = |age: u64| {
+        sim.world.now = Steps(100 + age);
+        grove::stage(&sim.content, &sim.world, &tree)
+    };
     assert_eq!(at(0), (Stage::Sapling, Some(1_200)));
     assert_eq!(at(1_199), (Stage::Sapling, Some(1)));
     assert_eq!(at(1_200), (Stage::Young, Some(2_400)));
@@ -178,6 +185,20 @@ fn a_tree_is_a_sapling_then_young_then_grown_then_old() {
     assert_eq!(at(3_600), (Stage::Grown, Some(7_200)));
     assert_eq!(at(10_799), (Stage::Grown, Some(1)));
     assert_eq!(at(10_800), (Stage::Old, None));
+    assert_eq!(at(9_999_999), (Stage::Old, None), "at 60 it stays old");
+    level(&mut sim, "forestry", 91);
+    let mut at = |age: u64| {
+        sim.world.now = Steps(100 + age);
+        let low = grove::stage(&sim.content, &sim.world, &tree);
+        let mut high = sim.clone();
+        level(&mut high, "forestry", 92);
+        (low, grove::stage(&high.content, &high.world, &tree))
+    };
+    let old = (Stage::Old, None);
+    assert_eq!(at(10_799).1, (Stage::Grown, Some(1)));
+    assert_eq!(at(10_800), (old, (Stage::Old, Some(10_800))));
+    assert_eq!(at(21_599), (old, (Stage::Old, Some(1))));
+    assert_eq!(at(21_600), (old, (Stage::Ancient, None)));
 }
 
 #[test]
@@ -242,20 +263,23 @@ fn care_is_worth_quality_and_heartwood() {
         planted: Steps(0),
         tended,
     };
-    let of = |tended, old| {
+    let of = |tended, stage| {
         let eff = (Pts::points(50), Pts::points(50));
-        let y = grove::gives(&sim.content, &tree(tended), old, eff);
+        let y = grove::gives(&sim.content, &tree(tended), stage, eff);
         (y.logs, y.ql.0 / 1_000, y.cuttings, y.heart)
     };
     // The tiny content's quality is the skill: 50 (a hair more), 10 or 20 better.
-    assert_eq!(of(0, false), (17, 423, 1, 0));
-    assert_eq!(of(3, false), (17, 605, 1, 0));
-    assert_eq!(of(2, true), (52, 634, 2, 0));
-    assert_eq!(of(3, true), (52, 705, 2, 2));
+    assert_eq!(of(0, Stage::Grown), (17, 423, 1, 0));
+    assert_eq!(of(3, Stage::Grown), (17, 605, 1, 0));
+    assert_eq!(of(2, Stage::Old), (52, 634, 2, 0));
+    assert_eq!(of(3, Stage::Old), (52, 705, 2, 2));
+    // An ancient one gives more logs, and no more of the rest; its fourth care isn't for them.
+    assert_eq!(of(3, Stage::Ancient), (72, 705, 2, 2));
+    assert_eq!(of(4, Stage::Ancient), (72, 705, 2, 2));
 }
 
-/// The content of [`build`], whose old trees may give a clear heart, one in `wait` of age: a
-/// birch is old at three minutes, an oak at six.
+/// The content of [`build`], whose ancient trees may give a clear heart, one in `wait` of
+/// age: a birch is ancient at six minutes, an oak at twelve.
 fn clear_content(wait: &str) -> Arc<Content> {
     let clear = format!("heart: \"heart\", clear: (\"clear\", \"{wait}\")");
     let wood = WOOD.replace("heart: \"heart\"", &clear);
@@ -278,17 +302,18 @@ fn clear_content(wait: &str) -> Arc<Content> {
     Arc::new(Content::build(&files).unwrap_or_else(|e| panic!("{e:#?}")))
 }
 
-/// A world of [`clear_content`] with a birch at the first place, planted `age` minutes ago.
+/// A world of [`clear_content`] at Forestry 92 with a birch at the first place, planted `age`
+/// minutes ago and left to become ancient.
 fn clear_sim(seed: u64, wait: &str, (age, tended): (u64, u8)) -> Sim {
     let mut sim = Sim::new(clear_content(wait), seed);
     for p in &mut sim.world.skills {
-        *p = Pts::points(60);
+        *p = Pts::points(92);
     }
     sim.world.now = Steps(age * 3_600);
     let wood = action(&sim, "grow_birch");
     sim.world.grove.places = vec![grove::Place {
         wood: None,
-        old: age >= 3,
+        fell: Fell::Ancient,
         tree: Some(grove::Tree {
             wood,
             planted: Steps(0),
@@ -299,44 +324,106 @@ fn clear_sim(seed: u64, wait: &str, (age, tended): (u64, u8)) -> Sim {
 }
 
 #[test]
-fn only_an_old_tree_tended_three_times_may_give_a_clear_heart() {
-    let odds = |wait: &str, tended, old| {
-        let sim = clear_sim(1, wait, (3, tended));
+fn only_an_ancient_tree_tended_four_times_may_give_a_clear_heart() {
+    let odds = |wait: &str, tended, stage| {
+        let sim = clear_sim(1, wait, (6, tended));
         let tree = sim.world.grove.places[0].tree.unwrap();
-        let level = (Pts::points(60), Pts::points(60));
-        let clear = grove::gives(&sim.content, &tree, old, level).clear;
+        let level = (Pts::points(92), Pts::points(92));
+        let clear = grove::gives(&sim.content, &tree, stage, level).clear;
         clear.map(|(item, chance)| (item == crate::item(&sim, "clear"), chance.0))
     };
-    // Three minutes of twelve; certain at most.
-    assert_eq!(odds("12m", 3, true), Some((true, 250_000_000)));
-    assert_eq!(odds("1m", 3, true), Some((true, 1_000_000_000)));
-    assert_eq!(odds("12m", 2, true), None);
-    assert_eq!(odds("12m", 3, false), None);
-    let content = clear_content("12m");
+    // Six minutes of 24; certain at most.
+    assert_eq!(odds("24m", 4, Stage::Ancient), Some((true, 250_000_000)));
+    assert_eq!(odds("1m", 4, Stage::Ancient), Some((true, 1_000_000_000)));
+    assert_eq!(odds("24m", 3, Stage::Ancient), None);
+    assert_eq!(odds("24m", 4, Stage::Old), None);
+    assert_eq!(odds("24m", 4, Stage::Grown), None);
+    let content = clear_content("24m");
     let chance = |name: &str| {
         let (wood, _) = content.actions.find(name).unwrap();
         grove::clear_odds(&content, wood).unwrap().1.0
     };
     assert_eq!(chance("grow_oak"), 2 * chance("grow_birch"), "its age");
 
-    // Felled: a young one never, an old one whatever it was tended before, as the round
+    // Felled: an old one never, an ancient one whatever it was tended before, as the round
     // makes that up first; one left standing for long has no better chance.
-    let felled = |age, tended, seed| {
-        let mut sim = clear_sim(seed, "12m", (age, tended));
+    let felled = |(age, tended), when, skill, seed| {
+        let mut sim = clear_sim(seed, "24m", (age, tended));
+        level(&mut sim, "forestry", skill);
+        sim.world.grove.places[0].fell = when;
         see_to(&mut sim);
         assert!(sim.world.grove.places.iter().all(|p| p.tree.is_none()));
         held(&sim, "clear")
     };
-    assert_eq!((0..40).map(|seed| felled(2, 3, seed)).sum::<u64>(), 0);
-    for (age, tended) in [(3, 3), (3, 0), (300, 3)] {
-        let all: u64 = (0..200).map(|seed| felled(age, tended, seed)).sum();
-        assert!((30..=70).contains(&all), "{all} of 200 at {age} minutes");
+    let many = |tree, when, skill, of: u64| -> u64 {
+        (0..of).map(|seed| felled(tree, when, skill, seed)).sum()
+    };
+    assert_eq!(many((4, 3), Fell::Old, 92, 40), 0);
+    assert_eq!(many((300, 3), Fell::Old, 91, 40), 0, "below the level");
+    for tree in [(6, 4), (6, 0), (300, 3)] {
+        let all = many(tree, Fell::Ancient, 92, 200);
+        assert!((30..=70).contains(&all), "{all} of 200: {tree:?}");
     }
 }
 
 #[test]
+fn ancient_trees_wait_for_their_level_and_change_nothing_by_themselves() {
+    let mut sim = sim();
+    level(&mut sim, "forestry", 91);
+    wish(&mut sim, 0, "grow_birch", true);
+    let ancient = Command::Grove(GroveCmd::Fell {
+        place: 0,
+        when: Fell::Ancient,
+    });
+    assert!(matches!(sim.check(&ancient), Err(Refusal::Locked(_))));
+    assert_eq!(sim.world.grove.places[0].fell, Fell::Old);
+    level(&mut sim, "forestry", 92);
+    assert_eq!(sim.world.grove.places[0].fell, Fell::Old, "as it was");
+    assert_eq!(sim.check(&ancient), Ok(()));
+}
+
+#[test]
+fn a_tree_left_to_become_ancient_is_tended_once_more_and_stands_twice_as_long() {
+    let mut sim = sim();
+    level(&mut sim, "forestry", 92);
+    wish(&mut sim, 0, "grow_birch", true);
+    wish(&mut sim, 1, "grow_birch", true);
+    fell(&mut sim, 1, Fell::Ancient);
+    see_to(&mut sim);
+    let cutting = Command::Grove(GroveCmd::Wish {
+        place: 1,
+        wood: None,
+    });
+    run(&mut sim, &cutting);
+    // Both are old: one is felled, and the other tended for the fourth time.
+    pass(&mut sim, 200);
+    see_to(&mut sim);
+    let here = sim.world.grove.places[1];
+    let tree = here.tree.unwrap_or_else(|| panic!("it stands"));
+    assert_eq!(tree.tended, grove::CARE_ANCIENT);
+    assert_eq!(records::times(&sim.world, records::GROVE_FELLED), 1);
+    let whole = grove::stands(&sim.content, tree.wood, Fell::Ancient);
+    assert_eq!(whole, 2 * grove::stands(&sim.content, tree.wood, Fell::Old));
+    let left = grove::ready_in(&sim.content, sim.world.now, &here);
+    assert_eq!(left, Some(tree.planted.0 + whole - sim.world.now.0));
+    // Nothing more is due for it until then.
+    assert!(grove::due(&sim).iter().all(|due| due.place != 1));
+    pass(&mut sim, 180);
+    let logs = held(&sim, "log_birch");
+    let events = see_to(&mut sim);
+    let felled = events.iter().filter_map(|e| match e {
+        Event::Grove(GroveEvent::Felled { logs, .. }) => Some(*logs),
+        _ => None,
+    });
+    // 60 and a quarter of the level; the old one beside it 40.
+    assert!(felled.collect::<Vec<_>>().contains(&83));
+    assert!(held(&sim, "log_birch") > logs);
+    assert_eq!(sim.world.grove.places[1].tree, None);
+}
+
+#[test]
 fn a_clear_heart_is_a_rare_unit_beside_the_rest_and_needs_no_room() {
-    let mut sim = clear_sim(2, "3m", (3, 3));
+    let mut sim = clear_sim(2, "6m", (6, 4));
     // Logs, hearts and cuttings have a stack to go to, and there is no slot besides.
     sim.world.bank.slots = 0;
     see_to(&mut sim);
@@ -352,14 +439,15 @@ fn a_clear_heart_is_a_rare_unit_beside_the_rest_and_needs_no_room() {
 
 #[test]
 fn clear_hearts_are_the_same_away_and_live_and_over_a_save() {
-    let mut live = clear_sim(5, "6m", (3, 3));
+    let mut live = clear_sim(5, "12m", (6, 4));
     for place in 0..4 {
         wish(&mut live, place, "grow_birch", true);
+        fell(&mut live, place, Fell::Ancient);
     }
     give(&mut live, "cutting_birch", 20, 30);
     let content = Arc::clone(&live.content);
     let mut away = live.clone();
-    for _ in 0..12 {
+    for _ in 0..24 {
         if live.check(&start(&live, "tend_grove", Until::Due)).is_ok() {
             for sim in [&mut live, &mut away] {
                 let round = start(sim, "tend_grove", Until::Due);
@@ -367,9 +455,11 @@ fn clear_hearts_are_the_same_away_and_live_and_over_a_save() {
             }
         }
         pass(&mut live, 77);
-        // A save in between, of trees as older saves have them: it names no clear heart.
+        // A save in between: the wish for ancient trees and the fourth tending are in it.
         let text = text_of(&live, &save::SaveMeta::default());
+        let places = live.world.grove.places.clone();
         live = save::from_text(Arc::clone(&content), &text).unwrap().0;
+        assert_eq!(live.world.grove.places, places);
         pass(&mut live, 223);
         run(&mut away, &Command::Away { seconds: 300 });
         while away.world.away.is_some() {
@@ -378,6 +468,29 @@ fn clear_hearts_are_the_same_away_and_live_and_over_a_save() {
         assert_eq!(live.hash(), away.hash());
     }
     assert!(held(&live, "clear") > 2, "{}", held(&live, "clear"));
+    let places = &live.world.grove.places;
+    assert!(places.iter().all(|p| p.fell == Fell::Ancient));
+}
+
+#[test]
+fn a_save_from_before_ancient_trees_loads_as_it_was() {
+    let mut old = clear_sim(3, "6m", (4, 3));
+    old.world.skills.fill(Pts::points(95));
+    give(&mut old, "clear", 2, 30);
+    fell(&mut old, 0, Fell::Old);
+    wish(&mut old, 1, "grow_oak", false);
+    let text = text_of(&old, &save::SaveMeta::default());
+    assert!(!text.contains("ancient"), "as it was written before");
+    let mut now = save::from_text(Arc::clone(&old.content), &text).unwrap().0;
+    assert_eq!(now.world.grove.places, old.world.grove.places);
+    assert_eq!(now.world.grove.places[0].fell, Fell::Old);
+    assert_eq!(held(&now, "clear"), 2);
+    // Its old tree is ready as ever, with no fourth tending.
+    let jobs: Vec<Job> = grove::due(&now).iter().map(|d| d.job).collect();
+    assert_eq!(jobs, [Job::Fell]);
+    see_to(&mut now);
+    assert_eq!(held(&now, "clear"), 2, "an old tree gives none");
+    assert_eq!(held(&now, "heart"), 2);
 }
 
 #[test]
@@ -391,7 +504,7 @@ fn a_save_from_before_clear_hearts_loads_the_same() {
     assert_eq!(held(&now, "heart"), 7);
     let trees = |sim: &Sim| {
         let places = sim.world.grove.places.iter();
-        let trees = places.map(|p| (p.old, p.tree.map(|t| (t.planted, t.tended))));
+        let trees = places.map(|p| (p.fell, p.tree.map(|t| (t.planted, t.tended))));
         trees.collect::<Vec<_>>()
     };
     assert!(trees(&now).iter().any(|(_, tree)| tree.is_some()));
@@ -405,7 +518,7 @@ fn what_a_tree_gives_by_chance_must_be_a_sure_material() {
     let files = files.map(|(path, text)| ContentFile { path, text });
     let errors = format!("{:?}", Content::build(&files).unwrap_err());
     assert!(
-        errors.contains("comes from old trees, and needs a `sure_for`"),
+        errors.contains("comes from ancient trees, and needs a `sure_for`"),
         "{errors}"
     );
 }

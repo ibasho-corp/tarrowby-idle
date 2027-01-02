@@ -22,6 +22,7 @@ use rules::{ActionId, CasketId, Content, ItemId, Pts, Ql, Sim, caskets};
 use serde::Deserialize;
 
 pub mod sure;
+pub mod trail;
 
 /// The seconds a kill takes a fighter of each level, as fights played out by hand gave them.
 const KILL: [(u32, f64); 7] = [
@@ -273,7 +274,14 @@ fn row(sim: &Sim, action: ActionId, def: &ActionDef, level: u32) -> Option<Row> 
     let extra = def.extra.into_iter();
     let extra = extra.flat_map(|table| drawn(content.loot.get(table)));
     let extra = extra.map(|(row, each)| (row.item, n * each, row.ql.unwrap_or(plan.ql)));
-    let gives: Vec<_> = outputs.chain(extra).collect();
+    // A trail's ordinary hides, spread over its signs; a prime one counts as what it makes.
+    let end = def.trail.into_iter();
+    let end = end.filter(|(_, item, _)| !rules::rarity::sure::is_sure(content, *item));
+    let end = end.map(|(signs, item, n)| {
+        let each = f64::from(n) / f64::from(signs);
+        (item, hits * each, plan.ql)
+    });
+    let gives: Vec<_> = outputs.chain(extra).chain(end).collect();
     let goods = gives
         .iter()
         .map(|&(i, n, ql)| n * sale_between(content, i, ql));
@@ -438,7 +446,7 @@ pub fn measure(content: &Arc<Content>, level: u32) -> Ranking {
             continue;
         };
         let mut copper = (row.brings - cost.money) / cost.hours.max(1e-9) / 100.0;
-        if let Some((_, leaves)) = def.trail
+        if let Some((_, leaves, _)) = def.trail
             && let Some(made) = sure.get(&leaves)
             && let Some(wait) = sure::trail(&at.sim, row.action)
         {

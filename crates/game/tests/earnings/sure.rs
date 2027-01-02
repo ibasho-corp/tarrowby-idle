@@ -54,7 +54,7 @@ fn tries(sim: &Sim, action: ActionId) -> Option<f64> {
 
 /// The hours the whole trail `action` takes.
 pub(super) fn trail(sim: &Sim, action: ActionId) -> Option<f64> {
-    let (signs, _) = sim.content.actions.get(action).trail?;
+    let (signs, ..) = sim.content.actions.get(action).trail?;
     Some(tries(sim, action)? * f64::from(signs))
 }
 
@@ -81,14 +81,17 @@ fn waits(sim: &Sim, level: u32) -> BTreeMap<ItemId, f64> {
         *least = hours.min(*least);
     };
     for (action, def) in content.actions.iter().filter(|(a, _)| sim.unlocked(*a)) {
-        if let (Some((_, leaves)), Some(hours)) = (def.trail, trail(sim, action)) {
+        if let (Some((_, leaves, _)), Some(hours)) = (def.trail, trail(sim, action)) {
             add(leaves, hours);
         }
         if let (Some(lump), Some(hours)) = (content.tuning.seams.item, seam(sim, action, level)) {
             add(lump, hours);
         }
-        if let Some((clear, chance)) = grove::clear_odds(content, action) {
-            let old = real(grove::grows(content, action) * 3) / HOUR;
+        if let (Some((clear, chance)), true) = (
+            grove::clear_odds(content, action),
+            grove::ancients(content, &sim.world, action),
+        ) {
+            let old = real(grove::stands(content, action, grove::Fell::Ancient)) / HOUR;
             let places = real(grove::open(content, &sim.world) as u64);
             add(clear, old / odds(chance) / places);
         }

@@ -16,7 +16,7 @@ use rules::content::kinds::action::Input;
 use rules::rarity::{pass, sure};
 use rules::refusal::Refusal;
 use rules::state::{StackKey, Until};
-use rules::{ActionId, Command, Holding, Ql, Sim};
+use rules::{ActionId, Command, Holding, Pts, Ql, Sim};
 use shuyi::ui::frame::WidgetKey;
 
 use crate::bank::{self as rooms, bank, go, shell};
@@ -282,11 +282,11 @@ fn card(h: &H) -> Option<(&FindView, usize)> {
     Some((view.find.as_ref()?, view.toasts.iter().filter(rare).count()))
 }
 
-/// Follows the first trail, which [`with_them`] left a sign from its end.
+/// Follows the trail to a prime hide, which [`with_them`] left a sign from its end.
 fn follow(h: &mut H) {
-    let trails = sim(h).content.actions.iter();
-    let trails = trails.filter_map(|(id, def)| def.trail.map(|_| (def.difficulty, id)));
-    let (_, action) = trails.min().unwrap_or_else(|| panic!("no trail"));
+    sim_mut(h).world.skills.fill(Pts::points(99));
+    let trail = sim(h).content.actions.find("trail_champion_stag");
+    let (action, _) = trail.unwrap_or_else(|| panic!("no trail"));
     let start = Command::Start {
         action,
         target: None,

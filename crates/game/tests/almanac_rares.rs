@@ -133,19 +133,31 @@ fn a_pure_lump_has_the_chance_at_the_players_own_level() {
 }
 
 #[test]
-fn a_clear_heartwood_says_how_its_tree_is_tended() {
+fn a_clear_heartwood_says_how_its_tree_is_tended_and_waits_for_92() {
     let ctx = game();
     let content = &ctx.game.own;
-    let sim = fresh(content);
+    let mut sim = fresh(content);
     let fmt = Fmt::of(&ctx);
-    for (id, _) in content.actions.iter() {
+    for (id, def) in content.actions.iter() {
         let Some((item, chance)) = rules::grove::clear_odds(content, id) else {
             continue;
         };
         let own = page(&ctx, &sim, Entry::Item(item));
         let from = row(list(&own, "almanac.sources"), Entry::Recipe(id));
         assert_eq!(from.amount, fmt.chance(chance.0));
-        assert_eq!(from.note, "old tree tended 3 times");
+        assert_eq!(from.note, "ancient tree tended 4 times");
+        // A padlock below the level, on its page, its tree's and that of the ways.
+        for (level, locked) in [(91, "Needs Forestry 92"), (92, "")] {
+            sim.world.skills[usize::from(def.skill.0)] = Pts::points(level);
+            let own = page(&ctx, &sim, Entry::Item(item));
+            let from = row(list(&own, "almanac.sources"), Entry::Recipe(id));
+            let tree = page(&ctx, &sim, Entry::Recipe(id));
+            let gives = row(list(&tree, "almanac.gives"), Entry::Item(item));
+            let ways = page(&ctx, &sim, Entry::Rare);
+            let way = row(list(&ways, "almanac.sources"), Entry::Item(item));
+            let all = [&from.locked, &gives.locked, &way.locked];
+            assert_eq!(all, [locked; 3], "at {level}");
+        }
     }
 }
 
@@ -156,12 +168,16 @@ fn a_trail_tells_its_level_its_signs_its_hide_and_its_finds() {
     let sim = fresh(content);
     for trail in work(content, |def| def.trail.is_some()) {
         let def = content.actions.get(trail);
-        let (signs, hide) = there(def.trail);
+        let (signs, hide, count) = there(def.trail);
         let own = page(&ctx, &sim, Entry::Recipe(trail));
         let gives = list(&own, "almanac.gives");
         let end = &gives.rows[0];
         assert_eq!(end.leads, Entry::Item(hide));
-        assert_eq!(end.amount, format!("{signs} signs"));
+        let amount = match count {
+            1 => format!("{signs} signs"),
+            n => format!("{n} per {signs} signs"),
+        };
+        assert_eq!(end.amount, amount);
         let best = there(def.source_cap).0 / rules::Ql::SCALE;
         assert_eq!(end.note, format!("quality up to {best}"));
         assert!(gives.rows.len() > 1);
@@ -176,6 +192,29 @@ fn a_trail_tells_its_level_its_signs_its_hide_and_its_finds() {
         let from = row(list(&there, "almanac.sources"), Entry::Recipe(trail));
         assert_eq!((&from.amount, &from.note), (&end.amount, &end.note));
     }
+}
+
+#[test]
+fn a_prime_hide_has_a_padlock_until_its_trail_opens() {
+    let ctx = game();
+    let content = &ctx.game.own;
+    let mut sim = fresh(content);
+    let Some((hide, _)) = content.items.find("prime_hide") else {
+        return;
+    };
+    let ends = |def: &ActionDef| def.trail.is_some_and(|(_, item, _)| item == hide);
+    let trails = work(content, ends);
+    assert_eq!(trails.len(), 1, "one trail ends in it");
+    let look = |sim: &Sim| {
+        let way = page(&ctx, sim, Entry::Rare);
+        let way = row(list(&way, "almanac.sources"), Entry::Item(hide));
+        let own = page(&ctx, sim, Entry::Item(hide));
+        let own = row(list(&own, "almanac.sources"), Entry::Recipe(trails[0]));
+        [way.locked.clone(), own.locked.clone()]
+    };
+    assert_eq!(look(&sim), ["Needs Tracking 92"; 2]);
+    sim.world.skills.fill(Pts::points(92));
+    assert_eq!(look(&sim), [""; 2]);
 }
 
 #[test]

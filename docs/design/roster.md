@@ -43,7 +43,7 @@ Our own group labels and order. A page has a padlock until a skill it hosts has 
 | Gathering | **Fishing** | p2 | Fishing | Waters (pond, river, lake, coast, deep sea) with fish tables; rod/net/line QL matters. Tabs: Waters |
 | Gathering | **Foraging** | slice | Foraging | Places searched for food or for herbs. Tabs: Forage / Herbs |
 | Gathering | **Archaeology** | p3 | Archaeology, Restoration | Investigate old sites for fragments; restore fragments into finished relics. Tabs: Investigate / Restore |
-| Gathering | **Tracking** | p3 | Tracking | Follow an animal's trail, sign by sign, to a prime animal and its hide (`progression.md` §8) |
+| Gathering | **Tracking** | p3 | Tracking | Follow an animal's trail, sign by sign, to its hides (`progression.md` §8) |
 | Gathering | **Roadbuilding** | next | Roadbuilding | Lay roads from home to each gathering place; each finished stretch helps there for good. The yard makes gravel, curbstones and cobblestones (ticket 0227). Tabs: Roads / Yard |
 | Refining | **Firemaking** | slice | Firemaking | Light and fuel the homestead's fires (forge, oven, kiln, smelter); burn charcoal by hand and in piles. Tabs: Fires / Charcoal |
 | Refining | **Masonry** | p2 | Masonry | Shards to bricks and slabs; build stone stations (forge, oven, kiln). Tabs: Stations / Masonry / Stone cutting |
@@ -123,7 +123,7 @@ Columns: id, name shown, parent, kind, page, the main characteristic (2% of a ga
 | `foraging` | Foraging | - | gathering | foraging | Endurance, Attunement | slice (active) | Forage blueberries; Forage lingonberries; Forage raspberries; Forage mushrooms; Forage cotton; Forage worms (bait); Forage rock (small stones). *Note: Slice: supplies vegetables/berries for cooking and cotton for bandages [verify]* |
 | `archaeology` | Archaeology | - | gathering | archaeology | Reason, Endurance | p3 | Investigate ground with trowel; Investigate with shovel (20+); Read settlement markers; Fill a site report in the journal; Identify a fragment. |
 | `restoration` | Restoration | Archaeology | improve | archaeology | Finesse, Resolve | p3 | Identify fragment; Combine fragments; Restore an old tool; Restore a statuette; Restore a weapon or armour piece |
-| `tracking` | Tracking | - | gathering | tracking | Attunement, Quickness | p3 | Follow one of eight trails; find small things on the way; find the prime animal at the end |
+| `tracking` | Tracking | - | gathering | tracking | Attunement, Quickness | p3 | Follow one of nine trails; find small things on the way; get the animal's hides at the end, a prime hide on the last trail |
 | `roadbuilding` | Roadbuilding | - | production | roadbuilding | Endurance, Might | next | Lay stretches of road from home to each place with sand, gravel and stone; Break gravel; Cut curbstones and cobblestones (ticket 0227) |
 
 ### Refining
