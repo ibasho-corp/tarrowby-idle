@@ -2,7 +2,7 @@
 //! one, and what is told of a sure material (`rules::rarity::sure`) on its own page and
 //! on that of the work that brings it.
 
-use rules::content::givers::Share;
+use rules::content::givers::{Giver, Share};
 use rules::content::kinds::action::ActionDef;
 use rules::content::kinds::page::PageLayout;
 use rules::ids::{ActionId, ItemId};
@@ -71,6 +71,7 @@ impl Writer<'_> {
             (Entry::Item(item), String::new(), note.clone())
         });
         let mut ways = self.section("almanac.sources", items);
+        self.lock_ways(&mut ways);
         ways.rows.splice(..0, luck);
         page.sections.push(ways);
         let own = system.map(|own| (own, String::new(), String::new()));
@@ -148,13 +149,17 @@ impl Writer<'_> {
             return plain();
         };
         let def = content.actions.get(action);
-        if let Some((signs, _)) = def.trail.filter(|(_, leaves)| *leaves == item) {
+        if let Some((signs, _, n)) = def.trail.filter(|(_, leaves, _)| *leaves == item) {
             let words = |key, n: &String| self.text.ctx().text_with(key, &[("n", n as _)]);
             let note = def.source_cap.map_or_default(|cap| {
                 let ql = self.fmt.count((cap.0 / rules::Ql::SCALE).into());
                 words("almanac.quality_up_to", &ql)
             });
-            return (words("trail.end", &signs.to_string()), note);
+            if n == 1 {
+                return (words("trail.end", &signs.to_string()), note);
+            }
+            let words = [("count", &n as _), ("n", &signs as _)];
+            return (self.text.ctx().text_with("trail.end_of", &words), note);
         }
         if let Some(mine) = pure(content, def, item) {
             let now = veins::seam_odds(content, &self.sim.world, mine);
@@ -163,15 +168,15 @@ impl Writer<'_> {
             return (self.brings(Some(share)), String::new());
         }
         if grove::clear_odds(content, action).is_some_and(|(clear, _)| clear == item) {
-            let words = [("n", &u32::from(grove::CARE) as _)];
-            let note = self.text.ctx().text_with("almanac.old_tree", &words);
+            let words = [("n", &u32::from(grove::CARE_ANCIENT) as _)];
+            let note = self.text.ctx().text_with("almanac.ancient_tree", &words);
             return (self.brings(gift.share), note);
         }
         plain()
     }
 
-    /// Puts a padlock on what pure seams bring while the level is too low for any: on
-    /// `section` of the page of a search, or of what it brings.
+    /// Puts a padlock on what pure seams and ancient trees bring while the level is too low
+    /// for any: on `section` of the page of a search or a tree, or of what it brings.
     pub(super) fn lock_pure(&self, section: &mut Section) {
         for row in &mut section.rows {
             let ((Entry::Recipe(action), Entry::Item(item))
@@ -179,20 +184,56 @@ impl Writer<'_> {
             else {
                 continue;
             };
-            if let Some(locked) = self.waits_for_pure(action, item) {
+            if let Some(locked) = self.waits_for(action, item) {
                 row.locked = locked;
             }
         }
     }
 
-    fn waits_for_pure(&self, action: ActionId, item: ItemId) -> Option<String> {
-        let content = &*self.sim.content;
-        let def = content.actions.get(action);
-        let mine = pure(content, def, item)?;
-        if veins::seam_odds(content, &self.sim.world, mine).is_some() {
-            return None;
+    /// What opens the trail that ends at the sure material `item`, while it can't be followed.
+    fn waits_for_trail(&self, item: ItemId) -> Option<String> {
+        let ends = |def: &ActionDef| def.trail.is_some_and(|(_, leaves, _)| leaves == item);
+        let mut all = self.sim.content.actions.iter();
+        let (trail, _) = all.find(|(_, def)| ends(def))?;
+        let locked = self.row(Entry::Recipe(trail)).locked;
+        (!locked.is_empty()).then_some(locked)
+    }
+
+    /// The same for `section` of the ways to a Rare thing: on an item all of whose work waits.
+    fn lock_ways(&self, section: &mut Section) {
+        for row in &mut section.rows {
+            let Entry::Item(item) = row.leads else {
+                continue;
+            };
+            let givers = self.sim.content.givers.get(&item).into_iter().flatten();
+            let waits = givers.map(|gives| match gives.by {
+                Giver::Work { action, .. } | Giver::Tree(action) => self.waits_for(action, item),
+                _ => None,
+            });
+            let waits: Option<Vec<String>> = waits.collect();
+            if let Some(first) = waits
+                .and_then(|all| all.into_iter().next())
+                .or_else(|| self.waits_for_trail(item))
+            {
+                row.locked = first;
+            }
         }
-        let level = u8::try_from(content.tuning.seams.from).unwrap_or(u8::MAX);
+    }
+
+    /// The level that `action` needs before it brings `item`, where its own isn't enough.
+    fn waits_for(&self, action: ActionId, item: ItemId) -> Option<String> {
+        let (content, world) = (&*self.sim.content, &self.sim.world);
+        let def = content.actions.get(action);
+        let level = if let Some(mine) = pure(content, def, item) {
+            let level = u8::try_from(content.tuning.seams.from).unwrap_or(u8::MAX);
+            veins::seam_odds(content, world, mine)
+                .is_none()
+                .then_some(level)
+        } else {
+            let clear = grove::clear_odds(content, action).is_some_and(|(own, _)| own == item);
+            (clear && !grove::ancients(content, world, action)).then_some(grove::ANCIENT_FROM)
+        };
+        let level = level?;
         let req = Req::Skill(def.skill, rules::Pts::points(level.into()));
         Some(refusal_text(self.sim, &Refusal::Locked(req), self.text))
     }

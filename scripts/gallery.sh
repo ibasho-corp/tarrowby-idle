@@ -77,6 +77,7 @@ grove-fresh|click_sidebar_woodcutting__tab_2|0.2
 grove|cheat_grove,click_sidebar_woodcutting__tab_2|0.2
 grove-tended|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_101__grove_200|33 33 33 33 33 33 33 33 33
 grove-old|cheat_grove,click_sidebar_woodcutting__tab_2__grove_8__grove_306__grove_108|0.2
+grove-ancient|cheat_grove_ancient,click_sidebar_woodcutting__tab_2|0.2
 grove-then|cheat_grove,click_card_0__sidebar_woodcutting__tab_2|0.2
 grove-running|cheat_grove,click_card_0__sidebar_woodcutting__tab_2__grove_200|3
 grove-choosing|cheat_grove,click_sidebar_woodcutting__tab_2__grove_2|0.2
@@ -791,8 +792,8 @@ sure-bank|cheat_skill_50,cheat_sures,click_sidebar_bank__slot_11|3
 sure-strap|cheat_skill_50,cheat_kit_slice,cheat_sures,click_sidebar_smithing__tab_2__type_hammer__recipe_1|0.2
 sure-strap-chosen|cheat_skill_50,cheat_kit_slice,cheat_sures,click_sidebar_smithing__tab_2__type_hammer__recipe_1__find_10|0.2
 sure-uses|cheat_skill_50,cheat_kit_slice,cheat_sures,click_sidebar_bank__type_pure__slot_0__button_5|0.2
-sure-away|cheat_sures,cheat_skill_50,click_sidebar_tracking__card_0,cheat_away_3d|7
-sure-card|cheat_sures,cheat_skill_50,click_sidebar_tracking__card_0|30 25
+sure-away|cheat_sures,cheat_skill_99,click_sidebar_tracking__scroll_4__scroll_4__scroll_4__scroll_4__card_8,cheat_away_3d|7
+sure-card|cheat_sures,cheat_skill_99,click_sidebar_tracking__scroll_4__scroll_4__scroll_4__scroll_4__card_8|30 25
 '
 
 cd "$root"

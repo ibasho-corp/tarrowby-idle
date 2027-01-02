@@ -221,13 +221,22 @@ ordinary lump, what a smith makes is Rare for certain, now and then better.
 - None at the rock face, and none of stone or coal.
 - The search's card shows the chance, or the level they come from. An open seam's card is marked.
 
-**Trails** (2026-12-31, ticket 0784) are what Tracking follows; each is the trail of one animal.
+**Trails** (2026-12-31, tickets 0784 and 0790) are what Tracking follows; each is the trail of one animal.
 
-- A try takes 30 seconds, 22 at the least, and may find a sign. After 420 signs the trail
-  ends at the prime animal, which leaves one **prime hide** for certain. There is no fight.
-- There are eight, at Tracking 1, 12, 24, 36, 48, 60, 72 and 84. A harder one gives a better
-  hide (40 to 85 at the best) and better small finds on the way: feathers, sinew, horn, antler.
-- On the hardest trail open, a hide takes three to five hours.
+- A try takes 30 seconds, 22 at the least, and may find a sign. The last sign ends
+  the trail at its animal, which leaves its hides for certain. There is no fight.
+- Eight, at Tracking 1, 12, 24, 36, 48, 60, 72 and 84, end in a stack of ordinary hides, thick
+  ones from the bog ox's on. Each takes 20 to 40 minutes. A harder one gives better hides and
+  better small finds on the way: feathers, sinew, horn and antler, garnets on the first two,
+  truffles on the next two, then amber, topaz, great antlers, pale fur and sunder shards.
+- The best trail at a level pays about half to all of what the middle one of Woodcutting, Mining,
+  Digging, Foraging and Fishing does, its hides scraped or tanned where that pays. No trail gives
+  more hides an hour than the best hunt for them; where the two clash, the hunt goes first. So
+  the small finds make up much of a trail's pay. `cargo run -p tarrowby-idle --example worth --
+  trails` prints it, and the test `trails` holds it.
+- The ninth, the champion stag's at Tracking 92, is the only one that ends in a **prime hide**.
+  It takes about 8 hours at 92 and less at 99, as a pure lump does.
+- Ordinary hides are sold, banked or held like all that is gathered when the bank is full.
 - A trail begins again by itself and uses nothing, so work that ends can go back to it. One
   that is left keeps its signs. All of it is the same live and away.
 - A prime hide stands for one unit of any leather in a recipe that makes a single thing, and

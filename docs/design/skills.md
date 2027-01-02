@@ -237,6 +237,10 @@ levels after the last of its parts (a secret dish 75), and no skill goes more th
 nothing new of its own. The few that do are listed with a reason in `crates/game/tests/ladders.rs`,
 which fails on a new one and on one that no longer needs its place.
 
+**Leather and wood open a few things at a time** (ticket 0792). Above level 35, no more than two things of
+Leatherworking, Tracking, Woodcutting, Forestry, Carpentry, Boatbuilding or Bowcraft open within 3
+levels, places in a station or the grove counted. The same test file names what may pass it.
+
 ## 5. The skill tree
 
 Every skill has at most one parent. A child's gain also gives its parent

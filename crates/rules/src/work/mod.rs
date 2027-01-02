@@ -930,7 +930,7 @@ pub(crate) fn once_as(
     veins::turned(sim, action, (success, d[4], plan.tool_ql), sink);
     if success {
         let found = (action, plan.made(d[1]));
-        trail::sign(&content, &mut sim.world, found, sink);
+        trail::sign(sim, found, sink);
         caskets::worked(sim, action, length, sink);
     }
     let world = &mut sim.world;

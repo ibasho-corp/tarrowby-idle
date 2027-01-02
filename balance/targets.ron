@@ -112,7 +112,6 @@
         first_to_any: 10.0,
         low: [
             (skill: "prospecting", from: 75, until: 80, why: "its best is still the river sand of level 60; star sapphires come at 80"),
-            (skill: "tracking", from: 1, why: "with its prime hides counted as what they make Rare, it still earns a tenth or less at most levels"),
             (skill: "ranching", from: 60, why: "what is left of it here is hay: its animals pay, and aren't counted"),
         ],
         // What a great beast pays, in hours of the best work of its level.

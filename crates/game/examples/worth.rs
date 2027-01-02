@@ -7,6 +7,7 @@
 //! cargo run -p tarrowby-idle --example worth -- smithing    one page or skill
 //! cargo run -p tarrowby-idle --example worth -- spread      what an hour earns at each level
 //! cargo run -p tarrowby-idle --example worth -- spread 56   ... at the levels given
+//! cargo run -p tarrowby-idle --example worth -- trails      Tracking beside other gathering and the hunt
 //! ```
 //!
 //! `spread` is another measure, by the game's own rules and a player's level: `tests/earnings`.
@@ -64,6 +65,13 @@ fn main() -> ExitCode {
     if ask.as_deref() == Some("spread") {
         let levels = std::env::args().skip(2).filter_map(|l| l.parse().ok());
         let text = earnings::report(&Arc::new(content), levels.collect());
+        let told = writeln!(std::io::stdout(), "{text}");
+        return told.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+    }
+    if ask.as_deref() == Some("trails") {
+        let levels = std::env::args().skip(2).filter_map(|l| l.parse().ok());
+        let levels: Vec<u32> = levels.collect();
+        let text = earnings::trail::lines(&Arc::new(content), &levels);
         let told = writeln!(std::io::stdout(), "{text}");
         return told.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
     }

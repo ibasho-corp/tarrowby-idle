@@ -11,7 +11,7 @@ use shuyi::ui::frame::PxRect;
 
 use super::cards::{TAB_ROWS, tab_row, tip};
 use super::live::{self, Hour};
-use crate::pages::grove::{GroveView, PlaceView, WoodRow, WoodsView, item};
+use crate::pages::grove::{GroveView, HeartLine, PlaceView, WoodRow, WoodsView, item};
 use crate::shell::layout::{Region, Size};
 use crate::skin::space::{BAR, BUTTON, GAP, METER, S1, S2, S3, S4};
 use crate::skin::{Face, Ink, Kit, Look, Patch, Press, Rim, Skin, Tone, Touch, widget};
@@ -23,6 +23,8 @@ const DOWN: i32 = 3;
 const STRIP: i32 = 52;
 /// A place's window: narrow, so that `Clear heartwood 25%` has room beside it.
 const WINDOW: (i32, i32) = (74, 84);
+/// From one small line to the next on a place where three have to stand.
+const CLOSE: i32 = 14;
 /// The page whose band stands in for a picture that isn't there.
 // check-text: not player text, a page's id
 const WOODS_BAND: &str = "woodcutting";
@@ -125,7 +127,13 @@ fn paint_place(
         (false, true) => Hour::Lit,
         (false, false) => Hour::Dusk,
     };
-    live::place(skin, (&picture, WOODS_BAND, 0), window, hour, look, buf);
+    if let Some(wood) = picture.strip_suffix(".4") {
+        // An ancient tree is the old one, too large for its window.
+        let old = format!("{wood}.3");
+        live::near(skin, (&old, WOODS_BAND), window, look, buf);
+    } else {
+        live::place(skin, (&picture, WOODS_BAND, 0), window, hour, look, buf);
+    }
     let mut kit = Kit::new(skin, look, buf);
     let x = window.x + window.w + 10;
     let right = r.x + r.w - S2;
@@ -164,8 +172,10 @@ fn paint_place(
     }
     // Its care and how far it is stand in the window: the words need the rest.
     if let Some(care) = place.care {
-        for leaf in 0..3 {
-            let down = window.y + 6 + i32::from(leaf) * 18;
+        // A fourth leaf is a little closer, clear of the bar.
+        let step = if place.care_of > 3 { 16 } else { 18 };
+        for leaf in 0..place.care_of {
+            let down = window.y + 6 + i32::from(leaf) * step;
             let at = Rect::new(window.x + window.w - 20, down, 16, 16);
             kit.icon("grove.leaf", leaf >= care, at);
         }
@@ -174,23 +184,47 @@ fn paint_place(
         let bar = Rect::new(window.x + 4, window.y + window.h - 10, window.w - 8, METER);
         kit.bar(bar, done.into(), 1_000, Tone::Kept);
     }
-    paint_hearts(&mut kit, place, (x, y + 42), right - x + S1);
+    let wide = right - x + S1;
+    // Three lines stand closer, and the words under them lower.
+    let close = place.ancient.is_some() && heart_lines(&kit, place, wide) > 1;
+    let (top, step, under) = if close {
+        (y + 39, CLOSE, 6)
+    } else {
+        (y + 42, kit.line_height(Face::Small), 0)
+    };
+    let end = paint_hearts(&mut kit, place, (x, top), wide, step);
+    if let Some(ancient) = &place.ancient {
+        // The second line is its own, also where nothing stands over it.
+        paint_ancient(&mut kit, ancient, (x, end.max(top + step)), right, step);
+    }
     if let Some(fell) = &place.fell {
         let fell = kit.fitted(Face::Note, fell, right - x - S3);
         // Over the card's stitches.
-        let foot = r.y + r.h - S2 - 26;
+        let foot = r.y + r.h - S2 - 26 + under;
         let end = kit.link(Face::Note, &fell, (x, foot), Ink::Parchment);
         let at = Rect::new(x - S1, foot - 2, end - x + 2 * S1, 22);
         kit.buf.hit(at, widget::GROVE, item::OLD + hit);
     }
 }
 
-/// The lines of `place` about heartwood from `(x, y)`, no wider than `width`: each a link
-/// to its page.
+/// How many lines `place` needs for its words about heartwood, no wider than `width`.
+fn heart_lines(kit: &Kit<'_>, place: &PlaceView, width: i32) -> usize {
+    let width = width - kit.link_width(Face::Small, "");
+    let lines = |heart: &HeartLine| kit.lines(Face::Small, &heart.text, width).len();
+    place.hearts.iter().map(lines).sum()
+}
+
+/// The lines of `place` about heartwood from `(x, y)`, no wider than `width` and `step`
+/// apart: each a link to its page. Says where they end.
 // check-text: not a data name, the view's words in the player's language
-fn paint_hearts(kit: &mut Kit<'_>, place: &PlaceView, (x, mut y): (i32, i32), width: i32) {
+fn paint_hearts(
+    kit: &mut Kit<'_>,
+    place: &PlaceView,
+    (x, mut y): (i32, i32),
+    width: i32,
+    step: i32,
+) -> i32 {
     let face = Face::Small;
-    let step = kit.line_height(face);
     // There is room for two lines in all.
     let most = if place.hearts.len() > 1 { 1 } else { 2 };
     for heart in &place.hearts {
@@ -208,6 +242,30 @@ fn paint_hearts(kit: &mut Kit<'_>, place: &PlaceView, (x, mut y): (i32, i32), wi
         }
         kit.book_link(heart.book, Rect::new(x - S1, top, wide + 2 * S1, y - top));
     }
+    y
+}
+
+/// The level `ancient` trees wait for, with a padlock, from `(x, y)` to `right` and `tall`:
+/// a link to the page of what they bring.
+// check-text: not a data name, the view's words in the player's language
+fn paint_ancient(
+    kit: &mut Kit<'_>,
+    ancient: &HeartLine,
+    (x, y): (i32, i32),
+    right: i32,
+    tall: i32,
+) {
+    let face = Face::Small;
+    kit.padlock(x, y + (kit.line_height(face) - 18) / 2, 1);
+    let from = x + 14 + S1;
+    let words = kit.fitted(
+        face,
+        &ancient.text,
+        right + S1 - from - kit.link_width(face, ""),
+    );
+    let end = kit.link(face, &words, (from, y), Ink::Dim);
+    let at = Rect::new(x - S1, y, end - x + 2 * S1, tall);
+    kit.book_link(ancient.book, at);
 }
 
 /// The list of woods over the grove in `r`, two to a row.

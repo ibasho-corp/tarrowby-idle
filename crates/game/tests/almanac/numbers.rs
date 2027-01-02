@@ -131,6 +131,7 @@ fn done(content: &Content, def: &ActionDef, sim: &mut Sim) -> Vec<(ItemId, u64)>
 /// after the last, by playing the trail.
 fn last_signs(content: &Arc<Content>, trail: ActionId, signs: u32, leaves: ItemId) -> [u64; 2] {
     let mut sim = learned(content);
+    sim.world.bank.stacks.clear();
     sim.world.skills.fill(Pts::points(99));
     sim.world.trails.signs.insert(trail, signs - 2);
     let start = Command::Start {
@@ -273,12 +274,16 @@ fn work_brings_what_its_page_says() {
         let mut shown = listed(page, "almanac.gives");
         seen += shown.len();
         // Its page tells how many signs that takes, not a chance.
-        if let Some((signs, leaves)) = def.trail {
+        if let Some((signs, leaves, count)) = def.trail {
             let end = shown.iter().position(|(item, _)| *item == leaves);
             let end = end.map(|at| shown.remove(at).1);
-            assert_eq!(end, Some(format!("{signs} signs")), "{}", def.id);
+            let amount = match count {
+                1 => format!("{signs} signs"),
+                n => format!("{n} per {signs} signs"),
+            };
+            assert_eq!(end, Some(amount), "{}", def.id);
             let came = last_signs(content, action, signs, leaves);
-            assert_eq!(came, [0, 1], "{}", def.id);
+            assert_eq!(came, [0, u64::from(count)], "{}", def.id);
         }
         let rolls = def.extra.map_or(1, |t| content.loot.get(t).rolls);
         let wrong = wrong(&shown, &rolled, DONE, rolls.into());

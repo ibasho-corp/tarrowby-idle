@@ -396,7 +396,7 @@ to 12 **dragon scale**; a miss at the bench never uses any up.
 
 | Armor | Made of | Trade and levels | For |
 |---|---|---|---|
-| Dragonhide, six pieces | 12 hide, two whelps | Leatherworking 45 to 60 | the middle of the game, and the grown dragons |
+| Dragonhide, six pieces | 12 hide, two whelps | Leatherworking 61 to 84 | the later dragons: more blows get through than through plate, and no swing is slower |
 | Dragonscale, six pieces | 24 scale, about three dragons | Armorsmithing 60 to 80 | the best there is: about 20% more kills an hour than sky steel plate in the Sunderings |
 
 **Blood** (ticket 0395): every great beast leaves a vial of its blood, a grown dragon

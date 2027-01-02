@@ -156,7 +156,14 @@ fn a_grove_is_planted_and_seen_to_by_clicks() {
     click_hit(&mut h, widget::GROVE, item::OLD);
     assert!(trees(&h).places[0].old);
     click_hit(&mut h, widget::GROVE, item::OLD);
-    assert!(!trees(&h).places[0].old);
+    assert!(!trees(&h).places[0].old, "ancient is passed by at 20");
+    // That has a padlock, and its words stand whole.
+    let waits = trees(&h).places[0].ancient.clone();
+    let waits = waits.unwrap_or_else(|| panic!("no padlock"));
+    laid::watch();
+    h.steps(1);
+    let whole = What::Words(waits.text);
+    assert!(laid::taken().iter().any(|one| one.what == whole));
     click_hit(&mut h, widget::GROVE, item::ROUND);
     assert!(trees(&h).running);
     for _ in 0..300 {
@@ -179,17 +186,17 @@ fn a_grove_is_planted_and_seen_to_by_clicks() {
 }
 
 #[test]
-fn the_heartwood_of_an_old_tree_leads_to_its_page() {
+fn the_heartwood_of_an_ancient_tree_leads_to_its_page() {
     let Some(mut h) = world(99) else { return };
     let world = sim(&mut h);
     let (wood, _) = world.content.actions.find("grow_stillwood").unwrap();
     world.world.grove.places = vec![grove::Place {
         wood: Some(wood),
-        old: true,
+        fell: grove::Fell::Ancient,
         tree: Some(grove::Tree {
             wood,
             planted: rules::Steps(0),
-            tended: 3,
+            tended: 4,
         }),
     }];
     open(&mut h, "woodcutting", "grove");
@@ -198,7 +205,7 @@ fn the_heartwood_of_an_old_tree_leads_to_its_page() {
     // The widest it gets stands whole, in one line.
     laid::watch();
     h.steps(1);
-    let whole = What::Words("Clear heartwood 25%".to_owned());
+    let whole = What::Words("Clear heartwood 50%".to_owned());
     assert!(laid::taken().iter().any(|one| one.what == whole));
     let hits = h.game().buffer().hits();
     let of = |heart: &game::pages::grove::HeartLine| {
@@ -216,6 +223,32 @@ fn the_heartwood_of_an_old_tree_leads_to_its_page() {
 }
 
 #[test]
+fn a_click_leaves_a_tree_to_become_ancient() {
+    let Some(mut h) = world(92) else { return };
+    give(&mut h, "cutting_birch", 3);
+    open(&mut h, "woodcutting", "grove");
+    click_hit(&mut h, widget::GROVE, 0);
+    click_hit(&mut h, widget::GROVE, item::WOOD);
+    let said = |h: &H| {
+        let here = trees(h).places[0].clone();
+        assert_eq!(here.ancient, None, "no padlock");
+        here.fell.unwrap_or_default()
+    };
+    let mut all = vec![said(&h)];
+    for _ in 0..3 {
+        click_hit(&mut h, widget::GROVE, item::OLD);
+        all.push(said(&h));
+    }
+    let turns = [
+        "Chop if grown",
+        "Chop if old",
+        "Chop if ancient",
+        "Chop if grown",
+    ];
+    assert_eq!(all, turns);
+}
+
+#[test]
 fn a_tree_ready_to_fell_marks_its_page() {
     let Some(mut h) = world(20) else { return };
     let marked = |h: &H| {
@@ -229,7 +262,7 @@ fn a_tree_ready_to_fell_marks_its_page() {
     let (wood, _) = world.content.actions.find("grow_birch").unwrap();
     world.world.grove.places = vec![grove::Place {
         wood: Some(wood),
-        old: false,
+        fell: grove::Fell::Grown,
         tree: Some(grove::Tree {
             wood,
             planted: rules::Steps(0),

@@ -135,11 +135,12 @@ low (ticket 0506; how they look is [`look.md`](look.md)'s). Each card:
   starts or stops it.
 - Tabs across the top for child skills (Fell / Grove on Woodcutting).
 - Gathering nodes show their **QL cap** and, for veins, quantity left.
-- **Tracking** (ticket 0785) has a card for each of its eight trails, with the animal's picture. It
+- **Tracking** (ticket 0785) has a card for each of its nine trails, with the animal's picture (the
+  champion stag's is its great antlers). It
   shows the trail's level, the signs found ("Signs 212 / 420") over a bar, the time left by
   today's odds, and the prime hide, whose picture opens its Almanac page. The bar stays when
   the player leaves the trail. Pointing at the card lists the hide and the small finds with
-  their chances, and how many prime animals were found. A trail above the player's level has a
+  their chances, and how many times the trail was finished. A trail above the player's level has a
   padlock.
 
 ### Workbench (crafting skills)

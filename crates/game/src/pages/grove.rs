@@ -2,13 +2,14 @@
 //! twelve places for trees, what stands on each and how far it is, and the one
 //! button that sees to all that is due. A click on a place opens the list of
 //! woods to plant there, with the cuttings held; the words under its name say
-//! when its tree is felled, and a click there turns them over.
+//! when its tree is felled, and a click there goes on to the next: grown, old, and from
+//! Forestry 92 ancient, which has a padlock on the place until then.
 //!
 //! Everything is read from [`rules::grove`]: what a place shows is what the
 //! round will do.
 
 use rules::content::kinds::action::{ActionKind, Req};
-use rules::grove::{self, GroveCmd, Job, Stage, Tree};
+use rules::grove::{self, Fell, GroveCmd, Job, Stage, Tree};
 use rules::ids::{ActionId, ItemId};
 use rules::state::Until;
 use rules::{Command, Sim};
@@ -56,7 +57,7 @@ pub struct PlaceView {
     /// The name of the wood that stands there, else of the one to come, else
     /// what to do.
     pub name: String,
-    /// The picture of what stands there: the wood's id and its stage, 0 to 3
+    /// The picture of what stands there: the wood's id and its stage, 0 to 4
     /// (`birch.2`), or nothing for bare ground.
     pub picture: Option<String>,
     /// How far it is, or what it waits for.
@@ -64,20 +65,28 @@ pub struct PlaceView {
     /// The cutting it waits for, and where it is had.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lack: Option<NeedView>,
-    /// How many times its tree was tended, of three; none without a tree.
+    /// How many times its tree was tended; none without a tree.
     pub care: Option<u8>,
+    /// Of how many.
+    pub care_of: u8,
     /// Whether something is to be done there now.
     pub due: bool,
     /// How far its tree is to being felled, in thousandths; none without one.
     pub progress: Option<u32>,
     /// When its trees are felled, in words; none where none is wanted.
     pub fell: Option<String>,
-    /// Whether they are felled old.
+    /// Whether they are felled old, or ancient.
     pub old: bool,
-    /// What its tree gives besides logs when it is felled old (ticket 0783), or what that
-    /// takes.
+    /// When they are felled after a click on those words.
+    #[serde(skip)]
+    pub next: Fell,
+    /// What its tree gives besides logs when it is felled old or ancient (tickets 0783 and
+    /// 0791), or what that takes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hearts: Vec<HeartLine>,
+    /// The level from which its trees can become ancient, behind a padlock until then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ancient: Option<HeartLine>,
     /// Whether it isn't open yet: its name says what opens it.
     pub locked: bool,
 }
@@ -184,9 +193,9 @@ fn held(sim: &Sim, item: ItemId) -> u64 {
     stacks.map(|(_, s)| s.count).sum()
 }
 
-/// What `tree` gives besides logs if it is felled old: its heartwood and the chance of a
-/// clear one, or how often it must be tended for them.
-fn hearts(sim: &Sim, tree: &Tree, text: &Text<'_>) -> Vec<HeartLine> {
+/// What `tree` gives besides logs if it is felled at `stage`, old or ancient: its heartwood
+/// and the chance of a clear one, or how often it must be tended for them.
+fn hearts(sim: &Sim, tree: &Tree, stage: Stage, text: &Text<'_>) -> Vec<HeartLine> {
     let (content, ctx) = (&sim.content, text.ctx());
     let heart = content.actions.get(tree.wood).tree.as_ref();
     let Some(heart) = heart.and_then(|t| t.heart) else {
@@ -196,13 +205,18 @@ fn hearts(sim: &Sim, tree: &Tree, text: &Text<'_>) -> Vec<HeartLine> {
         text,
         book: links::item(sim, item),
     };
+    let clear = grove::clear_odds(content, tree.wood).filter(|_| stage == Stage::Ancient);
+    if let Some((clear, _)) = clear.filter(|_| tree.tended < grove::CARE_ANCIENT) {
+        let need = ctx.text_with("grove.clear_care", &[("n", &grove::CARE_ANCIENT)]);
+        return vec![line(clear, need)];
+    }
     if tree.tended < grove::CARE {
         let need = ctx.text_with("grove.heart_care", &[("n", &grove::CARE)]);
         return vec![line(heart, need)];
     }
     let level = grove::round(content).map(|r| sim.world.skill(content.actions.get(r).skill));
     let level = level.unwrap_or_default();
-    let gives = grove::gives(content, tree, true, (level, level));
+    let gives = grove::gives(content, tree, stage, (level, level));
     let name = |item: ItemId| text.get(&format!("item.{}", content.items.get(item).id));
     let (item, n) = (name(heart), gives.heart);
     let own = ctx.text_with("grove.heart", &[("item", &item), ("n", &n)]);
@@ -214,34 +228,73 @@ fn hearts(sim: &Sim, tree: &Tree, text: &Text<'_>) -> Vec<HeartLine> {
     [line(heart, own)].into_iter().chain(clear).collect()
 }
 
+/// From which level the trees of `wood` can become ancient, while they can't.
+fn ancient(sim: &Sim, wood: ActionId, text: &Text<'_>) -> Option<HeartLine> {
+    let content = &sim.content;
+    if grove::ancients(content, &sim.world, wood) {
+        return None;
+    }
+    let (clear, _) = grove::clear_odds(content, wood)?;
+    // The banner over the tab says whose level.
+    let args = [("level", &grove::ANCIENT_FROM as _)];
+    Some(HeartLine {
+        text: text.ctx().text_with("grove.ancient_from", &args),
+        book: links::item(sim, clear),
+    })
+}
+
+/// Place `n`, whose level isn't reached.
+fn shut(sim: &Sim, n: usize, text: &Text<'_>) -> PlaceView {
+    let (content, ctx) = (&sim.content, text.ctx());
+    let skill = grove::round(content).map(|r| content.actions.get(r).skill);
+    let skill = skill.map_or_default(|s| {
+        let id = &content.skills.get(s).id;
+        text.get(&format!("skill.{id}"))
+    });
+    let level = grove::opens(n).unwrap_or_default();
+    PlaceView {
+        name: ctx.text_with("grove.opens", &[("skill", &skill), ("level", &level)]),
+        locked: true,
+        ..PlaceView::default()
+    }
+}
+
+/// The words that say a tree is felled at `fell`.
+// check-text: not player text, text keys
+const fn fell_key(fell: Fell) -> &'static str {
+    match fell {
+        Fell::Grown => "grove.fell_grown",
+        Fell::Old => "grove.fell_old",
+        Fell::Ancient => "grove.fell_ancient",
+    }
+}
+
+/// What comes after `fell` by a click, where trees `can` become ancient; and the age at which
+/// a tree is felled at `fell`.
+const fn turns(fell: Fell, can: bool) -> (Fell, Stage) {
+    match fell {
+        Fell::Grown => (Fell::Old, Stage::Grown),
+        Fell::Old if can => (Fell::Ancient, Stage::Old),
+        Fell::Old => (Fell::Grown, Stage::Old),
+        Fell::Ancient => (Fell::Grown, Stage::Ancient),
+    }
+}
+
 /// The view of place `n`; `due` says what is to be done in the grove.
 fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) -> PlaceView {
     let (content, ctx) = (&sim.content, text.ctx());
     let open = grove::open(content, &sim.world);
     if n >= open {
-        let skill = grove::round(content).map(|r| content.actions.get(r).skill);
-        let skill = skill.map_or_default(|s| {
-            let id = &content.skills.get(s).id;
-            text.get(&format!("skill.{id}"))
-        });
-        let level = grove::opens(n).unwrap_or_default();
-        return PlaceView {
-            name: ctx.text_with("grove.opens", &[("skill", &skill), ("level", &level)]),
-            locked: true,
-            ..PlaceView::default()
-        };
+        return shut(sim, n, text);
     }
     let here = sim.world.grove.places.get(n).copied().unwrap_or_default();
     let mine = due.iter().find(|d| d.place == n);
     let fell = here.wood.is_some() || here.tree.is_some();
-    let fell = fell.then(|| {
-        // check-text: not player text, text keys
-        text.get(if here.old {
-            "grove.fell_old"
-        } else {
-            "grove.fell_grown"
-        })
-    });
+    let fell = fell.then(|| text.get(fell_key(here.fell)));
+    let old = here.fell != Fell::Grown;
+    let wood = here.tree.map(|t| t.wood).or(here.wood);
+    let waits = wood.and_then(|wood| ancient(sim, wood, text));
+    let (next, wished) = turns(here.fell, waits.is_none());
     let Some(tree) = &here.tree else {
         let Some(wood) = here.wood else {
             return PlaceView {
@@ -262,32 +315,34 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
             lack: mine.is_none().then(|| cutting(sim, wood, text)).flatten(),
             due: mine.is_some(),
             fell,
-            old: here.old,
+            old,
+            next,
+            ancient: waits,
             // Of a tree to come, what it gives with all its care.
-            hearts: if here.old && mine.is_some() {
+            hearts: if old && mine.is_some() {
                 let tree = Tree {
                     wood,
                     planted: sim.world.now,
-                    tended: grove::CARE,
+                    tended: grove::CARE_ANCIENT,
                 };
-                hearts(sim, &tree, text)
+                hearts(sim, &tree, wished, text)
             } else {
                 Vec::new()
             },
             ..PlaceView::default()
         };
     };
-    let (stage, _) = grove::stage(content, sim.world.now, tree);
+    let (stage, _) = grove::stage(content, &sim.world, tree);
     let left = grove::ready_in(content, sim.world.now, &here).unwrap_or(0);
-    let whole = grove::grows(content, tree.wood) * if here.old { 3 } else { 1 };
+    let whole = grove::stands(content, tree.wood, here.fell);
     let note = if left == 0 {
         text.get("grove.ready")
     } else {
         // check-text: not player text, text keys
-        let key = if here.old {
-            "grove.old_in"
-        } else {
-            "grove.grown_in"
+        let key = match here.fell {
+            Fell::Grown => "grove.grown_in",
+            Fell::Old => "grove.old_in",
+            Fell::Ancient => "grove.ancient_in",
         };
         ctx.text_with(key, &[("time", &fmt.duration_steps(left))])
     };
@@ -296,7 +351,9 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
         Stage::Young => 1,
         Stage::Grown => 2,
         Stage::Old => 3,
+        Stage::Ancient => 4,
     };
+    let at = wished.max(stage);
     let done = whole.saturating_sub(left) * 1_000 / whole.max(1);
     PlaceView {
         lack: None,
@@ -305,12 +362,19 @@ fn place(sim: &Sim, n: usize, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) ->
         picture: Some(format!("{}.{picture}", wood_id(sim, tree.wood))),
         note,
         care: Some(tree.tended),
+        care_of: if at == Stage::Ancient {
+            grove::CARE_ANCIENT
+        } else {
+            grove::CARE
+        },
         due: mine.is_some(),
         progress: Some(u32::try_from(done).unwrap_or(1_000)),
         fell,
-        old: here.old,
-        hearts: if here.old || stage == Stage::Old {
-            hearts(sim, tree, text)
+        old,
+        next,
+        ancient: waits,
+        hearts: if at >= Stage::Old {
+            hearts(sim, tree, at, text)
         } else {
             Vec::new()
         },
@@ -331,8 +395,13 @@ fn lines(sim: &Sim, due: &[grove::Due], text: &Text<'_>, fmt: &Fmt) -> (String, 
         // When a tree is ready, or can be tended again.
         let next = places.filter_map(|p| {
             let ready = grove::ready_in(content, now, p).filter(|&left| left > 0);
-            let (stage, older) = grove::stage(content, now, p.tree.as_ref()?);
-            let older = older.filter(|_| stage < Stage::Grown);
+            let (stage, older) = grove::stage(content, &sim.world, p.tree.as_ref()?);
+            let last = if p.fell == Fell::Ancient {
+                Stage::Old
+            } else {
+                Stage::Grown
+            };
+            let older = older.filter(|_| stage < last);
             ready.into_iter().chain(older).min()
         });
         return match next.min() {
@@ -531,8 +600,8 @@ fn click(view: &GroveView, ui: &mut UiState, n: u32) -> Vec<Intent> {
         (!place.locked).then_some((u8::try_from(n).ok()?, place))
     };
     if let Some((place, here)) = n.checked_sub(item::OLD).and_then(place_at) {
-        let old = !here.old;
-        return run(Command::Grove(GroveCmd::Old { place, old }));
+        let when = here.next;
+        return run(Command::Grove(GroveCmd::Fell { place, when }));
     }
     if let Some((place, _)) = place_at(n) {
         ui.grove.picking = Some(place);
@@ -562,14 +631,14 @@ mod tests {
 
     use super::*;
 
-    /// The place of a `wood` at Forestry 60, its tree tended `tended` times and `hours` old,
-    /// or a cutting of it to plant.
-    fn place_of(wood: &str, old: bool, tree: Option<(u8, u64)>) -> PlaceView {
+    /// The place of a `wood` at a `level` of Forestry, its tree felled at `fell`, tended
+    /// `tended` times and `hours` old, or a cutting of it to plant.
+    fn place_of(wood: &str, level: u32, fell: Fell, tree: Option<(u8, u64)>) -> PlaceView {
         let game = crate::game();
         let content = game.data().unwrap_or_else(|e| panic!("{e:?}")).own;
         let mut sim = Sim::new(content.clone(), 1);
         let (skill, _) = content.skills.find("forestry").unwrap();
-        sim.world.skills[usize::from(skill.0)] = Pts::points(60);
+        sim.world.skills[usize::from(skill.0)] = Pts::points(level);
         let (wood, _) = content.actions.find(wood).unwrap();
         let cutting = grove::cutting(&content, wood).unwrap();
         sim.world.grant(&content, cutting, 1, Ql(50 * Ql::SCALE));
@@ -581,7 +650,7 @@ mod tests {
         });
         sim.world.grove.places = vec![grove::Place {
             wood: Some(wood),
-            old,
+            fell,
             tree,
         }];
         let ctx = game.ctx().unwrap_or_else(|e| panic!("{e:?}"));
@@ -600,28 +669,76 @@ mod tests {
         if !crate::has_private_files() {
             return;
         }
-        // Old at 18 hours of 288.
-        let both = ["Heartwood: 2", "Clear heartwood 6%"];
-        for (old, tree) in [
-            (true, Some((3, 7))),
-            (true, Some((3, 18))),
-            (true, None),
+        // Old at 18 hours, ancient at 36.
+        for (fell, tree) in [
+            (Fell::Old, Some((3, 7))),
+            (Fell::Old, Some((3, 18))),
+            (Fell::Old, None),
             // Left standing till it was old, whatever was wished.
-            (false, Some((3, 18))),
+            (Fell::Grown, Some((3, 18))),
         ] {
-            let here = place_of("grow_linden", old, tree);
-            assert_eq!(lines(&here), both, "{old} {tree:?}");
-            assert!(here.hearts.iter().all(|h| h.book.is_some()));
+            for level in [60, 92] {
+                let here = place_of("grow_linden", level, fell, tree);
+                assert_eq!(lines(&here), ["Heartwood: 2"], "{fell:?} {tree:?}");
+                assert!(here.hearts.iter().all(|h| h.book.is_some()));
+                assert_eq!(here.care_of, if tree.is_some() { 3 } else { 0 });
+            }
         }
-        let few = place_of("grow_linden", true, Some((2, 7)));
-        assert_eq!(lines(&few), ["Tend 3 times for heartwood"]);
+        let few = place_of("grow_linden", 60, Fell::Old, Some((2, 7)));
+        assert_eq!(lines(&few), ["Tend 3× for heartwood"]);
         assert!(few.hearts[0].book.is_some());
         // Felled as soon as it is grown.
         for tree in [Some((3, 7)), Some((1, 3)), None] {
-            let here = place_of("grow_linden", false, tree);
+            let here = place_of("grow_linden", 60, Fell::Grown, tree);
             assert!(here.hearts.is_empty(), "{tree:?}");
         }
-        let least = place_of("grow_birch", true, None);
-        assert_eq!(lines(&least)[1], "Clear heartwood 4%");
+    }
+
+    #[test]
+    fn a_place_says_what_an_ancient_tree_needs_and_gives() {
+        if !crate::has_private_files() {
+            return;
+        }
+        // 36 hours of 288.
+        let both = ["Heartwood: 2", "Clear heartwood 12%"];
+        for (fell, tree) in [
+            (Fell::Ancient, Some((4, 20))),
+            (Fell::Ancient, Some((4, 36))),
+            (Fell::Ancient, None),
+            (Fell::Old, Some((4, 36))),
+        ] {
+            let here = place_of("grow_linden", 92, fell, tree);
+            assert_eq!(lines(&here), both, "{fell:?} {tree:?}");
+            assert!(here.hearts.iter().all(|h| h.book.is_some()));
+            assert_eq!(here.care_of, if tree.is_some() { 4 } else { 0 });
+        }
+        let old = place_of("grow_linden", 92, Fell::Ancient, Some((3, 18)));
+        assert_eq!(lines(&old), ["Tend 4× for clear heartwood"]);
+        assert_eq!(old.note, "Ancient in 18h 00m");
+        assert!(old.due && !old.ready() && old.picture.as_deref() == Some("linden.3"));
+        let whole = place_of("grow_linden", 92, Fell::Ancient, Some((4, 36)));
+        assert!(whole.ready() && whole.picture.as_deref() == Some("linden.4"));
+    }
+
+    #[test]
+    fn ancient_trees_have_a_padlock_until_92_and_then_a_turn_of_their_own() {
+        if !crate::has_private_files() {
+            return;
+        }
+        for tree in [None, Some((1, 3)), Some((3, 99))] {
+            for (fell, low, high) in [
+                (Fell::Grown, Fell::Old, Fell::Old),
+                (Fell::Old, Fell::Grown, Fell::Ancient),
+                (Fell::Ancient, Fell::Grown, Fell::Grown),
+            ] {
+                let here = place_of("grow_linden", 91, fell, tree);
+                assert_eq!(here.next, low);
+                let lock = here.ancient.unwrap_or_else(|| panic!("no padlock"));
+                assert_eq!(lock.text, "Ancient: level 92");
+                assert!(lock.book.is_some());
+                let here = place_of("grow_linden", 92, fell, tree);
+                assert_eq!((here.next, here.ancient), (high, None));
+            }
+        }
     }
 }

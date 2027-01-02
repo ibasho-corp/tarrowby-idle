@@ -661,7 +661,7 @@ fn scale_is_better_than_the_best_plate_by_a_little() {
     let scale = kills(&content, ("dragonscale", ""));
     let told = format!("plate {plate}, hide {hide}, scale {scale}");
     assert!((110..=125).contains(&(scale * 100 / plate)), "{told}");
-    // Hide, which can be had long before, is about as good as that plate: more
+    // Hide, whose set is whole before that plate's, is about as good as that plate: more
     // blows get through, and none of its swings are slower.
     assert!((85..=104).contains(&(hide * 100 / plate)), "{told}");
 }

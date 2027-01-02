@@ -1,27 +1,34 @@
 //! The grove: trees planted, tended and felled (ticket 0326).
 //!
 //! A **place** holds a wish (which wood to plant there, and whether to fell it
-//! grown or old) and maybe a tree. There are four, and one more at each ten
+//! grown, old or ancient) and maybe a tree. There are four, and one more at each ten
 //! levels of the grove's skill up to 80. No clock runs: a tree's age is
 //! `world.now` less when it was planted, so a grove is the same live, away and
 //! however the time is split.
 //!
 //! ```text
-//! sapling  to G / 3      young  to G      grown  to 3 G      old        G: the wood's `grows`
-//! tending  once as a sapling, once young, once grown; a stage missed can be made up later
+//! sapling  to G / 3      young  to G      grown  to 3 G      old  to 6 G, then ancient at f 92
+//!                                                            G: the wood's `grows`
+//! tending  once as a sapling, once young, once grown, and once old if it is left to become
+//!          ancient; a stage missed can be made up later
 //!
-//!              grown                          old                               f: whole levels
-//! logs         12 + f / 10                    40 + f / 4
-//! quality      ql_from_skill(eff) + 10        + 20                              at most 95, 100
+//!              grown                          old                          ancient
+//! logs         12 + f / 10                    40 + f / 4                   60 + f / 4
+//! quality      ql_from_skill(eff) + 10        + 20                         + 20      at most 95, 100
 //!              x 70, 80, 90, 100% by times tended, x 90..100% by d[1]
-//! cuttings     1                              2
+//! cuttings     1                              2                            2
 //! heartwood    0                              1 + f / 50 if tended three times
-//! clear        0                              1 at 3 G / its wait if tended three times
+//! clear        0                              0                            1 at 6 G / its wait
+//!                                                                          if tended four times
 //! ```
 //!
-//! Clear heartwood (ticket 0783) is a sure material ([`crate::rarity::sure`]). Its chance
-//! follows the age at which a tree is old, so that every wood brings as many in a year; one
-//! left standing longer has no better chance. A Rare unit takes no slot, so it needs no room.
+//! f: whole levels of the skill. Below [`ANCIENT_FROM`] an old tree stays old, however long
+//! it stands.
+//!
+//! Clear heartwood (tickets 0783 and 0791) is a sure material ([`crate::rarity::sure`]). Its
+//! chance follows the age at which a tree is ancient, so that every wood brings as many in a
+//! year; one left standing longer has no better chance. A Rare unit takes no slot, so it needs
+//! no room.
 //!
 //! A wood is a row of kind `Grow` (its level, difficulty, cutting and `tree`),
 //! never started itself. The work is one action of kind `Tend` in the same
@@ -37,7 +44,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::content::Content;
-use crate::content::kinds::action::{ActionDef, ActionKind, Input};
+use crate::content::kinds::action::{ActionDef, ActionKind, Input, Req};
 use crate::event::{Event, Sink};
 use crate::hold;
 use crate::ids::{ActionId, ItemId};
@@ -58,9 +65,28 @@ pub const PLACES: usize = 4;
 pub const PLACES_MOST: usize = 12;
 /// How many times a tree is tended.
 pub const CARE: u8 = 3;
+/// How many times one that becomes ancient is.
+pub const CARE_ANCIENT: u8 = 4;
+/// The level from which a tree can become ancient.
+pub const ANCIENT_FROM: u8 = 92;
+/// How many times what it takes to be grown a tree takes to be old, and to be ancient.
+const OLD: u64 = 3;
+const ANCIENT: u64 = 6;
 /// The text key of a `Grow` row asked to start: its cutting is planted in the
 /// grove instead.
 pub const REFUSED_PLANT_IT: &str = "refused.plant_it";
+
+/// When the trees of a place are felled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Fell {
+    /// As soon as they are grown.
+    #[default]
+    Grown,
+    /// Once they are old.
+    Old,
+    /// Once they are ancient, from level [`ANCIENT_FROM`].
+    Ancient,
+}
 
 /// What the player asks of this system.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,12 +99,12 @@ pub enum GroveCmd {
         /// The `Grow` action of the wood; none for nothing more.
         wood: Option<ActionId>,
     },
-    /// Whether the trees of a place are felled old, or as soon as they are grown.
-    Old {
+    /// When the trees of a place are felled.
+    Fell {
         /// The place, from 0.
         place: u8,
-        /// Old, or grown.
-        old: bool,
+        /// When.
+        when: Fell,
     },
 }
 
@@ -98,8 +124,8 @@ pub struct Tree {
 pub struct Place {
     /// The wood to plant there.
     pub wood: Option<ActionId>,
-    /// Whether its trees are felled old.
-    pub old: bool,
+    /// When its trees are felled.
+    pub fell: Fell,
     /// The tree there.
     pub tree: Option<Tree>,
 }
@@ -121,8 +147,10 @@ pub enum Stage {
     Young,
     /// Up to three times it.
     Grown,
-    /// From then on.
+    /// From then on, or up to six times it where a tree can become ancient.
     Old,
+    /// From then on.
+    Ancient,
 }
 
 /// What is to be done at a place.
@@ -179,7 +207,7 @@ pub enum GroveEvent {
     Felled {
         /// Its wood.
         wood: ActionId,
-        /// Whether it was old.
+        /// Whether it was old, or ancient.
         old: bool,
         /// The logs it gave.
         logs: u32,
@@ -238,40 +266,66 @@ pub fn grows(content: &Content, wood: ActionId) -> u64 {
     tree.map_or(1, |t| u64::from(t.grows.max(1)))
 }
 
-/// The sure material an old tree of `wood` tended three times may give, and the chance: how
-/// old it is then, of the time one takes.
+/// Whether trees of `wood` can become ancient in `world`.
+#[must_use]
+pub fn ancients(content: &Content, world: &World, wood: ActionId) -> bool {
+    level(world, content.actions.get(wood)) >= Pts::points(ANCIENT_FROM.into())
+}
+
+/// The sure material an ancient tree of `wood` with all its care may give, and the chance:
+/// how old it is then, of the time one takes.
 #[must_use]
 pub fn clear_odds(content: &Content, wood: ActionId) -> Option<(ItemId, Chance)> {
     let (item, wait) = content.actions.get(wood).tree.as_ref()?.clear?;
-    let age = grows(content, wood) * 3;
+    let age = grows(content, wood) * ANCIENT;
     let chance = mul_div(age, Chance::ONE.0.into(), wait.0.max(1));
     let chance = u32::try_from(chance).map_or(Chance::ONE, |c| Chance(c).min(Chance::ONE));
     Some((item, chance))
 }
 
-/// How old `tree` is, and the steps until it is older (none once it is old).
+/// How old `tree` is, and the steps until it is older (none for one that stays as it is).
 #[must_use]
-pub fn stage(content: &Content, now: Steps, tree: &Tree) -> (Stage, Option<u64>) {
-    let age = now.0.saturating_sub(tree.planted.0);
+pub fn stage(content: &Content, world: &World, tree: &Tree) -> (Stage, Option<u64>) {
+    let age = world.now.0.saturating_sub(tree.planted.0);
     let grows = grows(content, tree.wood);
     let ends = [
         (Stage::Sapling, grows.div_ceil(3)),
         (Stage::Young, grows),
-        (Stage::Grown, grows * 3),
+        (Stage::Grown, grows * OLD),
+        (Stage::Old, grows * ANCIENT),
     ];
-    let at = ends.into_iter().find(|&(_, end)| age < end);
-    at.map_or((Stage::Old, None), |(s, end)| (s, Some(end - age)))
+    let last = if ancients(content, world, tree.wood) {
+        Stage::Ancient
+    } else {
+        Stage::Old
+    };
+    let mut ends = ends.into_iter().filter(|&(stage, _)| stage < last);
+    let at = ends.find(|&(_, end)| age < end);
+    at.map_or((last, None), |(s, end)| (s, Some(end - age)))
 }
 
-/// How many times `tree` could be tended by now and wasn't.
+/// How many times `tree`, felled at `fell`, could be tended by now and wasn't.
 #[must_use]
-pub fn owed(stage: Stage, tree: &Tree) -> u8 {
+pub fn owed(stage: Stage, fell: Fell, tree: &Tree) -> u8 {
     let by_now = match stage {
         Stage::Sapling => 1,
         Stage::Young => 2,
+        Stage::Old if fell == Fell::Ancient => CARE_ANCIENT,
         Stage::Grown | Stage::Old => CARE,
+        Stage::Ancient => CARE_ANCIENT,
     };
     by_now.saturating_sub(tree.tended)
+}
+
+/// The steps a tree of `wood` takes from its cutting to being felled at `fell`.
+#[must_use]
+pub fn stands(content: &Content, wood: ActionId, fell: Fell) -> u64 {
+    let times = match fell {
+        Fell::Grown => 1,
+        Fell::Old => OLD,
+        Fell::Ancient => ANCIENT,
+    };
+    grows(content, wood) * times
 }
 
 /// The steps until the tree of `place` is ready to be felled; none without
@@ -280,8 +334,7 @@ pub fn owed(stage: Stage, tree: &Tree) -> u8 {
 pub fn ready_in(content: &Content, now: Steps, place: &Place) -> Option<u64> {
     let tree = place.tree?;
     let age = now.0.saturating_sub(tree.planted.0);
-    let times = if place.old { 3 } else { 1 };
-    Some((grows(content, tree.wood) * times).saturating_sub(age))
+    Some(stands(content, tree.wood, place.fell).saturating_sub(age))
 }
 
 /// What the wood `wood` takes to be planted: its cutting.
@@ -312,9 +365,10 @@ fn cutting_held(content: &Content, world: &World, wood: ActionId) -> Option<Stac
     plainest.map(|(key, _)| key)
 }
 
-/// What felling `tree` gives now, at effective skill `eff` and level `f`.
+/// What felling `tree` at `stage` gives, at effective skill `eff` and level `f`.
 #[must_use]
-pub fn gives(content: &Content, tree: &Tree, old: bool, (eff, f): (Pts, Pts)) -> Yield {
+pub fn gives(content: &Content, tree: &Tree, stage: Stage, (eff, f): (Pts, Pts)) -> Yield {
+    let old = stage >= Stage::Old;
     let f = u32::from(f.whole());
     let allowed = content.tuning.core.ql_from_skill.at(i64::from(eff.0));
     let (more, most) = if old { (20, 100) } else { (10, 95) };
@@ -323,11 +377,18 @@ pub fn gives(content: &Content, tree: &Tree, old: bool, (eff, f): (Pts, Pts)) ->
     let ql = quality::made(best, Mult(7_000 + 1_000 * care));
     let whole = tree.tended >= CARE;
     Yield {
-        logs: if old { 40 + f / 4 } else { 12 + f / 10 },
+        logs: match stage {
+            Stage::Ancient => 60 + f / 4,
+            Stage::Old => 40 + f / 4,
+            _ => 12 + f / 10,
+        },
         ql,
         cuttings: if old { 2 } else { 1 },
         heart: if old && whole { 1 + f / 50 } else { 0 },
-        clear: clear_odds(content, tree.wood).filter(|_| old && whole),
+        clear: clear_odds(content, tree.wood).filter(|_| {
+            // The clear heart of an ancient tree alone.
+            stage == Stage::Ancient && tree.tended >= CARE_ANCIENT
+        }),
     }
 }
 
@@ -392,11 +453,11 @@ fn all_due(sim: &Sim, round: ActionId) -> (Vec<Due>, bool) {
             }
             continue;
         };
-        let (stage, _) = stage(content, world.now, tree);
+        let (stage, _) = stage(content, world, tree);
         let ready = ready_in(content, world.now, place) == Some(0);
-        let owed = owed(stage, tree) > 0;
+        let owed = owed(stage, place.fell, tree) > 0;
         if ready && !owed {
-            let y = gives(content, tree, stage == Stage::Old, (eff, level));
+            let y = gives(content, tree, stage, (eff, level));
             if has_room(content, world, tree.wood, &y) {
                 fell.push(due(Job::Fell, tree.wood));
             } else {
@@ -430,9 +491,16 @@ pub fn no_room(sim: &Sim) -> bool {
 #[must_use]
 pub fn attempts(sim: &Sim) -> u32 {
     let of = |d: &Due| match (d.job, sim.world.grove.places.get(d.place)) {
-        (Job::Tend, Some(Place { tree: Some(t), .. })) => {
-            let (stage, _) = stage(&sim.content, sim.world.now, t);
-            u32::from(owed(stage, t))
+        (
+            Job::Tend,
+            Some(Place {
+                tree: Some(t),
+                fell,
+                ..
+            }),
+        ) => {
+            let (stage, _) = stage(&sim.content, &sim.world, t);
+            u32::from(owed(stage, *fell, t))
         }
         _ => 1,
     };
@@ -459,8 +527,8 @@ pub(crate) fn plan(sim: &Sim, action: ActionId, def: &ActionDef) -> Plan {
         Some(due) if due.job == Job::Fell => {
             let place = sim.world.grove.places.get(due.place);
             if let Some(tree) = place.and_then(|p| p.tree) {
-                let old = stage(content, sim.world.now, &tree).0 == Stage::Old;
-                let y = gives(content, &tree, old, (plan.eff, level(&sim.world, def)));
+                let (stage, _) = stage(content, &sim.world, &tree);
+                let y = gives(content, &tree, stage, (plan.eff, level(&sim.world, def)));
                 (plan.target, plan.spread) = (y.ql, SPREAD);
                 plan.ql = quality::range(y.ql, SPREAD);
             }
@@ -484,6 +552,8 @@ pub(crate) fn work(
     };
     let now = world.now;
     let f = level(world, def);
+    let tree = world.grove.places.get(place).and_then(|p| p.tree);
+    let stage = tree.map(|t| stage(content, world, &t).0);
     let Some(here) = world.grove.places.get_mut(place) else {
         return;
     };
@@ -497,12 +567,12 @@ pub(crate) fn work(
             sink.push(Event::Grove(GroveEvent::Planted { wood }));
         }
         (Job::Tend, Some(tree)) => {
-            tree.tended = tree.tended.saturating_add(1).min(CARE);
+            tree.tended = tree.tended.saturating_add(1).min(CARE_ANCIENT);
             sink.push(Event::Grove(GroveEvent::Tended { wood }));
         }
         (Job::Fell, Some(tree)) => {
-            let old = stage(content, now, tree).0 == Stage::Old;
-            let y = gives(content, tree, old, (plan.eff, f));
+            let stage = stage.unwrap_or(Stage::Grown);
+            let y = gives(content, tree, stage, (plan.eff, f));
             here.tree = None;
             // Drawn only where there may be one, so that no other draw moves.
             let clear = y
@@ -512,7 +582,7 @@ pub(crate) fn work(
             let ql = quality::roll(y.ql, SPREAD, x);
             sink.push(Event::Grove(GroveEvent::Felled {
                 wood,
-                old,
+                old: stage >= Stage::Old,
                 logs: y.logs,
                 ql,
             }));
@@ -540,10 +610,10 @@ pub(crate) fn work(
 }
 
 /// Applies `cmd`: a place not open yet, and a wood that is none or whose level
-/// isn't reached, are refused.
+/// isn't reached, are refused, as are ancient trees below their level.
 pub(crate) fn apply(sim: &mut Sim, cmd: &GroveCmd, _sink: &mut dyn Sink) -> Result<(), Refusal> {
     let place = match *cmd {
-        GroveCmd::Wish { place, .. } | GroveCmd::Old { place, .. } => usize::from(place),
+        GroveCmd::Wish { place, .. } | GroveCmd::Fell { place, .. } => usize::from(place),
     };
     if place >= open(&sim.content, &sim.world) {
         return Err(Refusal::Unknown);
@@ -556,13 +626,25 @@ pub(crate) fn apply(sim: &mut Sim, cmd: &GroveCmd, _sink: &mut dyn Sink) -> Resu
             return Err(Refusal::Locked(req.clone()));
         }
     }
+    if let GroveCmd::Fell {
+        when: Fell::Ancient,
+        ..
+    } = *cmd
+        && let Some(round) = round(&sim.content)
+    {
+        let skill = sim.content.actions.get(round).skill;
+        let req = Req::Skill(skill, Pts::points(ANCIENT_FROM.into()));
+        if sim.first_unmet(std::slice::from_ref(&req)).is_some() {
+            return Err(Refusal::Locked(req));
+        }
+    }
     let places = &mut sim.world.grove.places;
     if places.len() <= place {
         places.resize(place + 1, Place::default());
     }
     match *cmd {
         GroveCmd::Wish { wood, .. } => places[place].wood = wood,
-        GroveCmd::Old { old, .. } => places[place].old = old,
+        GroveCmd::Fell { when, .. } => places[place].fell = when,
     }
     while places.last().is_some_and(|p| *p == Place::default()) {
         places.pop();
@@ -589,9 +671,12 @@ pub struct PlaceDto {
     /// The wood to plant there, by id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wood: Option<String>,
-    /// Whether its trees are felled old.
+    /// Whether its trees are felled old, or ancient.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub old: bool,
+    /// Whether they are felled ancient (ticket 0791).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ancient: bool,
     /// The tree there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree: Option<TreeDto>,
@@ -612,7 +697,8 @@ impl SavePart for Grove {
         let name = |a: ActionId| content.actions.names.name(a).to_owned();
         let place = |p: &Place| PlaceDto {
             wood: p.wood.map(name),
-            old: p.old,
+            old: p.fell != Fell::Grown,
+            ancient: p.fell == Fell::Ancient,
             tree: p.tree.map(|t| TreeDto {
                 wood: name(t.wood),
                 planted: t.planted.0,
@@ -640,7 +726,7 @@ impl SavePart for Grove {
                 Some(Tree {
                     wood,
                     planted: Steps(t.planted),
-                    tended: t.tended.min(CARE),
+                    tended: t.tended.min(CARE_ANCIENT),
                 })
             });
             if wood == Some(None) || tree == Some(None) {
@@ -648,7 +734,11 @@ impl SavePart for Grove {
             }
             places.push(Place {
                 wood: wood.flatten(),
-                old: row.old,
+                fell: match (row.ancient, row.old) {
+                    (true, _) => Fell::Ancient,
+                    (false, true) => Fell::Old,
+                    (false, false) => Fell::Grown,
+                },
                 tree: tree.flatten(),
             });
         }

@@ -13,6 +13,7 @@ use crate::combat::{self, spawn};
 use crate::grove;
 use crate::ids::{ActionId, AreaId, CasketId, CreatureId, CropId, ItemId, LootId, ShopId};
 use crate::loot;
+use crate::rarity::sure;
 use crate::units::{Chance, Mult, mul_div};
 use crate::veins;
 
@@ -345,9 +346,11 @@ pub(super) fn of(content: &Content) -> Givers {
             let share = Share::of((1, 1), chance);
             push(clear, Giver::Tree(action), share, false);
         }
-        if let Some((signs, leaves)) = def.trail {
-            let share = Share::of((1, 1), Chance(Chance::ONE.0 / signs));
-            push(leaves, Giver::Work { action, own: true }, share, false);
+        if let Some((signs, leaves, count)) = def.trail {
+            let share = Share::of((count, count), Chance(Chance::ONE.0 / signs));
+            // Ordinary hides come from the hunt first: a trail is one more way to them.
+            let own = sure::is_sure(content, leaves);
+            push(leaves, Giver::Work { action, own }, share, false);
         }
     }
     for (id, crop) in content.crops.iter() {

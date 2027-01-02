@@ -2,15 +2,19 @@
 
 use std::sync::Arc;
 
+use rules::autosell::{self, AutoSell};
+use rules::bank_cmd::BankCmd;
 use rules::command::Command;
 use rules::content::Content;
 use rules::content::ContentFile;
 use rules::content::fixtures::TINY;
 use rules::event::{Discard, Event, VecSink};
 use rules::ids::ActionId;
+use rules::refusal::Refusal;
 use rules::save::{self, SaveMeta};
+use rules::settings::SettingCmd;
 use rules::sim::Sim;
-use rules::state::{Activity, Rarity, Until};
+use rules::state::{Activity, Pile, Rarity, Until};
 use rules::trail::{self, TrailEvent};
 use rules::units::{Pts, Ql, Steps};
 use shuyi_core::made::{ContentHash, Made};
@@ -30,10 +34,12 @@ const WILD: &str = r#"(
     ],
     actions: [
         (id: "boar", skill: "tracking", kind: Gather, time: "30s", min_time: "22s", difficulty: "5",
-         base_gain: "0.055", trail: (TRAIL, "best_hide"), extra: "way", source_cap: "40",
+         base_gain: "0.055", trail: (TRAIL, "best_hide", 1), extra: "way", source_cap: "40",
          rarity: false),
         (id: "stag", skill: "tracking", kind: Gather, time: "30s", difficulty: "0",
-         base_gain: "0.055", never_fails: true, trail: (5, "best_hide"), rarity: false),
+         base_gain: "0.055", never_fails: true, trail: (5, "best_hide", 1), rarity: false),
+        (id: "deer", skill: "tracking", kind: Gather, time: "30s", difficulty: "0",
+         base_gain: "0.055", never_fails: true, trail: (5, "skin", 6), rarity: false),
         (id: "cut_skin", skill: "sewing", kind: Gather, time: "5s", difficulty: "0",
          base_gain: "0.05", never_fails: true, outputs: [(item: "skin")]),
         (id: "sew", skill: "sewing", kind: Make, time: "5s", difficulty: "0", base_gain: "0.05",
@@ -46,7 +52,7 @@ const WILD: &str = r#"(
         "item.skin": "Skin", "item.skin.about": "A skin.", "item.down": "Down",
         "item.down.about": "Down.", "item.best_hide": "Best hide",
         "item.best_hide.about": "The best.", "item.boots": "Boots", "item.boots.about": "Boots.",
-        "action.boar": "Boar", "action.stag": "Stag", "action.cut_skin": "Skin", "action.sew": "Boots",
+        "action.boar": "Boar", "action.deer": "Deer", "action.stag": "Stag", "action.cut_skin": "Skin", "action.sew": "Boots",
     },
 )"#;
 
@@ -276,13 +282,13 @@ fn a_wrong_trail_is_a_content_error() {
     let good = WILD.replace("TRAIL", "12");
     let wrong = [
         (
-            "trail: (12, \"best_hide\")",
-            "trail: (0, \"best_hide\")",
+            "trail: (12, \"best_hide\", 1)",
+            "trail: (0, \"best_hide\", 1)",
             "a sign or more",
         ),
         (
-            "trail: (12, \"best_hide\")",
-            "trail: (12, \"boots\")",
+            "trail: (12, \"best_hide\", 1)",
+            "trail: (12, \"boots\", 1)",
             "must stack",
         ),
         (
@@ -295,4 +301,127 @@ fn a_wrong_trail_is_a_content_error() {
         let why = built(&good.replace(from, to)).err().unwrap_or_default();
         assert!(why.contains(says), "{to}: {why}");
     }
+}
+
+/// The units of `item` in the bank.
+fn count(sim: &Sim, item: &str) -> u64 {
+    let id = sim.content.items.names.get(item);
+    let id = id.unwrap_or_else(|| panic!("no {item}"));
+    sim.world.bank.stacks_of(id).map(|(_, s)| s.count).sum()
+}
+
+#[test]
+fn an_ordinary_trail_ends_in_a_stack() {
+    let mut sim = sim(12, 1);
+    start(&mut sim, "deer", Until::Forever);
+    advance(&mut sim, 4 * 30 + 15);
+    assert_eq!((count(&sim, "skin"), signs(&sim, "deer")), (0, (4, 5)));
+    let events = advance(&mut sim, 30);
+    assert_eq!((count(&sim, "skin"), signs(&sim, "deer")), (6, (0, 5)));
+    assert_eq!(over(&events), 1);
+    // No find of a sure material is told of.
+    assert!(!events.iter().any(|e| matches!(e, Event::Rarity { .. })));
+}
+
+#[test]
+fn a_full_bank_holds_an_ordinary_stack_and_a_sure_material_needs_no_room() {
+    let run = |name: &str| {
+        let mut sim = sim(12, 1);
+        sim.world.bank.slots = 0;
+        start(&mut sim, name, Until::Forever);
+        let events = advance(&mut sim, 5 * 30 + 15);
+        assert!(matches!(sim.world.activity, Activity::Working(_)));
+        let thrown = |e: &Event| matches!(e, Event::ThrownAway { .. });
+        assert!(!events.iter().any(thrown), "{name}");
+        let held = sim.world.bank.hold.iter().map(|(_, stack)| stack.count);
+        (held.sum::<u64>(), sim)
+    };
+    let (held, sim) = run("deer");
+    assert_eq!((held, count(&sim, "skin")), (6, 0));
+    let (held, sim) = run("stag");
+    assert_eq!((held, hides(&sim)), (0, 1));
+}
+
+#[test]
+fn a_big_stack_waits_in_one_place_of_the_hold_and_comes_out_whole() {
+    let text = WILD.replace("TRAIL", "12");
+    let text = text.replace("(5, \"skin\", 6)", "(5, \"skin\", 44)");
+    let content = built(&text).unwrap_or_else(|e| panic!("{e}"));
+    let mut sim = Sim::new(Arc::new(content), 1);
+    sim.world.bank.slots = 0;
+    start(&mut sim, "deer", Until::Forever);
+    let events = advance(&mut sim, 10 * 30 + 15);
+    assert_eq!(over(&events), 2);
+    let held = |sim: &Sim| -> u64 { sim.world.bank.hold.iter().map(|h| h.1.count).sum() };
+    assert_eq!((held(&sim), count(&sim, "skin")), (88, 0));
+    // Two qualities at most, whatever the number.
+    assert!(sim.world.bank.hold.len() <= 2);
+    sim.world.bank.slots = 10;
+    let took = sim.apply_to(&Command::Bank(BankCmd::TakeAll), &mut Discard);
+    took.unwrap_or_else(|why| panic!("{why:?}"));
+    assert_eq!((held(&sim), count(&sim, "skin")), (0, 88));
+}
+
+#[test]
+fn auto_sell_treats_a_trails_hides_as_what_other_gathering_brings() {
+    for name in ["deer", "cut_skin"] {
+        let mut sim = sim(12, 1);
+        let id = action(&sim, name);
+        // Only recipes have it: no gathering can be told to sell.
+        assert!(!autosell::can(&sim.content, id), "{name}");
+        let what = AutoSell::Below(Some(Ql::MAX));
+        let ask = Command::Setting(SettingCmd::AutoSell { action: id, what });
+        let said = sim.apply_to(&ask, &mut Discard);
+        assert_eq!(said, Err(Refusal::Unknown), "{name}");
+        start(&mut sim, name, Until::Forever);
+        advance(&mut sim, 5 * 30 + 15);
+        assert!(count(&sim, "skin") > 0, "{name}");
+        // A rule that was there all the same would sell the goods of both, and none would
+        // be lost on the way.
+        let mut sim = self::sim(12, 1);
+        let rule = autosell::Rule {
+            below: Some(Ql::MAX),
+            ..autosell::Rule::default()
+        };
+        sim.world.autosell.insert(id, rule);
+        start(&mut sim, name, Until::Forever);
+        let events = advance(&mut sim, 5 * 30 + 15);
+        let skin = sim.content.items.names.get("skin");
+        let (mut got, mut sold) = (0, 0);
+        for event in &events {
+            match event {
+                Event::Got { key, count, .. } if Some(key.item) == skin => got += count,
+                Event::AutoSold { item, count, .. } if Some(*item) == skin => sold += count,
+                _ => {}
+            }
+        }
+        let saved = sim.world.autosell[&id].saved.values();
+        let saved: u64 = saved.map(Pile::count).sum();
+        assert_eq!((count(&sim, "skin"), got), (0, saved + sold), "{name}");
+        assert!(got > 0, "{name}");
+    }
+}
+
+#[test]
+fn a_save_with_more_signs_than_its_trail_has_now_ends_it_at_the_next_sign() {
+    let made = Made::new("tests", ContentHash(content(12).fingerprint));
+    let long = Arc::new(built(&WILD.replace("TRAIL", "420")).unwrap());
+    let mut old = Sim::new(Arc::clone(&long), 7);
+    let boar = action(&old, "boar");
+    old.world.trails.signs.insert(boar, 300);
+    old.world.trails.found.insert(boar, 2);
+    let text = save::to_text(&old, &made, &SaveMeta::default());
+    let (mut sim, ..) = save::from_text(content(12), &text).unwrap();
+    let boar = action(&sim, "boar");
+    assert_eq!(signs(&sim, "boar"), (11, 12));
+    start(&mut sim, "boar", Until::Forever);
+    let mut found = 0;
+    while found == 0 {
+        let events = advance(&mut sim, 5);
+        let hit = |e: &&Event| matches!(e, Event::Completed { success: true, .. });
+        found = events.iter().filter(hit).count();
+        assert_eq!(over(&events), found);
+    }
+    assert_eq!(signs(&sim, "boar"), (0, 12));
+    assert_eq!(trail::found(&sim.world, boar), 3);
 }

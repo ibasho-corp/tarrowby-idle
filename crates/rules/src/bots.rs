@@ -87,7 +87,7 @@ use crate::medicine::{self, MedicineEvent};
 use crate::pets::PetEvent;
 use crate::projects::{self, ProjectCmd, ProjectEvent};
 use crate::ranch;
-use crate::rarity::{self, How};
+use crate::rarity::{self, How, sure};
 use crate::refusal::Refusal;
 use crate::roads::RoadEvent;
 use crate::settings::SettingCmd;
@@ -446,11 +446,11 @@ fn runs(def: &ActionDef) -> bool {
     )
 }
 
-/// Whether the rules run `def` yet and it makes `item`. A trail is followed for what
-/// lies at its end, never for the small finds on the way.
+/// Whether the rules run `def` yet and it makes `item`. A trail is followed for the sure
+/// material at its end, never for ordinary hides or the small finds on the way.
 fn gives(content: &Content, def: &ActionDef, item: ItemId) -> bool {
-    if let Some((_, leaves)) = def.trail {
-        return leaves == item;
+    if let Some((_, leaves, _)) = def.trail {
+        return leaves == item && sure::is_sure(content, item);
     }
     runs(def) && def.gives(content).any(|i| i == item)
 }
@@ -2456,7 +2456,7 @@ mod tests {
             skills: [(id: "tracking", kind: Passive, page: "wild", icon: "t")],
             items: [(id: "hide", stack: true, weight: "1kg", value: "0.40c", icon: "i")],
             actions: [(id: "boar", skill: "tracking", kind: Gather, time: "30s",
-                       difficulty: "5", base_gain: "0.055", trail: (20, "hide"),
+                       difficulty: "5", base_gain: "0.055", trail: (20, "hide", 1),
                        rarity: false)],
             text: {
                 "page.wild": "Wild", "skill.tracking": "Tracking", "item.hide": "Hide",

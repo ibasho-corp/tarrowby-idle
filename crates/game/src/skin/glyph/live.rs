@@ -68,8 +68,13 @@ impl Hour {
 /// From its middle, or for a page's band a stretch of its own for each
 /// `nth` thing on the page.
 fn part(picture: Picture, room: PxRect, nth: i32) -> (PxRect, i32) {
+    let low = PxRect::from(picture.rect).h * 2 < room.h;
+    part_at(picture, room, nth, if low { 4 } else { 2 })
+}
+
+/// The same at a `zoom` of its own.
+fn part_at(picture: Picture, room: PxRect, nth: i32, zoom: i32) -> (PxRect, i32) {
     let all = PxRect::from(picture.rect);
-    let zoom = if all.h * 2 < room.h { 4 } else { 2 };
     let (w, h) = ((room.w / zoom).min(all.w), (room.h / zoom).min(all.h));
     let spare = all.w - w;
     let x = if spare > 2 * w {
@@ -81,6 +86,33 @@ fn part(picture: Picture, room: PxRect, nth: i32) -> (PxRect, i32) {
     let part = Rect::new(all.x + x, all.y + (all.h - h) * 2 / 3, w, h);
     (part, zoom)
 }
+
+/// Paints the picture `name` over `r` from twice as near as [`place`] does, and darker: a
+/// thing that outgrew its window. Without a picture, as [`place`] does.
+pub fn near(
+    skin: &dyn Skin,
+    (name, page): (&str, &str),
+    r: PxRect,
+    look: &Look,
+    buf: &mut GlyphBuffer,
+) {
+    let Some(picture) = skin.art().and_then(|art| art.card(name)) else {
+        place(skin, (name, page, 0), r, Hour::Dusk, look, buf);
+        return;
+    };
+    let mut kit = Kit::new(skin, look, buf);
+    kit.fill(r, Ink::Hide);
+    let (src, zoom) = part_at(picture, r, 0, 4);
+    let (w, h) = (src.w * zoom, src.h * zoom);
+    let dest = Rect::new(r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
+    let mut sprite = Sprite::new(picture.image, src, dest, Layer::Under);
+    sprite.brightness = NEAR;
+    kit.buf.add_sprite(sprite);
+    kit.window(r);
+}
+
+/// The light on what [`near`] paints.
+const NEAR: u8 = 180;
 
 /// Paints the place of action `action`, the `n`th of page `page`, over
 /// `r`: its own picture, a stretch of its page's band, or dark hide with

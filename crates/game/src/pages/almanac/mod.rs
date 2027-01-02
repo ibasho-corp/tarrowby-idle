@@ -1075,7 +1075,7 @@ impl Writer<'_> {
             _ => None,
         };
         let chance = |g: &&Gift| match g.share {
-            Some(s) if end.is_none_or(|(_, leaves)| g.at != Entry::Item(leaves)) => s.chance,
+            Some(s) if end.is_none_or(|(_, leaves, _)| g.at != Entry::Item(leaves)) => s.chance,
             _ => Chance::ONE,
         };
         gives.sort_by_key(|g| std::cmp::Reverse(chance(g)));

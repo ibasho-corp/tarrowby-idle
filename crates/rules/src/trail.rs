@@ -2,9 +2,9 @@
 //!
 //! A trail is an action with a `trail`: how many signs it has, and what lies at
 //! its end. Each try that succeeds finds one sign. The last one ends the trail at
-//! its prime animal, which leaves one unit for certain, of the quality that try
-//! made. Nothing is fought there. Then the trail begins again with no sign, and
-//! the work goes on.
+//! its animal, which leaves a stack for certain, of the quality that try made: of
+//! ordinary hides, or one prime hide (ticket 0790). Nothing is fought there. Then
+//! the trail begins again with no sign, and the work goes on.
 //!
 //! ```text
 //! signs a trail   the action's `trail`
@@ -15,17 +15,21 @@
 //! for it, so luck, away time and however time is split change nothing.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::autosell;
 use crate::content::Content;
 use crate::event::{Event, Sink};
 use crate::hold;
 use crate::ids::{ActionId, ItemId};
 use crate::improve;
+use crate::rarity::sure;
+use crate::records;
 use crate::save::dto::{Loader, SavePart};
 use crate::sim::Sim;
-use crate::state::World;
+use crate::state::{Lot, Rarity, StackKey, World};
 use crate::units::{Chance, Pts, Ql};
 use crate::work::plan::Plan;
 
@@ -35,14 +39,14 @@ use crate::work::plan::Plan;
 pub struct Trails {
     /// The signs found of each trail begun, by its action.
     pub signs: BTreeMap<ActionId, u32>,
-    /// How many prime animals were ever found at the end of each.
+    /// How many times each was followed to its end.
     pub found: BTreeMap<ActionId, u32>,
 }
 
 /// What happened on a trail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum TrailEvent {
-    /// The last sign was found, and the prime animal with it.
+    /// The last sign was found, and the animal with it.
     Over {
         /// The trail.
         action: ActionId,
@@ -57,13 +61,13 @@ pub enum TrailEvent {
 /// no trail.
 #[must_use]
 pub fn signs(content: &Content, world: &World, action: ActionId) -> Option<(u32, u32)> {
-    let (of, _) = content.actions.get(action).trail?;
+    let (of, ..) = content.actions.get(action).trail?;
     let found = world.trails.signs.get(&action).copied().unwrap_or(0);
     // A trail may have got shorter since.
     Some((found.min(of - 1), of))
 }
 
-/// How many prime animals were found at the end of the trail `action`.
+/// How many times the trail `action` was followed to its end.
 #[must_use]
 pub fn found(world: &World, action: ActionId) -> u32 {
     world.trails.found.get(&action).copied().unwrap_or(0)
@@ -102,16 +106,15 @@ pub fn forecast(sim: &Sim, plan: &Plan) -> u64 {
     }
 }
 
-/// A try of `action` succeeded, at quality `ql`: on a trail, one sign more.
-pub(crate) fn sign(
-    content: &Content,
-    world: &mut World,
-    (action, ql): (ActionId, Ql),
-    sink: &mut dyn Sink,
-) {
-    let Some((_, item)) = content.actions.get(action).trail else {
+/// A try of `action` succeeded, at quality `ql`: on a trail, one sign more. What lies at
+/// the end is sold, banked or held as what other gathering brings; a sure material is never
+/// sold.
+pub(crate) fn sign(sim: &mut Sim, (action, ql): (ActionId, Ql), sink: &mut dyn Sink) {
+    let content = &*Arc::clone(&sim.content);
+    let Some((_, item, count)) = content.actions.get(action).trail else {
         return;
     };
+    let world = &mut sim.world;
     let Some((had, of)) = signs(content, world, action) else {
         return;
     };
@@ -122,7 +125,16 @@ pub(crate) fn sign(
     world.trails.signs.remove(&action);
     let n = world.trails.found.entry(action).or_default();
     *n = n.saturating_add(1);
-    hold::bring_in(content, world, (item, ql), 1, sink);
+    let (kind, n) = ((item, Rarity::Common), u64::from(count));
+    if !sure::is_sure(content, item) && autosell::sells(content, world, action, kind, ql) {
+        world.stats.got = world.stats.got.saturating_add(n);
+        records::got(world, item, n, ql);
+        let key = StackKey::common(item);
+        sink.push(Event::Got { key, count: n, ql });
+        autosell::units(sim, action, kind, vec![Lot::of(n, ql)], sink);
+    } else {
+        hold::bring_in(content, world, (item, ql), n, sink);
+    }
     sink.push(Event::Trail(TrailEvent::Over { action, item, ql }));
 }
 
@@ -133,7 +145,7 @@ pub struct TrailsDto {
     /// The signs found, by the id of the trail's action.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub signs: BTreeMap<String, u32>,
-    /// The prime animals found, by the same ids.
+    /// The times each was followed to its end, by the same ids.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub found: BTreeMap<String, u32>,
 }
